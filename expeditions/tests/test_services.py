@@ -4,7 +4,8 @@ import inspect
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
+from django.utils import timezone
 
 from characters import services as character_services
 from characters.models import Character
@@ -20,6 +21,7 @@ from expeditions.models import (
     KIND_PARTY_CHOSEN,
     KIND_POOLS,
     KIND_RENAMED,
+    KIND_REOPENED,
     KIND_REVIVE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
@@ -82,7 +84,14 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "step_days": lambda: services.step_days(self.expedition.pk, self.player, 1),
             "set_days": lambda: services.set_days(self.expedition.pk, self.player, 3),
             "update_field": lambda: services.update_field(
-                self.expedition.pk, self.player, services.FIELD_NOTES, "mine now"
+                self.expedition.pk,
+                self.player,
+                services.FIELD_NOTES,
+                "mine now",
+                was="",
+            ),
+            "reopen_expedition": lambda: services.reopen_expedition(
+                self.expedition.pk, self.player
             ),
         }
 
@@ -109,7 +118,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         }
         # require_game_master is the gate itself; revive_member has the test
         # below to itself; member_rows only reads, for whoever is looking.
-        elsewhere = {"require_game_master", "revive_member", "member_rows"}
+        # locked is what every service holds the row with, asking the gate
+        # first.
+        elsewhere = {"require_game_master", "locked", "revive_member", "member_rows"}
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))
 
     def test_a_player_calling_revive_member_is_refused(self):
@@ -666,19 +677,43 @@ class DaysTest(ExpeditionTestCase):
         self.assertEqual(self.days(), MAX_DAYS_IN_WILDERNESS)
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
 
-    def test_no_writer_leaves_a_count_past_the_most(self):
-        """The services hold the count; the table's own constraints hold it
-        against a writer that went round them."""
-        for count in (MAX_DAYS_IN_WILDERNESS + 1, -1):
-            with (
-                self.subTest(count=count),
-                self.assertRaises(IntegrityError),
-                transaction.atomic(),
-            ):
-                Expedition.objects.filter(pk=self.expedition.pk).update(
-                    days_in_wilderness=count
-                )
+    def write_past_the_service(self, count: int) -> None:
+        """Write a count straight to the row, as no service does."""
+        with transaction.atomic():
+            Expedition.objects.filter(pk=self.expedition.pk).update(
+                days_in_wilderness=count
+            )
+
+    def test_the_database_refuses_a_count_past_the_most_whoever_writes_it(self):
+        """The check constraint, not the service: a writer that went round
+        the service is refused by the table itself."""
+        with self.assertRaises(IntegrityError) as refused:
+            self.write_past_the_service(MAX_DAYS_IN_WILDERNESS + 1)
+        self.assertIn("expedition_days_within_the_most_counted", str(refused.exception))
         self.assertEqual(self.days(), 0)
+        # The most itself is a count the table holds.
+        self.write_past_the_service(MAX_DAYS_IN_WILDERNESS)
+        self.assertEqual(self.days(), MAX_DAYS_IN_WILDERNESS)
+
+    def test_the_database_refuses_a_count_below_none_whoever_writes_it(self):
+        with self.assertRaises(IntegrityError):
+            self.write_past_the_service(-1)
+        self.assertEqual(self.days(), 0)
+
+    def test_a_row_written_without_the_new_columns_gets_their_defaults(self):
+        """During a deploy the release still serving inserts rows that name
+        neither column; the database fills both (``db_default``), so its
+        insert is not refused."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO expeditions_expedition "
+                "(name, is_deleted, created_at, updated_at) "
+                "VALUES (%s, %s, %s, %s)",
+                ["Written by the old release", False, timezone.now(), timezone.now()],
+            )
+        written = Expedition.objects.get(name="Written by the old release")
+        self.assertEqual(written.days_in_wilderness, 0)
+        self.assertEqual(written.notes, "")
 
     def test_a_step_is_one_day_either_way_and_nothing_else(self):
         for step in (0, 2, -2, 7):
@@ -690,19 +725,22 @@ class DaysTest(ExpeditionTestCase):
 
     def test_the_count_set_outright_is_one_line(self):
         event = services.set_days(self.expedition.pk, self.game_master, 12)
+        assert event is not None
         self.assertEqual(self.days(), 12)
         self.assertEqual(event.kind, KIND_DAYS)
         self.assertEqual(event.payload, {PAYLOAD_BEFORE: 0, PAYLOAD_AFTER: 12})
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
 
-    def test_setting_the_count_to_what_it_is_writes_nothing(self):
+    def test_setting_the_count_to_what_it_is_is_no_fault_and_writes_nothing(self):
         services.set_days(self.expedition.pk, self.game_master, 3)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            services.set_days(self.expedition.pk, self.game_master, 3)
-        self.assertEqual(
-            str(refused.exception), words().refusals.days_unchanged.format(days=3)
-        )
+        self.expedition.refresh_from_db()
+        updated = self.expedition.updated_at
+
+        self.assertIsNone(services.set_days(self.expedition.pk, self.game_master, 3))
+
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
+        self.assertEqual(self.days(), 3)
+        self.assertEqual(self.expedition.updated_at, updated)
 
     def test_a_step_is_taken_from_the_count_the_row_holds(self):
         """Not from a count read earlier: another dashboard's day is kept."""
@@ -741,8 +779,17 @@ class DaysTest(ExpeditionTestCase):
 class FieldsTest(ExpeditionTestCase):
     """The name and the notes, each saved when its box is left."""
 
-    def saved(self, field: str, value: str) -> services.FieldSaved:
-        return services.update_field(self.expedition.pk, self.game_master, field, value)
+    def saved(
+        self, field: str, value: str, *, was: str | None = None
+    ) -> services.FieldSaved:
+        """Save a field from a page that shows what the record holds, unless
+        ``was`` says the page's box started from something else."""
+        started_from = (
+            was if was is not None else str(getattr(self.stored(), field, ""))
+        )
+        return services.update_field(
+            self.expedition.pk, self.game_master, field, value, was=started_from
+        )
 
     def stored(self) -> Expedition:
         self.expedition.refresh_from_db()
@@ -757,11 +804,57 @@ class FieldsTest(ExpeditionTestCase):
         self.assertEqual(self.stored().notes, saved.value)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
-    def test_the_value_answered_is_the_one_stored(self):
-        """Trimmed as the form trims it, so the box can show what is held."""
-        saved = self.saved(services.FIELD_NOTES, "  two wolves at dusk \n")
-        self.assertEqual(saved.value, "two wolves at dusk")
-        self.assertEqual(self.stored().notes, "two wolves at dusk")
+    def test_the_notes_are_kept_as_they_were_typed(self):
+        """Not trimmed: a first line left blank and a space at the end are
+        the Game Master's to keep, and the value answered is the one stored."""
+        typed = "\n  two wolves at dusk \n"
+        saved = self.saved(services.FIELD_NOTES, typed)
+        self.assertEqual(saved.value, typed)
+        self.assertEqual(self.stored().notes, typed)
+
+    def test_line_breaks_are_stored_as_a_page_s_box_writes_them(self):
+        """Whatever a client sent, so the text always matches what a page
+        later says its box started from."""
+        saved = self.saved(services.FIELD_NOTES, "one\r\ntwo\rthree\nfour")
+        self.assertEqual(saved.value, "one\ntwo\nthree\nfour")
+        self.assertEqual(self.stored().notes, "one\ntwo\nthree\nfour")
+        # And a page that sends them the other way is not taken for stale.
+        again = self.saved(
+            services.FIELD_NOTES, "five", was="one\r\ntwo\r\nthree\r\nfour"
+        )
+        self.assertEqual(again.value, "five")
+
+    def test_a_page_gone_stale_cannot_write_over_newer_notes(self):
+        """Two tabs: the second saves first, and the first, still showing
+        the old text, is refused in words and changes nothing."""
+        opened_with = self.stored().notes
+        self.saved(services.FIELD_NOTES, "written in the other tab")
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.saved(services.FIELD_NOTES, "written in this one", was=opened_with)
+        self.assertEqual(str(refused.exception), words().refusals.changed_elsewhere)
+        self.assertEqual(self.stored().notes, "written in the other tab")
+        # Reloaded, the page shows the newer text and saves over it.
+        self.saved(
+            services.FIELD_NOTES,
+            "written in the other tab, and this",
+            was="written in the other tab",
+        )
+        self.assertEqual(self.stored().notes, "written in the other tab, and this")
+
+    def test_a_page_gone_stale_cannot_rename_over_a_newer_name(self):
+        self.saved(services.FIELD_NAME, "Over the Pass")
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.saved(services.FIELD_NAME, "Home Again", was="Into the Hills")
+        self.assertEqual(str(refused.exception), words().refusals.changed_elsewhere)
+        self.assertEqual(self.stored().name, "Over the Pass")
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_RENAMED])
+
+    def test_what_a_box_started_from_is_compared_to_the_character(self):
+        self.saved(services.FIELD_NOTES, "wolves ")
+        for near_miss in ("wolves", " wolves ", "Wolves ", ""):
+            with self.subTest(was=near_miss), self.assertRaises(ExpeditionRefusal):
+                self.saved(services.FIELD_NOTES, "x", was=near_miss)
+        self.assertEqual(self.stored().notes, "wolves ")
 
     def test_the_notes_may_be_emptied(self):
         self.saved(services.FIELD_NOTES, "something")
@@ -771,8 +864,12 @@ class FieldsTest(ExpeditionTestCase):
     def test_the_notes_hold_their_limit_and_no_more(self):
         full = "n" * NOTES_MAX_LENGTH
         self.assertEqual(self.saved(services.FIELD_NOTES, full).value, full)
-        with self.assertRaises(ExpeditionRefusal):
+        with self.assertRaises(ExpeditionRefusal) as refused:
             self.saved(services.FIELD_NOTES, full + "n")
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.notes_too_long.format(maximum=NOTES_MAX_LENGTH),
+        )
         self.assertEqual(self.stored().notes, full)
 
     def test_a_rename_is_stored_and_written_in_the_log(self):
@@ -805,12 +902,26 @@ class FieldsTest(ExpeditionTestCase):
         self.party.refresh_from_db()
         self.assertEqual(self.party.name, "The Grey Company")
 
-    def test_a_name_is_held_to_what_the_form_that_starts_one_holds_it_to(self):
+    def test_a_name_is_refused_in_the_configured_words(self):
         longest = Expedition._meta.get_field("name").max_length
         assert longest is not None
-        for name in ("", "   ", "n" * (longest + 1)):
-            with self.subTest(name=name[:5]), self.assertRaises(ExpeditionRefusal):
+        said = words().refusals
+        cases = {
+            "": said.name_required,
+            "   ": said.name_required,
+            "n" * (longest + 1): said.name_too_long.format(maximum=longest),
+            "Into\nthe Hills": said.name_one_line,
+            "Into\r\nthe Hills": said.name_one_line,
+            "Into the\tHills": said.name_one_line,
+            "Into the Hills\u2028Again": said.name_one_line,
+        }
+        for name, refusal in cases.items():
+            with (
+                self.subTest(name=name[:9]),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
                 self.saved(services.FIELD_NAME, name)
+            self.assertEqual(str(refused.exception), refusal)
         self.assertEqual(self.stored().name, "Into the Hills")
         self.assertEqual(self.kinds(), [KIND_STARTED])
         self.assertEqual(
@@ -859,3 +970,66 @@ class FieldsTest(ExpeditionTestCase):
         services.delete_expedition(self.expedition.pk, self.game_master)
         with self.assertRaises(Expedition.DoesNotExist):
             self.saved(services.FIELD_NOTES, "x")
+
+
+class ReopenTest(ExpeditionTestCase):
+    """The way back from End."""
+
+    def test_an_ended_expedition_is_reopened_and_takes_changes_again(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        event = services.reopen_expedition(self.expedition.pk, self.game_master)
+
+        self.expedition.refresh_from_db()
+        self.assertTrue(self.expedition.is_under_way)
+        self.assertIsNone(self.expedition.ended_at)
+        self.assertEqual(event.kind, KIND_REOPENED)
+        self.assertEqual(event.message, words().log.reopened)
+        self.assertEqual(event.created_by, self.game_master)
+        self.assertFalse(event.undoable)
+        # The log keeps the end and gains the reopening.
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_ENDED, KIND_REOPENED])
+        services.step_days(self.expedition.pk, self.game_master, 1)
+        services.set_member_pools(
+            self.expedition.pk, self.game_master, self.kael.pk, fatigue=5
+        )
+
+    def test_until_then_it_stays_sealed(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        with self.assertRaises(ExpeditionRefusal):
+            services.step_days(self.expedition.pk, self.game_master, 1)
+
+    def test_an_expedition_under_way_is_not_reopened(self):
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            services.reopen_expedition(self.expedition.pk, self.game_master)
+        self.assertEqual(str(refused.exception), words().refusals.not_ended)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_it_may_be_ended_and_reopened_again(self):
+        for _again in range(2):
+            services.end_expedition(self.expedition.pk, self.game_master)
+            services.reopen_expedition(self.expedition.pk, self.game_master)
+        self.assertEqual(
+            self.kinds(),
+            [KIND_STARTED, KIND_ENDED, KIND_REOPENED, KIND_ENDED, KIND_REOPENED],
+        )
+
+    def test_a_deleted_expedition_is_restored_first(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        services.delete_expedition(self.expedition.pk, self.game_master)
+        with self.assertRaises(Expedition.DoesNotExist):
+            services.reopen_expedition(self.expedition.pk, self.game_master)
+        services.restore_expedition(self.expedition.pk, self.game_master)
+        services.reopen_expedition(self.expedition.pk, self.game_master)
+        self.expedition.refresh_from_db()
+        self.assertTrue(self.expedition.is_under_way)
+
+    def test_its_party_s_members_are_as_the_records_hold_them(self):
+        """Nothing was kept apart while it was ended: the roster and the
+        pools are the party's and the characters' own."""
+        services.end_expedition(self.expedition.pk, self.game_master)
+        Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=4)
+        services.reopen_expedition(self.expedition.pk, self.game_master)
+        rows = services.member_rows(self.expedition, self.game_master)
+        kael = next(row for row in rows if row.character.pk == self.kael.pk)
+        assert kael.condition is not None
+        self.assertEqual(kael.condition.fatigue, self.fatigue - 4)

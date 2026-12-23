@@ -136,7 +136,9 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         const dashboard = await startExpedition(page, expeditionName);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
-        // The count set to what it already is: refused, in words, on the panel.
+        // A count past the most the server holds: refused, in words, on the panel.
+        await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
+        await page.fill('#expedition-days-set-count', '10000');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-set'), { expectStatus: 400 });
         await expect(page.locator('[data-expedition-panel="days"] [data-expedition-error]')).toBeVisible();
         for (const viewport of VIEWPORTS) {
@@ -149,6 +151,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await page.click('#expedition-end');
         await page.click(CONFIRM_YES);
         await expect(page.locator('#expedition-notes-kept')).toBeVisible();
+        await expect(page.locator('#expedition-reopen')).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             const ended = await violations(page);

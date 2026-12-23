@@ -462,6 +462,92 @@ describe('initAutosave', () => {
         expect(container.textContent).toContain('Too long');
         expect(textarea.value).toBe('Old words');
     });
+
+    describe('a field that keeps refused text (data-keeps-refused-text)', () => {
+        function longField() {
+            document.body.insertAdjacentHTML('beforeend', `
+                <div data-field="notes">
+                    <textarea class="autosave" data-keeps-refused-text>Old words</textarea>
+                </div>
+            `);
+            initAutosave({ updateUrl: '/update/' });
+            return document.querySelector('[data-field="notes"] textarea');
+        }
+
+        async function leave(textarea, text) {
+            textarea.value = text;
+            textarea.dispatchEvent(new Event('blur'));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+
+        test('a refused save says why and leaves what was typed', async () => {
+            fetch.mockResolvedValue({
+                ok: false,
+                json: () => Promise.resolve({ error: 'Changed somewhere else' })
+            });
+            const textarea = longField();
+
+            await leave(textarea, 'A long paragraph nobody wants to type twice');
+
+            const container = document.querySelector('[data-field="notes"]');
+            expect(container.classList.contains('error')).toBe(true);
+            expect(container.classList.contains('saved')).toBe(false);
+            expect(container.textContent).toContain('Changed somewhere else');
+            expect(textarea.value).toBe('A long paragraph nobody wants to type twice');
+        });
+
+        test('a save that does not get through leaves what was typed too', async () => {
+            fetch.mockRejectedValue(new Error('offline'));
+            const textarea = longField();
+
+            await leave(textarea, 'Typed while the network was away');
+
+            expect(document.querySelector('[data-field="notes"]').classList.contains('error')).toBe(true);
+            expect(textarea.value).toBe('Typed while the network was away');
+        });
+
+        test('the text kept is sent again when the field is left again', async () => {
+            fetch.mockResolvedValueOnce({
+                ok: false,
+                json: () => Promise.resolve({ error: 'Not now' })
+            });
+            const textarea = longField();
+            await leave(textarea, 'Kept and sent again');
+            fetch.mockResolvedValue({
+                ok: true,
+                json: () => Promise.resolve({ success: true, value: 'Kept and sent again' })
+            });
+
+            textarea.dispatchEvent(new Event('blur'));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(fetch).toHaveBeenCalledTimes(2);
+            expect(JSON.parse(fetch.mock.calls[1][1].body).value).toBe('Kept and sent again');
+            expect(document.querySelector('[data-field="notes"]').classList.contains('saved')).toBe(true);
+            expect(textarea.value).toBe('Kept and sent again');
+        });
+
+        test('a field beside it without the mark is still put back', async () => {
+            fetch.mockResolvedValue({
+                ok: false,
+                json: () => Promise.resolve({ success: false, error: 'No' })
+            });
+            document.body.insertAdjacentHTML('beforeend', `
+                <div data-field="title"><input type="text" class="autosave" value="Old title"></div>
+            `);
+            longField();
+            const title = document.querySelector('[data-field="title"] input');
+
+            title.value = 'New title';
+            title.dispatchEvent(new Event('blur'));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(title.value).toBe('Old title');
+        });
+    });
 });
 
 describe('two saves of the same field (issue #660)', () => {

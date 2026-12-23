@@ -10,7 +10,7 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, scrollsSideways,
+    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, scrollsSideways,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
@@ -19,7 +19,7 @@ const {
 } = require('./phone-layout');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, daysCount,
-    saveBox, deleteExpeditionsNamed,
+    saveBox, addMember, memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed,
 } = require('./expedition');
 
 const LOG_ENTRY = '#expedition-log .expedition-log-entry';
@@ -74,9 +74,14 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Day Count'));
 
-        // A new expedition has been out no days, and there is none to take back.
+        // A new expedition has been out no days, and there is none to take
+        // back: the button is switched off, and looks it.
         await expect(daysCount(page)).toHaveText('0');
         await expect(page.locator(FEWER)).toBeDisabled();
+        await expect(page.locator(FEWER)).toHaveCSS('cursor', 'not-allowed');
+        expect(Number(await page.locator(FEWER).evaluate((button) => getComputedStyle(button).opacity)))
+            .toBeLessThan(0.6);
+        await expect(page.locator(MORE)).toHaveCSS('opacity', '1');
         await expect(page.locator(LOG_ENTRY)).toHaveCount(1);
 
         // A day more, by the keyboard: the button keeps the focus, so the
@@ -128,9 +133,21 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         await expect(daysCount(page)).toHaveText('3');
 
-        // Set to what it already is: nothing to record, and the page says so.
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET), { expectStatus: 400 });
+        // Set to what it already is: no fault and no change. The page says
+        // so plainly, shows no refusal and writes no line.
+        const lines = await page.locator(LOG_ENTRY).count();
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         const refusal = page.locator(`${DAYS_PANEL} [data-expedition-error]`);
+        await expect(refusal).toBeHidden();
+        await expect(page.locator('#expedition-status')).toContainText('3');
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(lines);
+        await expect(daysCount(page)).toHaveText('3');
+
+        // A count past the most the server holds (the box's own limit taken
+        // off, as a stale or scripted page would send it): refused in words.
+        await page.locator(SET_COUNT).evaluate((box) => box.removeAttribute('max'));
+        await page.fill(SET_COUNT, '10000');
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET), { expectStatus: 400 });
         await expect(refusal).toBeVisible();
         await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
         // On its own panel, not on the party's.
@@ -242,6 +259,74 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         expect(record.kinds).toEqual(['started', 'renamed', 'ended']);
     });
 
+    test('what is typed and not sent is not drawn over by a change elsewhere', async ({ page }) => {
+        test.setTimeout(120000);
+        const first = uniqueName('E2E Typing One');
+        const second = uniqueName('E2E Typing Two');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, first);
+        await createNamedCharacter(page, second);
+        await startExpedition(page, named('E2E Typing Kept'));
+        await addMember(page, first);
+        await addMember(page, second);
+
+        // A Fatigue half typed on the second member's card, and a name half
+        // typed in the search.
+        const typing = memberRow(page, second);
+        await typing.locator('details.expedition-control').first().locator('summary').click();
+        await typing.locator('input[name="fatigue"]').fill('7');
+        await page.locator('#expedition-character-filter').fill('zzz not yet sent');
+
+        // A day counted: the party panel is not drawn again at all.
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
+        await expect(daysCount(page)).toHaveText('1');
+        await expect(typing.locator('input[name="fatigue"]')).toHaveValue('7');
+        await expect(page.locator('#expedition-character-filter')).toHaveValue('zzz not yet sent');
+
+        // The first member's pools set: that card alone is drawn again.
+        const { maximum } = await fatigueOf(memberRow(page, first));
+        await setFatigue(page, first, maximum - 2);
+        await expect(memberRow(page, first).locator('.expedition-pool-fatigue .expedition-pool-figure'))
+            .toHaveText(`${maximum - 2}/${maximum}`);
+        await expect(typing.locator('input[name="fatigue"]')).toHaveValue('7');
+        await expect(typing.locator('details.expedition-control').first()).toHaveAttribute('open', '');
+        await expect(page.locator('#expedition-character-filter')).toHaveValue('zzz not yet sent');
+
+        // The first member removed: the whole party panel is drawn again,
+        // and the figure typed on the card that stays is still typed.
+        await memberRow(page, first).locator('form[action$="/remove/"] button').click();
+        await untilAnswered(page, EXPEDITION_POSTS.remove, () => page.click(CONFIRM_YES));
+        await expect(memberRow(page, first)).toHaveCount(0);
+        await expect(memberRow(page, second).locator('input[name="fatigue"]')).toHaveValue('7');
+    });
+
+    test('a page gone stale cannot write over newer notes, and keeps what was typed', async ({ page, context }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Stale Notes'));
+        await saveBox(page, NOTES, 'As both tabs opened it.');
+
+        // A second tab on the same expedition saves first.
+        const other = await context.newPage();
+        await other.goto(dashboard);
+        await saveBox(other, NOTES, 'Written in the other tab.');
+        await other.close();
+
+        // This tab still shows the old text. Its save is refused in words,
+        // beside the box, and what was typed stays in the box.
+        const typed = 'As both tabs opened it. And a long paragraph typed here.';
+        await saveBox(page, NOTES, typed, { expectStatus: 400 });
+        await expect(page.locator('[data-field="notes"]')).toHaveClass(/error/);
+        await expect(page.locator('[data-field="notes"] [role="alert"]')).not.toBeEmpty();
+        await expect(page.locator(NOTES)).toHaveValue(typed);
+        expect(onTheRecord(dashboard).notes).toBe('Written in the other tab.');
+
+        // Reloaded, the page shows the newer notes, and saves over them.
+        await page.reload();
+        await expect(page.locator(NOTES)).toHaveValue('Written in the other tab.');
+        await saveBox(page, NOTES, 'Written in the other tab. And this.');
+        expect(onTheRecord(dashboard).notes).toBe('Written in the other tab. And this.');
+    });
+
     test('an ended expedition keeps its count and its notes and offers no way to change them', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Ended Notes'));
@@ -258,6 +343,19 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
             await expect(page.locator(gone), gone).toHaveCount(0);
         }
         expect(onTheRecord(dashboard).days).toBe(1);
+
+        // The way back: reopened, it takes changes again, with everything
+        // as it was left, and the log says it was reopened.
+        await page.click('#expedition-reopen');
+        await page.click(CONFIRM_YES);
+        await expect(page.locator('#expedition-ended-notice')).toHaveCount(0);
+        await expect(page.locator('#expedition-reopen')).toHaveCount(0);
+        await expect(page.locator('#expedition-end')).toBeVisible();
+        await expect(daysCount(page)).toHaveText('1');
+        await expect(page.locator(NOTES)).toHaveValue('Home by the north road.\n\nNobody lost.');
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
+        await expect(daysCount(page)).toHaveText('2');
+        expect(onTheRecord(dashboard).kinds).toEqual(['started', 'days', 'ended', 'reopened', 'days']);
     });
 
     test('on a phone and a tablet the new panels keep to the screen and a thumb can hit their controls', async ({ page }) => {

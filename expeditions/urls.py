@@ -9,6 +9,7 @@ from .views import (
     days,
     expedition_delete,
     expedition_end,
+    expedition_reopen,
     expedition_restore,
     member_mark_dead,
     member_pools,
@@ -31,6 +32,7 @@ urlpatterns = [
     path("create/parties/", ExpeditionPartyPickerView.as_view(), name="party_picker"),
     path("<int:pk>/", ExpeditionDashboardView.as_view(), name="dashboard"),
     path("<int:pk>/end/", expedition_end, name="end"),
+    path("<int:pk>/reopen/", expedition_reopen, name="reopen"),
     path("<int:pk>/delete/", expedition_delete, name="delete"),
     path("<int:pk>/restore/", expedition_restore, name="restore"),
     # The name and the notes, each saved when its box is left (autosave.js).

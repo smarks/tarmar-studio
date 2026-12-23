@@ -44,6 +44,7 @@ from .models import (
     KIND_PARTY_CHOSEN,
     KIND_POOLS,
     KIND_RENAMED,
+    KIND_REOPENED,
     KIND_REVIVE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
@@ -212,7 +213,7 @@ def member_character(expedition: Expedition, character_id: int) -> Character:
 
 
 @contextmanager
-def _locked(
+def locked(
     expedition_id: int, actor: Any, *, under_way: bool = True, is_deleted: bool = False
 ) -> Iterator[Expedition]:
     """Lock an expedition's row for one change by a Game Master.
@@ -278,7 +279,7 @@ def choose_party(expedition_id: int, actor: Any, party_id: int) -> ExpeditionEve
         ExpeditionRefusal: The expedition still has a party, or there is no
             such party that is not disbanded.
     """
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         if expedition.party_id is not None:
             raise ExpeditionRefusal(words().refusals.has_party)
         party = live_parties().filter(pk=party_id).first()
@@ -293,15 +294,32 @@ def choose_party(expedition_id: int, actor: Any, party_id: int) -> ExpeditionEve
 
 def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     """End an expedition: it stays as a record and takes no more changes."""
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         expedition.ended_at = timezone.now()
         expedition.save(update_fields=["ended_at", "updated_at"])
         return record_event(expedition, KIND_ENDED, actor=actor)
 
 
+def reopen_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
+    """Reopen an expedition that was ended, so it takes changes again.
+
+    The way back from End. Nothing of the record is changed but the end
+    itself: the log keeps the line that ended it and gains one for this.
+
+    Raises:
+        ExpeditionRefusal: The expedition is under way already.
+    """
+    with locked(expedition_id, actor, under_way=False) as expedition:
+        if expedition.is_under_way:
+            raise ExpeditionRefusal(words().refusals.not_ended)
+        expedition.ended_at = None
+        expedition.save(update_fields=["ended_at", "updated_at"])
+        return record_event(expedition, KIND_REOPENED, actor=actor)
+
+
 def delete_expedition(expedition_id: int, actor: Any) -> None:
     """Soft-delete an expedition, under way or ended; restore puts it back."""
-    with _locked(expedition_id, actor, under_way=False) as expedition:
+    with locked(expedition_id, actor, under_way=False) as expedition:
         expedition.is_deleted = True
         expedition.deleted_at = timezone.now()
         expedition.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
@@ -309,7 +327,7 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
 
 def restore_expedition(expedition_id: int, actor: Any) -> None:
     """Bring a deleted expedition back as it was."""
-    with _locked(expedition_id, actor, under_way=False, is_deleted=True) as expedition:
+    with locked(expedition_id, actor, under_way=False, is_deleted=True) as expedition:
         expedition.is_deleted = False
         expedition.deleted_at = None
         expedition.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
@@ -339,7 +357,7 @@ def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionE
             there is none.
         ExpeditionRefusal: No party, or the character is already in it.
     """
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         party = _party_to_change(expedition)
         character = addable_characters(actor).get(pk=character_id)
         _membership, created = PartyMembership.objects.get_or_create(
@@ -367,7 +385,7 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
     Raises:
         NotAMember: The character is not on the party's roster.
     """
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         party = live_party(expedition)
         membership = (
             None
@@ -413,7 +431,7 @@ def set_member_pools(
         NotAMember: The character is not a current member.
         CharacterChangeError: The character service's own refusal.
     """
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
         before: dict[str, int] = {}
 
@@ -464,7 +482,7 @@ def roll_member_survival_save(
         CharacterChangeError: No save is due, or the character is on a live
             board whose own turn rolls it.
     """
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
         result = character_services.roll_survival_save(
             character.pk, actor=actor, is_game_master=actor.can_manage_users
@@ -493,7 +511,7 @@ def mark_member_dead(
     cause = cause.strip()
     if not cause:
         raise ExpeditionRefusal(words().refusals.cause_required)
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
         result = character_services.mark_dead(
             character.pk,
@@ -523,7 +541,7 @@ def revive_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
         NotAMember: The character is not a current member.
         CharacterChangeError: The character is alive.
     """
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
         result = character_services.revive(character.pk, actor=actor)
         return record_event(
@@ -552,19 +570,24 @@ def days_out_of_range() -> ExpeditionRefusal:
     )
 
 
-def _write_days(expedition: Expedition, actor: Any, after: int) -> ExpeditionEvent:
+def _write_days(
+    expedition: Expedition, actor: Any, after: int
+) -> ExpeditionEvent | None:
     """Set a locked expedition's day count and write the change's log line.
+
+    Returns:
+        The log line, or ``None`` when ``after`` is the count the expedition
+        already holds: nothing changed, so nothing is written.
 
     Raises:
         ExpeditionRefusal: ``after`` is below 0 or above
-            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`, or is the
-            count the expedition already holds.
+            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`.
     """
     before = expedition.days_in_wilderness
     if not 0 <= after <= MAX_DAYS_IN_WILDERNESS:
         raise days_out_of_range()
     if after == before:
-        raise ExpeditionRefusal(words().refusals.days_unchanged.format(days=before))
+        return None
     expedition.days_in_wilderness = after
     expedition.save(update_fields=["days_in_wilderness", "updated_at"])
     return record_event(
@@ -598,18 +621,25 @@ def step_days(expedition_id: int, actor: Any, step: int) -> ExpeditionEvent:
     """
     if step not in DAY_STEPS:
         raise ExpeditionRefusal(words().refusals.days_step_unknown)
-    with _locked(expedition_id, actor) as expedition:
-        return _write_days(expedition, actor, expedition.days_in_wilderness + step)
+    with locked(expedition_id, actor) as expedition:
+        event = _write_days(expedition, actor, expedition.days_in_wilderness + step)
+        # A step is never no change: it is one day either way.
+        assert event is not None
+        return event
 
 
-def set_days(expedition_id: int, actor: Any, days: int) -> ExpeditionEvent:
+def set_days(expedition_id: int, actor: Any, days: int) -> ExpeditionEvent | None:
     """Set the day count outright.
 
+    Returns:
+        The log line, or ``None`` when the count is ``days`` already: asking
+        for what is so is no fault and no change, and writes nothing.
+
     Raises:
-        ExpeditionRefusal: ``days`` is below 0, above the most the count
-            holds, or what it already is.
+        ExpeditionRefusal: ``days`` is below 0 or above the most the count
+            holds.
     """
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         return _write_days(expedition, actor, days)
 
 
@@ -625,33 +655,55 @@ class FieldSaved:
     event: ExpeditionEvent | None
 
 
-def update_field(expedition_id: int, actor: Any, field: str, value: str) -> FieldSaved:
+def _one_line_breaks(text: str) -> str:
+    """``text`` with every line break written as a page's box writes it.
+
+    A browser's box holds its line breaks as ``\\n`` whatever was sent to it,
+    so a text stored any other way would never again match what the page
+    says its box started from.
+    """
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def update_field(
+    expedition_id: int, actor: Any, field: str, value: str, *, was: str
+) -> FieldSaved:
     """Save the expedition's name or its notes, as the dashboard's autosave asks.
 
     A rename writes a log line; the notes do not, being the Game Master's own
     scratch and saved every time the box is left.
+
+    The save names the text its box started from (``was``). If the record
+    holds something else by now (another tab, another Game Master), the save
+    is refused: a page that has gone stale may not write its old text, with
+    one change, over newer text it never showed.
 
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
         field: One of :data:`EDITABLE_FIELDS`.
         value: The new text.
+        was: What the page's box held when the page drew it or last saved it.
 
     Returns:
-        The value as stored (trimmed, as the form trims it) and the log line,
-        if the change wrote one.
+        The value as stored and the log line, if the change wrote one. A
+        name is stored trimmed; the notes as they were typed, their line
+        breaks as a page writes them.
 
     Raises:
-        ExpeditionRefusal: ``field`` is not one the dashboard saves, or the
-            form refuses ``value`` (an empty name, a text too long), in the
-            form's own words.
+        ExpeditionRefusal: ``field`` is not one the dashboard saves; the
+            record no longer holds ``was``; or the form refuses ``value`` (an
+            empty name, a name of more than one line, a text too long), in
+            the configured words.
     """
     if field not in EDITABLE_FIELDS:
         raise ExpeditionRefusal(parties_refusal_words().views.field_not_editable)
-    with _locked(expedition_id, actor) as expedition:
+    with locked(expedition_id, actor) as expedition:
         before = getattr(expedition, field)
+        if _one_line_breaks(was) != before:
+            raise ExpeditionRefusal(words().refusals.changed_elsewhere)
         data = {name: getattr(expedition, name) for name in EDITABLE_FIELDS}
-        data[field] = value
+        data[field] = _one_line_breaks(value)
         form = ExpeditionFieldsForm(data, instance=expedition)
         if not form.is_valid():
             refusals = form.errors.get(field) or [

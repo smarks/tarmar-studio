@@ -29,10 +29,21 @@ cause_required = "Say what the character died of"
 # A day count that is no whole number, below 0 or past the most the count
 # holds. {maximum}: that most.
 days_out_of_range = "The day count is a whole number from 0 to {maximum}"
-# The count set to what it already is. {days}: the count.
-days_unchanged = "The day count is already {days}"
 # A request for a step the buttons do not take.
 days_step_unknown = "The day count goes up or down one day at a time"
+# Reopen asked of an expedition that is under way.
+not_ended = "This expedition has not ended"
+# The name box, on the form that starts an expedition and on the dashboard.
+name_required = "An expedition needs a name"
+# {maximum}: the most characters a name holds.
+name_too_long = "A name holds up to {maximum} characters"
+name_one_line = "A name is one line, with no line break in it"
+# {maximum}: the most characters the notes hold.
+notes_too_long = "The notes hold up to {maximum} characters"
+# A box saved from a page that no longer shows what the record holds:
+# another tab or another Game Master has changed it since. What was typed is
+# left in the box.
+changed_elsewhere = "This was changed somewhere else since this page was opened, so what you typed is not saved. Copy it, reload the page, and add it to what is there now."
 
 [list_page]
 title = "Adventure dashboard"
@@ -89,6 +100,9 @@ end_button = "End the expedition"
 end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
 delete_button = "Delete the expedition"
 delete_confirm = "Delete this expedition? You can restore it from the list."
+# On an expedition that has ended: the way back.
+reopen_button = "Reopen the expedition"
+reopen_confirm = "Reopen this expedition? It can be changed again until it is ended."
 # Under each box that saves itself: the expedition's name, and the notes.
 saves_note = "Saved when you leave the box."
 # The sheet drawer's accessible name, and its close button.
@@ -144,6 +158,8 @@ fewer_button = "−1 day"
 more_button = "+1 day"
 set_label = "Set the count"
 set_button = "Set"
+# Said, not refused, when the count is set to what it is. {days}: the count.
+already = "The count is already {days}"
 
 [notes_panel]
 heading = "Notes"
@@ -172,6 +188,7 @@ revive = "{name}: {note}"
 days = "Days in the wilderness: {after} (was {before})"
 # {before}, {after}: the expedition's name.
 renamed = "Renamed from {before} to {after}"
+reopened = "The expedition was reopened"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

@@ -51,7 +51,7 @@ function refusal() {
 
 function card(id, { fatigue = '44/44', dead = false } = {}) {
     return `
-        <li data-character-id="${id}" data-expedition-error-scope>
+        <li data-character-id="${id}" data-expedition-card="member-${id}" data-expedition-error-scope>
             <button type="button" data-expedition-sheet="${sheetUrl(id)}" data-focus-key="member-${id}">Member ${id}</button>
             <span class="expedition-pool-figure">${fatigue}</span>
             ${refusal()}
@@ -115,7 +115,7 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
                     <div data-expedition-panel="party" data-expedition-error-scope tabindex="-1">${panel}</div>
                     <div data-expedition-panel="log"><p id="expedition-log-none">Nothing recorded yet.</p></div>
                     <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">${daysPanel(days)}</div>
-                    <div data-field="notes"><textarea id="expedition-notes" class="autosave"></textarea></div>
+                    <div data-field="notes"><textarea id="expedition-notes" class="autosave" data-keeps-refused-text>as the page drew them</textarea></div>
                     <div data-field="name"><input type="text" id="expedition-name" class="autosave" value="Into the Hills"></div>
                 </div>
                 <aside id="expedition-sheet-drawer" hidden>
@@ -456,6 +456,24 @@ describe('after a change, the keyboard is where the reader left it', () => {
 
         expect(document.activeElement).toBe(held);
         expect(held.isConnected).toBe(true);
+    });
+
+    test('a focus with no name of its own, in a panel that was not drawn again, is not moved', () => {
+        loadPage();
+        expedition.showError(form(poolsUrl(8)), 'A refusal to put away');
+        const dismiss = memberCard(8).querySelector('[data-expedition-error-dismiss]');
+        expect(dismiss.dataset.focusKey).toBeUndefined();
+        dismiss.focus();
+        expect(document.activeElement).toBe(dismiss);
+
+        // The log alone is drawn: the card, and the button on it, are still
+        // in the page, so the focus is left on the button and not sent to
+        // the first control of its card.
+        expedition.paintPanels({ log: '<p>one line</p>' });
+
+        expect(dismiss.isConnected).toBe(true);
+        expect(document.activeElement).toBe(dismiss);
+        expect(document.activeElement).not.toBe(byKey('member-8'));
     });
 
     test('a focus that was nowhere in a panel is left where it was', () => {
@@ -819,6 +837,127 @@ describe('the sheet drawer', () => {
     });
 });
 
+describe('an answer draws only what the change touched', () => {
+    const fatigueBox = (id) => byKey(`fatigue-${id}`);
+
+    test('a card in the answer takes the place of that card alone', async () => {
+        loadPage();
+        const eight = memberCard(8);
+        const search = document.querySelector('[data-picker-search]');
+        search.value = 'kae';
+        global.fetch.mockReturnValue(jsonResponse({
+            success: true,
+            said: 'Member 7: set by the Game Master',
+            cards: { 'member-7': card(7, { fatigue: '12/44' }) },
+            panels: { log: '<ol><li>Member 7: set</li></ol>' },
+        }));
+
+        await submit(poolsUrl(7));
+
+        expect(memberCard(7).querySelector('.expedition-pool-figure').textContent).toBe('12/44');
+        // The very same elements as before: nothing else of the panel was drawn.
+        expect(memberCard(8)).toBe(eight);
+        expect(document.querySelector('[data-picker-search]')).toBe(search);
+        expect(search.value).toBe('kae');
+        expect(document.querySelector('[data-expedition-panel="log"] li').textContent).toBe('Member 7: set');
+        expect(document.querySelectorAll('[data-expedition-card]')).toHaveLength(3);
+    });
+
+    test('Set on one card leaves a figure typed on another card as it was typed', async () => {
+        loadPage();
+        memberCard(8).querySelector('details').open = true;
+        fatigueBox(8).value = '7';
+        global.fetch.mockReturnValue(jsonResponse({
+            success: true,
+            said: 'Member 7: set',
+            cards: { 'member-7': card(7, { fatigue: '12/44' }) },
+            panels: { log: '<p>x</p>' },
+        }));
+
+        await submit(poolsUrl(7));
+
+        expect(fatigueBox(8).value).toBe('7');
+        expect(memberCard(8).querySelector('details').open).toBe(true);
+    });
+
+    test('the card drawn again keeps its open disclosure and the focus on the button pressed', async () => {
+        loadPage();
+        memberCard(7).querySelector('details').open = true;
+        byKey('set-7').focus();
+        global.fetch.mockReturnValue(jsonResponse({
+            success: true,
+            said: 'Member 7: set',
+            cards: { 'member-7': card(7, { fatigue: '12/44' }) },
+            panels: {},
+        }));
+
+        await submit(poolsUrl(7));
+
+        expect(memberCard(7).querySelector('details').open).toBe(true);
+        expect(document.activeElement).toBe(byKey('set-7'));
+    });
+
+    test('a card the page no longer has is left out without a fault', () => {
+        loadPage();
+        const before = panelElement().innerHTML;
+
+        expedition.paint({ cards: { 'member-99': card(99) }, said: 'x' });
+
+        expect(panelElement().innerHTML).toBe(before);
+    });
+
+    test('a panel drawn whole still leaves what was typed and not sent on its other cards', async () => {
+        // A member removed: the whole party panel is drawn again, and the
+        // figure being typed on another member's card is put back.
+        loadPage();
+        fatigueBox(8).value = '7';
+        byKey('cause-9').value = 'a fall from the ford';
+        global.confirm.mockReturnValue(true);
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(8), card(9)]) }));
+
+        await submit(removeUrl(7));
+
+        expect(memberCard(7)).toBeNull();
+        expect(fatigueBox(8).value).toBe('7');
+        expect(byKey('cause-9').value).toBe('a fall from the ford');
+        // A box nobody touched shows what the server drew.
+        expect(fatigueBox(9).value).toBe('40');
+    });
+
+    test('the form that was sent shows the server\'s figures, not what was typed into it', async () => {
+        loadPage();
+        fatigueBox(7).value = '7';
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(7), card(8), card(9)]) }));
+
+        await submit(poolsUrl(7));
+
+        // The card helper draws the box at 40: the server's figure.
+        expect(fatigueBox(7).value).toBe('40');
+    });
+
+    test('a figure typed for a card that is gone is dropped with the card', async () => {
+        loadPage();
+        fatigueBox(7).value = '7';
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(8)]) }));
+
+        await submit(removeUrl(9));
+
+        expect(fatigueBox(7)).toBeNull();
+        expect(fatigueBox(8).value).toBe('40');
+    });
+
+    test('a list chosen from and not sent keeps its choice across a redraw', () => {
+        loadPage(`${partyPanel([card(7)])}
+            <select data-focus-key="kind"><option value="a" selected>A</option><option value="b">B</option></select>`);
+        byKey('kind').value = 'b';
+
+        expedition.paint({ panels: { party: `${partyPanel([card(7)])}
+            <select data-focus-key="kind"><option value="a" selected>A</option><option value="b">B</option></select>` } });
+
+        expect(byKey('kind').value).toBe('b');
+    });
+});
+
 describe('the boxes that save themselves', () => {
     function loadWithAutosave(page) {
         const initAutosave = jest.fn();
@@ -842,6 +981,44 @@ describe('the boxes that save themselves', () => {
         const [options] = initAutosave.mock.calls[0];
         expect(options.updateUrl).toBe(UPDATE_URL);
         expect(options.onSuccess).toBe(expedition.onFieldSaved);
+        expect(options.buildBody).toBe(expedition.fieldBody);
+    });
+
+    test('a save says what its box started from: the text the server drew', () => {
+        loadWithAutosave();
+
+        expect(expedition.fieldBody('name', 'Over the Pass'))
+            .toEqual({ field: 'name', value: 'Over the Pass', was: 'Into the Hills' });
+        expect(expedition.fieldBody('notes', 'wolves at dusk'))
+            .toEqual({ field: 'notes', value: 'wolves at dusk', was: 'as the page drew them' });
+    });
+
+    test('after a save, the next one starts from what the server stored', () => {
+        loadWithAutosave();
+
+        expedition.onFieldSaved('name', ' Over the Pass ', { success: true, value: 'Over the Pass' });
+        expedition.onFieldSaved('notes', 'wolves', { success: true, value: 'wolves' });
+
+        expect(expedition.fieldBody('name', 'Home').was).toBe('Over the Pass');
+        expect(expedition.fieldBody('notes', 'wolves at dusk').was).toBe('wolves');
+    });
+
+    test('what was typed before the script ran is not what the box started from', () => {
+        // The reader typed in the box while the page was still loading: the
+        // box started from what the server drew, not from that.
+        setUpDom();
+        document.getElementById('expedition-notes').value = 'typed early';
+        window.initAutosave = jest.fn();
+        jest.resetModules();
+        expedition = require('../expedition.js');
+
+        expect(expedition.fieldBody('notes', 'typed early').was).toBe('as the page drew them');
+    });
+
+    test('a field the page drew no box for started from nothing', () => {
+        loadWithAutosave();
+
+        expect(expedition.fieldBody('terrain', 'forest').was).toBe('');
     });
 
     test('an ended expedition names no address, and nothing is handed over', () => {

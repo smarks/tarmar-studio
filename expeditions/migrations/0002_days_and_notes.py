@@ -15,12 +15,14 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="expedition",
             name="days_in_wilderness",
-            field=models.PositiveIntegerField(default=0),
+            field=models.PositiveIntegerField(db_default=0, default=0),
         ),
         migrations.AddField(
             model_name="expedition",
             name="notes",
-            field=models.TextField(blank=True, default="", max_length=20000),
+            field=models.TextField(
+                blank=True, db_default="", default="", max_length=20000
+            ),
         ),
         migrations.AddConstraint(
             model_name="expedition",

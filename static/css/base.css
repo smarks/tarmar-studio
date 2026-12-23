@@ -669,6 +669,18 @@ th {
 .button.danger:hover {
     background: var(--colour-danger-strong);
 }
+/* A .button that is switched off reads as off, on every page: dimmed, with
+   the cursor that says it cannot be pressed. It used to look exactly as a
+   live one does (the adventure dashboard's "-1 day" at no days, tarmar-studio
+   #427, and any button a page switches off while its request is out). The
+   same treatment as the board's .battle-button:disabled. A page with a rule
+   of its own for one of its buttons (.bulk-actions, .delete-btn-outline,
+   #point-buy-submit) keeps it: each of those is more specific or comes
+   later. */
+.button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
 /* The character sheet's own rules live in character-edit.css (#338 item 10);
    .actions and hr below are shared by many pages. */
 .actions {

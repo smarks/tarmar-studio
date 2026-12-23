@@ -36,6 +36,10 @@
  *   <div data-field="fieldname">
  *     <input class="autosave" ...>
  *   </div>
+ * A field's control may carry data-keeps-refused-text: a save that is refused
+ * or does not get through then leaves what was typed in it, with the reason
+ * beside it, where every other field is put back to what the server holds.
+ * For text too long to type twice.
  *
  * postWithCsrf and csrfToken come from api.js, which base.html loads in
  * <head> — ahead of this file's <script> tag wherever a template places it.
@@ -498,8 +502,14 @@ function initAutosave(options) {
         // A refused or failed save puts back what the server holds, but only
         // while the field still shows the value this save sent: the player
         // may have typed since, a correction or a value with a save of its own.
+        // A field marked data-keeps-refused-text is never put back: it holds
+        // more than anyone should have to type twice (an expedition's notes,
+        // tarmar-studio #427), so a refusal says why beside the text and
+        // leaves the text where it is, to be copied or sent again.
         const refuse = (message) => {
-            if (fieldShows(container, value)) revertField(container, field);
+            if (!keepsRefusedText(container) && fieldShows(container, value)) {
+                revertField(container, field);
+            }
             markRefused(container, message);
         };
         // The answer is handled inside the save's turn, so the next post is
@@ -566,6 +576,12 @@ function initAutosave(options) {
 
     function fieldInput(container) {
         return container.querySelector('input, select, textarea');
+    }
+
+    // Whether a refused save leaves the field's text as typed (see refuse).
+    function keepsRefusedText(container) {
+        const input = fieldInput(container);
+        return Boolean(input && input.hasAttribute('data-keeps-refused-text'));
     }
 
     // Whether the field still shows ``value``, as saveField was handed it.

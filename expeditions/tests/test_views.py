@@ -3,6 +3,7 @@
 import json
 import re
 from datetime import timedelta
+from html import unescape
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
@@ -24,10 +25,12 @@ from expeditions.events import LOG_LINES_SHOWN
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
+    KIND_ENDED,
     KIND_MEMBER_ADDED,
     KIND_MEMBER_REMOVED,
     KIND_POOLS,
     KIND_RENAMED,
+    KIND_REOPENED,
     KIND_REVIVE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
@@ -36,7 +39,7 @@ from expeditions.models import (
     Expedition,
     ExpeditionEvent,
 )
-from expeditions.views import PANEL_DAYS, PANEL_LOG, PANEL_PARTY
+from expeditions.views import PANEL_DAYS, PANEL_LOG, PANEL_PARTY, member_card_name
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
 from parties.pickers import addable_rows
@@ -44,8 +47,10 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .helpers import ExpeditionTestCase, with_fixed_wording
 
-#: The panels a change's answer carries, drawn again from the records.
-EVERY_PANEL = {PANEL_PARTY, PANEL_LOG, PANEL_DAYS}
+#: The panels the answer to a change of the roster carries, and to a change
+#: of the day count: its own and the log, drawn again from the records.
+PARTY_CHANGE = {PANEL_PARTY, PANEL_LOG}
+DAYS_CHANGE = {PANEL_DAYS, PANEL_LOG}
 
 
 class GatingTest(ExpeditionTestCase):
@@ -83,6 +88,7 @@ class GatingTest(ExpeditionTestCase):
                     "step": 1,
                     "field": "notes",
                     "value": "x",
+                    "was": "",
                 },
             ),
         }
@@ -98,6 +104,7 @@ class GatingTest(ExpeditionTestCase):
                 "party_add_return",
                 "days",
                 "update_field",
+                "reopen",
             },
             set(found),
         )
@@ -348,6 +355,30 @@ class ListAndCreateTest(ExpeditionTestCase):
         response = self.client.post(reverse("expeditions:create"), {"name": ""})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Expedition.objects.count(), 1)
+
+    def test_the_form_refuses_a_name_in_the_configured_words(self):
+        """The same words the dashboard's name box refuses in: the form that
+        starts an expedition and the box that renames one hold a name to one
+        rule."""
+        longest = Expedition._meta.get_field("name").max_length
+        assert longest is not None
+        said = words().refusals
+        cases = {
+            "": said.name_required,
+            "   ": said.name_required,
+            "n" * (longest + 1): said.name_too_long.format(maximum=longest),
+            "Into\nthe Hills": said.name_one_line,
+            "Into the\tHills": said.name_one_line,
+        }
+        for name, refusal in cases.items():
+            with self.subTest(name=name[:9]):
+                response = self.client.post(
+                    reverse("expeditions:create"), {"name": name}
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, escape(refusal))
+        self.assertEqual(Expedition.objects.count(), 1)
+        self.assertEqual(Party.objects.count(), 1)
 
     def test_the_party_picker_offers_a_new_party_only_where_asked(self):
         new_option = words().create_page.new_party_option
@@ -700,7 +731,9 @@ class EndpointTest(ExpeditionTestCase):
         super().setUp()
         self.login_as(self.game_master)
 
-    def test_a_change_answers_with_every_panel_drawn_from_the_records(self):
+    def test_a_change_to_one_member_answers_with_that_member_s_card_and_the_log(self):
+        """And nothing else of the party panel: a figure being typed on
+        another member's card, or a name in the search, is not drawn over."""
         target = self.fatigue - 4
         response = self.post_json(
             self.url("member_pools", self.kael.pk), {"fatigue": target}
@@ -708,16 +741,52 @@ class EndpointTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertTrue(answer["success"])
-        self.assertEqual(set(answer["panels"]), EVERY_PANEL)
+        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["cards"]), {member_card_name(self.kael.pk)})
         # What the change did, for the page's live status: the line it wrote.
         self.assertEqual(
             answer["said"], self.expedition.events.get(kind=KIND_POOLS).message
         )
-        self.assertIn(f"{target}/{self.fatigue}", answer["panels"][PANEL_PARTY])
+        card = answer["cards"][member_card_name(self.kael.pk)]
+        self.assertIn(f"{target}/{self.fatigue}", card)
+        # One card, whole: it is put in the place of the one on the page.
+        self.assertTrue(card.strip().startswith("<li "))
+        self.assertTrue(card.strip().endswith("</li>"))
+        self.assertEqual(card.count("data-expedition-card="), 1)
+        self.assertIn(f'data-expedition-card="{member_card_name(self.kael.pk)}"', card)
+        self.assertNotIn(self.mira.name, card)
         self.assertIn(
             escape(self.expedition.events.get(kind=KIND_POOLS).message),
             answer["panels"][PANEL_LOG],
         )
+
+    def test_every_change_to_one_member_answers_with_that_card_alone(self):
+        Character.objects.filter(pk=self.mira.pk).update(
+            fatigue_damage=self.fatigue * 2
+        )
+        mira = member_card_name(self.mira.pk)
+        steps = (
+            ("member_survival_save", {}),
+            ("member_mark_dead", {"cause": "a fall"}),
+            ("member_revive", {}),
+            ("member_pools", {"fatigue": 1, "body": 1}),
+        )
+        for name, body in steps:
+            with self.subTest(change=name):
+                response = self.post_json(self.url(name, self.mira.pk), body)
+                self.assertEqual(response.status_code, 200)
+                answer = response.json()
+                self.assertEqual(set(answer["cards"]), {mira})
+                self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+                self.assertIn(escape(answer["said"]), answer["panels"][PANEL_LOG])
+
+    def test_a_change_to_the_roster_answers_with_the_party_panel_and_the_log(self):
+        tarn = create_character(self.player, name="Tarn")
+        added = self.post_json(self.url("party_add"), {"character_id": tarn.pk}).json()
+        self.assertEqual(set(added["panels"]), PARTY_CHANGE)
+        self.assertNotIn("cards", added)
+        removed = self.post_json(self.url("party_remove", tarn.pk), {}).json()
+        self.assertEqual(set(removed["panels"]), PARTY_CHANGE)
 
     def test_add_and_remove_change_the_party_s_roster(self):
         tarn = create_character(self.player, name="Tarn")
@@ -794,13 +863,15 @@ class EndpointTest(ExpeditionTestCase):
                     self.assertEqual(response.status_code, 400)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
-    def test_a_dying_member_s_save_is_rolled_and_every_panel_comes_back(self):
+    def test_a_dying_member_s_save_is_rolled_and_its_card_comes_back(self):
         Character.objects.filter(pk=self.kael.pk).update(
             fatigue_damage=self.fatigue * 2
         )
         response = self.post_json(self.url("member_survival_save", self.kael.pk), {})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(set(response.json()["panels"]), EVERY_PANEL)
+        self.assertEqual(
+            set(response.json()["cards"]), {member_card_name(self.kael.pk)}
+        )
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
 
     def test_a_right_lost_before_the_service_ran_is_still_a_403(self):
@@ -890,6 +961,38 @@ class LifecyclePostsTest(ExpeditionTestCase):
         super().setUp()
         self.login_as(self.game_master)
 
+    def test_reopen_lands_on_the_dashboard_and_the_expedition_is_under_way(self):
+        self.client.post(self.url("end"))
+        self.assertRedirects(
+            self.client.post(self.url("reopen")), self.url("dashboard")
+        )
+        self.expedition.refresh_from_db()
+        self.assertTrue(self.expedition.is_under_way)
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_ENDED, KIND_REOPENED])
+        # Reopening what is under way changes nothing and lands on the page.
+        self.assertRedirects(
+            self.client.post(self.url("reopen")), self.url("dashboard")
+        )
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_ENDED, KIND_REOPENED])
+
+    def test_an_ended_expedition_offers_reopen_and_one_under_way_does_not(self):
+        under_way = main_of(self.client.get(self.url("dashboard")).content.decode())
+        self.assertNotIn(self.url("reopen"), under_way)
+        self.assertIn(self.url("end"), under_way)
+        self.client.post(self.url("end"))
+        ended = main_of(self.client.get(self.url("dashboard")).content.decode())
+        self.assertIn(f'action="{self.url("reopen")}"', ended)
+        self.assertNotIn(f'action="{self.url("end")}"', ended)
+        self.assertIn(
+            f'data-confirm="{escape(words().dashboard.reopen_confirm)}"', ended
+        )
+        # Reopened, the controls an ended expedition lacks are back.
+        self.client.post(self.url("reopen"))
+        again = main_of(self.client.get(self.url("dashboard")).content.decode())
+        for back in (self.url("days"), "data-update-url", 'id="expedition-name"'):
+            with self.subTest(back=back):
+                self.assertIn(back, again)
+
     def test_end_lands_on_the_dashboard_and_delete_on_the_list(self):
         self.assertRedirects(self.client.post(self.url("end")), self.url("dashboard"))
         # Ending twice changes nothing and lands on the same page.
@@ -902,7 +1005,7 @@ class LifecyclePostsTest(ExpeditionTestCase):
         )
 
     def test_a_missing_expedition_is_404(self):
-        for name in ("end", "delete", "restore", "party_choose"):
+        for name in ("end", "reopen", "delete", "restore", "party_choose"):
             with self.subTest(post=name):
                 url = reverse(f"expeditions:{name}", args=[999999])
                 self.assertEqual(self.client.post(url).status_code, 404)
@@ -916,7 +1019,7 @@ class LifecyclePostsTest(ExpeditionTestCase):
 class NothingKeptInThePageTest(ExpeditionTestCase):
     """The answer's party panel is the page's own, drawn from the records."""
 
-    def test_the_panel_in_the_answer_is_the_one_the_page_draws(self):
+    def test_what_an_answer_carries_is_what_the_page_draws(self):
         self.login_as(self.game_master)
         answer = self.post_json(
             self.url("member_pools", self.kael.pk), {"fatigue": self.fatigue - 3}
@@ -930,8 +1033,17 @@ class NothingKeptInThePageTest(ExpeditionTestCase):
                 if line.strip() and "csrfmiddlewaretoken" not in line
             ]
 
-        panel = without_tokens(answer["panels"][PANEL_PARTY])
+        card = without_tokens(answer["cards"][member_card_name(self.kael.pk)])
         page_lines = without_tokens(page)
+        self.assertTrue(card)
+        self.assertTrue(all(line in page_lines for line in card))
+        # And the roster's own answer is the panel the page draws.
+        tarn = create_character(self.player, name="Tarn")
+        added = self.post_json(self.url("party_add"), {"character_id": tarn.pk}).json()
+        page_lines = without_tokens(
+            self.client.get(self.url("dashboard")).content.decode()
+        )
+        panel = without_tokens(added["panels"][PANEL_PARTY])
         self.assertTrue(panel)
         self.assertTrue(all(line in page_lines for line in panel))
         self.assertIsInstance(json.dumps(answer), str)
@@ -1098,7 +1210,10 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(self.days(), 1)
-        self.assertEqual(set(answer["panels"]), EVERY_PANEL)
+        # The count's own panel and the log: the party, where a figure may
+        # be half typed, is not sent and so is not drawn again.
+        self.assertEqual(set(answer["panels"]), DAYS_CHANGE)
+        self.assertNotIn("cards", answer)
         line = self.expedition.events.get(kind=KIND_DAYS).message
         self.assertEqual(answer["said"], line)
         self.assertInHTML(
@@ -1165,12 +1280,22 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], self.out_of_range())
 
-    def test_the_count_set_to_what_it_is_is_refused_and_says_so(self):
-        response = self.post_json(self.url("days"), {"days": "0"})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            response.json()["error"], words().refusals.days_unchanged.format(days=0)
+    def test_the_count_set_to_what_it_is_is_said_plainly_and_is_no_refusal(self):
+        self.post_json(self.url("days"), {"days": "3"})
+        response = self.post_json(self.url("days"), {"days": "3"})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertIs(answer["success"], True)
+        self.assertNotIn("error", answer)
+        self.assertEqual(answer["said"], words().days_panel.already.format(days=3))
+        # Its panel is drawn again, so the box shows the record's figure,
+        # and the log is not: nothing was written to it.
+        self.assertEqual(set(answer["panels"]), {PANEL_DAYS})
+        self.assertInHTML(
+            '<p class="expedition-days-count" id="expedition-days-count">3</p>',
+            answer["panels"][PANEL_DAYS],
         )
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
 
     def test_a_body_that_is_not_json_is_refused(self):
         response = self.client.post(
@@ -1198,21 +1323,71 @@ class UpdateFieldEndpointTest(ExpeditionTestCase):
         super().setUp()
         self.login_as(self.game_master)
 
-    def save(self, field, value):
+    def save(self, field, value, was=None):
+        """Save from a page that shows what the record holds, unless ``was``
+        says its box started from something else."""
+        if was is None:
+            was = getattr(self.stored(), field)
         return self.post_json(
-            self.url("update_field"), {"field": field, "value": value}
+            self.url("update_field"), {"field": field, "value": value, "was": was}
         )
 
     def stored(self) -> Expedition:
         self.expedition.refresh_from_db()
         return self.expedition
 
-    def test_the_notes_are_saved_and_answered_as_stored(self):
+    def test_the_notes_are_saved_as_typed_and_answered_as_stored(self):
         response = self.save("notes", " wolves at dusk ")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"success": True, "value": "wolves at dusk"})
-        self.assertEqual(self.stored().notes, "wolves at dusk")
+        self.assertEqual(
+            response.json(), {"success": True, "value": " wolves at dusk "}
+        )
+        self.assertEqual(self.stored().notes, " wolves at dusk ")
         self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_page_gone_stale_is_refused_and_newer_notes_stand(self):
+        self.save("notes", "written in the other tab")
+        stale = self.save("notes", "written in this one", was="")
+        self.assertEqual(stale.status_code, 400)
+        self.assertEqual(stale.json()["error"], words().refusals.changed_elsewhere)
+        self.assertEqual(self.stored().notes, "written in the other tab")
+
+    def test_what_the_box_started_from_must_be_said(self):
+        """A save that does not say is not taken on trust: it could be a
+        stale page's."""
+        views_words = parties_refusal_words().views
+        for body in (
+            {"field": "notes", "value": "x"},
+            {"field": "notes", "value": "x", "was": None},
+            {"field": "notes", "value": "x", "was": 0},
+            {"field": "name", "value": "x", "was": ["Into the Hills"]},
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("update_field"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json()["error"], views_words.text_value_required
+                )
+        stored = self.stored()
+        self.assertEqual((stored.name, stored.notes), ("Into the Hills", ""))
+
+    def test_the_page_draws_the_notes_so_that_its_box_starts_from_what_is_stored(self):
+        """The round trip a save depends on: what the page puts in the box,
+        read as a browser reads it, is the stored text to the character."""
+        for stored in ("plain", "\nfirst line blank", "ends in a space \n", "a\n\nb"):
+            with self.subTest(stored=stored):
+                Expedition.objects.filter(pk=self.expedition.pk).update(notes=stored)
+                page = self.client.get(self.url("dashboard")).content.decode()
+                drawn = re.search(
+                    r'<textarea id="expedition-notes"[^>]*>(.*?)</textarea>', page, re.S
+                )
+                assert drawn is not None
+                # A browser drops one line break after the opening tag.
+                in_the_box = unescape(drawn.group(1).removeprefix("\n"))
+                self.assertEqual(in_the_box, stored)
+                self.assertEqual(
+                    self.save("notes", "next", was=in_the_box).status_code, 200
+                )
 
     def test_a_rename_answers_with_its_line_and_the_log_alone(self):
         """Only the log is drawn again: the party panel may hold a figure
@@ -1248,27 +1423,37 @@ class UpdateFieldEndpointTest(ExpeditionTestCase):
     def test_a_refusal_is_answered_as_the_box_reads_it(self):
         views_words = parties_refusal_words().views
         cases = {
-            "an empty name": ({"field": "name", "value": "  "}, None),
+            "an empty name": (
+                {"field": "name", "value": "  ", "was": "Into the Hills"},
+                words().refusals.name_required,
+            ),
+            "a name of two lines": (
+                {"field": "name", "value": "Into\nthe Hills", "was": "Into the Hills"},
+                words().refusals.name_one_line,
+            ),
             "notes too long": (
-                {"field": "notes", "value": "n" * (NOTES_MAX_LENGTH + 1)},
-                None,
+                {"field": "notes", "value": "n" * (NOTES_MAX_LENGTH + 1), "was": ""},
+                words().refusals.notes_too_long.format(maximum=NOTES_MAX_LENGTH),
             ),
             "a field that is not saved this way": (
-                {"field": "days_in_wilderness", "value": "9"},
+                {"field": "days_in_wilderness", "value": "9", "was": "0"},
                 views_words.field_not_editable,
             ),
-            "no field": ({"value": "x"}, views_words.field_not_editable),
+            "no field": ({"value": "x", "was": ""}, views_words.field_not_editable),
             "a field that is no text": (
-                {"field": ["name"], "value": "x"},
+                {"field": ["name"], "value": "x", "was": ""},
                 views_words.field_not_editable,
             ),
             "a value that is no text": (
-                {"field": "notes", "value": 7},
+                {"field": "notes", "value": 7, "was": ""},
                 views_words.text_value_required,
             ),
-            "no value": ({"field": "notes"}, views_words.text_value_required),
+            "no value": (
+                {"field": "notes", "was": ""},
+                views_words.text_value_required,
+            ),
             "a value that is a list": (
-                {"field": "notes", "value": ["x"]},
+                {"field": "notes", "value": ["x"], "was": ""},
                 views_words.text_value_required,
             ),
         }
@@ -1281,9 +1466,7 @@ class UpdateFieldEndpointTest(ExpeditionTestCase):
                 self.assertEqual(response.status_code, 400)
                 answer = response.json()
                 self.assertNotIn("success", answer)
-                self.assertTrue(answer["error"])
-                if expected is not None:
-                    self.assertEqual(answer["error"], expected)
+                self.assertEqual(answer["error"], expected)
         stored = self.stored()
         self.assertEqual((stored.name, stored.notes), ("Into the Hills", ""))
         self.assertEqual(stored.days_in_wilderness, 0)

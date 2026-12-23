@@ -23,7 +23,7 @@ was open and gives the keyboard focus back.
 {% endcomment %}
 {% load wording %}
 {% with character=row.character condition=row.condition %}
-<li class="expedition-member{% if not row.shown %} expedition-member-gone{% elif not character.is_alive %} expedition-member-dead{% endif %}" data-character-id="{{ character.pk }}" data-expedition-error-scope>
+<li class="expedition-member{% if not row.shown %} expedition-member-gone{% elif not character.is_alive %} expedition-member-dead{% endif %}" data-character-id="{{ character.pk }}" data-expedition-card="member-{{ character.pk }}" data-expedition-error-scope>
     <div class="expedition-member-head">
         {% if row.shown %}
         {% filled party_words.open_sheet name=character.name as open_sheet_label %}

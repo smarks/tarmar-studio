@@ -37,8 +37,13 @@ class RefusalWords:
     not_found: str = sentence()
     cause_required: str = sentence()
     days_out_of_range: str = sentence("maximum")
-    days_unchanged: str = sentence("days")
     days_step_unknown: str = sentence()
+    not_ended: str = sentence()
+    name_required: str = sentence()
+    name_too_long: str = sentence("maximum")
+    name_one_line: str = sentence()
+    notes_too_long: str = sentence("maximum")
+    changed_elsewhere: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -95,6 +100,8 @@ class DashboardWords:
     end_confirm: str = sentence()
     delete_button: str = sentence()
     delete_confirm: str = sentence()
+    reopen_button: str = sentence()
+    reopen_confirm: str = sentence()
     saves_note: str = sentence()
     sheet_heading: str = sentence()
     sheet_close: str = sentence()
@@ -143,6 +150,7 @@ class DaysPanelWords:
     more_button: str = sentence()
     set_label: str = sentence()
     set_button: str = sentence()
+    already: str = sentence("days")
 
 
 @dataclass(frozen=True)
@@ -171,6 +179,7 @@ class LogWords:
     revive: str = sentence("name", "note")
     days: str = sentence("before", "after")
     renamed: str = sentence("before", "after")
+    reopened: str = sentence()
 
 
 @dataclass(frozen=True)

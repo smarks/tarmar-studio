@@ -5,15 +5,21 @@
  * control's request there and puts the answer in place:
  *
  * - A form marked `data-expedition-action` is posted as JSON to its own
- *   action. The answer holds every panel re-rendered (`panels`, by name), and
- *   each is put into the element marked `data-expedition-panel="<name>"`, so
- *   what is on screen is what the server drew, never a figure worked out
- *   here. A form that also carries `data-expedition-confirm` asks first.
- * - A panel drawn again opens the disclosures that were open
- *   (`data-expedition-details`) and gives the keyboard focus back: to the
+ *   action. The answer holds what the change touched, re-rendered: panels
+ *   (`panels`, by name), each put into the element marked
+ *   `data-expedition-panel="<name>"`, and single cards (`cards`, by name),
+ *   each put in place of the element marked `data-expedition-card="<name>"`.
+ *   So what is on screen is what the server drew, never a figure worked out
+ *   here, and what the change did not touch is not drawn again. A form that
+ *   also carries `data-expedition-confirm` asks first.
+ * - What the reader has typed and not sent stays typed: a box is drawn over
+ *   only by the answer to its own form.
+ * - A panel drawn again leaves each disclosure as it was, open or shut
+ *   (`data-expedition-details`), and gives the keyboard focus back: to the
  *   same control (`data-focus-key`) if it is still there; if not, to the card
- *   it was on, to the next card when that one is gone, or to the search box
- *   a result was added from. What the change did, the log line it wrote
+ *   it was on (`data-expedition-card`: a member's, a monster's), to the next
+ *   card when that one is gone, or to its panel's search box a result was
+ *   added from. What the change did, the log line it wrote
  *   (`said`), goes into the page's live status, so it is heard as well.
  * - A refusal is written where its control is: in the nearest
  *   `data-expedition-error-scope` (a member's card, the Add a character part,
@@ -23,7 +29,9 @@
  *   is typed.
  * - A box marked `autosave` (the expedition's name, the notes) saves itself
  *   when it is left, through autosave.js, to the address the page names in
- *   `data-update-url`. A saved name is written into each place marked
+ *   `data-update-url`. Each save says what its box started from, so a page
+ *   gone stale is refused and cannot write over newer text; the notes keep
+ *   what was typed when a save is refused (`data-keeps-refused-text`). A saved name is written into each place marked
  *   `data-expedition-name`, the breadcrumb and the page's title, and the log
  *   line the rename wrote is drawn in. The boxes sit outside the panels a
  *   change draws again, so what is being typed is never drawn over.
@@ -51,7 +59,12 @@ if (typeof module !== 'undefined' && module.exports) {
   const ERROR_DISMISS = '[data-expedition-error-dismiss]';
   const STATUS = '[data-expedition-status]';
   const DETAILS = 'details[data-expedition-details]';
-  const MEMBER = '[data-character-id]';
+  /** A card a panel lists: a party member's, or a monster's. Its value
+   *  names it across a redraw ("member-7", "figure-12"). */
+  const CARD = '[data-expedition-card]';
+  /** A box whose value the reader may have typed and not yet sent. It has a
+   *  focus key, which names it across a redraw. */
+  const TYPED = 'input[data-focus-key], select[data-focus-key], textarea[data-focus-key]';
   const SHEET_CONTROL = '[data-expedition-sheet]';
   /** A searchable picker and its search box (picker.js). */
   const PICKER = '[data-picker]';
@@ -61,6 +74,9 @@ if (typeof module !== 'undefined' && module.exports) {
   /** Each place on the page that shows the name, and the breadcrumb's. */
   const NAME_PLACES = '[data-expedition-name]';
   const BREADCRUMB_HERE = '.breadcrumb [aria-current="page"]';
+  /** A self-saving box (autosave.js) and what names its field. */
+  const SAVED_BOX = '.autosave';
+  const SAVED_FIELD = '[data-field]';
   const DRAWER_ID = 'expedition-sheet-drawer';
   const DRAWER_BODY = '[data-expedition-drawer-body]';
   const DRAWER_CLOSE = '[data-expedition-drawer-close]';
@@ -161,18 +177,18 @@ if (typeof module !== 'undefined' && module.exports) {
   function focusBeforePaint() {
     const focused = root.document.activeElement;
     const within = focused && focused.closest ? focused : null;
-    const card = within ? within.closest(MEMBER) : null;
+    const card = within ? within.closest(CARD) : null;
     const neighbours = [];
     if (card) {
       [card.nextElementSibling, card.previousElementSibling].forEach((beside) => {
-        if (beside && beside.matches(MEMBER)) neighbours.push(beside.dataset.characterId);
+        if (beside && beside.matches(CARD)) neighbours.push(beside.dataset.expeditionCard);
       });
     }
     const panel = within ? within.closest(PANEL) : null;
     return {
       element: within,
       key: within && within.dataset ? within.dataset.focusKey || '' : '',
-      member: card ? card.dataset.characterId : '',
+      card: card ? card.dataset.expeditionCard : '',
       neighbours,
       inSearch: Boolean(within && within.closest(PICKER)),
       panel: panel ? panel.dataset.expeditionPanel : '',
@@ -181,9 +197,9 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /**
    * Give the focus back after a panel was drawn again: the same control; or
-   * the card it was on; or, that card gone, the one that was beside it; or
-   * the search box a result was added from; or, with none of those left, the
-   * panel itself. A control that came back switched off (one day fewer, at
+   * the card it was on (a member's, a monster's); or, that card gone, the one
+   * that was beside it; or its own panel's search box, where a result was
+   * added from; or, with none of those left, that panel itself. A control that came back switched off (one day fewer, at
    * no days) cannot hold the focus, so the first control of its panel takes
    * it. A focus that was nowhere in a panel that was drawn again is still
    * where it was, and is left alone.
@@ -192,17 +208,18 @@ if (typeof module !== 'undefined' && module.exports) {
    */
   function restoreFocus(page, before) {
     if (before.element && before.element.isConnected) return;
-    const card = (id) => page.querySelector(`[data-character-id="${id}"]`);
+    const card = (name) => page.querySelector(`[data-expedition-card="${name}"]`);
     const usable = (element) => (element && !element.disabled ? element : null);
     const drawn = before.panel
       ? page.querySelector(`[data-expedition-panel="${before.panel}"]`)
       : null;
+    const fromACard = before.inSearch || before.card;
     const candidates = [
       () => usable(before.key ? elementByFocusKey(page, before.key) : null),
-      () => (before.member && card(before.member) ? firstFocusable(card(before.member)) : null),
+      () => (before.card && card(before.card) ? firstFocusable(card(before.card)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
-      () => (before.inSearch || before.member ? page.querySelector(PICKER_SEARCH) : null),
-      () => (before.member || before.inSearch ? page.querySelector(PANEL) : null),
+      () => (fromACard && drawn ? drawn.querySelector(PICKER_SEARCH) : null),
+      () => (fromACard ? drawn : null),
       () => (drawn ? firstFocusable(drawn) || drawn : null),
     ];
     for (const find of candidates) {
@@ -221,23 +238,92 @@ if (typeof module !== 'undefined' && module.exports) {
    * @param {string} [said] - The log line the change wrote.
    */
   function paintPanels(panels, said) {
+    paint({ panels, said });
+  }
+
+  /**
+   * What a box holds as the server drew it: for a list, the choice drawn
+   * chosen (or its first); for any other box, its drawn value.
+   * @param {HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement} control
+   * @returns {string}
+   */
+  function drawnValue(control) {
+    if (control.tagName !== 'SELECT') return control.defaultValue;
+    const options = Array.from(control.options);
+    const chosen = options.find((option) => option.defaultSelected) || options[0];
+    return chosen ? chosen.value : '';
+  }
+
+  /**
+   * What the reader has typed and not sent: each named box whose value is no
+   * longer the one the server drew. The form just sent is left out, since
+   * its answer is what is about to be drawn.
+   * @param {HTMLElement} page
+   * @param {HTMLFormElement} [sent]
+   * @returns {Map<string, string>} Each such box's value, by its focus key.
+   */
+  function typedAndNotSent(page, sent) {
+    const typed = new Map();
+    page.querySelectorAll(TYPED).forEach((control) => {
+      if (sent && sent.contains(control)) return;
+      if (control.value !== drawnValue(control)) typed.set(control.dataset.focusKey, control.value);
+    });
+    return typed;
+  }
+
+  /**
+   * Draw a change's answer: each panel it carries and each card, in place.
+   * Then leave everything else as the reader had it: each disclosure open or
+   * shut, what was typed and not sent still in its box, the keyboard focus
+   * where it was; and say what the change did.
+   *
+   * An answer carries only what the change touched (its panel and the log,
+   * or one card and the log), so most of what is being typed is never drawn
+   * over at all. What is typed inside a panel that is drawn again (a figure
+   * on one card when another member is removed) is put back afterwards.
+   *
+   * @param {{panels?: Object<string, string>, cards?: Object<string, string>,
+   *     said?: string}} answer - Markup by panel name and by card name, and
+   *     the line the change wrote.
+   * @param {HTMLFormElement} [sent] - The form whose answer this is.
+   */
+  function paint(answer, sent) {
     const page = dashboard();
     if (!page) return;
     const before = focusBeforePaint();
-    const open = Array.from(page.querySelectorAll(`${DETAILS}[open]`))
-      .map((details) => details.dataset.expeditionDetails);
-    Object.entries(panels || {}).forEach(([name, markup]) => {
+    // Each disclosure as the reader left it: some are drawn open (an
+    // encounter) and some shut (a card's controls), so both are kept.
+    const left = new Map(Array.from(page.querySelectorAll(DETAILS))
+      .map((details) => [details.dataset.expeditionDetails, details.open]));
+    const typed = typedAndNotSent(page, sent);
+    const drawn = [];
+    Object.entries(answer.panels || {}).forEach(([name, markup]) => {
       const element = page.querySelector(`[data-expedition-panel="${name}"]`);
       if (!element) return;
       element.innerHTML = markup;
+      drawn.push(element);
+    });
+    Object.entries(answer.cards || {}).forEach(([name, markup]) => {
+      const card = page.querySelector(`[data-expedition-card="${name}"]`);
+      if (!card) return;
+      card.outerHTML = markup;
+      const again = page.querySelector(`[data-expedition-card="${name}"]`);
+      if (again) drawn.push(again);
+    });
+    drawn.forEach((element) => {
       if (root.picker) root.picker.initPickers(element);
       if (root.applyLocalTimes) root.applyLocalTimes(element);
     });
     page.querySelectorAll(DETAILS).forEach((details) => {
-      if (open.includes(details.dataset.expeditionDetails)) details.open = true;
+      const name = details.dataset.expeditionDetails;
+      if (left.has(name)) details.open = left.get(name);
+    });
+    typed.forEach((value, key) => {
+      const control = elementByFocusKey(page, key);
+      if (control && !control.disabled && !(sent && sent.contains(control))) control.value = value;
     });
     restoreFocus(page, before);
-    say(page, said);
+    say(page, answer.said);
   }
 
   /**
@@ -288,13 +374,17 @@ if (typeof module !== 'undefined' && module.exports) {
       showError(form, answer.data.error || requestFailedWords());
       return false;
     }
-    paintPanels(answer.data.panels, answer.data.said);
+    paint(answer.data, form);
     return true;
   }
 
   function drawer() {
     return root.document.getElementById(DRAWER_ID);
   }
+
+  /** What each self-saving box held as the server drew it or last stored
+   *  it, by field: the text its next save says it started from. */
+  const startedFrom = {};
 
   /** The key of the control whose sheet the drawer shows, for the way back. */
   let sheetOpener = null;
@@ -438,15 +528,34 @@ if (typeof module !== 'undefined' && module.exports) {
    *     it wrote and the log drawn again.
    */
   function onFieldSaved(field, value, data) {
+    startedFrom[field] = data.value;
     if (field === NAME_FIELD) paintName(data.value);
     if (data.panels) paintPanels(data.panels, data.said);
+  }
+
+  /**
+   * What a save of a self-saving box sends: the field, its new text, and the
+   * text the box started from (`was`), so the server can refuse a page that
+   * no longer shows what the record holds: another tab, or another Game
+   * Master, has changed it since, and this page's old text with one change
+   * must not be written over theirs.
+   * @param {string} field
+   * @param {string} value
+   * @returns {{field: string, value: string, was: string}}
+   */
+  function fieldBody(field, value) {
+    return { field, value, was: startedFrom[field] === undefined ? '' : startedFrom[field] };
   }
 
   /** Hand the page's self-saving boxes to autosave.js, if it has any. */
   function initFields(page) {
     const updateUrl = page.dataset.updateUrl;
     if (!updateUrl || typeof root.initAutosave !== 'function') return;
-    root.initAutosave({ updateUrl, onSuccess: onFieldSaved });
+    page.querySelectorAll(SAVED_BOX).forEach((box) => {
+      const holder = box.closest(SAVED_FIELD);
+      if (holder) startedFrom[holder.dataset.field] = box.defaultValue;
+    });
+    root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });
   }
 
   function init() {
@@ -481,8 +590,8 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   const api = {
-    init, submitAction, paintPanels, openSheet, closeSheet, bodyOf, showError,
-    dismissError, onDocumentKeydown, onFieldSaved, paintName,
+    init, submitAction, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
+    dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

@@ -34,6 +34,7 @@ KIND_DEATH = "death"
 KIND_REVIVE = "revive"
 KIND_DAYS = "days"
 KIND_RENAMED = "renamed"
+KIND_REOPENED = "reopened"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -47,15 +48,19 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_REVIVE,
     KIND_DAYS,
     KIND_RENAMED,
+    KIND_REOPENED,
 )
 
 #: The kinds a later undo may hand back: a pool set, whose payload holds the
 #: damage columns before and after, and a change to the day count, whose
 #: payload holds the count before and after. A survival save, a death and a
 #: revive are never among them: a roll stands, and only an explicit revive
-#: reverses a death (Spencer's ruling on #854). A member added or removed, a
-#: party chosen, the start and the end each have a button of their own for
-#: the way back, and a name is put back by typing the old one.
+#: reverses a death (Spencer's ruling on #854). The rest have a way back of
+#: their own: a member added is removed and one removed is added again, an
+#: expedition ended is reopened, one started is deleted, and a name is put
+#: back by typing the old one. A party chosen has none and needs none: one is
+#: chosen only for an expedition whose own party no longer exists, and from
+#: then on the party is changed as any party is, a member at a time.
 UNDOABLE_KINDS = frozenset({KIND_POOLS, KIND_DAYS})
 
 #: The most days the count holds. No rule reads the count (it is the Game
@@ -92,9 +97,15 @@ class Expedition(models.Model):
     # A plain count the Game Master keeps: no rule reads it. Held between 0
     # and MAX_DAYS_IN_WILDERNESS by expeditions.services, and by the
     # constraint below whoever writes it.
-    days_in_wilderness = models.PositiveIntegerField(default=0)
+    #
+    # db_default on both: during a deploy the release still serving writes
+    # rows without knowing these columns, and the database must fill them
+    # (as battle.models.Battle's later columns do).
+    days_in_wilderness = models.PositiveIntegerField(default=0, db_default=0)
     # The Game Master's own notes, free text.
-    notes = models.TextField(blank=True, default="", max_length=NOTES_MAX_LENGTH)
+    notes = models.TextField(
+        blank=True, default="", db_default="", max_length=NOTES_MAX_LENGTH
+    )
     # Null while the expedition is under way.
     ended_at = models.DateTimeField(null=True, blank=True)
     # The site's soft delete, as for parties, characters and battles.

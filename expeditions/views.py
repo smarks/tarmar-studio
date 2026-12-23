@@ -92,6 +92,14 @@ PANEL_TEMPLATES = {
     PANEL_LOG: "expeditions/_log.html",
     PANEL_DAYS: "expeditions/_days_panel.html",
 }
+#: The panels each kind of change draws again: its own and the log, and no
+#: other, so a figure being typed in another panel is never drawn over.
+PARTY_CHANGE_PANELS = (PANEL_PARTY, PANEL_LOG)
+DAYS_CHANGE_PANELS = (PANEL_DAYS, PANEL_LOG)
+#: A change to one member draws that member's card again and no other part
+#: of the party panel: what is being typed on another card, or in the search,
+#: stays as it is.
+MEMBER_CARD_TEMPLATE = "expeditions/_party_row.html"
 
 #: What the days endpoint reads off its body: one step, or the count outright.
 DAYS_STEP = "step"
@@ -102,6 +110,8 @@ DAY_STEPS_SENT = {str(step): step for step in services.DAY_STEPS}
 #: What the autosave endpoint reads off its body, as ``autosave.js`` sends it.
 FIELD_KEY = "field"
 VALUE_KEY = "value"
+#: And what the page adds to it: the text the box started from.
+WAS_KEY = "was"
 
 
 class ExpeditionAccessMixin(DMToolsAccessMixin):
@@ -366,19 +376,68 @@ def game_master_endpoint(
     return guarded
 
 
-def _panels_answer(
-    request: HttpRequest, pk: int, event: ExpeditionEvent
+def panels_answer(
+    request: HttpRequest, pk: int, event: ExpeditionEvent, names: tuple[str, ...]
 ) -> JsonResponse:
-    """The answer to a change: every panel, drawn again from the records.
+    """The answer to a change: the panels it touched, drawn again from the records.
 
     ``said`` is the log line the change wrote, which the page reads out in
     its live status so a screen reader hears what happened.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        event: The log line the change wrote.
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
     return JsonResponse(
         {
             "success": True,
             "said": event.message,
-            "panels": _panels(request, pk, tuple(PANEL_TEMPLATES)),
+            "panels": _panels(request, pk, names),
+        }
+    )
+
+
+def member_card_name(character_id: int) -> str:
+    """What the page calls a member's card (``data-expedition-card``)."""
+    return f"member-{character_id}"
+
+
+def member_card_answer(
+    request: HttpRequest, pk: int, event: ExpeditionEvent, character_id: int
+) -> JsonResponse:
+    """The answer to a change to one member: that member's card, and the log.
+
+    The rest of the party panel is not sent and so is not drawn again: a
+    figure being typed on another member's card, or a name in the search,
+    is left exactly as it is.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        event: The log line the change wrote.
+        character_id: The member the change was to.
+    """
+    expedition = Expedition.objects.select_related("party").get(pk=pk)
+    context = dashboard_context(request, expedition)
+    cards = {
+        member_card_name(character_id): render_to_string(
+            MEMBER_CARD_TEMPLATE, {**context, "row": row}, request=request
+        )
+        for row in context["members"]
+        if row.character.pk == character_id
+    }
+    return JsonResponse(
+        {
+            "success": True,
+            "said": event.message,
+            "cards": cards,
+            "panels": {
+                PANEL_LOG: render_to_string(
+                    PANEL_TEMPLATES[PANEL_LOG], context, request=request
+                )
+            },
         }
     )
 
@@ -416,14 +475,14 @@ def party_add(request: HttpRequest, pk: int) -> HttpResponseBase:
     event = services.add_member(
         pk, request.user, _character_id(data.get("character_id"))
     )
-    return _panels_answer(request, pk, event)
+    return panels_answer(request, pk, event, PARTY_CHANGE_PANELS)
 
 
 @game_master_endpoint
 def party_remove(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
     """Take a character off the expedition's party."""
     event = services.remove_member(pk, request.user, character_id)
-    return _panels_answer(request, pk, event)
+    return panels_answer(request, pk, event, PARTY_CHANGE_PANELS)
 
 
 @game_master_endpoint
@@ -441,7 +500,7 @@ def member_pools(request: HttpRequest, pk: int, character_id: int) -> HttpRespon
         fatigue=pool_value(data, "fatigue"),
         body=pool_value(data, "body"),
     )
-    return _panels_answer(request, pk, event)
+    return member_card_answer(request, pk, event, character_id)
 
 
 @game_master_endpoint
@@ -450,7 +509,7 @@ def member_survival_save(
 ) -> HttpResponseBase:
     """Roll a dying member's survival save."""
     event = services.roll_member_survival_save(pk, request.user, character_id)
-    return _panels_answer(request, pk, event)
+    return member_card_answer(request, pk, event, character_id)
 
 
 @game_master_endpoint
@@ -465,14 +524,14 @@ def member_mark_dead(
     event = services.mark_member_dead(
         pk, request.user, character_id, cause if isinstance(cause, str) else ""
     )
-    return _panels_answer(request, pk, event)
+    return member_card_answer(request, pk, event, character_id)
 
 
 @game_master_endpoint
 def member_revive(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
     """Bring a dead member back to life."""
     event = services.revive_member(pk, request.user, character_id)
-    return _panels_answer(request, pk, event)
+    return member_card_answer(request, pk, event, character_id)
 
 
 @game_master_endpoint
@@ -492,16 +551,28 @@ def days(request: HttpRequest, pk: int) -> HttpResponseBase:
         except ValueError:
             raise services.days_out_of_range() from None
         event = services.set_days(pk, request.user, count)
-    return _panels_answer(request, pk, event)
+        if event is None:
+            # The count asked for is the count: said plainly, with the panel
+            # drawn again so its box shows the record's figure, and no log
+            # line, since nothing changed.
+            return JsonResponse(
+                {
+                    "success": True,
+                    "said": words().days_panel.already.format(days=count),
+                    "panels": _panels(request, pk, (PANEL_DAYS,)),
+                }
+            )
+    return panels_answer(request, pk, event, DAYS_CHANGE_PANELS)
 
 
 @game_master_endpoint
 def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Save the name or the notes, in the shape ``autosave.js`` reads.
 
-    Takes ``{"field": "name"|"notes", "value": "..."}`` and answers
-    ``success`` with the stored ``value``, or a 400 with the ``error`` shown
-    beside the box. A rename also carries the log line it
+    Takes ``{"field": "name"|"notes", "value": "...", "was": "..."}``, where
+    ``was`` is what the box held when the page drew it or last saved it, and
+    answers ``success`` with the stored ``value``, or a 400 with the
+    ``error`` shown beside the box. A rename also carries the log line it
     wrote (``said``) and the log drawn again; no other panel, so nothing a
     Game Master is in the middle of is drawn over by a save he has left.
     """
@@ -510,12 +581,13 @@ def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
         return error
     field = data.get(FIELD_KEY)
     value = data.get(VALUE_KEY)
-    if not isinstance(value, str):
+    was = data.get(WAS_KEY)
+    if not isinstance(value, str) or not isinstance(was, str):
         raise services.ExpeditionRefusal(
             parties_refusal_words().views.text_value_required
         )
     saved = services.update_field(
-        pk, request.user, field if isinstance(field, str) else "", value
+        pk, request.user, field if isinstance(field, str) else "", value, was=was
     )
     answer: dict[str, Any] = {"success": True, "value": saved.value}
     if saved.event is not None:
@@ -612,7 +684,7 @@ def _lifecycle(
         except Expedition.DoesNotExist:
             raise Http404(words().refusals.not_found) from None
         except services.ExpeditionRefusal:
-            # Ended already: the dashboard says so itself.
+            # Ended already, or reopened already: the dashboard shows which.
             return redirect("expeditions:dashboard", pk=pk)
         if lands_on_dashboard:
             return redirect("expeditions:dashboard", pk=pk)
@@ -622,6 +694,7 @@ def _lifecycle(
 
 
 expedition_end = _lifecycle(services.end_expedition, lands_on_dashboard=True)
+expedition_reopen = _lifecycle(services.reopen_expedition, lands_on_dashboard=True)
 expedition_delete = _lifecycle(services.delete_expedition, lands_on_dashboard=False)
 expedition_restore = _lifecycle(services.restore_expedition, lands_on_dashboard=True)
 

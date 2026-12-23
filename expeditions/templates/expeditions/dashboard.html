@@ -84,7 +84,7 @@
             {% if can_change %}
             <div class="expedition-field" data-field="notes">
                 {# The line break after the tag is the one a browser drops, so the notes' own first line is kept. #}
-                <textarea id="expedition-notes" class="autosave" rows="8" maxlength="{{ notes_max_length }}" aria-labelledby="expedition-notes-heading" aria-describedby="expedition-notes-saves">
+                <textarea id="expedition-notes" class="autosave" data-keeps-refused-text rows="8" maxlength="{{ notes_max_length }}" aria-labelledby="expedition-notes-heading" aria-describedby="expedition-notes-saves">
 {{ expedition.notes }}</textarea>
             </div>
             <p class="expedition-saves-note" id="expedition-notes-saves">{{ words.saves_note }}</p>
@@ -110,6 +110,13 @@
                       data-confirm="{{ words.end_confirm }}" data-confirm-label="{{ words.end_button }}" data-confirm-beside="true">
                     {% csrf_token %}
                     <button type="submit" class="button secondary" id="expedition-end">{{ words.end_button }}</button>
+                </form>
+                {% else %}
+                {# The way back from End: the expedition takes changes again, and the log says it was reopened. #}
+                <form method="post" action="{% url 'expeditions:reopen' expedition.pk %}"
+                      data-confirm="{{ words.reopen_confirm }}" data-confirm-label="{{ words.reopen_button }}" data-confirm-beside="true">
+                    {% csrf_token %}
+                    <button type="submit" class="button" id="expedition-reopen">{{ words.reopen_button }}</button>
                 </form>
                 {% endif %}
                 <form method="post" action="{% url 'expeditions:delete' expedition.pk %}"
