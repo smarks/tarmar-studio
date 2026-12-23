@@ -778,7 +778,10 @@ class FigureCheckOnALongReplyTest(SimpleTestCase):
         # the run, while the new one takes a few hundredths of a second. The
         # last three were fast for the old check too; they hold the new one's
         # reading across long runs of whitespace and a long word to the same
-        # bound.
+        # bound. The bound is on the CPU time this process spends, not the
+        # wall clock, so a loaded machine (a parallel run, the gate) does not
+        # fail it: the old check spent its 20 s computing, which still shows
+        # (tarmar-studio #466).
         long_run = 60_000
         crafted = {
             "short sentences of the figure": "1 x. " * 12_000,
@@ -792,6 +795,6 @@ class FigureCheckOnALongReplyTest(SimpleTestCase):
         }
         for label, reply in crafted.items():
             with self.subTest(input=label, pattern="figure check"):
-                started = time.perf_counter()
+                started = time.process_time()
                 _states_figure(reply, self.ONE_POINT)
-                self.assertLess(time.perf_counter() - started, 1.0)
+                self.assertLess(time.process_time() - started, 1.0)
