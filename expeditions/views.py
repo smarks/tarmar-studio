@@ -302,6 +302,15 @@ def dashboard_context(
         "log": newest_events(expedition),
         "can_change": expedition.is_under_way,
         "words": said,
+        # The question before Delete says what goes with it when people
+        # stand on the dashboard.
+        "delete_question": (
+            said.delete_confirm_people
+            if expedition.figures.filter(
+                encounter__cleared_at__isnull=True, character__isnull=False
+            ).exists()
+            else said.delete_confirm
+        ),
         "party_words": words().party_panel,
         "days_words": words().days_panel,
         "encounters_words": words().encounters_panel,

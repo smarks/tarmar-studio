@@ -156,7 +156,7 @@
                 </form>
                 {% endif %}
                 <form method="post" action="{% url 'expeditions:delete' expedition.pk %}"
-                      data-confirm="{{ words.delete_confirm }}" data-confirm-label="{{ words.delete_button }}" data-confirm-danger="true" data-confirm-beside="true">
+                      data-confirm="{{ delete_question }}" data-confirm-label="{{ words.delete_button }}" data-confirm-danger="true" data-confirm-beside="true">
                     {% csrf_token %}
                     <button type="submit" class="button delete-btn" id="expedition-delete">{{ words.delete_button }}</button>
                 </form>

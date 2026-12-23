@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from django.core.exceptions import PermissionDenied
@@ -66,6 +67,13 @@ PAYLOAD_AFTER = "after"
 
 class ExpeditionRefusal(Exception):
     """A request the dashboard refuses, in words its asker may read."""
+
+
+#: What an expedition keeps of each character its delete took
+#: (``Expedition.characters_deleted_with_it``): which, and the moment the
+#: character's record says it was deleted.
+TAKEN_CHARACTER = "character"
+TAKEN_AT = "deleted_at"
 
 
 class NotAMember(LookupError):
@@ -318,7 +326,9 @@ def reopen_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
         return record_event(expedition, KIND_REOPENED, actor=actor)
 
 
-def retire_generated(character_id: int, *, leaving: Collection[int] = ()) -> bool:
+def retire_generated(
+    character_id: int, *, leaving: Collection[int] = ()
+) -> datetime | None:
     """Soft-delete a person's generated character when their figure goes.
 
     Only while it is still what the dashboard made: never played, in no
@@ -338,7 +348,8 @@ def retire_generated(character_id: int, *, leaving: Collection[int] = ()) -> boo
             their figures' rows, where a figure removed is already gone.
 
     Returns:
-        Whether the character was deleted.
+        When the character was deleted, as its record now says
+        (``deleted_at``); ``None`` when it was left alone.
     """
     character = (
         Character.objects.select_for_update()
@@ -356,12 +367,12 @@ def retire_generated(character_id: int, *, leaving: Collection[int] = ()) -> boo
         .exclude(pk__in=leaving)
         .exists()
     ):
-        return False
+        return None
     character_services.soft_delete(character)
-    return True
+    return character.deleted_at
 
 
-def retire_people(figures: Iterable[ExpeditionFigure]) -> list[int]:
+def retire_people(figures: Iterable[ExpeditionFigure]) -> dict[int, datetime]:
     """Retire the generated character of each person among figures that are
     leaving the dashboard together (:func:`retire_generated`).
 
@@ -370,18 +381,20 @@ def retire_people(figures: Iterable[ExpeditionFigure]) -> list[int]:
             expedition's when it is deleted.
 
     Returns:
-        The primary keys of the characters deleted, in order.
+        When each character deleted was deleted, by its primary key, in the
+        keys' order.
     """
     people = sorted(
         (figure for figure in figures if figure.character_id is not None),
         key=lambda figure: figure.character_id,
     )
     leaving = [figure.pk for figure in people]
-    return [
-        figure.character_id
-        for figure in people
-        if retire_generated(figure.character_id, leaving=leaving)
-    ]
+    retired: dict[int, datetime] = {}
+    for figure in people:
+        deleted_at = retire_generated(figure.character_id, leaving=leaving)
+        if deleted_at is not None:
+            retired[figure.character_id] = deleted_at
+    return retired
 
 
 def delete_expedition(expedition_id: int, actor: Any) -> None:
@@ -389,15 +402,19 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
 
     The people standing on its dashboard go with it, each generated
     character nobody has taken up soft-deleted
-    (:func:`retire_generated`); which ones is kept on the expedition, for
-    the restore.
+    (:func:`retire_generated`). Which ones, and the moment each record says
+    it was deleted, is kept on the expedition for the restore.
     """
     with locked(expedition_id, actor, under_way=False) as expedition:
         expedition.is_deleted = True
         expedition.deleted_at = timezone.now()
-        expedition.characters_deleted_with_it = retire_people(
+        retired = retire_people(
             expedition.figures.filter(encounter__cleared_at__isnull=True)
         )
+        expedition.characters_deleted_with_it = [
+            {TAKEN_CHARACTER: character_id, TAKEN_AT: deleted_at.isoformat()}
+            for character_id, deleted_at in retired.items()
+        ]
         expedition.save(
             update_fields=[
                 "is_deleted",
@@ -410,12 +427,28 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
 
 def restore_expedition(expedition_id: int, actor: Any) -> None:
     """Bring a deleted expedition back as it was: with the people its
-    delete took with it, each still deleted, restored too."""
+    delete took with it restored too.
+
+    Only a character still deleted by that delete: one whose record says it
+    was deleted at the very moment the expedition's delete wrote. A
+    character brought back on its own sheet since, and deleted again there,
+    was deleted by somebody's own hand and stays so.
+    """
     with locked(expedition_id, actor, under_way=False, is_deleted=True) as expedition:
-        character_services.restore_deleted_all(
-            Character.objects.filter(
-                pk__in=expedition.characters_deleted_with_it or [], is_deleted=True
+        taken = {
+            entry[TAKEN_CHARACTER]: entry[TAKEN_AT]
+            for entry in expedition.characters_deleted_with_it or []
+        }
+        still_as_taken = [
+            character.pk
+            for character in Character.objects.select_for_update().filter(
+                pk__in=list(taken), is_deleted=True
             )
+            if character.deleted_at is not None
+            and character.deleted_at.isoformat() == taken[character.pk]
+        ]
+        character_services.restore_deleted_all(
+            Character.objects.filter(pk__in=still_as_taken)
         )
         expedition.is_deleted = False
         expedition.deleted_at = None

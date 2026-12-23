@@ -169,6 +169,9 @@ end_button = "End the expedition"
 end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
 delete_button = "Delete the expedition"
 delete_confirm = "Delete this expedition? You can restore it from the list."
+# The same for an expedition with people standing on its dashboard, whose
+# generated characters go with it and come back with it.
+delete_confirm_people = "Delete this expedition? You can restore it from the list. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted with it, and restored with it."
 # On an expedition that has ended: the way back.
 reopen_button = "Reopen the expedition"
 reopen_confirm = "Reopen this expedition? It can be changed again until it is ended."

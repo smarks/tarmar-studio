@@ -6,10 +6,11 @@ row's name so the encounter tables can roll it; no canon's rows are read.
 """
 
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -18,6 +19,7 @@ from battle.models import Battle, BattleCombatant
 from characters import services as character_services
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import Character
+from characters.tests.test_locking import record_locked_fetches
 from characters.weapon_skill import weapon_skill_name
 from common.rolling import Roller, pinned_dice, roll_payload
 from common.test_helpers import main_of, make_beast
@@ -39,7 +41,7 @@ from expeditions.models import (
     Encounter,
     ExpeditionFigure,
 )
-from expeditions.services import ExpeditionRefusal
+from expeditions.services import TAKEN_AT, TAKEN_CHARACTER, ExpeditionRefusal
 from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 from parties.models import PartyMembership
@@ -536,7 +538,12 @@ class PersonFigureTest(PeopleTestCase):
         services.delete_expedition(self.expedition.pk, self.game_master)
 
         self.expedition.refresh_from_db()
-        self.assertEqual(self.expedition.characters_deleted_with_it, retired)
+        self.assertEqual(self.taken_by_the_delete(), retired)
+        # Each with the moment its own record says it was deleted.
+        for entry in self.expedition.characters_deleted_with_it:
+            deleted_at = Character.objects.get(pk=entry[TAKEN_CHARACTER]).deleted_at
+            assert deleted_at is not None
+            self.assertEqual(entry[TAKEN_AT], deleted_at.isoformat())
         for figure in untouched:
             character = Character.objects.get(pk=figure.character_id)
             self.assertTrue(character.is_deleted)
@@ -568,9 +575,89 @@ class PersonFigureTest(PeopleTestCase):
         )
         services.delete_expedition(self.expedition.pk, self.game_master)
         self.expedition.refresh_from_db()
-        self.assertNotIn(mine.character_id, self.expedition.characters_deleted_with_it)
+        self.assertNotIn(mine.character_id, self.taken_by_the_delete())
         services.restore_expedition(self.expedition.pk, self.game_master)
         self.assertTrue(Character.objects.get(pk=mine.character_id).is_deleted)
+
+    def test_a_character_restored_and_deleted_again_by_hand_stays_deleted(self):
+        """The delete took her; her sheet's own Restore brought her back and
+        its own Delete took her again. That second delete was somebody's own
+        hand, and restoring the expedition does not undo it: only a
+        character still deleted at the very moment the expedition's delete
+        wrote is its to give back."""
+        hers, *others = self.people(self.encounter)
+        services.delete_expedition(self.expedition.pk, self.game_master)
+        self.expedition.refresh_from_db()
+        self.assertIn(hers.character_id, self.taken_by_the_delete())
+        character = Character.objects.get(pk=hers.character_id)
+        taken_at = character.deleted_at
+        assert taken_at is not None
+        character_services.restore_deleted(character)
+        # Deleted again a little later, at a moment named here: two clock
+        # readings in one test may be the same reading.
+        Character.objects.filter(pk=character.pk).update(
+            is_deleted=True, deleted_at=taken_at + timedelta(seconds=5)
+        )
+
+        services.restore_expedition(self.expedition.pk, self.game_master)
+
+        self.assertTrue(Character.objects.get(pk=hers.character_id).is_deleted)
+        # The others, untouched since, are back.
+        self.assertTrue(others)
+        for figure in others:
+            self.assertFalse(Character.objects.get(pk=figure.character_id).is_deleted)
+
+    def test_one_restored_by_hand_meanwhile_is_left_as_she_is(self):
+        hers, *_others = self.people(self.encounter)
+        services.delete_expedition(self.expedition.pk, self.game_master)
+        character_services.restore_deleted(Character.objects.get(pk=hers.character_id))
+        services.restore_expedition(self.expedition.pk, self.game_master)
+        character = Character.objects.get(pk=hers.character_id)
+        self.assertFalse(character.is_deleted)
+        self.assertIsNone(character.deleted_at)
+
+    def test_the_question_before_deleting_says_what_goes_with_it(self):
+        said = words().dashboard
+        self.assertIn(
+            f'data-confirm="{escape(said.delete_confirm_people)}"', self.page()
+        )
+        for figure in self.people(self.encounter):
+            encounters.remove_figure(self.expedition.pk, self.game_master, figure.pk)
+        # Monsters only: nothing of anybody's goes with it.
+        self.assertIn(f'data-confirm="{escape(said.delete_confirm)}"', self.page())
+
+    def retiring_reads_under_a_lock(self, retire) -> None:
+        """Hold a path that retires a character to reading it under a row
+        lock inside its own transaction: the party add locks the same row
+        (``parties.models.seat_character``), and the two serialise only if
+        both do."""
+        outer_depth = len(connection.savepoint_ids)
+        with record_locked_fetches() as locked_fetches:
+            retire()
+        depths = [depth for model, depth in locked_fetches if model is Character]
+        self.assertTrue(depths, "the character was not read with select_for_update()")
+        for depth in depths:
+            self.assertGreater(depth, outer_depth)
+        self.assertTrue(self.character().is_deleted)
+
+    def test_removing_a_person_reads_their_character_under_a_lock(self):
+        self.retiring_reads_under_a_lock(
+            lambda: encounters.remove_figure(
+                self.expedition.pk, self.game_master, self.person.pk
+            )
+        )
+
+    def test_clearing_an_encounter_reads_each_character_under_a_lock(self):
+        self.retiring_reads_under_a_lock(
+            lambda: encounters.clear_encounter(
+                self.expedition.pk, self.game_master, self.encounter.pk
+            )
+        )
+
+    def test_deleting_the_expedition_reads_each_character_under_a_lock(self):
+        self.retiring_reads_under_a_lock(
+            lambda: services.delete_expedition(self.expedition.pk, self.game_master)
+        )
 
     def test_people_of_a_cleared_encounter_are_not_the_delete_s_to_take(self):
         played, *_others = self.people(self.encounter)
@@ -587,6 +674,14 @@ class PersonFigureTest(PeopleTestCase):
     def test_ending_the_expedition_leaves_its_people_s_characters(self):
         services.end_expedition(self.expedition.pk, self.game_master)
         self.assertFalse(self.character().is_deleted)
+
+    def taken_by_the_delete(self) -> list[int]:
+        """The characters the expedition's delete says it took, in order."""
+        self.expedition.refresh_from_db()
+        return [
+            entry[TAKEN_CHARACTER]
+            for entry in self.expedition.characters_deleted_with_it
+        ]
 
     def cards_of_people(self):
         (group,) = encounter_groups(self.expedition)

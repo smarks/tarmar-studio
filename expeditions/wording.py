@@ -138,6 +138,7 @@ class DashboardWords:
     end_confirm: str = sentence()
     delete_button: str = sentence()
     delete_confirm: str = sentence()
+    delete_confirm_people: str = sentence()
     reopen_button: str = sentence()
     reopen_confirm: str = sentence()
     saves_note: str = sentence()

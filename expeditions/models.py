@@ -177,9 +177,10 @@ class Expedition(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     # The site's soft delete, as for parties, characters and battles.
     is_deleted = models.BooleanField(default=False, db_index=True)
-    # While deleted: the primary keys of the generated characters the delete
-    # took with it (expeditions.services.retire_generated), so a restore
-    # brings back those and no other. Null otherwise.
+    # While deleted: each generated character the delete took with it
+    # (expeditions.services.retire_generated) and the moment its record says
+    # it was deleted, so a restore brings back those still deleted by it and
+    # no other. Null otherwise.
     characters_deleted_with_it = models.JSONField(null=True, blank=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

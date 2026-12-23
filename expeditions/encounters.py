@@ -700,7 +700,9 @@ def clear_encounter(
             actor=actor,
             payload={
                 PAYLOAD_ENCOUNTER: encounter.pk,
-                PAYLOAD_CHARACTERS_RETIRED: retire_people(encounter.figures.all()),
+                PAYLOAD_CHARACTERS_RETIRED: list(
+                    retire_people(encounter.figures.all())
+                ),
             },
             entry=encounter.entry_name,
         )
@@ -983,7 +985,9 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
         figure.delete()
         payload: dict[str, Any] = {PAYLOAD_FIGURE: removed}
         if character_id is not None:
-            payload[PAYLOAD_CHARACTER_RETIRED] = retire_generated(character_id)
+            payload[PAYLOAD_CHARACTER_RETIRED] = (
+                retire_generated(character_id) is not None
+            )
         return record_event(
             expedition,
             KIND_FIGURE_REMOVED,
