@@ -112,14 +112,14 @@ markers = [
 # A `-m` typed on the command line replaces this default rather than adding to
 # it, so a run that selects by some other marker selects the postgres tests
 # that carry it too.
-addopts = "-m 'not postgres' -n auto --dist loadgroup --cov=accounts --cov=characters --cov=reference --cov=common --cov=tarmar_studio --cov=character_export --cov=gm --cov=battle --cov=bestiary --cov=encounters --cov=ruins --cov=parties --cov-report=term-missing --cov-fail-under=98"
+addopts = "-m 'not postgres' -n auto --dist loadgroup --cov=accounts --cov=characters --cov=reference --cov=common --cov=tarmar_studio --cov=character_export --cov=gm --cov=battle --cov=bestiary --cov=encounters --cov=ruins --cov=parties --cov=expeditions --cov-report=term-missing --cov-fail-under=98"
 
 [tool.coverage.run]
 # Same apps as addopts' --cov flags, and a test holds the two together
 # (issue #561). They drifted once: source omitted encounters and ruins, so
 # the ratchet measured a higher figure than the gate applied and stored a
 # threshold no gated run could clear.
-source = ["accounts", "characters", "reference", "common", "tarmar_studio", "character_export", "gm", "battle", "bestiary", "encounters", "ruins", "parties"]
+source = ["accounts", "characters", "reference", "common", "tarmar_studio", "character_export", "gm", "battle", "bestiary", "encounters", "ruins", "parties", "expeditions"]
 omit = ["*/migrations/*", "*/tests/*", "*/admin.py"]
 
 [tool.coverage.report]

@@ -1,0 +1,710 @@
+/**
+ * Unit tests for expedition.js — the adventure dashboard's controls
+ * (tarmar-studio #427).
+ *
+ * The page keeps nothing: a control posts, and the panels the server drew in
+ * its answer are put in place. These tests assert the request each control
+ * makes; that the answer's markup is what ends up on the page, with what was
+ * open still open, the focus given back and the change said aloud; that a
+ * refusal lands on the card whose control was refused and stays until it is
+ * put away; and that the sheet drawer opens, holds the keyboard, closes and
+ * hands the focus back.
+ */
+
+const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
+
+const REQUEST_FAILED = 'configured: the request did not get through';
+const ADD_URL = '/tarmar/gm/expeditions/4/party/add/';
+
+const poolsUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/pools/`;
+const removeUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/remove/`;
+const markDeadUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/mark-dead/`;
+const sheetUrl = (id) => `/tarmar/gm/expeditions/4/sheet/${id}/`;
+
+function refusal() {
+    return `
+        <div data-expedition-error hidden>
+            <p role="alert" data-expedition-error-text></p>
+            <button type="button" data-expedition-error-dismiss>x</button>
+        </div>`;
+}
+
+function card(id, { fatigue = '44/44', dead = false } = {}) {
+    return `
+        <li data-character-id="${id}" data-expedition-error-scope>
+            <button type="button" data-expedition-sheet="${sheetUrl(id)}" data-focus-key="member-${id}">Member ${id}</button>
+            <span class="expedition-pool-figure">${fatigue}</span>
+            ${refusal()}
+            ${dead ? '' : `
+            <details data-expedition-details="pools-${id}">
+                <summary data-focus-key="pools-${id}">Set Fatigue / Body</summary>
+                <form action="${poolsUrl(id)}" data-expedition-action>
+                    <input type="number" name="fatigue" value="40" data-focus-key="fatigue-${id}">
+                    <input type="number" name="body" value="" data-focus-key="body-${id}">
+                    <button type="submit" data-focus-key="set-${id}">Set</button>
+                </form>
+            </details>
+            <details data-expedition-details="dead-${id}">
+                <summary data-focus-key="dead-${id}">Mark dead</summary>
+                <form action="${markDeadUrl(id)}" data-expedition-action>
+                    <input type="text" name="cause" value="a fall" data-focus-key="cause-${id}">
+                    <button type="submit" data-focus-key="mark-dead-${id}">Mark dead</button>
+                </form>
+            </details>`}
+            <form action="${removeUrl(id)}" data-expedition-action
+                  data-expedition-confirm="Remove Member ${id} from The Grey Company?"
+                  data-expedition-confirm-label="Remove from party">
+                <button type="submit" data-focus-key="remove-${id}">Remove from party</button>
+            </form>
+        </li>`;
+}
+
+function search(found = '') {
+    return `
+        <div data-expedition-error-scope>
+            ${refusal()}
+            <div data-picker>
+                <input type="search" data-picker-search>
+                <div data-picker-body>${found}</div>
+            </div>
+        </div>`;
+}
+
+function foundRow(id) {
+    return `
+        <form action="${ADD_URL}" data-expedition-action>
+            <input type="hidden" name="character_id" value="${id}">
+            <button type="submit" data-focus-key="add-${id}">Add</button>
+        </form>`;
+}
+
+function partyPanel(cards, { found = '', withSearch = true } = {}) {
+    return `${refusal()}<ul>${cards.join('')}</ul>${withSearch ? search(found) : ''}`;
+}
+
+function setUpDom(panel = partyPanel([card(7), card(8), card(9)])) {
+    document.body.innerHTML = `
+        <header id="site-header"><a href="/">Tarmar Studio</a></header>
+        <main>
+            <nav id="trail"><a href="/tarmar/">Tarmar</a></nav>
+            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}">
+                <p role="status" data-expedition-status></p>
+                <div id="grid">
+                    <div data-expedition-panel="party" data-expedition-error-scope tabindex="-1">${panel}</div>
+                    <div data-expedition-panel="log"><p id="expedition-log-none">Nothing recorded yet.</p></div>
+                </div>
+                <aside id="expedition-sheet-drawer" hidden>
+                    <button type="button" data-expedition-drawer-close>Close the sheet</button>
+                    <div data-expedition-drawer-body tabindex="-1"></div>
+                </aside>
+            </div>
+        </main>
+        <footer id="site-footer"><a href="/source/">Source code</a></footer>`;
+}
+
+let expedition;
+// init() listens on the document for the drawer's keys, and nothing removes
+// a listener, so each is recorded as it is added and removed after the test:
+// one test's page must not answer the next test's keys.
+let documentListeners = [];
+
+function loadPage(panel) {
+    setUpDom(panel);
+    jest.resetModules();
+    const addListener = document.addEventListener.bind(document);
+    const spy = jest.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
+        documentListeners.push([type, listener, options]);
+        addListener(type, listener, options);
+    });
+    expedition = require('../expedition.js');
+    spy.mockRestore();
+    return expedition;
+}
+
+afterEach(() => {
+    documentListeners.forEach(([type, listener, options]) => {
+        document.removeEventListener(type, listener, options);
+    });
+    documentListeners = [];
+});
+
+const form = (action) => document.querySelector(`form[action="${action}"]`);
+const byKey = (key) => document.querySelector(`[data-focus-key="${key}"]`);
+const memberCard = (id) => document.querySelector(`[data-character-id="${id}"]`);
+const panelElement = () => document.querySelector('[data-expedition-panel="party"]');
+const statusText = () => document.querySelector('[data-expedition-status]').textContent;
+
+function submit(action) {
+    form(action).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    return flush();
+}
+
+/** The refusal showing in a scope's own element, or null when it shows none. */
+function refusalIn(scope) {
+    const own = Array.from(scope.querySelectorAll('[data-expedition-error]'))
+        .find((element) => element.closest('[data-expedition-error-scope]') === scope);
+    return own.hidden ? null : own.querySelector('[data-expedition-error-text]').textContent;
+}
+
+function recorded(panels, said = 'Member 7: set by the Game Master') {
+    return jsonResponse({ success: true, said, panels });
+}
+
+beforeEach(() => {
+    global.fetch.mockReset();
+    global.confirm.mockClear();
+    global.confirm.mockReturnValue(true);
+    delete window.confirmDialog;
+    delete window.picker;
+    delete window.applyLocalTimes;
+    Element.prototype.scrollIntoView = jest.fn();
+});
+
+describe('an action form', () => {
+    test('posts its fields as JSON to its own action, the token in the header', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(recorded({}));
+
+        await submit(poolsUrl(7));
+
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        const [url, options] = global.fetch.mock.calls[0];
+        expect(url).toContain(poolsUrl(7));
+        expect(options.method).toBe('POST');
+        expect(options.headers['X-CSRFToken']).toBe(csrfToken());
+        expect(JSON.parse(options.body)).toEqual({ fatigue: '40', body: '' });
+    });
+
+    test('puts each panel the server drew in place, and nothing it worked out itself', async () => {
+        loadPage();
+        const log = '<ol id="expedition-log"><li value="2">Member 7: set by the Game Master</li></ol>';
+        global.fetch.mockReturnValue(recorded({
+            party: partyPanel([card(7, { fatigue: '40/44' }), card(8), card(9)]),
+            log,
+        }));
+
+        await submit(poolsUrl(7));
+
+        expect(memberCard(7).querySelector('.expedition-pool-figure').textContent).toBe('40/44');
+        expect(document.querySelector('[data-expedition-panel="log"]').innerHTML).toBe(log);
+        expect(refusalIn(memberCard(7))).toBeNull();
+    });
+
+    test('says what the change did in the live status, in the log line the server wrote', async () => {
+        loadPage();
+        expect(statusText()).toBe('');
+        global.fetch.mockReturnValue(recorded({}, 'Member 7: set by the Game Master to Fatigue 40/44'));
+
+        await submit(poolsUrl(7));
+        await flush();
+
+        expect(statusText()).toBe('Member 7: set by the Game Master to Fatigue 40/44');
+    });
+
+    test('says the same words again when the next change writes the same line', async () => {
+        loadPage();
+        const said = [];
+        const status = document.querySelector('[data-expedition-status]');
+        new MutationObserver(() => said.push(status.textContent))
+            .observe(status, { childList: true, characterData: true, subtree: true });
+        global.fetch.mockReturnValue(recorded({}, 'Member 7: set by the Game Master to Fatigue 40/44'));
+
+        await submit(poolsUrl(7));
+        await flush();
+        await submit(poolsUrl(7));
+        await flush();
+        await flush();
+
+        // Emptied and written each time: a live region is silent about text
+        // that is set to what it already says.
+        expect(said).toEqual([
+            'Member 7: set by the Game Master to Fatigue 40/44',
+            '',
+            'Member 7: set by the Game Master to Fatigue 40/44',
+        ]);
+    });
+
+    test('wires what a drawn panel holds: its pickers and its times', async () => {
+        loadPage();
+        window.picker = { initPickers: jest.fn() };
+        window.applyLocalTimes = jest.fn();
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(7)]) }));
+
+        await submit(poolsUrl(7));
+
+        expect(window.picker.initPickers).toHaveBeenCalledWith(panelElement());
+        expect(window.applyLocalTimes).toHaveBeenCalledWith(panelElement());
+    });
+
+    test('a panel the answer names that the page lacks is left out without a fault', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(recorded({ combat: '<p>later</p>' }));
+
+        await submit(poolsUrl(7));
+
+        expect(document.body.innerHTML).not.toContain('later');
+        expect(refusalIn(memberCard(7))).toBeNull();
+    });
+
+    test('a success status without the success flag is not taken as recorded', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(jsonResponse({ panels: { party: '<p>wrong</p>' } }));
+
+        await submit(poolsUrl(7));
+
+        expect(document.body.innerHTML).not.toContain('wrong');
+        expect(refusalIn(memberCard(7))).toBe(REQUEST_FAILED);
+    });
+
+    test('is not posted twice while its first post is unanswered', async () => {
+        loadPage();
+        let answer;
+        global.fetch.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+
+        const first = expedition.submitAction(form(poolsUrl(7)));
+        await flush();
+        const second = await expedition.submitAction(form(poolsUrl(7)));
+
+        expect(second).toBe(false);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        answer(await recorded({}));
+        expect(await first).toBe(true);
+        // Answered, it can be posted again.
+        global.fetch.mockReturnValue(recorded({}));
+        expect(await expedition.submitAction(form(poolsUrl(7)))).toBe(true);
+    });
+});
+
+describe('after a change, the keyboard is where the reader left it', () => {
+    test('Set: the disclosure is still open and the Set button still has the focus', async () => {
+        loadPage();
+        memberCard(8).querySelector('details').open = true;
+        byKey('set-8').focus();
+        global.fetch.mockReturnValue(recorded({
+            party: partyPanel([card(7), card(8, { fatigue: '40/44' }), card(9)]),
+        }));
+
+        await submit(poolsUrl(8));
+
+        expect(memberCard(8).querySelector('[data-expedition-details="pools-8"]').open).toBe(true);
+        expect(memberCard(8).querySelector('[data-expedition-details="dead-8"]').open).toBe(false);
+        expect(memberCard(7).querySelector('details').open).toBe(false);
+        expect(document.activeElement).toBe(byKey('set-8'));
+    });
+
+    test('Mark dead: the control is gone, so the focus is on that member\'s card', async () => {
+        loadPage();
+        byKey('mark-dead-8').focus();
+        global.fetch.mockReturnValue(recorded({
+            party: partyPanel([card(7), card(8, { dead: true }), card(9)]),
+        }));
+
+        await submit(markDeadUrl(8));
+
+        expect(byKey('mark-dead-8')).toBeNull();
+        expect(document.activeElement).toBe(byKey('member-8'));
+    });
+
+    test('Remove: asked first, then the focus is on the card that was next', async () => {
+        loadPage();
+        window.confirmDialog = jest.fn(() => {
+            // The question takes the focus, as the page's confirm panel does.
+            document.body.focus();
+            document.activeElement.blur();
+            return Promise.resolve(true);
+        });
+        byKey('remove-8').focus();
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(7), card(9)]) }));
+
+        await submit(removeUrl(8));
+
+        expect(memberCard(8)).toBeNull();
+        expect(document.activeElement).toBe(byKey('member-9'));
+    });
+
+    test('Remove of the last card in the list: the focus is on the one before it', async () => {
+        loadPage();
+        window.confirmDialog = jest.fn(() => Promise.resolve(true));
+        byKey('remove-9').focus();
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(7), card(8)]) }));
+
+        await submit(removeUrl(9));
+
+        expect(document.activeElement).toBe(byKey('member-8'));
+    });
+
+    test('Remove of the only member: the search box, or with none the panel itself', async () => {
+        loadPage(partyPanel([card(7)]));
+        window.confirmDialog = jest.fn(() => Promise.resolve(true));
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([]) }));
+        await submit(removeUrl(7));
+        expect(document.activeElement).toBe(document.querySelector('[data-picker-search]'));
+
+        loadPage(partyPanel([card(7)], { withSearch: false }));
+        window.confirmDialog = jest.fn(() => Promise.resolve(true));
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([], { withSearch: false }) }));
+        await submit(removeUrl(7));
+        expect(document.activeElement).toBe(panelElement());
+    });
+
+    test('Add: the result is gone, and the search box has the focus for the next name', async () => {
+        loadPage(partyPanel([card(7)], { found: foundRow(9) }));
+        byKey('add-9').focus();
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(7), card(9)]) }));
+
+        await submit(ADD_URL);
+
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ character_id: '9' });
+        expect(document.activeElement).toBe(document.querySelector('[data-picker-search]'));
+    });
+
+    test('a focus that was nowhere in a panel is left where it was', () => {
+        loadPage();
+        const elsewhere = document.querySelector('#site-header a');
+        elsewhere.focus();
+
+        expedition.paintPanels({ party: partyPanel([card(7)]) });
+
+        expect(document.activeElement).toBe(elsewhere);
+    });
+});
+
+describe('a refusal', () => {
+    const refused = (error) => jsonResponse({ error }, { ok: false, status: 400, statusText: 'Bad Request' });
+
+    test('is written on the card whose control was refused, and nowhere else', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(refused('Fatigue cannot be above its maximum of 44; 60 was given'));
+
+        const kept = await expedition.submitAction(form(poolsUrl(9)));
+
+        expect(kept).toBe(false);
+        expect(refusalIn(memberCard(9))).toBe('Fatigue cannot be above its maximum of 44; 60 was given');
+        expect(refusalIn(memberCard(7))).toBeNull();
+        expect(refusalIn(panelElement())).toBeNull();
+        expect(memberCard(9).querySelector('.expedition-pool-figure').textContent).toBe('44/44');
+    });
+
+    test('is brought into view where it was written', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(refused('no'));
+
+        await submit(poolsUrl(9));
+
+        const shown = memberCard(9).querySelector('[data-expedition-error]');
+        expect(Element.prototype.scrollIntoView.mock.instances).toContain(shown);
+        expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    test('of an Add is written by the search, not at the top of the panel', async () => {
+        loadPage(partyPanel([card(7)], { found: foundRow(9) }));
+        global.fetch.mockReturnValue(refused('Member 9 is already in the party'));
+
+        await submit(ADD_URL);
+
+        const addPart = document.querySelector('[data-picker]').closest('[data-expedition-error-scope]');
+        expect(refusalIn(addPart)).toBe('Member 9 is already in the party');
+        expect(refusalIn(panelElement())).toBeNull();
+    });
+
+    test('stays until its own button puts it away, and the focus stays on the card', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(refused('no'));
+        await submit(poolsUrl(9));
+        await flush();
+        expect(refusalIn(memberCard(9))).toBe('no');
+
+        memberCard(9).querySelector('[data-expedition-error-dismiss]').click();
+
+        expect(refusalIn(memberCard(9))).toBeNull();
+        expect(document.activeElement).toBe(byKey('member-9'));
+    });
+
+    test('is gone once the panel is drawn again', async () => {
+        loadPage();
+        global.fetch.mockReturnValueOnce(refused('no'));
+        await submit(poolsUrl(9));
+        global.fetch.mockReturnValue(recorded({ party: partyPanel([card(7), card(8), card(9)]) }));
+
+        await submit(poolsUrl(9));
+
+        expect(refusalIn(memberCard(9))).toBeNull();
+    });
+
+    test('an answer with no words, and a request that never arrived, say the configured sentence', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(jsonResponse({}, { ok: false, status: 500, statusText: 'Server Error' }));
+        await submit(poolsUrl(7));
+        expect(refusalIn(memberCard(7))).toBe(REQUEST_FAILED);
+
+        loadPage();
+        global.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+        await submit(poolsUrl(7));
+        expect(refusalIn(memberCard(7))).toBe(REQUEST_FAILED);
+    });
+
+    test('of a control in no scope of its own is written at the top of the panel', () => {
+        loadPage();
+        const loose = document.createElement('button');
+        panelElement().appendChild(loose);
+
+        expedition.showError(loose, 'somewhere');
+
+        expect(refusalIn(panelElement())).toBe('somewhere');
+    });
+});
+
+describe('a form that asks first', () => {
+    test('asks its question beside itself and posts only on a yes', async () => {
+        loadPage();
+        window.confirmDialog = jest.fn(() => Promise.resolve(true));
+        global.fetch.mockReturnValue(recorded({}));
+
+        await submit(removeUrl(7));
+
+        expect(window.confirmDialog).toHaveBeenCalledWith(
+            'Remove Member 7 from The Grey Company?',
+            { confirmLabel: 'Remove from party', anchor: form(removeUrl(7)) }
+        );
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({});
+    });
+
+    test('a no posts nothing', async () => {
+        loadPage();
+        window.confirmDialog = jest.fn(() => Promise.resolve(false));
+
+        await submit(removeUrl(7));
+
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+});
+
+describe('a form that is not the dashboard\'s', () => {
+    test('is left to post itself', () => {
+        loadPage();
+        const plain = document.createElement('form');
+        plain.action = '/tarmar/gm/expeditions/4/end/';
+        document.getElementById('expedition-dashboard').appendChild(plain);
+        const event = new Event('submit', { bubbles: true, cancelable: true });
+
+        plain.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+});
+
+describe('the sheet drawer', () => {
+    const SHEET = '<article class="gm-sheet"><a href="/tarmar/characters/7/" id="sheet-name">Member 7</a><a href="#last" id="sheet-last">Last</a></article>';
+
+    function sheetResponse(markup, ok = true) {
+        return Promise.resolve({ ok, statusText: ok ? 'OK' : 'Not Found', text: () => Promise.resolve(markup) });
+    }
+
+    const drawer = () => document.getElementById('expedition-sheet-drawer');
+    const drawerBody = () => drawer().querySelector('[data-expedition-drawer-body]');
+    const closeButton = () => drawer().querySelector('[data-expedition-drawer-close]');
+    const key = (name, options = {}) => new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options });
+
+    async function opened(id = 7) {
+        global.fetch.mockReturnValue(sheetResponse(SHEET));
+        await expedition.openSheet(byKey(`member-${id}`));
+    }
+
+    test('a name opens that member\'s sheet, fetched from the server', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(sheetResponse(SHEET));
+
+        byKey('member-7').click();
+        await flush();
+
+        expect(global.fetch).toHaveBeenCalledWith(sheetUrl(7), { credentials: 'same-origin' });
+        expect(drawer().hidden).toBe(false);
+        expect(drawerBody().innerHTML).toContain('Member 7');
+        expect(document.activeElement).toBe(closeButton());
+    });
+
+    test('it stays open until closed, and closing hands the focus back to the name', async () => {
+        loadPage();
+        await opened(8);
+        await flush();
+        expect(drawer().hidden).toBe(false);
+
+        closeButton().click();
+
+        expect(drawer().hidden).toBe(true);
+        expect(drawerBody().innerHTML).toBe('');
+        expect(document.activeElement).toBe(byKey('member-8'));
+    });
+
+    test('Escape closes it from anywhere on the page, and does nothing when it is shut', async () => {
+        loadPage();
+        document.dispatchEvent(key('Escape'));
+        expect(drawer().hidden).toBe(true);
+
+        await opened();
+        // The focus has wandered out of the drawer and out of the dashboard.
+        document.querySelector('#site-footer a').focus();
+        document.querySelector('#site-footer a').dispatchEvent(key('Escape'));
+
+        expect(drawer().hidden).toBe(true);
+        expect(document.activeElement).toBe(byKey('member-7'));
+    });
+
+    /** Open the drawer as a phone draws it: over the whole screen. */
+    async function openedOverThePage(id = 7) {
+        Object.defineProperty(document.documentElement, 'clientWidth', { value: 390, configurable: true });
+        drawer().getBoundingClientRect = () => ({ width: 390 });
+        await opened(id);
+    }
+
+    /** Open the drawer as a desktop draws it: beside the page. */
+    async function openedBesideThePage(id = 7) {
+        Object.defineProperty(document.documentElement, 'clientWidth', { value: 1440, configurable: true });
+        drawer().getBoundingClientRect = () => ({ width: 448 });
+        await opened(id);
+    }
+
+    test('covering the screen, Tab stays inside it: past the last control to the first, and back', async () => {
+        loadPage();
+        await openedOverThePage();
+        const last = document.getElementById('sheet-last');
+
+        last.focus();
+        const forward = key('Tab');
+        last.dispatchEvent(forward);
+        expect(forward.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(closeButton());
+
+        const backward = key('Tab', { shiftKey: true });
+        closeButton().dispatchEvent(backward);
+        expect(backward.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(last);
+
+        // Between its controls Tab is the browser's own.
+        closeButton().focus();
+        const between = key('Tab');
+        closeButton().dispatchEvent(between);
+        expect(between.defaultPrevented).toBe(false);
+    });
+
+    test('beside the page, Tab is the browser\'s own: the page is still in reach', async () => {
+        loadPage();
+        await openedBesideThePage();
+        const last = document.getElementById('sheet-last');
+        const outside = document.querySelector('#site-header a');
+
+        for (const [from, options] of [
+            [last, {}],
+            [closeButton(), { shiftKey: true }],
+            [outside, {}],
+            [outside, { shiftKey: true }],
+        ]) {
+            from.focus();
+            const event = key('Tab', options);
+            from.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(false);
+            expect(document.activeElement).toBe(from);
+        }
+        // Escape still closes it, from anywhere.
+        outside.dispatchEvent(key('Escape'));
+        expect(drawer().hidden).toBe(true);
+    });
+
+    test('opened beside the page after covering it, it lets Tab go again', async () => {
+        loadPage();
+        await openedOverThePage();
+        expedition.closeSheet();
+        await openedBesideThePage();
+        const last = document.getElementById('sheet-last');
+        last.focus();
+
+        const event = key('Tab');
+        last.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    test('covering the screen, a Tab from outside it comes into it', async () => {
+        loadPage();
+        await openedOverThePage();
+        const outside = document.querySelector('#site-header a');
+        outside.focus();
+
+        outside.dispatchEvent(key('Tab'));
+        expect(document.activeElement).toBe(closeButton());
+
+        outside.focus();
+        outside.dispatchEvent(key('Tab', { shiftKey: true }));
+        expect(document.activeElement).toBe(document.getElementById('sheet-last'));
+    });
+
+    test('shut, it leaves Tab alone', () => {
+        loadPage();
+        const event = key('Tab');
+        document.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    test('covering the whole screen, it makes the page behind it inert until it is closed', async () => {
+        loadPage();
+        Object.defineProperty(document.documentElement, 'clientWidth', { value: 390, configurable: true });
+        drawer().getBoundingClientRect = () => ({ width: 390 });
+
+        await opened();
+
+        const behind = ['site-header', 'site-footer', 'trail', 'grid'].map((id) => document.getElementById(id));
+        behind.forEach((element) => expect(element.inert).toBe(true));
+        expect(drawer().inert).toBeFalsy();
+        expect(document.getElementById('expedition-dashboard').inert).toBeFalsy();
+
+        expedition.closeSheet();
+
+        behind.forEach((element) => expect(element.inert).toBe(false));
+    });
+
+    test('beside the page, on a wide screen, it leaves the page alone', async () => {
+        loadPage();
+        Object.defineProperty(document.documentElement, 'clientWidth', { value: 1440, configurable: true });
+        drawer().getBoundingClientRect = () => ({ width: 448 });
+
+        await opened();
+
+        expect(document.getElementById('grid').inert).toBeFalsy();
+        expect(document.getElementById('site-header').inert).toBeFalsy();
+    });
+
+    test('a sheet that cannot be fetched says so on that member\'s card and opens nothing', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(sheetResponse('', false));
+
+        const shown = await expedition.openSheet(byKey('member-9'));
+
+        expect(shown).toBe(false);
+        expect(drawer().hidden).toBe(true);
+        expect(refusalIn(memberCard(9))).toBe(REQUEST_FAILED);
+        expect(refusalIn(panelElement())).toBeNull();
+    });
+
+    test('closing still finds the name when its card was drawn again meanwhile', async () => {
+        loadPage();
+        await opened();
+        expedition.paintPanels({ party: partyPanel([card(7, { fatigue: '12/44' })]) });
+
+        expedition.closeSheet();
+
+        expect(document.activeElement).toBe(byKey('member-7'));
+    });
+});
+
+describe('a page that is not the dashboard', () => {
+    test('loads without a fault and does nothing', () => {
+        document.body.innerHTML = '<main><form data-expedition-action action="/x/"></form></main>';
+        jest.resetModules();
+        const loaded = require('../expedition.js');
+        loaded.paintPanels({ party: '<p>x</p>' });
+        loaded.closeSheet();
+        expect(document.body.innerHTML).not.toContain('<p>x</p>');
+    });
+});

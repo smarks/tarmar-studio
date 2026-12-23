@@ -27,6 +27,7 @@ from characters.models import Character
 from common.pagination import PAGE_SIZE
 from common.pickers import PickerSource
 from common.test_helpers import BaseTestCase, create_character
+from expeditions.views import ExpeditionListView
 
 #: The ordering terms that make a total order on their own.
 UNIQUE_KEYS = frozenset({"pk", "-pk", "id", "-id", "username", "-username"})
@@ -39,6 +40,7 @@ KNOWN_PAGED_VIEWS = frozenset(
         "CatalogView",
         "CharacterListView",
         "DeletedCharactersView",
+        "ExpeditionListView",
         "GMReviewListView",
         "PartyListView",
         "UsersListView",
@@ -54,6 +56,8 @@ KNOWN_PICKER_SOURCES = frozenset(
         "battle.PARTY_SOURCE",
         "battle.SHELF_SOURCE",
         "characters.OWNER_FILTER_SOURCE",
+        "expeditions.EXPEDITION_ADDABLE_SOURCE",
+        "expeditions.EXPEDITION_PARTY_SOURCE",
         "gm.ATTACHABLE_SOURCE",
         "gm.PLAY_SESSION_SOURCE",
         "gm.SESSION_MENU_SOURCE",
@@ -69,6 +73,7 @@ KNOWN_PICKER_SOURCES = frozenset(
 PAGINATOR_CALLS_CHECKED = {
     "bestiary/views.py": "test_the_generated_variants_end_in_a_unique_key",
     "common/pickers.py": "test_every_picker_source_ends_in_a_unique_key",
+    "expeditions/views.py": "test_the_deleted_expeditions_end_in_a_unique_key",
 }
 
 
@@ -123,6 +128,12 @@ class EveryPagedListEndsInAUniqueKeyTest(BaseTestCase):
         view = CatalogView()
         view.setup(request)
         self.assertIn(last_ordering_term(view.generated_variants("")), UNIQUE_KEYS)
+
+    def test_the_deleted_expeditions_end_in_a_unique_key(self):
+        """The list page's second list (tarmar-studio #427), paged apart."""
+        self.assertIn(
+            last_ordering_term(ExpeditionListView.deleted_expeditions()), UNIQUE_KEYS
+        )
 
     def test_every_picker_source_ends_in_a_unique_key(self):
         """Every searchable picker (#864), found in each app's ``pickers``."""

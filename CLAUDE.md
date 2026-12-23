@@ -61,6 +61,7 @@ gh issue create --title "..." --label bug --label filed-by-claude --label "prior
 - `character_export/` - PDF/Markdown export functionality
 - `reference/` - Rules reference system (content in `reference/content/`)
 - `gm/` - GM chatbot (Ollama-powered, SSE streaming, session management)
+- `expeditions/` - The Game Master's adventure dashboard: one party's outing, its health and its log (DM/admin only; wording in `config/expeditions.toml`)
 - `cli/` - Offline CLI tool (`tarmar play` — the AI Game Master)
 - `common/` - Shared utilities (helpers, decorators, mixins, middleware, services)
   - `common/middleware.py` - Passphrase gate middleware
@@ -147,6 +148,7 @@ uv sync --group prod  # Install psycopg
 | `GM_STREAM_BUDGET_SECONDS` | `300` | Wall-clock budget for one streamed GM turn; past it the player gets a readable "took too long" message instead of a connection that never ends, and the turn keeps whatever the server already ran (issue #553) |
 | `GM_RECAP_BUDGET_SECONDS` | `300` | Wall-clock budget for the recap a continued session's first turn writes before the turn's own budget starts; at it the call is hung up and the last session's fold recap is carried instead, labelled as one (issue #936) |
 | `GM_FIGHT_BUDGET_SECONDS` | `50` | Wall-clock budget for `/fight`'s foe calls together (call, fallback and second ask share one deadline); a cut is a 504 in words. Below nginx's 60 s proxy_read_timeout; raise the two together (issue #936) |
+| `EXPEDITION_ADD_SEARCH_RESULTS` | `8` | How many characters the adventure dashboard's Add a character search shows at once (tarmar-studio #427) |
 | `RULES_DIR` | `<BASE_DIR>/reference/content/public-rules` | Rules markdown the GM loads |
 | `GM_RETRIEVAL_ENABLED` | `true` | Ground each GM chat turn in retrieved canon excerpts (forced off under pytest) |
 | `GM_EMBED_MODEL` | `nomic-embed-text` | Ollama embedding model for the GM index |
@@ -185,6 +187,8 @@ The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anythin
 - `/tarmar/characters/<id>/` - Edit character
 - `/tarmar/reference/` - Rules reference
 - `/tarmar/export/` - Character export
+- `/tarmar/gm/expeditions/` - Adventure dashboard: the list of expeditions (DM/admin only)
+- `/tarmar/gm/expeditions/<id>/` - One expedition's dashboard: the party panel and the log
 - `/tarmar/gm/` - GM chatbot (requires login)
 - `/tarmar/gm/stream/` - GM SSE streaming endpoint
 - `/tarmar/gm/save/` - Save/rename GM session

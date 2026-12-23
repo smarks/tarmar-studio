@@ -1,0 +1,143 @@
+/**
+ * What the adventure dashboard's specs share (tarmar-studio #427): starting
+ * an expedition, adding a member, finding a member's row, and removing what a
+ * spec made.
+ *
+ * The dashboard's words are configuration (config/expeditions.toml), which
+ * Spencer edits with no spec, so nothing here finds a control by what it
+ * says: every selector is an id, a class or the address a control posts to.
+ */
+
+const { expect, searchPicker, untilAnswered } = require('./fixtures');
+const { runDjangoShell } = require('./django');
+
+/** Where the pages live. */
+const EXPEDITIONS_PATH = '/tarmar/gm/expeditions/';
+/** The posts the dashboard's controls make, by the end of the path. */
+const EXPEDITION_POSTS = {
+    add: '/party/add/',
+    remove: '/remove/',
+    pools: '/pools/',
+    survivalSave: '/survival-save/',
+    markDead: '/mark-dead/',
+    revive: '/revive/',
+};
+/** The button that says yes in the page's confirm panel. */
+const CONFIRM_YES = '.notice-confirm .confirm-actions button:not(.secondary)';
+
+/**
+ * Start an expedition; ends on its dashboard.
+ * @param {import('@playwright/test').Page} page - a Game Master's page
+ * @param {string} name - a name no other test shares (e2e/unique-name.js)
+ * @param {{party?: string}} [options] - the name of a party that stands, to
+ *     take it; without one the expedition forms a new party of its own name
+ * @returns {Promise<string>} the dashboard's path
+ */
+async function startExpedition(page, name, { party = '' } = {}) {
+    await page.goto(`${EXPEDITIONS_PATH}create/`);
+    await page.fill('#id_name', name);
+    if (party) await choosePartyNamed(page, party);
+    await page.click('.expedition-form button[type="submit"]');
+    await page.waitForURL(/\/tarmar\/gm\/expeditions\/\d+\/$/);
+    await expect(page.locator('h1')).toHaveText(name);
+    return new URL(page.url()).pathname;
+}
+
+/**
+ * Choose a party by name in an expedition's party picker: search for it, as
+ * a Game Master with more parties than one page would, then select it.
+ * @param {import('@playwright/test').Page} page - on a page with the picker
+ * @param {string} partyName
+ */
+async function choosePartyNamed(page, partyName) {
+    await searchPicker(page, '#expedition-party-picker-search', partyName);
+    const option = page.locator('#expedition-party-select option', { hasText: partyName });
+    await page.selectOption('#expedition-party-select', await option.getAttribute('value'));
+}
+
+/**
+ * Set a member's current Fatigue through the card's own control.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} characterName
+ * @param {number|string} fatigue
+ * @param {{expectStatus?: number}} [options] - the status a refusal under
+ *     test answers with
+ */
+async function setFatigue(page, characterName, fatigue, options = {}) {
+    const row = memberRow(page, characterName);
+    const pools = row.locator('details.expedition-control').first();
+    if (!await pools.evaluate((details) => details.open)) await pools.locator('summary').click();
+    await row.locator('input[name="fatigue"]').fill(String(fatigue));
+    await untilAnswered(page, EXPEDITION_POSTS.pools, () => (
+        row.locator('form[action$="/pools/"] button[type="submit"]').click()
+    ), options);
+}
+
+/**
+ * A member's current Fatigue and its maximum, read off the card: "44/44".
+ * @param {import('@playwright/test').Locator} row
+ * @returns {Promise<{current: number, maximum: number}>}
+ */
+async function fatigueOf(row) {
+    const figure = await row.locator('.expedition-pool-fatigue .expedition-pool-figure').textContent();
+    const [current, maximum] = figure.trim().split('/').map(Number);
+    return { current, maximum };
+}
+
+/**
+ * Run a few lines of Python against the suite's database, for what a spec
+ * needs done that no page does (a party's owner deleting their account).
+ * @param {string} script
+ */
+function inTheDatabase(script) {
+    runDjangoShell(script);
+}
+
+/**
+ * A member's row on the dashboard.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} characterName
+ */
+function memberRow(page, characterName) {
+    return page.locator('.expedition-member', { hasText: characterName });
+}
+
+/**
+ * Add a character to the expedition's party through the dashboard's picker.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} characterName
+ */
+async function addMember(page, characterName) {
+    await searchPicker(page, '#expedition-character-filter', characterName);
+    const shelfRow = page.locator('.party-addable-row', { hasText: characterName });
+    await untilAnswered(page, EXPEDITION_POSTS.add, () => shelfRow.locator('button').click());
+    await expect(memberRow(page, characterName)).toBeVisible();
+}
+
+/**
+ * Delete the expeditions a spec made. An expedition outlives the account
+ * that started it (its log is kept), so the teardown's account delete does
+ * not reach it.
+ * @param {string} name - the exact name the spec gave it
+ */
+function deleteExpeditionsNamed(name) {
+    runDjangoShell(`
+from expeditions.models import Expedition
+
+Expedition.objects.filter(name=${JSON.stringify(name)}).delete()
+`);
+}
+
+module.exports = {
+    EXPEDITIONS_PATH,
+    EXPEDITION_POSTS,
+    CONFIRM_YES,
+    startExpedition,
+    choosePartyNamed,
+    memberRow,
+    addMember,
+    setFatigue,
+    fatigueOf,
+    inTheDatabase,
+    deleteExpeditionsNamed,
+};

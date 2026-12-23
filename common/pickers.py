@@ -151,6 +151,7 @@ def picker_page(
     query: str = "",
     page_number: int | str = 1,
     pinned: Sequence[Any] = (),
+    page_size: int = PAGE_SIZE,
 ) -> PickerPage:
     """Search, order and page ``queryset`` for one picker.
 
@@ -164,12 +165,15 @@ def picker_page(
         page_number: The page asked for; anything that is not a page number
             is the nearest page (``Paginator.get_page``).
         pinned: Rows to show whatever the page.
+        page_size: How many rows a page holds; every paged list's size
+            unless a picker shows a shorter list (the adventure dashboard's
+            Add a character search, tarmar-studio #427).
 
     Returns:
         The page.
     """
     cleaned = clean_query(query)
-    page = Paginator(search(queryset, source, cleaned), PAGE_SIZE).get_page(page_number)
+    page = Paginator(search(queryset, source, cleaned), page_size).get_page(page_number)
     return PickerPage(
         source=source,
         element_id=element_id,

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% load static %}
+{% load wording %}
+
+{% block title %}{{ expedition.name }}{% endblock %}
+
+{% block extra_head %}
+{# parties.css draws the Add a character rows as the party page does; chat.css holds the sheet's own rules (.gm-sheet), which the drawer shows. #}
+<link rel="stylesheet" href="{% static 'css/parties.css' %}">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}">
+<link rel="stylesheet" href="{% static 'css/expedition.css' %}">
+{% endblock %}
+
+{% block main_attrs %}class="page-width-1240"{% endblock %}
+
+{% block content %}
+<div class="expedition-dashboard" id="expedition-dashboard" data-request-failed="{{ words.request_failed }}">
+    {# A div, not a header: base.css lays the site's own <header> out as a row. #}
+    <div class="expedition-header">
+        <h1>{{ expedition.name }}</h1>
+        {% if party %}
+        <p class="party-meta" id="expedition-party-line">{{ party_line }}</p>
+        {% endif %}
+    </div>
+
+    {% if not expedition.is_under_way %}
+    <p class="expedition-notice" id="expedition-ended-notice">{{ words.ended_notice }}</p>
+    {% endif %}
+
+    {% if disbanded_party %}
+    <div class="expedition-notice" id="expedition-party-disbanded">
+        <p>{% filled words.party_disbanded_notice party=disbanded_party.name %}</p>
+        <form method="post" action="{% url 'parties:restore' disbanded_party.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="button">{{ words.restore_party_button }}</button>
+        </form>
+    </div>
+    {% elif not expedition.party %}
+    <div class="expedition-notice" id="expedition-no-party">
+        <p>{{ no_party_notice }}</p>
+        {% if party_picker %}
+        <form method="post" action="{% url 'expeditions:party_choose' expedition.pk %}" class="expedition-choose-party">
+            {% csrf_token %}
+            <span class="party-field-label" id="expedition-party-label">{{ words.choose_party_label }}</span>
+            {% include "_picker.html" with picker=party_picker %}
+            <button type="submit" class="button">{{ words.choose_party_button }}</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {# What a change did, said once for a screen reader: the log line it wrote (static/js/expedition.js fills it). #}
+    <p class="sr-only" role="status" aria-live="polite" id="expedition-status" data-expedition-status></p>
+
+    <div class="expedition-grid">
+        <section class="expedition-panel expedition-party" aria-labelledby="expedition-party-heading">
+            <h2 id="expedition-party-heading">{{ words.party_heading }}</h2>
+            {# tabindex -1: where the focus goes when a change leaves nothing else of the panel to hold it. #}
+            <div data-expedition-panel="party" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_party_panel.html" %}
+            </div>
+        </section>
+
+        <section class="expedition-panel expedition-log-panel" aria-labelledby="expedition-log-heading">
+            <h2 id="expedition-log-heading">{{ words.log_heading }}</h2>
+            <div data-expedition-panel="log">
+                {% include "expeditions/_log.html" %}
+            </div>
+        </section>
+
+        <section class="expedition-panel expedition-manage" aria-labelledby="expedition-manage-heading">
+            <h2 id="expedition-manage-heading">{{ words.manage_heading }}</h2>
+            <div class="expedition-manage-actions">
+                {% if expedition.is_under_way %}
+                {% filled words.end_confirm name=expedition.name as end_question %}
+                <form method="post" action="{% url 'expeditions:end' expedition.pk %}"
+                      data-confirm="{{ end_question }}" data-confirm-label="{{ words.end_button }}" data-confirm-beside="true">
+                    {% csrf_token %}
+                    <button type="submit" class="button secondary" id="expedition-end">{{ words.end_button }}</button>
+                </form>
+                {% endif %}
+                {% filled words.delete_confirm name=expedition.name as delete_question %}
+                <form method="post" action="{% url 'expeditions:delete' expedition.pk %}"
+                      data-confirm="{{ delete_question }}" data-confirm-label="{{ words.delete_button }}" data-confirm-danger="true" data-confirm-beside="true">
+                    {% csrf_token %}
+                    <button type="submit" class="button delete-btn" id="expedition-delete">{{ words.delete_button }}</button>
+                </form>
+            </div>
+        </section>
+    </div>
+
+    {# The sheet drawer: empty until a member's name is pressed, then it stays until closed. #}
+    <aside class="expedition-drawer" id="expedition-sheet-drawer" aria-label="{{ words.sheet_heading }}" hidden>
+        <button type="button" class="button secondary expedition-drawer-close" data-expedition-drawer-close data-focus-key="sheet-close">{{ words.sheet_close }}</button>
+        <div class="expedition-drawer-body" data-expedition-drawer-body tabindex="-1"></div>
+    </aside>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/roster-filter.js' %}"></script>
+<script src="{% static 'js/picker.js' %}"></script>
+<script src="{% static 'js/expedition.js' %}"></script>
+{% endblock %}

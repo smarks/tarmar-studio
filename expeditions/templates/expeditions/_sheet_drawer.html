@@ -1,0 +1,2 @@
+{% comment %}A member's whole sheet for the dashboard's drawer (issue #427): the template the AI-DM's Characters tab draws a sheet with, outside any session, so it has no detach button, no pop-out and no Luck control (Luck is a session's). Takes sheet (gm.character_sheet.CharacterSheet).{% endcomment %}
+{% include "gm/_panel_sheet.html" with sheet=sheet ledger=None heading=sheet.name character=None first=False panel_luck=None outside_session=True %}

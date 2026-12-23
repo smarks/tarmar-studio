@@ -1,0 +1,19 @@
+{% comment %}The dashboard's Add a character rows (issue #427): the characters a search found among those this Game Master may add to the party (the party page's own rule), a short page of them, each with a form static/js/expedition.js posts to the dashboard as JSON, the page's token in its header, so the form carries no token field. data-filter-text lets picker.js narrow the rows on screen while the server is asked.{% endcomment %}
+{% load wording %}
+{% if picker.rows %}
+<ul class="party-addable" id="expedition-addable-list">
+    {% for character in picker.rows %}
+    <li class="party-addable-row"
+        data-filter-text="{{ character.name|lower }} {{ character.user.username|lower }}">
+        <div class="party-member-words">
+            <strong>{{ character.name }}</strong>
+            <span class="party-member-detail">{% filled party_words.owner player=character.user.username %}</span>
+        </div>
+        <form method="post" action="{% url 'expeditions:party_add' expedition.pk %}" class="party-member-action" data-expedition-action>
+            <input type="hidden" name="character_id" value="{{ character.pk }}">
+            <button type="submit" class="button" data-focus-key="add-{{ character.pk }}">{{ party_words.add_button }}</button>
+        </form>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}

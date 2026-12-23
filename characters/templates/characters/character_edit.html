@@ -17,17 +17,12 @@
 {% block main_attrs %}class="character-edit-main page-width-1240"{% endblock %}
 
 {% block content %}
-{% if next_url %}
 {% comment %}
-The battle setup's round trip (#270): the way back to the in-progress
-muster, persistent at the top of the sheet. The setup's state lives on its
-server-side draft, so nothing done here can lose it.
+The way back to the page that sent the reader here (the battle setup's round
+trip, #270, whose state lives on its server-side draft, so nothing done here
+can lose it), persistent at the top of the sheet.
 {% endcomment %}
-<p class="setup-return">
-    <a href="{{ next_url }}" class="button" id="setup-return-link">&larr; Back to the battle setup</a>
-    <span class="setup-return-note">The setup you left is saved and waiting.</span>
-</p>
-{% endif %}
+{% include "characters/_return_link.html" with as_button=True %}
 {# The character's name is this page's heading — an h1 like every other page's title, editable in place. #}
 {% if can_edit %}
 <h1 class="editable-field name-field" data-field="name">

@@ -166,6 +166,17 @@ class ControlWords:
 
 
 @dataclass(frozen=True)
+class ReturnLinkWords:
+    """The way back to the battle setup and to a battle, from a page they
+    sent somebody to (``battle.return_links``)."""
+
+    setup: str = sentence()
+    setup_note: str = sentence()
+    battle: str = sentence()
+    battle_note: str = sentence()
+
+
+@dataclass(frozen=True)
 class BattleRefusalWords:
     """The whole file: one table per module, and the guests' notes."""
 
@@ -173,6 +184,7 @@ class BattleRefusalWords:
     views: ViewsWords
     guest_notes: GuestNotes
     control: ControlWords
+    return_link: ReturnLinkWords
 
 
 def load_refusal_words(path: Path) -> BattleRefusalWords:

@@ -1,0 +1,530 @@
+"""What the adventure dashboard does, for whoever may do it (issue #427).
+
+Every function here that changes anything takes the acting account and
+refuses one that is not a Game Master or an admin (:func:`require_game_master`),
+so a caller that forgot the view's gate still cannot reach it. Where a
+character service asks who is asking, it is told the account's own
+``can_manage_users``, never a literal.
+
+A character is changed only through :mod:`characters.services`, the same
+functions the sheet's controls call, so a wound, a save or a death recorded
+here lands in the record the sheet reads. Each change writes one line to the
+expedition's log in the same transaction.
+
+Nothing here runs for a GET: the readers (:func:`member_rows`,
+:func:`live_party`) lock and write nothing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any
+
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.utils import timezone
+
+from characters import services as character_services
+from characters.models import Character, CurrentCondition, characters_visible_to
+from common.roles import with_role_names
+from parties.models import Party, PartyMembership, addable_characters, live_parties
+
+from .events import record_event
+from .models import (
+    KIND_DEATH,
+    KIND_ENDED,
+    KIND_MEMBER_ADDED,
+    KIND_MEMBER_REMOVED,
+    KIND_PARTY_CHOSEN,
+    KIND_POOLS,
+    KIND_REVIVE,
+    KIND_STARTED,
+    KIND_SURVIVAL_SAVE,
+    Expedition,
+    ExpeditionEvent,
+)
+from .wording import words
+
+#: The damage columns a pool set's payload records, before and after.
+POOL_DAMAGE_FIELDS: tuple[str, ...] = ("fatigue_damage", "body_damage")
+
+#: The keys of an event's payload.
+PAYLOAD_CHARACTER = "character_id"
+PAYLOAD_BEFORE = "before"
+PAYLOAD_AFTER = "after"
+
+
+class ExpeditionRefusal(Exception):
+    """A request the dashboard refuses, in words its asker may read."""
+
+
+class NotAMember(LookupError):
+    """The character named is not a current member of the expedition's party.
+
+    Answered as "not found": the dashboard never confirms to one expedition
+    that a character of another party, or of none, exists.
+    """
+
+
+def require_game_master(actor: Any) -> None:
+    """Refuse anyone who is not a Game Master or an admin.
+
+    Args:
+        actor: The account asking.
+
+    Raises:
+        PermissionDenied: ``actor`` has no ``can_manage_users``.
+    """
+    if not getattr(actor, "can_manage_users", False):
+        raise PermissionDenied(with_role_names(words().refusals.game_master_only))
+
+
+def live_party(expedition: Expedition) -> Party | None:
+    """The expedition's party, or ``None`` when it is gone or disbanded."""
+    party = expedition.party
+    if party is None or party.is_deleted:
+        return None
+    return party
+
+
+def roster_party(expedition: Expedition) -> Party | None:
+    """The party whose roster may be added to now, or ``None``.
+
+    The one statement of "the expedition is under way and its party stands",
+    which the panel's Add a character, its picker, the way back from a new
+    character's sheet and the roster services all ask.
+    """
+    return live_party(expedition) if expedition.is_under_way else None
+
+
+@dataclass(frozen=True)
+class MemberRow:
+    """One party member as the party panel draws them.
+
+    Attributes:
+        membership: The roster row.
+        character: The member's character.
+        shown: Whether more than the name is drawn. False for a character
+            that was soft-deleted: every reader of the dashboard may see
+            every other character, private ones included
+            (:func:`characters.models.characters_visible_to`).
+        condition: Where the injury table puts the character now, or ``None``
+            while the pools are not known (an incomplete character).
+        weapon_in_hand: The name of the weapon in hand, or ``""`` for none.
+    """
+
+    membership: PartyMembership
+    character: Character
+    shown: bool
+    condition: CurrentCondition | None
+    weapon_in_hand: str
+
+    @property
+    def has_pools(self) -> bool:
+        """Whether the character's pools are known, so they can be set."""
+        return self.shown and self.condition is not None
+
+    @property
+    def save_due(self) -> bool:
+        """Whether the injury table has the character making survival saves."""
+        return (
+            self.condition is not None
+            and self.condition.alive
+            and self.condition.survival_save_penalty is not None
+        )
+
+
+def _weapon_in_hand(character: Character) -> str:
+    """The name of the weapon the sheet has in the character's hand."""
+    index = character.weapon_in_hand_index
+    if index is None:
+        return ""
+    return character.equipment_rows[index].name
+
+
+def member_rows(expedition: Expedition, viewer: Any) -> list[MemberRow]:
+    """The party's members, in roster order, as ``viewer`` may see them.
+
+    Read from the party's own rows on every call, so a member added, removed
+    or withdrawn on another page is here or gone at the next look.
+
+    Args:
+        expedition: The expedition.
+        viewer: The account looking.
+
+    Returns:
+        One row per member; none when the party is gone or disbanded.
+    """
+    party = live_party(expedition)
+    if party is None:
+        return []
+    memberships = list(party.memberships.select_related("character", "character__user"))
+    shown_ids = set(
+        characters_visible_to(viewer)
+        .filter(party_memberships__party=party)
+        .values_list("pk", flat=True)
+    )
+    rows = []
+    for membership in memberships:
+        character = membership.character
+        shown = character.pk in shown_ids
+        rows.append(
+            MemberRow(
+                membership=membership,
+                character=character,
+                shown=shown,
+                condition=character.condition if shown else None,
+                weapon_in_hand=_weapon_in_hand(character) if shown else "",
+            )
+        )
+    return rows
+
+
+def member_character(expedition: Expedition, character_id: int) -> Character:
+    """The character, if it is a current member of the expedition's party.
+
+    The one test every party-row endpoint makes first, so one expedition
+    cannot reach another's characters, or a stranger's.
+
+    Raises:
+        NotAMember: The party is gone or disbanded, the character is not on
+            its roster, or the character was soft-deleted.
+    """
+    party = live_party(expedition)
+    if party is None:
+        raise NotAMember
+    membership = (
+        party.memberships.filter(character_id=character_id, character__is_deleted=False)
+        .select_related("character")
+        .first()
+    )
+    if membership is None:
+        raise NotAMember
+    return membership.character
+
+
+@contextmanager
+def _locked(
+    expedition_id: int, actor: Any, *, under_way: bool = True, is_deleted: bool = False
+) -> Iterator[Expedition]:
+    """Lock an expedition's row for one change by a Game Master.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        under_way: Whether the change needs an expedition not yet ended.
+        is_deleted: The soft-delete state the row must be in.
+
+    Yields:
+        The locked expedition, inside a transaction.
+
+    Raises:
+        PermissionDenied: ``actor`` is not a Game Master or an admin.
+        Expedition.DoesNotExist: No such expedition in that state.
+        ExpeditionRefusal: The expedition has ended and ``under_way`` is set.
+    """
+    require_game_master(actor)
+    with transaction.atomic():
+        expedition = Expedition.objects.select_for_update().get(
+            pk=expedition_id, is_deleted=is_deleted
+        )
+        if under_way and not expedition.is_under_way:
+            raise ExpeditionRefusal(words().refusals.ended)
+        yield expedition
+
+
+def create_expedition(actor: Any, name: str, party: Party | None) -> Expedition:
+    """Start an expedition for ``party``, or for a new party of its name.
+
+    Args:
+        actor: The Game Master starting it, who owns a party made here.
+        name: The expedition's name.
+        party: An existing party that is not disbanded, or ``None`` to form
+            one named ``name``.
+
+    Returns:
+        The new expedition, its first log line written.
+
+    Raises:
+        PermissionDenied: ``actor`` is not a Game Master or an admin.
+        ExpeditionRefusal: ``party`` was disbanded.
+    """
+    require_game_master(actor)
+    if party is not None and party.is_deleted:
+        raise ExpeditionRefusal(words().refusals.unknown_party)
+    with transaction.atomic():
+        if party is None:
+            party = Party.objects.create(name=name, owner=actor)
+        expedition = Expedition.objects.create(name=name, party=party, created_by=actor)
+        record_event(expedition, KIND_STARTED, actor=actor)
+    return expedition
+
+
+def choose_party(expedition_id: int, actor: Any, party_id: int) -> ExpeditionEvent:
+    """Give an expedition whose party is gone another party.
+
+    Only one whose party no longer exists: a party that stands is the
+    expedition's, and a disbanded one is restored, not replaced.
+
+    Raises:
+        ExpeditionRefusal: The expedition still has a party, or there is no
+            such party that is not disbanded.
+    """
+    with _locked(expedition_id, actor) as expedition:
+        if expedition.party_id is not None:
+            raise ExpeditionRefusal(words().refusals.has_party)
+        party = live_parties().filter(pk=party_id).first()
+        if party is None:
+            raise ExpeditionRefusal(words().refusals.unknown_party)
+        expedition.party = party
+        expedition.save(update_fields=["party", "updated_at"])
+        return record_event(
+            expedition, KIND_PARTY_CHOSEN, actor=actor, party=party.name
+        )
+
+
+def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
+    """End an expedition: it stays as a record and takes no more changes."""
+    with _locked(expedition_id, actor) as expedition:
+        expedition.ended_at = timezone.now()
+        expedition.save(update_fields=["ended_at", "updated_at"])
+        return record_event(expedition, KIND_ENDED, actor=actor)
+
+
+def delete_expedition(expedition_id: int, actor: Any) -> None:
+    """Soft-delete an expedition, under way or ended; restore puts it back."""
+    with _locked(expedition_id, actor, under_way=False) as expedition:
+        expedition.is_deleted = True
+        expedition.deleted_at = timezone.now()
+        expedition.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+
+
+def restore_expedition(expedition_id: int, actor: Any) -> None:
+    """Bring a deleted expedition back as it was."""
+    with _locked(expedition_id, actor, under_way=False, is_deleted=True) as expedition:
+        expedition.is_deleted = False
+        expedition.deleted_at = None
+        expedition.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+
+
+def _party_to_change(expedition: Expedition) -> Party:
+    """The expedition's party, for a roster change.
+
+    Raises:
+        ExpeditionRefusal: The party is gone or disbanded.
+    """
+    party = roster_party(expedition)
+    if party is None:
+        raise ExpeditionRefusal(words().refusals.no_party)
+    return party
+
+
+def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionEvent:
+    """Add a character to the expedition's party: a real party change.
+
+    The character is fetched through
+    :func:`parties.models.addable_characters`, the party page's own rule, so
+    what the dashboard adds is what the party page would.
+
+    Raises:
+        Character.DoesNotExist: ``actor`` may not add that character, or
+            there is none.
+        ExpeditionRefusal: No party, or the character is already in it.
+    """
+    with _locked(expedition_id, actor) as expedition:
+        party = _party_to_change(expedition)
+        character = addable_characters(actor).get(pk=character_id)
+        _membership, created = PartyMembership.objects.get_or_create(
+            party=party, character=character, defaults={"added_by": actor}
+        )
+        if not created:
+            raise ExpeditionRefusal(
+                words().refusals.already_member.format(name=character.name)
+            )
+        return record_event(
+            expedition,
+            KIND_MEMBER_ADDED,
+            actor=actor,
+            payload={PAYLOAD_CHARACTER: character.pk},
+            name=character.name,
+        )
+
+
+def remove_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionEvent:
+    """Take a character off the expedition's party: a real party change.
+
+    A soft-deleted member's row is removed too, so the roster can be cleared
+    of it.
+
+    Raises:
+        NotAMember: The character is not on the party's roster.
+    """
+    with _locked(expedition_id, actor) as expedition:
+        party = live_party(expedition)
+        membership = (
+            None
+            if party is None
+            else party.memberships.filter(character_id=character_id)
+            .select_related("character")
+            .first()
+        )
+        if membership is None:
+            raise NotAMember
+        name = membership.character.name
+        membership.delete()
+        return record_event(
+            expedition,
+            KIND_MEMBER_REMOVED,
+            actor=actor,
+            payload={PAYLOAD_CHARACTER: character_id},
+            name=name,
+        )
+
+
+def _damage_columns(character: Character) -> dict[str, int]:
+    """The character's pool damage, by column, for an event's payload."""
+    return {name: getattr(character, name) for name in POOL_DAMAGE_FIELDS}
+
+
+def set_member_pools(
+    expedition_id: int,
+    actor: Any,
+    character_id: int,
+    *,
+    fatigue: int | None = None,
+    body: int | None = None,
+) -> ExpeditionEvent:
+    """Set a member's current Fatigue and/or Body: the Game Master's override.
+
+    Through :func:`characters.services.set_current_pools`, as the sheet's own
+    control does, so the character's history gets the same line. The event's
+    payload holds the damage columns before and after, for a later undo, both
+    read from the row while the change holds it locked.
+
+    Raises:
+        NotAMember: The character is not a current member.
+        CharacterChangeError: The character service's own refusal.
+    """
+    with _locked(expedition_id, actor) as expedition:
+        character = member_character(expedition, character_id)
+        before: dict[str, int] = {}
+
+        def read_before(locked: Character) -> None:
+            """Take the damage columns off the row the change has locked.
+
+            The character service hands its authorize hook the locked row
+            before anything is changed. Read any earlier, off the row
+            :func:`member_character` fetched, and a wound written between
+            that read and the lock would be missing from ``before``, so an
+            undo would hand back the wrong pools.
+            """
+            before.update(_damage_columns(locked))
+
+        result = character_services.set_current_pools(
+            character.pk,
+            fatigue=fatigue,
+            body=body,
+            actor=actor,
+            authorize=read_before,
+            is_game_master=actor.can_manage_users,
+        )
+        return record_event(
+            expedition,
+            KIND_POOLS,
+            actor=actor,
+            payload={
+                PAYLOAD_CHARACTER: character.pk,
+                PAYLOAD_BEFORE: before,
+                PAYLOAD_AFTER: _damage_columns(result.character),
+            },
+            name=character.name,
+            note=result.note,
+        )
+
+
+def roll_member_survival_save(
+    expedition_id: int, actor: Any, character_id: int
+) -> ExpeditionEvent:
+    """Roll a dying member's survival save: the server's one roll.
+
+    Through :func:`characters.services.roll_survival_save` (Spencer's ruling:
+    a survival save is rolled once, by code, and recorded). The line says
+    whether the character lived.
+
+    Raises:
+        NotAMember: The character is not a current member.
+        CharacterChangeError: No save is due, or the character is on a live
+            board whose own turn rolls it.
+    """
+    with _locked(expedition_id, actor) as expedition:
+        character = member_character(expedition, character_id)
+        result = character_services.roll_survival_save(
+            character.pk, actor=actor, is_game_master=actor.can_manage_users
+        )
+        return record_event(
+            expedition,
+            KIND_SURVIVAL_SAVE,
+            actor=actor,
+            payload={PAYLOAD_CHARACTER: character.pk},
+            name=character.name,
+            note=result.note,
+        )
+
+
+def mark_member_dead(
+    expedition_id: int, actor: Any, character_id: int, cause: str
+) -> ExpeditionEvent:
+    """Record a member's death, with its cause.
+
+    Raises:
+        NotAMember: The character is not a current member.
+        ExpeditionRefusal: No cause was given.
+        CharacterChangeError: The character is already dead, or the cause is
+            too long.
+    """
+    cause = cause.strip()
+    if not cause:
+        raise ExpeditionRefusal(words().refusals.cause_required)
+    with _locked(expedition_id, actor) as expedition:
+        character = member_character(expedition, character_id)
+        result = character_services.mark_dead(
+            character.pk,
+            cause,
+            actor=actor,
+            is_game_master=actor.can_manage_users,
+        )
+        return record_event(
+            expedition,
+            KIND_DEATH,
+            actor=actor,
+            payload={PAYLOAD_CHARACTER: character.pk},
+            name=character.name,
+            note=result.note,
+        )
+
+
+def revive_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionEvent:
+    """Bring a dead member back to life.
+
+    :func:`characters.services.revive` asks nobody who is asking (the
+    sheet's view makes that check), so the gate on ``actor`` at the top of
+    this function is the only one.
+
+    Raises:
+        PermissionDenied: ``actor`` is not a Game Master or an admin.
+        NotAMember: The character is not a current member.
+        CharacterChangeError: The character is alive.
+    """
+    with _locked(expedition_id, actor) as expedition:
+        character = member_character(expedition, character_id)
+        result = character_services.revive(character.pk, actor=actor)
+        return record_event(
+            expedition,
+            KIND_REVIVE,
+            actor=actor,
+            payload={PAYLOAD_CHARACTER: character.pk},
+            name=character.name,
+            note=result.note,
+        )

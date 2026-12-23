@@ -1,0 +1,430 @@
+/* The adventure dashboard (tarmar-studio #427).
+ *
+ * The page is expeditions/templates/expeditions/dashboard.html. Everything on
+ * it is drawn by the server from the records; this file only carries a
+ * control's request there and puts the answer in place:
+ *
+ * - A form marked `data-expedition-action` is posted as JSON to its own
+ *   action. The answer holds every panel re-rendered (`panels`, by name), and
+ *   each is put into the element marked `data-expedition-panel="<name>"`, so
+ *   what is on screen is what the server drew, never a figure worked out
+ *   here. A form that also carries `data-expedition-confirm` asks first.
+ * - A panel drawn again opens the disclosures that were open
+ *   (`data-expedition-details`) and gives the keyboard focus back: to the
+ *   same control (`data-focus-key`) if it is still there; if not, to the card
+ *   it was on, to the next card when that one is gone, or to the search box
+ *   a result was added from. What the change did, the log line it wrote
+ *   (`said`), goes into the page's live status, so it is heard as well.
+ * - A refusal is written where its control is: in the nearest
+ *   `data-expedition-error-scope` (a member's card, the Add a character part,
+ *   the panel), brought into view, and it stays until its own button puts it
+ *   away or the panel is next drawn. Nothing here dismisses itself.
+ * - Adding a character is a search (picker.js): nobody is listed until a name
+ *   is typed.
+ * - A control marked `data-expedition-sheet` opens that member's whole sheet
+ *   in the drawer, which stays until it is closed. While it is open Escape
+ *   closes it from anywhere. Where it covers the whole screen (a phone) the
+ *   page behind it is inert and Tab stays inside it; beside the page, on a
+ *   wide screen, the page is still in reach and Tab is the browser's own.
+ *
+ * postJson, uiConfirm and elementByFocusKey come from api.js, which base.html
+ * loads in <head>; under Jest it is required here so the globals exist.
+ */
+if (typeof module !== 'undefined' && module.exports) {
+  require('./api.js');
+}
+
+(function (root) {
+  const DASHBOARD_ID = 'expedition-dashboard';
+  const ACTION_FORM = 'form[data-expedition-action]';
+  const PANEL = '[data-expedition-panel]';
+  const ERROR_SCOPE = '[data-expedition-error-scope]';
+  const ERROR = '[data-expedition-error]';
+  const ERROR_TEXT = '[data-expedition-error-text]';
+  const ERROR_DISMISS = '[data-expedition-error-dismiss]';
+  const STATUS = '[data-expedition-status]';
+  const DETAILS = 'details[data-expedition-details]';
+  const MEMBER = '[data-character-id]';
+  const SHEET_CONTROL = '[data-expedition-sheet]';
+  /** A searchable picker and its search box (picker.js). */
+  const PICKER = '[data-picker]';
+  const PICKER_SEARCH = '[data-picker-search]';
+  const DRAWER_ID = 'expedition-sheet-drawer';
+  const DRAWER_BODY = '[data-expedition-drawer-body]';
+  const DRAWER_CLOSE = '[data-expedition-drawer-close]';
+  /** What Tab moves between. */
+  const FOCUSABLE = [
+    'a[href]', 'button:not([disabled])', 'input:not([disabled])',
+    'select:not([disabled])', 'textarea:not([disabled])', 'summary',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(', ');
+
+  function dashboard() {
+    return root.document.getElementById(DASHBOARD_ID);
+  }
+
+  /** What the page says when a request got no answer it could read. */
+  function requestFailedWords() {
+    const page = dashboard();
+    return page ? page.dataset.requestFailed || '' : '';
+  }
+
+  /**
+   * A form's fields as the JSON body its endpoint reads. The forms carry no
+   * token field: postJson sends the page's token in the request's header.
+   * @param {HTMLFormElement} form
+   * @returns {object}
+   */
+  function bodyOf(form) {
+    const body = {};
+    new FormData(form).forEach((value, name) => {
+      body[name] = value;
+    });
+    return body;
+  }
+
+  /**
+   * The refusal element of the scope a control sits in: its card, its part
+   * of the panel, or the panel. A scope's own element is the first one that
+   * belongs to no scope nested inside it.
+   * @param {Element} control
+   * @returns {HTMLElement|null}
+   */
+  function errorElementFor(control) {
+    let scope = control.closest(ERROR_SCOPE);
+    while (scope) {
+      const within = scope;
+      const own = Array.from(within.querySelectorAll(ERROR))
+        .find((element) => element.closest(ERROR_SCOPE) === within);
+      if (own) return own;
+      scope = within.parentElement ? within.parentElement.closest(ERROR_SCOPE) : null;
+    }
+    const page = dashboard();
+    return page ? page.querySelector(ERROR) : null;
+  }
+
+  /**
+   * Write a refusal where the control that was refused is, and bring it into
+   * view. It stays until its button puts it away or its panel is drawn again.
+   * @param {Element} control - The form or button the refusal answers.
+   * @param {string} message
+   */
+  function showError(control, message) {
+    const element = errorElementFor(control);
+    if (!element) return;
+    const text = element.querySelector(ERROR_TEXT) || element;
+    text.textContent = message;
+    element.hidden = false;
+    if (element.scrollIntoView) element.scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * Put a refusal away, and leave the focus on the card it was on.
+   * @param {Element} button - The refusal's own dismiss button.
+   */
+  function dismissError(button) {
+    const element = button.closest(ERROR);
+    if (!element) return;
+    const text = element.querySelector(ERROR_TEXT);
+    if (text) text.textContent = '';
+    element.hidden = true;
+    const scope = element.closest(ERROR_SCOPE);
+    const next = scope ? firstFocusable(scope) : null;
+    if (next) next.focus();
+  }
+
+  /** The first control in ``scope`` a reader can reach and see. */
+  function firstFocusable(scope) {
+    return Array.from(scope.querySelectorAll(FOCUSABLE))
+      .find((element) => !element.closest('[hidden]')) || null;
+  }
+
+  /**
+   * Where the focus was, in the terms a panel drawn again can answer: the
+   * control's own key, the member whose card it was on and the members beside
+   * that one, and whether it was in the search.
+   * @returns {{key: string, member: string, neighbours: string[], inSearch: boolean}}
+   */
+  function focusBeforePaint() {
+    const focused = root.document.activeElement;
+    const within = focused && focused.closest ? focused : null;
+    const card = within ? within.closest(MEMBER) : null;
+    const neighbours = [];
+    if (card) {
+      [card.nextElementSibling, card.previousElementSibling].forEach((beside) => {
+        if (beside && beside.matches(MEMBER)) neighbours.push(beside.dataset.characterId);
+      });
+    }
+    return {
+      key: within && within.dataset ? within.dataset.focusKey || '' : '',
+      member: card ? card.dataset.characterId : '',
+      neighbours,
+      inSearch: Boolean(within && within.closest(PICKER)),
+    };
+  }
+
+  /**
+   * Give the focus back after a panel was drawn again: the same control; or
+   * the card it was on; or, that card gone, the one that was beside it; or
+   * the search box a result was added from; or, with none of those left, the
+   * panel itself. A focus that was nowhere in a panel is left alone.
+   * @param {HTMLElement} page
+   * @param {ReturnType<typeof focusBeforePaint>} before
+   */
+  function restoreFocus(page, before) {
+    const card = (id) => page.querySelector(`[data-character-id="${id}"]`);
+    const candidates = [
+      () => (before.key ? elementByFocusKey(page, before.key) : null),
+      () => (before.member && card(before.member) ? firstFocusable(card(before.member)) : null),
+      () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
+      () => (before.inSearch || before.member ? page.querySelector(PICKER_SEARCH) : null),
+      () => (before.member || before.inSearch ? page.querySelector(PANEL) : null),
+    ];
+    for (const find of candidates) {
+      const target = find();
+      if (target) {
+        target.focus();
+        return;
+      }
+    }
+  }
+
+  /**
+   * Put each re-rendered panel in place, wire what it holds, open what was
+   * open, give the keyboard focus back and say what the change did.
+   * @param {Object<string, string>} panels - Markup by panel name.
+   * @param {string} [said] - The log line the change wrote.
+   */
+  function paintPanels(panels, said) {
+    const page = dashboard();
+    if (!page) return;
+    const before = focusBeforePaint();
+    const open = Array.from(page.querySelectorAll(`${DETAILS}[open]`))
+      .map((details) => details.dataset.expeditionDetails);
+    Object.entries(panels || {}).forEach(([name, markup]) => {
+      const element = page.querySelector(`[data-expedition-panel="${name}"]`);
+      if (!element) return;
+      element.innerHTML = markup;
+      if (root.picker) root.picker.initPickers(element);
+      if (root.applyLocalTimes) root.applyLocalTimes(element);
+    });
+    page.querySelectorAll(DETAILS).forEach((details) => {
+      if (open.includes(details.dataset.expeditionDetails)) details.open = true;
+    });
+    restoreFocus(page, before);
+    say(page, said);
+  }
+
+  /**
+   * Say what a change did, in the page's live status. The line is emptied
+   * first and written a moment later, so a change that says the same words
+   * as the one before it (the same pools set twice) is still heard: a live
+   * region announces what changes, and the same text set again is no change.
+   * @param {HTMLElement} page
+   * @param {string} [said] - The log line the change wrote.
+   */
+  function say(page, said) {
+    const status = page.querySelector(STATUS);
+    if (!status || !said) return;
+    status.textContent = '';
+    root.setTimeout(() => { status.textContent = said; }, 0);
+  }
+
+  /**
+   * Post an action form and show what the server answered.
+   * @param {HTMLFormElement} form
+   * @returns {Promise<boolean>} Whether the change was recorded.
+   */
+  async function submitAction(form) {
+    if (form.dataset.expeditionPending === 'yes') return false;
+    const question = form.dataset.expeditionConfirm;
+    if (question) {
+      const confirmed = await uiConfirm(question, {
+        confirmLabel: form.dataset.expeditionConfirmLabel || undefined,
+        anchor: form,
+      });
+      if (!confirmed) return false;
+      // The question took the focus; the answer finds it back on the form's
+      // own button, so the panel drawn next knows which card it was on.
+      const pressed = form.querySelector('button[type="submit"]');
+      if (pressed) pressed.focus();
+    }
+    form.dataset.expeditionPending = 'yes';
+    let answer;
+    try {
+      answer = await postJson(form.action, bodyOf(form));
+    } catch (error) {
+      showError(form, requestFailedWords());
+      return false;
+    } finally {
+      delete form.dataset.expeditionPending;
+    }
+    if (!answer.ok || answer.data.success !== true) {
+      showError(form, answer.data.error || requestFailedWords());
+      return false;
+    }
+    paintPanels(answer.data.panels, answer.data.said);
+    return true;
+  }
+
+  function drawer() {
+    return root.document.getElementById(DRAWER_ID);
+  }
+
+  /** The key of the control whose sheet the drawer shows, for the way back. */
+  let sheetOpener = null;
+  /** What was made inert while the drawer covers the screen. */
+  let madeInert = [];
+  /** Whether the open drawer covers the screen, so the keyboard stays in it. */
+  let drawerCovers = false;
+
+  /** Whether the drawer takes the whole width of the screen, as on a phone. */
+  function drawerCoversThePage(panel) {
+    const width = panel.getBoundingClientRect().width;
+    return width > 0 && width >= root.document.documentElement.clientWidth;
+  }
+
+  /**
+   * Make everything but the drawer inert: every sibling of the drawer and of
+   * each of its ancestors, up to the body.
+   * @param {HTMLElement} panel - The drawer.
+   */
+  function makeTheRestInert(panel) {
+    let node = panel;
+    while (node && node !== root.document.body) {
+      Array.from(node.parentElement ? node.parentElement.children : []).forEach((sibling) => {
+        if (sibling !== node && !sibling.inert) {
+          sibling.inert = true;
+          madeInert.push(sibling);
+        }
+      });
+      node = node.parentElement;
+    }
+  }
+
+  function releaseTheRest() {
+    madeInert.forEach((element) => { element.inert = false; });
+    madeInert = [];
+    drawerCovers = false;
+  }
+
+  /**
+   * Fetch a member's sheet and show it in the drawer.
+   * @param {HTMLElement} control - The control carrying the sheet's address.
+   * @returns {Promise<boolean>} Whether the sheet was shown.
+   */
+  async function openSheet(control) {
+    const panel = drawer();
+    if (!panel) return false;
+    let markup;
+    try {
+      const response = await fetch(control.dataset.expeditionSheet, {
+        credentials: 'same-origin',
+      });
+      if (!response.ok) throw new Error(response.statusText);
+      markup = await response.text();
+    } catch (error) {
+      showError(control, requestFailedWords());
+      return false;
+    }
+    const body = panel.querySelector(DRAWER_BODY);
+    body.innerHTML = markup;
+    panel.hidden = false;
+    sheetOpener = control.dataset.focusKey || null;
+    releaseTheRest();
+    if (drawerCoversThePage(panel)) {
+      drawerCovers = true;
+      makeTheRestInert(panel);
+    }
+    panel.querySelector(DRAWER_CLOSE).focus();
+    return true;
+  }
+
+  /** Close the drawer and give the focus back to the name that opened it. */
+  function closeSheet() {
+    const panel = drawer();
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    panel.querySelector(DRAWER_BODY).innerHTML = '';
+    releaseTheRest();
+    const page = dashboard();
+    const opener = sheetOpener && page ? elementByFocusKey(page, sheetOpener) : null;
+    sheetOpener = null;
+    if (opener) opener.focus();
+  }
+
+  /**
+   * Keep Tab inside a drawer that covers the screen: past its last control
+   * it comes round to its first, and back past the first to the last.
+   * @param {KeyboardEvent} event
+   * @param {HTMLElement} panel - The open drawer.
+   */
+  function keepTabInside(event, panel) {
+    const stops = Array.from(panel.querySelectorAll(FOCUSABLE));
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const focused = root.document.activeElement;
+    const outside = !panel.contains(focused);
+    if (event.shiftKey && (focused === first || outside)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (focused === last || outside)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  /** The open drawer's keys, heard wherever the focus is. */
+  function onDocumentKeydown(event) {
+    const panel = drawer();
+    if (!panel || panel.hidden) return;
+    if (event.key === 'Escape') {
+      closeSheet();
+    } else if (event.key === 'Tab' && drawerCovers) {
+      // Beside the page the drawer leaves it in reach, so Tab goes where
+      // the browser takes it; only a drawer over everything holds it.
+      keepTabInside(event, panel);
+    }
+  }
+
+  function init() {
+    const page = dashboard();
+    if (!page) return;
+    page.addEventListener('submit', (event) => {
+      const form = event.target instanceof root.HTMLFormElement
+        ? event.target.closest(ACTION_FORM)
+        : null;
+      if (!form) return;
+      event.preventDefault();
+      submitAction(form);
+    });
+    page.addEventListener('click', (event) => {
+      const target = event.target instanceof root.Element ? event.target : null;
+      if (!target) return;
+      const sheet = target.closest(SHEET_CONTROL);
+      if (sheet) {
+        event.preventDefault();
+        openSheet(sheet);
+        return;
+      }
+      const dismiss = target.closest(ERROR_DISMISS);
+      if (dismiss) {
+        dismissError(dismiss);
+        return;
+      }
+      if (target.closest(DRAWER_CLOSE)) closeSheet();
+    });
+    root.document.addEventListener('keydown', onDocumentKeydown);
+  }
+
+  const api = {
+    init, submitAction, paintPanels, openSheet, closeSheet, bodyOf, showError,
+    dismissError, onDocumentKeydown,
+  };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  root.expedition = api;
+  if (root.document) init();
+}(typeof window !== 'undefined' ? window : globalThis));

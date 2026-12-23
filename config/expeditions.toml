@@ -1,0 +1,157 @@
+# The words of the adventure dashboard (issue #427): the expedition list, the
+# form that starts one, the dashboard itself, its party panel and its log.
+#
+# Read once at startup (expeditions.wording.load_expeditions_wording); a
+# missing key, an unknown key or a {name} a sentence may not use stops the
+# server there rather than in front of a Game Master.
+# EXPEDITIONS_WORDING_FILE names another file. Change the wording freely; keep
+# each {name} a sentence uses, or drop it. Changing a sentence never changes
+# who is refused or what is recorded.
+
+[refusals]
+# roles: {game_master}, {dm}, {ai_game_master} (common.role_names).
+game_master_only = "Only a {game_master} or an admin runs an expedition"
+# A change asked of an expedition that has been ended.
+ended = "This expedition has ended; nothing more is recorded on it"
+# A roster change with no party to change.
+no_party = "This expedition has no party; choose one first"
+# Another party chosen for an expedition whose own still exists.
+has_party = "This expedition has its party already"
+# The create form and the choose-party control, for a party that is not on
+# the list.
+unknown_party = "Choose a party from the list"
+# {name}: the character already in the party.
+already_member = "{name} is already in the party"
+# An expedition that does not exist, or a character that is not a current
+# member of its party: one answer for both, so neither is confirmed.
+not_found = "No such expedition, or no such member of its party"
+cause_required = "Say what the character died of"
+
+[list_page]
+title = "Adventure dashboard"
+new_button = "New expedition"
+none = "No expeditions yet. Start the first one."
+name_column = "Expedition"
+party_column = "Party"
+started_column = "Started"
+state_column = "State"
+under_way = "Under way"
+ended = "Ended"
+# In the Party column, for an expedition whose party is gone.
+no_party = "No party"
+pages_label = "Expedition list pages"
+deleted_heading = "Deleted expeditions"
+restore_button = "Restore"
+# {name}: the expedition.
+restore_confirm = "Restore {name}?"
+deleted_pages_label = "Deleted expedition pages"
+
+[create_page]
+title = "New expedition"
+name_label = "Name"
+# What the asterisk beside the name says when pointed at.
+required_mark = "Required"
+# Under the name box. The name is written into each character's history when
+# a fight closes, and into a cause of death, where the player reads it.
+name_note = "Players will see this name: it is written into their characters' histories."
+party_label = "Party"
+# The first choice in the party list.
+new_party_option = "A new party with this name"
+submit = "Start the expedition"
+cancel = "Cancel"
+
+[dashboard]
+# Under the heading. {party}: the party's name, drawn as a link to its page.
+party_line = "Party: {party}"
+party_heading = "Party"
+log_heading = "Log"
+ended_notice = "This expedition has ended. It is kept as a record; nothing more is recorded on it."
+# The party's owner's account was deleted, and the party with it.
+no_party_notice = "This expedition's party no longer exists. Choose another to go on."
+# The same, for an expedition that has ended: there is nothing to go on with.
+no_party_ended_notice = "This expedition's party no longer exists."
+choose_party_label = "Party"
+choose_party_button = "Use this party"
+# {party}: the disbanded party's name.
+party_disbanded_notice = "{party} was disbanded. Restore it to go on."
+restore_party_button = "Restore the party"
+manage_heading = "This expedition"
+end_button = "End the expedition"
+# {name}: the expedition.
+end_confirm = "End {name}? It is kept as a record, and nothing more can be recorded on it."
+delete_button = "Delete the expedition"
+delete_confirm = "Delete {name}? You can restore it from the list."
+# The sheet drawer's accessible name, and its close button.
+sheet_heading = "Character sheet"
+sheet_close = "Close the sheet"
+# What the page says when a request did not get an answer it could read.
+request_failed = "The request did not get through. Nothing was changed; try again."
+# The accessible name of the button that puts a refusal away. A refusal stays
+# on the card it answers until this is pressed or the card is drawn again.
+dismiss_refusal = "Dismiss"
+
+[party_panel]
+no_members = "No members yet. Add the first one below."
+# After a member's name. {player}: the account the character belongs to.
+owner = "{player}'s"
+# A member whose character was deleted: the name, and this.
+deleted = "This character was deleted"
+# A member whose pools are not known yet. {missing}: what the character
+# still needs, as the character list says it.
+incomplete = "Not complete: {missing}"
+dead = "Dead"
+# {cause}: the recorded cause of death.
+dead_of = "Dead: {cause}"
+fatigue = "Fatigue"
+body = "Body"
+# A pool as a screen reader hears its bar. {pool}: Fatigue or Body.
+pool_reading = "{pool} {current} of {maximum}"
+# {weapon}: the weapon in hand, or the words of bare_hands.
+in_hand = "In hand: {weapon}"
+bare_hands = "bare hands"
+# The accessible name of the button that opens a member's sheet.
+open_sheet = "Open {name}'s sheet"
+set_pools_summary = "Set Fatigue / Body"
+set_pools_button = "Set"
+survival_save_button = "Roll survival save"
+mark_dead_summary = "Mark dead"
+cause_label = "Cause of death"
+mark_dead_button = "Mark dead"
+revive_button = "Revive"
+# {name}: the character.
+revive_confirm = "Bring {name} back to life?"
+remove_button = "Remove from party"
+# {name}: the character. {party}: the party.
+remove_confirm = "Remove {name} from {party}?"
+add_heading = "Add a character"
+nothing_to_add = "Every character you can add is already in this party."
+add_button = "Add"
+create_character = "Create a character"
+
+[log]
+none = "Nothing recorded yet."
+# Above the log when it holds more lines than are shown.
+shown = "The newest {shown} of {total} lines"
+# After each line. {who}: the account that did it.
+by = "by {who}"
+started = "The expedition began"
+ended = "The expedition ended"
+# {party}: the party's name.
+party_chosen = "{party} is now the expedition's party"
+# {name}: the character.
+member_added = "{name} joined the party"
+member_removed = "{name} was removed from the party"
+# {note}: what the character's own record says of the change.
+pools = "{name}: {note}"
+survival_save = "{name}: {note}"
+death = "{name}: {note}"
+revive = "{name}: {note}"
+
+[return_link]
+# On the character creator and on a new character's sheet, for a Game Master
+# the party panel's "Create a character" sent there.
+back = "Back to the adventure dashboard"
+note = "The expedition is as you left it."
+# The button that takes the new character into the party on the way back.
+# {name}: the character.
+add = "Add {name} to the party and go back"

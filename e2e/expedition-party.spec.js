@@ -1,0 +1,407 @@
+/**
+ * The adventure dashboard's party panel (tarmar-studio #427), as a Game
+ * Master uses it at the table: start an expedition, add the party, read each
+ * member's health, open a whole sheet, set a member's pools, roll a dying
+ * member's save, record a death and undo it with a revive, and take a member
+ * off the roster. Everything on the page is drawn from the records, so each
+ * change is checked again after a reload, and against the party's own page.
+ *
+ * No control is found by what it says: the dashboard's words are
+ * configuration (config/expeditions.toml).
+ */
+
+const {
+    test, expect, loginAs, logout, createNamedCharacter, TEST_ADMIN, TEST_USER,
+    untilAnswered, scrollsSideways, searchPicker, POSTS,
+} = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+const {
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
+} = require('./phone-layout');
+const {
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, memberRow,
+    addMember, setFatigue, fatigueOf, choosePartyNamed, inTheDatabase,
+    deleteExpeditionsNamed,
+} = require('./expedition');
+
+const LOG_ENTRY = '#expedition-log .expedition-log-entry';
+const SEARCH = '#expedition-character-filter';
+
+test.describe('The adventure dashboard: the party panel', () => {
+    /** The expeditions each test starts, deleted when the test is over. */
+    let expeditionNames = [];
+
+    function named(prefix) {
+        const name = uniqueName(prefix);
+        expeditionNames.push(name);
+        return name;
+    }
+
+    test.afterEach(() => {
+        expeditionNames.forEach(deleteExpeditionsNamed);
+        expeditionNames = [];
+    });
+
+    test('a Game Master runs the party from one page', async ({ page }) => {
+        test.setTimeout(120000);
+        const first = uniqueName('E2E Pathfinder');
+        const second = uniqueName('E2E Rearguard');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, first);
+        await createNamedCharacter(page, second);
+
+        // The site menu's Admin part leads to the list, and the list to the form.
+        await page.goto('/tarmar/');
+        await page.click('#menuToggle');
+        await page.click(`nav a[href="${EXPEDITIONS_PATH}"]`);
+        await page.waitForURL(`**${EXPEDITIONS_PATH}`);
+        await page.click(`a[href="${EXPEDITIONS_PATH}create/"]`);
+        await page.waitForURL(`**${EXPEDITIONS_PATH}create/`);
+        // The form warns that players will read the name.
+        await expect(page.locator('#expedition-name-note')).toBeVisible();
+
+        const expeditionName = named('E2E Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        // A new party of the same name, with nobody in it yet.
+        await expect(page.locator('#expedition-party-line a')).toHaveText(expeditionName);
+        await expect(page.locator('#expedition-no-members')).toBeVisible();
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(1);
+
+        // Adding is a search: nobody is listed until a name is typed, and a
+        // search says how many it found where a screen reader hears it.
+        const search = page.locator(SEARCH);
+        await expect(search).toBeVisible();
+        await expect(page.locator(`label[for="expedition-character-filter"]`)).not.toBeEmpty();
+        await expect(page.locator('.party-addable-row')).toHaveCount(0);
+        await addMember(page, first);
+        // Added, the result is gone and the box is ready for the next name.
+        await expect(page.locator('.party-addable-row')).toHaveCount(0);
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue('');
+        await searchPicker(page, SEARCH, 'E2E');
+        await expect(page.locator('#expedition-character-picker [data-picker-status]')).toHaveAttribute('role', 'status');
+        expect(await page.locator('.party-addable-row').count()).toBeGreaterThan(0);
+        // An added character is no longer found; the other still is.
+        await expect(page.locator('.party-addable-row', { hasText: first })).toHaveCount(0);
+        // By keyboard: from the box, Tab reaches the first result's Add button.
+        await search.focus();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('.party-addable-row button').first()).toBeFocused();
+        await addMember(page, second);
+        await expect(page.locator('.expedition-member')).toHaveCount(2);
+
+        // Health at a glance: both pools, current over maximum, and unhurt.
+        const row = memberRow(page, first);
+        const unhurt = await fatigueOf(row);
+        expect(unhurt.current).toBe(unhurt.maximum);
+        await expect(row.locator('.expedition-pool-body .expedition-pool-figure')).toHaveText(/^\d+\/\d+$/);
+        await expect(row.locator('.expedition-member-state')).not.toBeEmpty();
+
+        // The whole sheet, one press away; it stays until closed. Beside the
+        // page, as here, it leaves the page in reach of the keyboard, and
+        // Escape closes it from anywhere.
+        const drawer = page.locator('#expedition-sheet-drawer');
+        await expect(drawer).toBeHidden();
+        await row.locator('.expedition-member-name').click();
+        await expect(drawer).toBeVisible();
+        await expect(drawer.locator('.gm-sheet-name')).toHaveText(first);
+        await expect(drawer.locator('.gm-sheet-attributes')).toBeVisible();
+        await expect(drawer.locator('.gm-sheet-detach')).toHaveCount(0);
+        await expect(drawer.locator('[data-expedition-drawer-close]')).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        expect(await drawer.evaluate((panel) => panel.contains(document.activeElement))).toBe(false);
+        expect(await page.locator('.expedition-grid').evaluate((grid) => grid.inert)).toBe(false);
+        await page.keyboard.press('Escape');
+        await expect(drawer).toBeHidden();
+        await expect(row.locator('.expedition-member-name')).toBeFocused();
+
+        // Set Fatigue: the card, the log, the live status, a reload and the
+        // party agree; the control stays open with the focus still on it.
+        const wounded = unhurt.maximum - 7;
+        await setFatigue(page, first, wounded);
+        expect(await fatigueOf(row)).toEqual({ current: wounded, maximum: unhurt.maximum });
+        await expect(row.locator('details.expedition-control').first()).toHaveAttribute('open', '');
+        await expect(row.locator('form[action$="/pools/"] button[type="submit"]')).toBeFocused();
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(4);
+        const newest = page.locator(LOG_ENTRY).first();
+        await expect(newest).toContainText(first);
+        await expect(newest).toHaveAttribute('value', '4');
+        await expect(page.locator('#expedition-status')).toHaveText(
+            await newest.locator('.expedition-log-line').textContent()
+        );
+        await page.reload();
+        expect(await fatigueOf(memberRow(page, first))).toEqual({ current: wounded, maximum: unhurt.maximum });
+
+        // A death, and the revive that alone undoes it. Dead, the member has
+        // no pools control: the record would refuse it.
+        const fallen = memberRow(page, second);
+        await fallen.locator('details.expedition-control').nth(1).locator('summary').click();
+        await fallen.locator('input[name="cause"]').fill('a fall in the dark');
+        await untilAnswered(page, EXPEDITION_POSTS.markDead, () => (
+            fallen.locator('form[action$="/mark-dead/"] button[type="submit"]').click()
+        ));
+        await expect(fallen).toHaveClass(/expedition-member-dead/);
+        await expect(fallen.locator('.expedition-member-state')).toContainText('a fall in the dark');
+        await expect(fallen.locator('form[action$="/pools/"]')).toHaveCount(0);
+        await expect(fallen.locator('.expedition-member-name')).toBeFocused();
+        await fallen.locator('form[action$="/revive/"] button').click();
+        await untilAnswered(page, EXPEDITION_POSTS.revive, () => page.click(CONFIRM_YES));
+        await expect(memberRow(page, second)).not.toHaveClass(/expedition-member-dead/);
+
+        // Removing a member is a real party change: the party's page agrees.
+        // The focus goes to the card that is left.
+        await memberRow(page, first).locator('form[action$="/remove/"] button').click();
+        await untilAnswered(page, EXPEDITION_POSTS.remove, () => page.click(CONFIRM_YES));
+        await expect(memberRow(page, first)).toHaveCount(0);
+        await expect(memberRow(page, second).locator('.expedition-member-name')).toBeFocused();
+        await page.click('#expedition-party-line a');
+        await page.waitForURL(/\/tarmar\/parties\/\d+\//);
+        await expect(page.locator('.party-member', { hasText: second })).toBeVisible();
+        await expect(page.locator('.party-member', { hasText: first })).toHaveCount(0);
+
+        // Ended, the expedition is a record: the sheet still opens, nothing changes.
+        await page.goto(dashboard);
+        await page.click('#expedition-end');
+        await page.click(CONFIRM_YES);
+        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await expect(page.locator('.expedition-member-controls')).toHaveCount(0);
+        await expect(memberRow(page, second).locator('.expedition-member-name')).toBeVisible();
+    });
+
+    test('a refusal is written on the card that was refused, and a dying member\'s save is rolled', async ({ page }) => {
+        test.setTimeout(120000);
+        const names = ['E2E First', 'E2E Second', 'E2E Dying'].map(uniqueName);
+        await loginAs(page, TEST_ADMIN);
+        for (const name of names) await createNamedCharacter(page, name);
+        await startExpedition(page, named('E2E Refused Expedition'));
+        for (const name of names) await addMember(page, name);
+        const dying = memberRow(page, names[2]);
+        const whole = await fatigueOf(dying);
+
+        // On a phone, where the cards stack: the last card's refusal must be
+        // on that card, in view, not at the top of a panel scrolled away.
+        await page.setViewportSize(PHONE_SCREEN);
+        await dying.scrollIntoViewIfNeeded();
+        await dying.locator('details.expedition-control').first().locator('summary').click();
+        // Both boxes emptied: nothing to set, which only the server can say.
+        await dying.locator('input[name="fatigue"]').fill('');
+        await dying.locator('input[name="body"]').fill('');
+        await untilAnswered(page, EXPEDITION_POSTS.pools, () => (
+            dying.locator('form[action$="/pools/"] button[type="submit"]').click()
+        ), { expectStatus: 400 });
+        const refusal = dying.locator('[data-expedition-error]');
+        await expect(refusal).toBeVisible();
+        await expect(refusal).toBeInViewport();
+        await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
+        // Nobody else's card, and not the panel's top, says anything.
+        await expect(page.locator('[data-expedition-error]:visible')).toHaveCount(1);
+        expect(await fatigueOf(dying)).toEqual(whole);
+        // It stays until it is put away.
+        await page.waitForTimeout(1500);
+        await expect(refusal).toBeVisible();
+        await refusal.locator('[data-expedition-error-dismiss]').click();
+        await expect(refusal).toBeHidden();
+        await page.setViewportSize({ width: 1280, height: 900 });
+
+        // Far enough down, the injury table has the member making survival
+        // saves; the save is the server's one roll, and the log keeps it.
+        await expect(dying.locator('form[action$="/survival-save/"]')).toHaveCount(0);
+        await setFatigue(page, names[2], -whole.maximum);
+        const before = await page.locator(LOG_ENTRY).count();
+        await untilAnswered(page, EXPEDITION_POSTS.survivalSave, () => (
+            dying.locator('form[action$="/survival-save/"] button').click()
+        ));
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(before + 1);
+        const saveLine = page.locator(LOG_ENTRY).first();
+        await expect(saveLine).toHaveAttribute('data-event-kind', 'survival_save');
+        await expect(saveLine).toContainText(names[2]);
+        // Whichever way the dice fell, the card says what the record says.
+        const died = await dying.evaluate((card) => card.classList.contains('expedition-member-dead'));
+        if (died) {
+            await expect(dying.locator('form[action$="/revive/"]')).toHaveCount(1);
+        } else {
+            await expect(dying.locator('form[action$="/survival-save/"]')).toHaveCount(1);
+        }
+    });
+
+    test('an expedition takes an existing party, and a character made from the panel comes back into it', async ({ page }) => {
+        test.setTimeout(120000);
+        const veteran = uniqueName('E2E Veteran');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, veteran);
+        // A party that stands already, with a member.
+        const partyName = uniqueName('E2E Standing Party');
+        await page.goto('/tarmar/parties/create/');
+        await page.fill('#id_name', partyName);
+        await page.click('.party-form button[type="submit"]');
+        await page.waitForURL(/\/tarmar\/parties\/\d+\//);
+        await searchPicker(page, '#party-character-filter', veteran);
+        await page.locator('.party-addable-row', { hasText: veteran }).locator('button').click();
+        await expect(page.locator('.party-member', { hasText: veteran })).toBeVisible();
+
+        const dashboard = await startExpedition(page, named('E2E Second Outing'), { party: partyName });
+        await expect(page.locator('#expedition-party-line a')).toHaveText(partyName);
+        await expect(memberRow(page, veteran)).toBeVisible();
+
+        // Create a character: the creator and the new sheet both name the
+        // dashboard as the way back, never the battle setup.
+        await page.click('#expedition-create-character');
+        await page.waitForURL(/\/tarmar\/characters\/create\/\?next=/);
+        await expect(page.locator('#setup-return-link')).toHaveAttribute('href', dashboard);
+        await page.fill('#roll-name', 'E2E Recruit');
+        await page.click('button:has-text("Roll a New Character")');
+        await page.waitForURL(/\/tarmar\/characters\/\d+\/\?next=/);
+        const recruit = uniqueName('E2E Recruit');
+        await page.fill('#id_name', recruit);
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('#id_name').blur());
+        await expect(page.locator('.name-field')).toHaveClass(/saved/);
+        await page.reload();
+        await expect(page.locator('#setup-return-link')).toHaveAttribute('href', dashboard);
+        // The way back takes the new character into the party with it.
+        await expect(page.locator('#setup-return-action')).toContainText(recruit);
+        await page.click('#setup-return-action');
+        await page.waitForURL(`**${dashboard}`);
+        await expect(memberRow(page, recruit)).toBeVisible();
+        await expect(memberRow(page, veteran)).toBeVisible();
+        await expect(page.locator(LOG_ENTRY).first()).toContainText(recruit);
+    });
+
+    test('an expedition is deleted and restored, and outlives its party', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('E2E Survivor');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        const expeditionName = named('E2E Lasting Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+
+        // Deleted, it leaves the list and waits under it to be restored.
+        await page.click('#expedition-delete');
+        await page.click(CONFIRM_YES);
+        await page.waitForURL(`**${EXPEDITIONS_PATH}`);
+        await expect(page.locator('.expedition-table', { hasText: expeditionName })).toHaveCount(0);
+        const deleted = page.locator('#expedition-deleted-list li', { hasText: expeditionName });
+        await expect(deleted).toBeVisible();
+        expect((await page.goto(dashboard)).status()).toBe(404);
+        await page.goto(EXPEDITIONS_PATH);
+        await deleted.locator('button').click();
+        await page.click(CONFIRM_YES);
+        await page.waitForURL(`**${dashboard}`);
+        await expect(memberRow(page, member)).toBeVisible();
+
+        // Its party disbanded: the page stands, says so, and offers the way
+        // back; restored, the members are there again.
+        inTheDatabase(`
+from parties.models import Party
+Party.objects.filter(name=${JSON.stringify(expeditionName)}).update(is_deleted=True)
+`);
+        await page.reload();
+        await expect(page.locator('#expedition-party-disbanded')).toBeVisible();
+        await expect(page.locator('.expedition-member')).toHaveCount(0);
+        await expect(page.locator(SEARCH)).toHaveCount(0);
+        await page.click('#expedition-party-disbanded button');
+        await page.waitForURL(/\/tarmar\/parties\/\d+\//);
+        await page.goto(dashboard);
+        await expect(page.locator('#expedition-party-disbanded')).toHaveCount(0);
+        await expect(memberRow(page, member)).toBeVisible();
+
+        // Its party gone for good: the log is kept, and another party is chosen.
+        const otherParty = uniqueName('E2E Other Party');
+        await page.goto('/tarmar/parties/create/');
+        await page.fill('#id_name', otherParty);
+        await page.click('.party-form button[type="submit"]');
+        await page.waitForURL(/\/tarmar\/parties\/\d+\//);
+        inTheDatabase(`
+from parties.models import Party
+Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
+`);
+        await page.goto(dashboard);
+        await expect(page.locator('#expedition-no-party')).toBeVisible();
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(2);
+        await choosePartyNamed(page, otherParty);
+        await page.click('.expedition-choose-party button[type="submit"]');
+        await page.waitForURL(`**${dashboard}`);
+        await expect(page.locator('#expedition-party-line a')).toHaveText(otherParty);
+        await expect(page.locator('#expedition-no-party')).toHaveCount(0);
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(3);
+    });
+
+    test('on a phone the page keeps to the screen and a thumb can hit its controls', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('E2E Phone Member');
+        const spare = uniqueName('E2E Phone Spare');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        await createNamedCharacter(page, spare);
+        await startExpedition(page, named('E2E Phone Expedition'));
+        await addMember(page, member);
+        await page.setViewportSize(PHONE_SCREEN);
+        await page.reload();
+        const row = memberRow(page, member);
+        await row.locator('details.expedition-control').first().locator('summary').click();
+        // A search with a result, so its Add button is among what is measured.
+        await searchPicker(page, SEARCH, spare);
+
+        const controls = page.locator([
+            '.expedition-member button:visible',
+            '.expedition-member summary:visible',
+            '.expedition-member input[type="number"]:visible',
+            `${SEARCH}`,
+            '.party-addable-row button',
+            '#expedition-create-character',
+            '#expedition-end',
+            '#expedition-delete',
+        ].join(', '));
+        await inEitherFont(page, async (font) => {
+            expect(await scrollsSideways(page), `the page scrolls sideways${font}`).toBe(false);
+            const count = await controls.count();
+            expect(count).toBeGreaterThan(8);
+            for (let index = 0; index < count; index += 1) {
+                const box = await controls.nth(index).boundingBox();
+                await expectTouchTarget(controls.nth(index), `control ${index}${font}`);
+                expect(box.x + box.width, `control ${index} ends on the screen${font}`)
+                    .toBeLessThanOrEqual(PHONE_SCREEN.width);
+            }
+        });
+
+        // The smallest phone still in use: the cards narrow with it.
+        await page.setViewportSize(SMALL_PHONE_SCREEN);
+        await inEitherFont(page, async (font) => {
+            expect(await scrollsSideways(page), `the page scrolls sideways at 320px${font}`).toBe(false);
+        });
+        await page.setViewportSize(PHONE_SCREEN);
+
+        // The drawer takes the whole screen, the page behind it is out of
+        // reach while it does, and its close button is in reach.
+        await row.locator('.expedition-member-name').click();
+        const drawer = page.locator('#expedition-sheet-drawer');
+        await expect(drawer).toBeVisible();
+        const drawn = await drawer.boundingBox();
+        expect(Math.round(drawn.width)).toBe(PHONE_SCREEN.width);
+        expect(await page.locator('.expedition-grid').evaluate((grid) => grid.inert)).toBe(true);
+        // Over everything, it holds the keyboard: Tab goes round inside it.
+        await expect(drawer.locator('[data-expedition-drawer-close]')).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        expect(await drawer.evaluate((panel) => panel.contains(document.activeElement))).toBe(true);
+        await page.keyboard.press('Tab');
+        await expect(drawer.locator('[data-expedition-drawer-close]')).toBeFocused();
+        await drawer.locator('[data-expedition-drawer-close]').click();
+        await expect(drawer).toBeHidden();
+        expect(await page.locator('.expedition-grid').evaluate((grid) => grid.inert)).toBe(false);
+    });
+
+    test('a player has no dashboard: no menu entry and no page', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Closed Expedition'));
+        await logout(page);
+
+        await loginAs(page, TEST_USER);
+        await page.goto('/tarmar/');
+        await page.click('#menuToggle');
+        await expect(page.locator(`nav a[href="${EXPEDITIONS_PATH}"]`)).toHaveCount(0);
+        for (const path of [EXPEDITIONS_PATH, `${EXPEDITIONS_PATH}create/`, dashboard]) {
+            const response = await page.goto(path);
+            expect(response.status(), path).toBe(403);
+        }
+    });
+});

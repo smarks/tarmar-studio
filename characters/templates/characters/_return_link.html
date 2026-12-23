@@ -1,0 +1,25 @@
+{% comment %}
+The way back to the page that sent the reader here (the battle setup's round
+trip, issue #270; a battle's lobby; the adventure dashboard, tarmar-studio
+#427), persistent at the top of the page. The words are the sending page's
+own (common.return_links), so the link names where it really leads. Where
+that page does something with the character on the way back, that is a form
+which posts: following the plain link changes nothing.
+
+Takes return_link (common.return_links.ReturnLink, or nothing), character
+where the page has one, and as_button for the sheet, whose link is drawn as a
+button.
+{% endcomment %}
+{% if return_link %}
+<div class="setup-return">
+    {% if return_link.action_url and character %}
+    <form method="post" action="{{ return_link.action_url }}" class="setup-return-action">
+        {% csrf_token %}
+        <input type="hidden" name="character_id" value="{{ character.pk }}">
+        <button type="submit" class="button" id="setup-return-action">{{ return_link.action_label }}</button>
+    </form>
+    {% endif %}
+    <a href="{{ return_link.url }}"{% if as_button %} class="button{% if return_link.action_url and character %} secondary{% endif %}"{% endif %} id="setup-return-link">&larr; {{ return_link.label }}</a>
+    <span class="setup-return-note">{{ return_link.note }}</span>
+</div>
+{% endif %}

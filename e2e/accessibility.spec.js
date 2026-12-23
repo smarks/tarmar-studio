@@ -34,6 +34,9 @@ const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
 const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
+const {
+    EXPEDITIONS_PATH, startExpedition, addMember, memberRow, deleteExpeditionsNamed,
+} = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
 const VIEWPORTS = [
@@ -88,6 +91,52 @@ test.describe('the character sheet is readable by assistive technology', () => {
         const found = await violations(page);
 
         expect(found, describe(found)).toEqual([]);
+    });
+});
+
+test.describe('the adventure dashboard passes axe for the Game Master who can open it', () => {
+    let expeditionName = '';
+
+    test.afterEach(() => {
+        if (expeditionName) deleteExpeditionsNamed(expeditionName);
+        expeditionName = '';
+    });
+
+    test('the dashboard has no axe violations at any of the three widths, its sheet drawer open or shut', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('Axe Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        expeditionName = uniqueName('Axe Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(dashboard);
+            // Every control drawn: the row's two disclosures opened.
+            for (const summary of await memberRow(page, member).locator('summary').all()) {
+                await summary.click();
+            }
+            const shut = await violations(page);
+            expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
+
+            await memberRow(page, member).locator('.expedition-member-name').click();
+            await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
+            const open = await violations(page);
+            expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
+        }
+    });
+
+    test('the expedition list and the form that starts one have no axe violations', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        expeditionName = uniqueName('Axe Listed Expedition');
+        await startExpedition(page, expeditionName);
+        for (const path of [EXPEDITIONS_PATH, `${EXPEDITIONS_PATH}create/`]) {
+            await page.goto(path);
+            const found = await violations(page);
+            expect(found, `${path}:\n${describe(found)}`).toEqual([]);
+        }
     });
 });
 

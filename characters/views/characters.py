@@ -46,6 +46,7 @@ from common.mixins import ActivePageMixin, AdminOrDMRequiredMixin
 from common.number_words import number_in_words
 from common.pagination import PAGE_SIZE, query_without
 from common.pickers import asked_for, picker_body_response
+from common.return_links import ReturnLink, return_link
 from common.rolling import parse_dice_specification
 from gm.templatetags.gm_play import play_with_game_master
 
@@ -534,6 +535,7 @@ def _character_create_context(
     next_url: str = "",
     can_exceed_point_buy: bool = False,
     name_optional: bool = False,
+    way_back: ReturnLink | None = None,
 ) -> dict:
     """Context for the creation page, echoing back whatever was submitted.
 
@@ -549,6 +551,8 @@ def _character_create_context(
             leaves the button live, rather than disabling it.
         name_optional: Whether this user may leave the name blank (#786): a
             Game Master may, and the character takes the account's name.
+        way_back: The way back to the page ``next_url`` names, in that
+            page's own words (:mod:`common.return_links`).
 
     Returns:
         The template context.
@@ -557,6 +561,7 @@ def _character_create_context(
     point_buy = character_rules().attributes.point_buy
     return {
         "next_url": next_url,
+        "return_link": way_back,
         # The name (issue #786), echoed back like the visibility below so a
         # rejected submission keeps what was typed.
         "name": submitted.get("name", "") if submitted is not None else "",
@@ -681,6 +686,7 @@ def character_create(request) -> HttpResponse:
                 submitted,
                 error,
                 next_url=next_url,
+                way_back=return_link(request),
                 can_exceed_point_buy=can_exceed_point_buy,
                 # One role check for both allowances: a Game Master's path
                 # through this page is otherwise what it was before #786.
@@ -1147,6 +1153,10 @@ class CharacterEditView(
         # ?next=<setup page> renders a persistent way back to the
         # in-progress setup, whose state lives server-side on its draft.
         context["next_url"] = safe_next_url(self.request)
+        # The way back, in the words of the page that sent them here, with
+        # whatever that page does with this character on the way
+        # (common.return_links; the adventure dashboard adds it to its party).
+        context["return_link"] = return_link(self.request, self.object)
         # Skill rows are rendered from server-computed levels: the level ladder
         # (and Arcane's doubled cost) lives in skills.py only, and the page
         # never re-derives it in JavaScript (issues #146, #154).
@@ -1823,8 +1833,11 @@ def character_revive(request, pk):
     return answer_change(run, json_not_found=False)
 
 
-def _pool_value(data: Mapping, key: str) -> int | None:
+def pool_value(data: Mapping, key: str) -> int | None:
     """One pool from a set-pools body: absent or blank is ``None``.
+
+    The sheet's own control and the adventure dashboard's (tarmar-studio
+    #427) both read a pool with this, so the two refuse the same things.
 
     Raises:
         CharacterChangeError: A value that is not a whole number.
@@ -1864,10 +1877,10 @@ def character_set_pools(request, pk):
     def run() -> HttpResponse:
         result = services.set_current_pools(
             pk,
-            fatigue=_pool_value(data, "fatigue"),
-            body=_pool_value(data, "body"),
-            mana=_pool_value(data, "mana"),
-            owed=_pool_value(data, "owed"),
+            fatigue=pool_value(data, "fatigue"),
+            body=pool_value(data, "body"),
+            mana=pool_value(data, "mana"),
+            owed=pool_value(data, "owed"),
             actor=request.user,
             authorize=may_edit(request),
             is_game_master=is_game_master,

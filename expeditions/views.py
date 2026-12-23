@@ -1,0 +1,600 @@
+"""The adventure dashboard's pages and endpoints (issue #427).
+
+Every page and endpoint is a Game Master's or an admin's alone: the pages
+through :class:`common.mixins.DMToolsAccessMixin`, as the other DM tools are,
+and the endpoints through :func:`game_master_endpoint`. The services refuse
+anyone else again (:func:`expeditions.services.require_game_master`), so a
+view that forgot its gate still changes nothing.
+
+No GET here writes or locks anything. A change is a POST that answers in
+JSON with the panels it touched re-rendered from the database, and
+``static/js/expedition.js`` puts them in place, so what is on screen is always
+what the server drew from the records.
+"""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable
+from typing import Any
+
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
+from django.db.models import F
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBase,
+    JsonResponse,
+)
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.views import View
+from django.views.decorators.http import require_GET, require_POST
+from django.views.generic import DetailView, FormView, ListView
+
+from characters.constants import MAX_DEATH_CAUSE_LENGTH
+from characters.models import Character
+from characters.services import CharacterChangeError
+from characters.views.characters import pool_value
+from common.breadcrumbs import BreadcrumbMixin, step, trail
+from common.decorators import internal_errors_logged
+from common.helpers import _json_error, _parse_json_body, database_integer
+from common.mixins import DMToolsAccessMixin
+from common.pagination import PAGE_SIZE
+from common.pickers import asked_for, picker_body_response
+from common.refusal_words import refusal_words as common_refusal_words
+from common.roles import with_role_names
+from common.wording import fill_with_markup, link_markup
+from gm.character_sheet import CharacterSheet
+
+from . import services
+from .events import newest_events
+from .forms import ExpeditionForm
+from .models import Expedition, ExpeditionEvent
+from .pickers import (
+    OFFERS_NEW_PARAMETER,
+    OFFERS_NEW_VALUE,
+    PARTY_FIELD,
+    addable_picker,
+    chosen_party,
+    has_addable,
+    party_picker,
+)
+from .wording import words
+
+#: The ``active_page`` every expedition page marks in the site menu.
+ACTIVE_PAGE = "expeditions"
+
+#: The query parameter that turns the list page's second list, the deleted
+#: expeditions, which pages apart from the expeditions themselves.
+DELETED_PAGE_PARAM = "deleted_page"
+#: ListView's own parameter, which turns the expeditions.
+LIST_PAGE_PARAM = "page"
+
+#: The panels an endpoint's answer carries, by the name the page's script
+#: finds each one's element by (``data-expedition-panel``).
+PANEL_PARTY = "party"
+PANEL_LOG = "log"
+DASHBOARD_TEMPLATE = "expeditions/dashboard.html"
+PANEL_TEMPLATES = {
+    PANEL_PARTY: "expeditions/_party_panel.html",
+    PANEL_LOG: "expeditions/_log.html",
+}
+
+
+class ExpeditionAccessMixin(DMToolsAccessMixin):
+    """The gate on every expedition page: a signed-in Game Master or admin."""
+
+    active_page = ACTIVE_PAGE
+
+
+def _list_step() -> dict[str, str]:
+    """The trail's step back to the list of expeditions."""
+    return step(words().list_page.title, reverse("expeditions:list"))
+
+
+class ExpeditionListView(BreadcrumbMixin, ExpeditionAccessMixin, ListView):
+    """Every expedition: those under way first, then the ended, newest first."""
+
+    template_name = "expeditions/expedition_list.html"
+    context_object_name = "expeditions"
+    paginate_by = PAGE_SIZE
+
+    def get_queryset(self):
+        return (
+            Expedition.objects.filter(is_deleted=False)
+            .select_related("party")
+            .order_by(F("ended_at").desc(nulls_first=True), "-created_at", "-pk")
+        )
+
+    def get_breadcrumb(self, context):
+        return trail(_list_step())
+
+    @staticmethod
+    def deleted_expeditions():
+        """The deleted expeditions, most lately deleted first; the pk settles
+        a tie, so a row stays on one page (issue #950)."""
+        return Expedition.objects.filter(is_deleted=True).order_by("-deleted_at", "-pk")
+
+    def get_context_data(self, **kwargs):
+        """Both lists are paged, each on its own parameter, and each pager's
+        links keep the other list's page (as the bestiary's two do, #674)."""
+        context = super().get_context_data(**kwargs)
+        deleted_page = Paginator(self.deleted_expeditions(), PAGE_SIZE).get_page(
+            self.request.GET.get(DELETED_PAGE_PARAM)
+        )
+        list_page = context["page_obj"]
+        context.update(
+            words=words().list_page,
+            deleted_expeditions=deleted_page.object_list,
+            deleted_page=deleted_page,
+            deleted_is_paginated=deleted_page.has_other_pages(),
+            deleted_page_param=DELETED_PAGE_PARAM,
+            list_query=self._other_page(DELETED_PAGE_PARAM, deleted_page.number),
+            deleted_query=self._other_page(LIST_PAGE_PARAM, list_page.number),
+        )
+        return context
+
+    @staticmethod
+    def _other_page(parameter: str, number: int) -> str:
+        """What a pager's links carry for the other list: its page, past 1."""
+        return f"{parameter}={number}" if number > 1 else ""
+
+
+class ExpeditionCreateView(BreadcrumbMixin, ExpeditionAccessMixin, FormView):
+    """Start an expedition: a name, and an existing party or a new one."""
+
+    template_name = "expeditions/expedition_form.html"
+    form_class = ExpeditionForm
+
+    def get_breadcrumb(self, context):
+        return trail(_list_step(), step(words().create_page.title))
+
+    def _raw_party(self) -> str:
+        """The party the form names, as sent: ``""`` for a new one."""
+        source = self.request.POST if self.request.method == "POST" else {}
+        return str(source.get(PARTY_FIELD, "")).strip()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        raw_party = self._raw_party()
+        context.update(
+            words=words().create_page,
+            party_picker=party_picker(raw_party, offers_new=True),
+            form_party=raw_party,
+            new_party_option=words().create_page.new_party_option,
+        )
+        return context
+
+    def form_valid(self, form):
+        raw_party = self._raw_party()
+        party = chosen_party(raw_party)
+        if raw_party and party is None:
+            form.add_error(None, words().refusals.unknown_party)
+            return self.form_invalid(form)
+        try:
+            expedition = services.create_expedition(
+                self.request.user, form.cleaned_data["name"], party
+            )
+        except services.ExpeditionRefusal as refusal:
+            form.add_error(None, str(refusal))
+            return self.form_invalid(form)
+        return redirect(expedition)
+
+
+class ExpeditionPartyPickerView(ExpeditionAccessMixin, View):
+    """One page of the party picker, for ``picker.js`` as he types."""
+
+    def get(self, request, *args, **kwargs):
+        raw_party = request.GET.get(PARTY_FIELD, "").strip()
+        offers_new = request.GET.get(OFFERS_NEW_PARAMETER) == OFFERS_NEW_VALUE
+        query, page_number = asked_for(request)
+        picker = party_picker(
+            raw_party, offers_new=offers_new, query=query, page_number=page_number
+        )
+        return picker_body_response(
+            request,
+            picker,
+            {
+                "form_party": raw_party,
+                "new_party_option": (
+                    words().create_page.new_party_option if offers_new else ""
+                ),
+            },
+        )
+
+
+def dashboard_context(
+    request: HttpRequest, expedition: Expedition, *, error: str = ""
+) -> dict[str, Any]:
+    """Everything the dashboard and its panels render, read fresh.
+
+    Reads only: nothing is locked and nothing is written.
+
+    Args:
+        request: The request, for who is looking.
+        expedition: The expedition.
+        error: A refusal to show in the party panel, where a form post that
+            was refused lands back on the page.
+
+    Returns:
+        The context every dashboard template and panel partial reads.
+    """
+    party = services.live_party(expedition)
+    said = words().dashboard
+    context: dict[str, Any] = {
+        "expedition": expedition,
+        "panel_error": error,
+        # With no party left: an expedition under way is asked for another,
+        # and one that has ended is only told.
+        "no_party_notice": (
+            said.no_party_notice
+            if expedition.is_under_way
+            else said.no_party_ended_notice
+        ),
+        "party": party,
+        "disbanded_party": (
+            expedition.party if expedition.party and party is None else None
+        ),
+        "members": services.member_rows(expedition, request.user),
+        "log": newest_events(expedition),
+        "can_change": expedition.is_under_way,
+        "words": said,
+        "party_words": words().party_panel,
+        "log_words": words().log,
+        "death_cause_max_length": MAX_DEATH_CAUSE_LENGTH,
+        "active_page": ACTIVE_PAGE,
+    }
+    if party is not None:
+        context["party_line"] = fill_with_markup(
+            words().dashboard.party_line,
+            party=link_markup(party.get_absolute_url(), party.name),
+        )
+    roster = services.roster_party(expedition)
+    if roster is not None:
+        context["can_add"] = True
+        if has_addable(request.user, roster):
+            context["addable_picker"] = addable_picker(request.user, expedition, roster)
+    if expedition.party is None and expedition.is_under_way:
+        context["party_picker"] = party_picker(offers_new=False)
+        context["form_party"] = ""
+    return context
+
+
+class ExpeditionDashboardView(BreadcrumbMixin, ExpeditionAccessMixin, DetailView):
+    """The dashboard: one expedition's party and its log."""
+
+    template_name = DASHBOARD_TEMPLATE
+    context_object_name = "expedition"
+
+    def get_queryset(self):
+        return Expedition.objects.filter(is_deleted=False).select_related("party")
+
+    def get_object(self, queryset=None):
+        if not _ids_held(self.kwargs):
+            raise Http404(words().refusals.not_found)
+        return super().get_object(queryset)
+
+    def get_breadcrumb(self, context):
+        return trail(_list_step(), step(context["expedition"].name))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(dashboard_context(self.request, self.object))
+        return context
+
+
+def _ids_held(kwargs: dict[str, Any]) -> bool:
+    """Whether every id an address carries is one a database row could have.
+
+    The path's ``<int:…>`` takes any run of digits, and a number past the
+    database's range raises from the driver when it is looked up (the issue
+    #767 class). No row has such an id, so the address names nothing.
+    """
+    try:
+        for value in kwargs.values():
+            database_integer(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _not_found() -> JsonResponse:
+    """The one answer for a missing expedition and for a non-member."""
+    return _json_error(words().refusals.not_found, status=404)
+
+
+def game_master_endpoint(
+    view: Callable[..., HttpResponseBase],
+) -> Callable[..., HttpResponseBase]:
+    """A POST endpoint for a Game Master or an admin, answered in JSON.
+
+    Anyone signed out is sent to sign in; a player is answered 403. Inside,
+    the view calls a service and this turns the service's refusals into
+    answers the page's script can read: a rule's refusal 400 in its own
+    words, a missing expedition or a character that is not a member 404, and
+    a refused right 403.
+    """
+
+    @login_required
+    @require_POST
+    @internal_errors_logged(json_only=True)
+    @functools.wraps(view)
+    def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        denied = with_role_names(words().refusals.game_master_only)
+        if not request.user.can_manage_users:
+            return _json_error(denied, status=403)
+        if not _ids_held(kwargs):
+            return _not_found()
+        try:
+            return view(request, *args, **kwargs)
+        except (services.ExpeditionRefusal, CharacterChangeError) as refusal:
+            return _json_error(str(refusal))
+        except PermissionDenied:
+            return _json_error(denied, status=403)
+        except (Expedition.DoesNotExist, Character.DoesNotExist, services.NotAMember):
+            return _not_found()
+
+    return guarded
+
+
+def _panels_answer(
+    request: HttpRequest, pk: int, event: ExpeditionEvent
+) -> JsonResponse:
+    """The answer to a change: every panel, drawn again from the records.
+
+    ``said`` is the log line the change wrote, which the page reads out in
+    its live status so a screen reader hears what happened.
+    """
+    expedition = Expedition.objects.select_related("party").get(pk=pk)
+    context = dashboard_context(request, expedition)
+    return JsonResponse(
+        {
+            "success": True,
+            "said": event.message,
+            "panels": {
+                name: render_to_string(template, context, request=request)
+                for name, template in PANEL_TEMPLATES.items()
+            },
+        }
+    )
+
+
+def _character_id(raw: object) -> int:
+    """A character's id off a request body.
+
+    Raises:
+        ExpeditionRefusal: It is not a number a character's id could be.
+    """
+    try:
+        return database_integer(raw)
+    except ValueError:
+        raise services.ExpeditionRefusal(
+            common_refusal_words().requests.numeric_character_id
+        ) from None
+
+
+@game_master_endpoint
+def party_add(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Add a character to the expedition's party."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = services.add_member(
+        pk, request.user, _character_id(data.get("character_id"))
+    )
+    return _panels_answer(request, pk, event)
+
+
+@game_master_endpoint
+def party_remove(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
+    """Take a character off the expedition's party."""
+    event = services.remove_member(pk, request.user, character_id)
+    return _panels_answer(request, pk, event)
+
+
+@game_master_endpoint
+def member_pools(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
+    """Set a member's current Fatigue and/or Body."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    # Read as the sheet's own control reads them (pool_value), so the two
+    # refuse the same things in the same words.
+    event = services.set_member_pools(
+        pk,
+        request.user,
+        character_id,
+        fatigue=pool_value(data, "fatigue"),
+        body=pool_value(data, "body"),
+    )
+    return _panels_answer(request, pk, event)
+
+
+@game_master_endpoint
+def member_survival_save(
+    request: HttpRequest, pk: int, character_id: int
+) -> HttpResponseBase:
+    """Roll a dying member's survival save."""
+    event = services.roll_member_survival_save(pk, request.user, character_id)
+    return _panels_answer(request, pk, event)
+
+
+@game_master_endpoint
+def member_mark_dead(
+    request: HttpRequest, pk: int, character_id: int
+) -> HttpResponseBase:
+    """Record a member's death."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    cause = data.get("cause")
+    event = services.mark_member_dead(
+        pk, request.user, character_id, cause if isinstance(cause, str) else ""
+    )
+    return _panels_answer(request, pk, event)
+
+
+@game_master_endpoint
+def member_revive(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
+    """Bring a dead member back to life."""
+    event = services.revive_member(pk, request.user, character_id)
+    return _panels_answer(request, pk, event)
+
+
+def game_master_page(
+    view: Callable[..., HttpResponseBase],
+) -> Callable[..., HttpResponseBase]:
+    """A function view for a Game Master or an admin, as the pages are gated.
+
+    Anyone signed out is sent to sign in; a player gets the site's 403.
+    """
+
+    @login_required
+    @functools.wraps(view)
+    def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        services.require_game_master(request.user)
+        if not _ids_held(kwargs):
+            raise Http404(words().refusals.not_found)
+        return view(request, *args, **kwargs)
+
+    return guarded
+
+
+@require_GET
+@game_master_page
+def addable_picker_page(request: HttpRequest, pk: int) -> HttpResponse:
+    """One page of the Add a character picker, for ``picker.js``."""
+    expedition = get_object_or_404(
+        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
+    )
+    party = services.roster_party(expedition)
+    if party is None:
+        raise Http404(words().refusals.not_found)
+    query, page_number = asked_for(request)
+    picker = addable_picker(
+        request.user, expedition, party, query=query, page_number=page_number
+    )
+    return picker_body_response(
+        request,
+        picker,
+        {
+            "expedition": expedition,
+            "party": party,
+            "party_words": words().party_panel,
+            "user": request.user,
+        },
+    )
+
+
+@require_GET
+@game_master_page
+def member_sheet(request: HttpRequest, pk: int, character_id: int) -> HttpResponse:
+    """A member's whole sheet, for the dashboard's drawer."""
+    expedition = get_object_or_404(
+        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
+    )
+    try:
+        character = services.member_character(expedition, character_id)
+    except services.NotAMember:
+        raise Http404(words().refusals.not_found) from None
+    return render(
+        request,
+        "expeditions/_sheet_drawer.html",
+        {
+            "sheet": CharacterSheet.from_character(character),
+            "words": words().dashboard,
+        },
+    )
+
+
+def _lifecycle(
+    change: Callable[[int, Any], object], *, lands_on_dashboard: bool
+) -> Callable[..., HttpResponseBase]:
+    """A form post that ends, deletes or restores an expedition.
+
+    Args:
+        change: The service that makes the change.
+        lands_on_dashboard: Whether the post lands on the expedition's
+            dashboard afterwards, or on the list.
+
+    Returns:
+        The view.
+    """
+
+    @require_POST
+    @game_master_page
+    def post(request: HttpRequest, pk: int) -> HttpResponseBase:
+        try:
+            change(pk, request.user)
+        except Expedition.DoesNotExist:
+            raise Http404(words().refusals.not_found) from None
+        except services.ExpeditionRefusal:
+            # Ended already: the dashboard says so itself.
+            return redirect("expeditions:dashboard", pk=pk)
+        if lands_on_dashboard:
+            return redirect("expeditions:dashboard", pk=pk)
+        return redirect("expeditions:list")
+
+    return post
+
+
+expedition_end = _lifecycle(services.end_expedition, lands_on_dashboard=True)
+expedition_delete = _lifecycle(services.delete_expedition, lands_on_dashboard=False)
+expedition_restore = _lifecycle(services.restore_expedition, lands_on_dashboard=True)
+
+
+@require_POST
+@game_master_page
+def party_choose(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Give an expedition whose party is gone another one (a form post).
+
+    A party that is not on the list changes nothing, and the dashboard still
+    shows the notice asking for one.
+    """
+    party = chosen_party(str(request.POST.get(PARTY_FIELD, "")).strip())
+    try:
+        if party is None:
+            # Nothing on the list was named; the expedition must still exist.
+            get_object_or_404(Expedition, pk=pk, is_deleted=False)
+        else:
+            services.choose_party(pk, request.user, party.pk)
+    except Expedition.DoesNotExist:
+        raise Http404(words().refusals.not_found) from None
+    except services.ExpeditionRefusal:
+        pass
+    return redirect("expeditions:dashboard", pk=pk)
+
+
+@require_POST
+@game_master_page
+def party_add_return(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Add a character just made to the party, on the way back (a form post).
+
+    Where the way back from a new character's sheet lands
+    (:mod:`expeditions.return_links`). The character joins through
+    :func:`expeditions.services.add_member`, the panel's own Add, so the same
+    gate and the same rule decide. A refusal lands on the dashboard too,
+    which says why in the party panel.
+    """
+    expedition = get_object_or_404(
+        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
+    )
+    refusal, status = "", 400
+    try:
+        services.add_member(
+            pk, request.user, _character_id(request.POST.get("character_id"))
+        )
+    except services.ExpeditionRefusal as refused:
+        refusal = str(refused)
+    except Character.DoesNotExist:
+        refusal, status = words().refusals.not_found, 404
+    if not refusal:
+        return redirect("expeditions:dashboard", pk=pk)
+    context = dashboard_context(request, expedition, error=refusal)
+    context["breadcrumb"] = trail(_list_step(), step(expedition.name))
+    return render(request, DASHBOARD_TEMPLATE, context, status=status)

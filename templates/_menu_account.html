@@ -13,6 +13,7 @@ and the arena offers a single quiet link back to the studio.
                 {% menu_link 'ruins:generate' 'Ruin Generator' page='ruins' %}
                 {% menu_link 'hooks:generate' 'Hook Generator' page='hooks' %}
                 {% menu_link 'encounters:generator' 'Encounter Generator' page='encounters' %}
+                {% load expeditions %}{% expeditions_menu_label as adventure_dashboard %}{% menu_link 'expeditions:list' adventure_dashboard page='expeditions' %}
                 {% endif %}
                 {% if user.is_role_admin %}
                 {% menu_link 'admin:index' 'Django Admin' %}

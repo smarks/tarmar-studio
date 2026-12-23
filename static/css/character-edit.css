@@ -944,6 +944,12 @@
     color: var(--colour-ink-breadcrumb);
 }
 
+/* A way back that takes the character with it (the adventure dashboard adds
+   it to its party, tarmar-studio #427) is a form of one button. */
+.setup-return-action {
+    margin: 0;
+}
+
 /* Visibility control (issue #273): badge plus, for owner/DM, the autosaving
    public toggle; for read-only viewers, a plain note about whose sheet it is. */
 .visibility-control {
