@@ -5,6 +5,17 @@
 # these sentences, already filled; {aimed} names the figure an option is aimed
 # at, and {weapon} is the_weapon or bare_hands.
 
+# The words the rulings share, which the menu reads too: common.or_word parts a
+# cast's natural totals ("12 or 13") and the hexes a figure could step to
+# (#164). Frozen whole, since the table loads only whole.
+[common]
+game_master = "Game Master {name}"
+and_word = "and"
+or_word = "or"
+unknown_figure = "?"
+spell_kept_by = "{spell} (kept up by {caster})"
+undo_named = "{button}: {line}"
+
 [turn_menu]
 the_weapon = "the {weapon}"
 bare_hands = "bare hands"

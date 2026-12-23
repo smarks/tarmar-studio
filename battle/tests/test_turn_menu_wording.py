@@ -106,6 +106,10 @@ reads so too ("the Dagger, which leaves your hand", "the Broadsword, which you
 sling"), and the frozen words have the new ``free_attack_met``, which no board
 here reaches.
 
+The frozen words hold the shared ``[common]`` table too (#164): the menu reads
+its ``or_word``, and with only the menu's own three tables frozen, a shipped
+or_word reworded leaked into "12 or 13".
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same
@@ -164,7 +168,7 @@ from .magic_fixtures import (
     RUNAWAY_RULES,
     seated_rules,
 )
-from .rulings_words import rulings_text, with_fixed_words
+from .rulings_words import FIXED_WORDS, rulings_text, with_fixed_words
 from .test_turn_menu import (
     boxed_in_board,
     figure,
@@ -174,11 +178,25 @@ from .test_turn_menu import (
 )
 from .test_turn_menu_classic import archer_board, armed, facing_toward
 
-#: The tables of the rulings' words the turn menu reads.
-MENU_TABLES = ("turn_menu", "tarmar_menu", "classic_menu")
+#: The menu's own tables of the rulings' words: every line it writes starts
+#: with a sentence of one of these.
+MENU_OWN_TABLES = ("turn_menu", "tarmar_menu", "classic_menu")
+
+#: The tables of the rulings' words the captured boards reach: the menu's own
+#: and the shared ``common``, whose ``or_word`` the menu puts between a cast's
+#: natural totals and the hexes a figure could step to (#164). The menu reads
+#: ``true_magic`` and ``magic_bounds`` too, but no captured board reaches
+#: either; one that did would show their keys under :data:`FIXED_WORDS`, not
+#: the shipped words, and fail the capture.
+MENU_TABLES = ("common", *MENU_OWN_TABLES)
 
 #: A sentence's key under :data:`FIXED_WORDS`, "tarmar_menu.dodge".
 FIXED_KEY = re.compile(rf"(?:{'|'.join(MENU_TABLES)})\.\w+")
+
+#: How every menu line starts under :data:`FIXED_WORDS`: a sentence of the
+#: menu's own tables, never a shared word such as ``common.or_word``, which
+#: only ever joins two of them.
+LINE_START = re.compile(rf"^(?:{'|'.join(MENU_OWN_TABLES)})\.\w+")
 
 #: A distance as the engine words it (``combat_math.hexes_text``), which
 #: fills ``ends_from``'s {distance}: the engine's words, not the menu's.
@@ -752,10 +770,12 @@ class MovingTheWordsChangedNoLineTest(BaseTestCase):
     """Every board's menu reads, under the frozen words, as captured (#90)."""
 
     def test_every_line_is_the_line_the_inline_words_wrote(self):
+        # Every table the frozen copy does not hold is the fixed words', never
+        # the loaded file's: a table the menu reads but the copy leaves out
+        # shows as its key ("12 common.or_word 13") instead of passing for as
+        # long as the shipped sentence happens to match the capture (#164).
         with override_settings(
-            BATTLE_RULINGS_WORDING=replace(
-                settings.BATTLE_RULINGS_WORDING, **frozen_menu_words()
-            )
+            BATTLE_RULINGS_WORDING=replace(FIXED_WORDS, **frozen_menu_words())
         ):
             rendered = json.loads(json.dumps(rendered_menus()))
         captured = json.loads(CAPTURE.read_text(encoding="utf-8"))
@@ -805,7 +825,7 @@ class MenuWordsAreReadFromTheConfigurationTest(BaseTestCase):
                         # word, and an empty cost, are not the menu's words.
                         if not words or words == str(line["letter"]).capitalize():
                             continue
-                        self.assertRegex(words, rf"^{FIXED_KEY.pattern}")
+                        self.assertRegex(words, LINE_START)
                         # What fills the sentences: names, numbers, dice.
                         # The engine's own distance ("2 hexes") fills {distance}.
                         filling = ENGINE_DISTANCE.sub("", FIXED_KEY.sub("", words))

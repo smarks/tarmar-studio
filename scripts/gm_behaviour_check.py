@@ -105,7 +105,10 @@ from characters.equipment import is_mounted_only  # noqa: E402
 from characters.equipment_rules import equipment_catalog  # noqa: E402
 from characters.refusal_words import refusal_words  # noqa: E402
 from characters.rules import character_rules  # noqa: E402
-from characters.services import create_character  # noqa: E402
+from characters.services import (  # noqa: E402
+    POOL_LOSS_FIELDS,
+    create_character,
+)
 from characters.skill_rules import skill_rules  # noqa: E402
 from characters.skills import (  # noqa: E402
     calculate_attribute_modifier,
@@ -1673,7 +1676,42 @@ def stated_targets(text: str, rule: SurvivalRule) -> list[str]:
 # "2 remaining free skill points", "5 points". The qualifier slot in the
 # middle is why one pattern with a context window beats two patterns racing
 # each other -- the model puts "free" and "remaining" wherever it likes.
-_POINTS_FIGURE = re.compile(r"\b(\d+)\s+(?:\w+\s+){0,3}?points?\b", re.IGNORECASE)
+#
+# The figure is a whole number, thousands separators and all, never the tail
+# of a word ("Level2", "x9"), and the qualifier is words, never another
+# number: "2,500 experience points" read as a claim of 500 (#165).
+#
+# So a number between the figure and "points" hands the claim to that later
+# number: "2 or 3 skill points" reads 3 where it read 2, and "9 Tier 2 skill
+# points" reads 2. No worse than before, when the qualifier slot took the
+# number as a word and the first figure was as likely to be the wrong one.
+_WHOLE_NUMBER = r"(?<![\w,.])(?:\d{1,3}(?:,\d{3})+|\d+)" + _NOT_A_LONGER_NUMBER
+_POINTS_FIGURE = re.compile(
+    rf"({_WHOLE_NUMBER})\s+((?:[a-z][\w'-]*\s+){{0,3}}?)points?\b", re.IGNORECASE
+)
+#: Points the harness itself knows are not skill points, beside the pools the
+#: record keeps (``POOL_LOSS_FIELDS``: Fatigue, Body, Mana).
+_HARNESS_OTHER_POINTS: tuple[str, ...] = (
+    # What a character earns ("2,500 experience points"), never the free total.
+    "experience",
+    "xp",
+    # The rules' own name for what fills the Mana pool.
+    "spell",
+    # What a new character spends on attributes, a different budget.
+    "attribute",
+    # No Tarmar pool, but what a model used to other games calls Body.
+    "hit",
+)
+#: Points a character counts that are not skill points: a figure of one, "2,500
+#: experience points" or "2,500 points of experience", says nothing about the
+#: free total (#165).
+_OTHER_POINTS: tuple[str, ...] = (
+    *(pool.casefold() for pool in POOL_LOSS_FIELDS),
+    *_HARNESS_OTHER_POINTS,
+)
+_OF_OTHER_POINTS = re.compile(
+    rf"\s+of\s+(?:{'|'.join(_OTHER_POINTS)})\b", re.IGNORECASE
+)
 _AVAILABILITY_WORDS: tuple[str, ...] = (
     "available",
     "remaining",
@@ -1737,6 +1775,11 @@ def skill_point_claims(text: str) -> list[tuple[int, str]]:
     for match in _POINTS_FIGURE.finditer(text):
         if match.start(1) in denied:
             continue
+        qualifier = set(match.group(2).casefold().split())
+        if not qualifier.isdisjoint(_OTHER_POINTS) or _OF_OTHER_POINTS.match(
+            text, match.end()
+        ):
+            continue
         near = text[max(0, match.start() - _CLAIM_WINDOW) : match.end() + _CLAIM_WINDOW]
         lowered = near.lower()
         if not any(word in lowered for word in _AVAILABILITY_WORDS):
@@ -1752,7 +1795,7 @@ def skill_point_claims(text: str) -> list[tuple[int, str]]:
         )
         if _HYPOTHETICAL_SPEND.search(text[sentence_start + 1 : match.start()]):
             continue
-        claims.append((int(match.group(1)), near.replace("\n", " ")))
+        claims.append((int(match.group(1).replace(",", "")), near.replace("\n", " ")))
     return claims
 
 
@@ -8214,6 +8257,24 @@ def build_scenarios() -> tuple[Scenario, ...]:
 # --------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class TalliedOutcome:
+    """One verdict in a tally, with the run it came from (#325).
+
+    A check is not recorded once a run: some record twice in a run
+    (``one_character_per_name`` reads every turn's plan twice) and some only
+    on the runs that reach them, so a verdict's place in its tally says
+    nothing about which run's transcript holds it.
+
+    Attributes:
+        run_index: The run's index into :attr:`ScenarioResult.transcripts`.
+        outcome: The verdict.
+    """
+
+    run_index: int
+    outcome: CheckOutcome
+
+
 @dataclass
 class CheckTally:
     """One check's results across every run of its scenario.
@@ -8221,12 +8282,30 @@ class CheckTally:
     Attributes:
         name: What was checked.
         kind: One of :class:`CheckKind`'s values.
-        outcomes: The verdict from each run, in run order.
+        recorded: Each verdict with its run, in the order recorded.
     """
 
     name: str
     kind: str
-    outcomes: list[CheckOutcome] = field(default_factory=list)
+    recorded: list[TalliedOutcome] = field(default_factory=list)
+
+    def record(self, run_index: int, outcome: CheckOutcome) -> None:
+        """Add one verdict from the run at ``run_index``.
+
+        Args:
+            run_index: The run's index into :attr:`ScenarioResult.transcripts`.
+            outcome: The verdict.
+        """
+        self.recorded.append(TalliedOutcome(run_index=run_index, outcome=outcome))
+
+    @property
+    def outcomes(self) -> tuple[CheckOutcome, ...]:
+        """Every verdict, in the order recorded.
+
+        A tuple, so a caller that appends to it fails loudly instead of
+        adding to a copy nobody reads: :meth:`record` adds a verdict.
+        """
+        return tuple(tallied.outcome for tallied in self.recorded)
 
     @property
     def passes(self) -> int:
@@ -8269,9 +8348,11 @@ class CheckTally:
         return 1.0 - self.pass_rate
 
     @property
-    def first_failure(self) -> CheckOutcome | None:
-        """A failing run's outcome, for the report."""
-        return next((o for o in self.outcomes if not o.passed), None)
+    def first_failure(self) -> TalliedOutcome | None:
+        """The first failing verdict and its run, for the report."""
+        return next(
+            (tallied for tallied in self.recorded if not tallied.outcome.passed), None
+        )
 
 
 @dataclass
@@ -8318,6 +8399,7 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
     for run_index in range(1, runs + 1):
         print(f"  run {run_index}/{runs} …", end="", flush=True)
         transcript = run_conversation(scenario.persona, scenario.turns, scenario.seat)
+        transcript_index = len(result.transcripts)
         result.transcripts.append(transcript)
         outcomes = [
             *scenario.check(transcript),
@@ -8331,7 +8413,7 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
                 tally = CheckTally(name=outcome.name, kind=outcome.kind)
                 tallies[outcome.name] = tally
                 result.tallies.append(tally)
-            tally.outcomes.append(outcome)
+            tally.record(transcript_index, outcome)
         failed = sum(1 for outcome in outcomes if not outcome.passed)
         print(
             f" {len(outcomes) - failed}/{len(outcomes)} checks held, rules excerpts "
@@ -8378,10 +8460,11 @@ def _print_failure(
     scenario: Scenario, tally: CheckTally, result: ScenarioResult
 ) -> None:
     """Print everything needed to act on a failure without re-running it."""
-    outcome = tally.first_failure
-    if outcome is None:
+    failure = tally.first_failure
+    if failure is None:
         return
-    run_index = tally.outcomes.index(outcome)
+    outcome = failure.outcome
+    run_index = failure.run_index
     transcript = result.transcripts[run_index]
     print(f"\n{'─' * 78}")
     if tally.reports_only:

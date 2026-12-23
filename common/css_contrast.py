@@ -98,6 +98,7 @@ from __future__ import annotations
 import functools
 import itertools
 import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -148,10 +149,14 @@ COLOUR_KEYWORDS = {"white": "#ffffff", "black": "#000000"}
 # `.choice-btn:focus-visible` into `.choice-btn-visible` -- a component no
 # sheet names, whose ink therefore came from the page rather than from the
 # button (issue #736).
+#
+# A functional one (`:not(`) matches up to its opening bracket only, and
+# :func:`_pseudos` reads its argument to the matching close: `[^)]*` stopped at
+# the first `)`, so `.row:not(:is(.a)).x` lost all but `).x` (#163).
 _PSEUDO = re.compile(
     r"::?(?:hover|focus-visible|focus-within|focus|active|visited|checked|"
     r"first-child|last-child|only-child|first-of-type|last-of-type|"
-    r"nth-child\([^)]*\)|nth-of-type\([^)]*\)|not\([^)]*\)|empty|"
+    r"nth-child\(|nth-of-type\(|not\(|empty|"
     r"before|after|placeholder|marker|selection|read-only)"
 )
 
@@ -306,6 +311,92 @@ class Pairing:
 # Selector tokens that join two compounds rather than being one.
 _COMBINATORS = frozenset({">", "+", "~"})
 
+#: The brackets a selector nests text in, opening to closing: a functional
+#: pseudo-class's argument (``:where(.a .b)``) and an attribute
+#: (``[title="a b"]``). Inside one, a space, a comma, a dot or a colon belongs
+#: to that one simple selector rather than parting two (#163).
+_SELECTOR_BRACKETS = {"(": ")", "[": "]"}
+
+#: The characters that start a simple selector within a compound, after its
+#: first: a class, an id, an attribute, and a pseudo-class or pseudo-element
+#: (whose second colon, in ``::after``, continues the first).
+_SIMPLE_SELECTOR_START = frozenset(".#[:")
+
+
+def _top_level(selector: str) -> Iterator[tuple[int, str]]:
+    """Each character of a selector outside brackets and quotes, with its index.
+
+    An opening bracket is itself outside, so a simple selector can start at
+    ``[``; everything up to its closing bracket is inside, and so is a
+    backslash-escaped character (``.w-1\\:2``). Brackets nest, so
+    ``:is(:not(.a))`` is one stretch.
+
+    Args:
+        selector: A selector, a compound or a comma-separated list of them.
+
+    Yields:
+        ``(index, character)`` for each character at the top level.
+    """
+    closers: list[str] = []
+    quote = ""
+    escaped = False
+    for index, character in enumerate(selector):
+        if escaped:
+            escaped = False
+        elif character == "\\":
+            escaped = True
+        elif quote:
+            if character == quote:
+                quote = ""
+        elif character in "\"'":
+            quote = character
+        elif closers and character == closers[-1]:
+            closers.pop()
+        elif character in _SELECTOR_BRACKETS:
+            if not closers:
+                yield index, character
+            closers.append(_SELECTOR_BRACKETS[character])
+        elif not closers:
+            yield index, character
+
+
+def _split_top_level(selector: str, is_boundary: Callable[[str], bool]) -> list[str]:
+    """A selector cut at each top-level character ``is_boundary`` accepts.
+
+    Args:
+        selector: The text to cut.
+        is_boundary: Whether a character outside brackets and quotes parts
+            two pieces; the character itself is dropped.
+
+    Returns:
+        The pieces, stripped, the empty ones left out.
+    """
+    pieces = []
+    start = 0
+    for index, character in _top_level(selector):
+        if is_boundary(character):
+            pieces.append(selector[start:index])
+            start = index + 1
+    pieces.append(selector[start:])
+    return [piece.strip() for piece in pieces if piece.strip()]
+
+
+def _compounds(selector: str) -> list[str]:
+    """A selector's compounds and combinators, outermost first.
+
+    ``selector.split()`` cut ``.p :where(.a .b).y`` into ``.p``,
+    ``:where(.a`` and ``.b).y``; this keeps a bracket's inside whole, so the
+    parts are ``.p`` and ``:where(.a .b).y`` (#163).
+    """
+    return _split_top_level(selector, str.isspace)
+
+
+def _selector_list(selectors: str) -> list[str]:
+    """The selectors of a comma-separated list, keeping the comma in
+    ``:is(.a, .b)`` (#163)."""
+    return _split_top_level(selectors, lambda character: character == ",")
+
+
 _THEME_PREFIX = re.compile(r"^(?::root|\[data-theme=[^\]]*\])\s*")
 
 # WCAG 1.4.3 exempts "inactive user interface components" from the contrast
@@ -335,8 +426,7 @@ def _base_form(selector: str) -> str:
     page's ink out from under a component it left alone, which is the whole
     failure #306 was about.
     """
-    without_theme = _THEME_PREFIX.sub("", selector)
-    return " ".join(_PSEUDO.sub("", without_theme).split()).strip()
+    return _without_pseudos(selector, keep_layers=False)
 
 
 def _is_layer(found: re.Match[str]) -> bool:
@@ -345,6 +435,62 @@ def _is_layer(found: re.Match[str]) -> bool:
         _STATE_PSEUDO.fullmatch(found.group())
         or _PSEUDO_ELEMENT.fullmatch(found.group())
     )
+
+
+def _pseudos(selector: str) -> list[tuple[int, int, bool]]:
+    """Each pseudo :data:`_PSEUDO` names at a selector's top level.
+
+    One inside another's argument is part of that one (``:not(.a)`` in
+    ``:is(:not(.a))`` is not dropped from it), and a functional one runs to
+    its own closing bracket, nested brackets included (#163).
+
+    Args:
+        selector: A selector, its theme prefix already stripped.
+
+    Returns:
+        ``(start, end, is_layer)`` for each, in order.
+    """
+    top_level = list(_top_level(selector))
+    found_pseudos = []
+    # Each is tried at a top-level colon only: one searched for over the raw
+    # text started at an escaped colon (``.a\::hover``) and swallowed the
+    # real ``:hover`` after it (#163 review).
+    covered = 0
+    for index, character in top_level:
+        if character != ":" or index < covered:
+            continue
+        found = _PSEUDO.match(selector, index)
+        if found is None:
+            continue
+        end = found.end()
+        if selector[end - 1] == "(":
+            end = next((later for later, _ in top_level if later >= end), len(selector))
+        found_pseudos.append((index, end, _is_layer(found)))
+        covered = end
+    return found_pseudos
+
+
+def _without_pseudos(selector: str, *, keep_layers: bool) -> str:
+    """A selector without its theme prefix and its pseudos, spaces normalised.
+
+    Args:
+        selector: A selector as a sheet writes it.
+        keep_layers: Keep the states and pseudo-elements, which
+            :func:`_stated_form` keys apart, and drop only the rest.
+
+    Returns:
+        What is left.
+    """
+    without_theme = _THEME_PREFIX.sub("", selector)
+    kept = []
+    start = 0
+    for begin, end, is_layer in _pseudos(without_theme):
+        if keep_layers and is_layer:
+            continue
+        kept.append(without_theme[start:begin])
+        start = end
+    kept.append(without_theme[start:])
+    return " ".join("".join(kept).split()).strip()
 
 
 def _stated_form(selector: str) -> str:
@@ -356,15 +502,19 @@ def _stated_form(selector: str) -> str:
     for the same component in two different states key apart here and are
     measured as two pairings (issue #736).
     """
-    without_theme = _THEME_PREFIX.sub("", selector)
-    kept = _PSEUDO.sub(
-        lambda found: found.group() if _is_layer(found) else "", without_theme
-    )
-    return " ".join(kept.split()).strip()
+    return _without_pseudos(selector, keep_layers=True)
 
 
 def _is_layer_rule(selector: str) -> bool:
-    """Whether a selector paints a state or a pseudo-element rather than the box."""
+    """Whether a selector paints a state or a pseudo-element rather than the box.
+
+    A state inside a bracket counts too, on purpose: ``.btn:not(:hover)``
+    paints the button only while it is not hovered, so filed as the resting
+    ground it would stand ``.btn:hover``'s text on a fill the hovered button
+    never shows. Read as a layer, the hover keeps the ground it really has
+    (#163 review). A state named only in a negation is still read as that
+    state's ground for the component's descendants, which is #430.
+    """
     without_theme = _THEME_PREFIX.sub("", selector)
     return bool(
         _STATE_PSEUDO.search(without_theme) or _PSEUDO_ELEMENT.search(without_theme)
@@ -387,7 +537,7 @@ def _ancestors(selector: str, modified_by: tuple[int, str] | None = None) -> lis
         Each ancestor's prefix of the selector, as :func:`_stated_form`
         spells it.
     """
-    parts = _stated_form(selector).split()
+    parts = _compounds(_stated_form(selector))
     ancestors = []
     for depth in range(1, len(parts)):
         if parts[depth - 1] in _COMBINATORS:
@@ -514,21 +664,13 @@ class PaintedColours:
                 return self.state_opacities[candidate]
         return self.opacity_for(_base_form(stated))
 
-    def ground_of(self, component: str) -> str | None:
-        """The ground a component paints, following its base rules, or None.
-
-        ``.combatant-card.is-down`` is the card, so it stands on the ground
-        ``.combatant-card`` paints even though no rule gives it one -- unless
-        the modifier clears it (``background: none``), which stops the walk.
-        """
-        return self.own_ground(component)
-
     def own_ground(self, selector: str) -> str | None:
         """The ground a selector's element paints itself, or None.
 
         A state's own ground first, then the resting ground of every rule
         that applies to the element, as :func:`_wider_forms` orders them: the
-        component's base rules (:meth:`ground_of`), then the component's
+        component's base rules (``.combatant-card.is-down`` stands on the
+        ground ``.combatant-card`` paints), then the component's
         descendant rule behind a modifier's (``.row .weight`` behind
         ``.row.dropped .weight``, issue #91). The first rule that says
         anything about the ground decides: a colour is the answer, and a
@@ -643,7 +785,7 @@ class PaintedColours:
         An ancestor in a state (``.row:hover`` in ``.row:hover .name``)
         paints its state ground if it has one and its resting ground
         otherwise. A modifier (``.row.dropped``) paints its own ground if it
-        has one and the component's otherwise, the way :meth:`ground_of`
+        has one and the component's otherwise, the way :meth:`own_ground`
         reads it (issue #91).
 
         Args:
@@ -769,7 +911,7 @@ def _generalisations(selector: str):
     component -- which is where these sheets put it.
     """
     yield selector
-    parts = selector.split()
+    parts = _compounds(selector)
     if not parts:
         return
     pieces = _compound_pieces(parts[-1])
@@ -778,15 +920,25 @@ def _generalisations(selector: str):
         yield " ".join(parts[:-1] + ["".join(pieces)]).strip()
 
 
-#: One simple selector of a compound: a tag, a class, an id, an attribute, or a
-#: pseudo-class or pseudo-element with its colon (and its argument, for
-#: ``:where(...)``), so dropping one keeps the others as written (#135 review).
-_SIMPLE_SELECTOR = re.compile(r"(?:::?|[.#])?[\w-]+(?:\([^)]*\))?|\[[^\]]*\]")
-
-
 def _compound_pieces(compound: str) -> list[str]:
-    """A compound's simple selectors: ``.row.dropped`` is ``.row`` and ``.dropped``."""
-    return _SIMPLE_SELECTOR.findall(compound)
+    """A compound's simple selectors: ``.row.dropped`` is ``.row`` and ``.dropped``.
+
+    Each piece is a tag, a class, an id, an attribute, or a pseudo-class or
+    pseudo-element with its colons and its whole argument, nested or not
+    (``:is(:not(.a))``), so dropping one keeps the others as written and
+    joining them gives the compound back (#135 review, #163).
+    """
+    # A colon after a colon continues a pseudo-element (``::after``); the
+    # character before is the previous top-level one, so an escaped colon
+    # (``.a\::hover``) never reads as the first of two (#163 review).
+    starts = []
+    previous = ""
+    for index, character in _top_level(compound):
+        if index and character in _SIMPLE_SELECTOR_START and previous != ":":
+            starts.append(index)
+        previous = character
+    bounds = [0, *starts, len(compound)]
+    return [compound[start:end] for start, end in itertools.pairwise(bounds)]
 
 
 def _wider_forms(selector: str, *, keep_last: bool = False) -> list[str]:
@@ -816,7 +968,7 @@ def _wider_forms(selector: str, *, keep_last: bool = False) -> list[str]:
     Returns:
         The selector and each wider form of it, without repeats.
     """
-    parts = selector.split()
+    parts = _compounds(selector)
     if not parts:
         return [selector]
     choices: list[list[tuple[int, str]]] = []
@@ -948,7 +1100,7 @@ def _rules(css: str):
         if not selector_list or selector_list.startswith("@"):
             continue
         declarations = _declarations(match.group(2))
-        for selector in selector_list.split(","):
+        for selector in _selector_list(selector_list):
             selector = " ".join(selector.split()).strip()
             if selector:
                 yield selector, declarations
@@ -1256,16 +1408,16 @@ def audit_modified_descendants(
     )
     descendants_of: dict[str, list[str]] = {}
     for descendant in sorted(named):
-        parts = descendant.split()
+        parts = _compounds(descendant)
         for depth in range(1, len(parts)):
             descendants_of.setdefault(" ".join(parts[:depth]), []).append(descendant)
 
     pairings: dict[str, Pairing] = {}
     for modifier, components in _modifiers(painted):
         for component in components:
-            depth = len(component.split())
+            depth = len(_compounds(component))
             for descendant in descendants_of.get(component, []):
-                parts = descendant.split()
+                parts = _compounds(descendant)
                 reported_as = " ".join([modifier, *parts[depth:]])
                 if reported_as in measured_elsewhere or _exempt(descendant):
                     continue
