@@ -103,6 +103,30 @@ class LiteralRefusalsTest(SimpleTestCase):
         found = scanned(HIDDEN, literal_refusals, {"Refusal"})
         self.assertEqual(found, [f"scanned.py:{line}" for line in range(17, 31)])
 
+    def test_a_string_method_called_through_the_type_reads_its_first_argument(
+        self,
+    ):
+        """``str.format("…", name=name)`` is ``"…".format(name=name)``, and
+        ``str.join(", ", words)`` a join of them: both were unread (the
+        refusal-scan review of tarmar-studio #246). Called through the type
+        on configured words, or joining them, they are not fixed."""
+        source = (
+            "WORDS = ('one way', 'another way')\n"
+            "def refuse(said, name):\n"
+            "    raise Refusal(str.format('{name} refused', name=name))\n"
+            "    raise Refusal(str.upper('shouted'))\n"
+            "    raise Refusal(str.join(', ', WORDS))\n"
+            "    raise Refusal(str.join(', ', ['joined', name]))\n"
+            "    raise Refusal(str.format(said.refused, name=name))\n"
+            "    raise Refusal(str.join(', ', said.names))\n"
+            "    raise Refusal(str.format(said.refused, said.other))\n"
+            "    raise Refusal(str(said.refused))\n"
+        )
+        self.assertEqual(
+            scanned(source, literal_refusals, {"Refusal"}),
+            [f"scanned.py:{line}" for line in range(3, 7)],
+        )
+
     def test_words_returned_behind_an_or_are_found(self):
         found = scanned(
             "def guest(holder):\n    return holder.name or 'guest'\n",

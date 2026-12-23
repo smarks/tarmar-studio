@@ -7,8 +7,9 @@ bound to one (at module level, in the enclosing function, or as a class
 attribute read through ``self``), a string or container of strings imported
 from another project module, a container holding one, ``.format()`` or any
 other method called on one, a ``join`` of them, a ``+`` or ``%`` built from
-one, either side of an ``or``, an ``and`` or a conditional expression, and a
-call to a module function or method that returns fixed words (#261).
+one, either side of an ``or``, an ``and`` or a conditional expression, a
+call to a module function or method that returns fixed words (#261), and a
+string method called through the type on fixed words, ``str.format("…")``.
 Arguments are read positionally and by keyword alike.
 """
 
@@ -65,6 +66,15 @@ KEY_KEYWORDS = frozenset({"update_fields", "related_name"})
 #: beside, so only the words are read (#246).
 FORM_ERROR_CALL = "add_error"
 FORM_ERROR_FIELD_KEYWORD = "field"
+
+#: The type whose methods, called through it, act on their first argument as
+#: the same method called on it would: ``str.format("…", name=name)`` is
+#: ``"…".format(name=name)``, and ``str.join(", ", words)`` a ``join`` of them
+#: (the refusal-scan review of tarmar-studio #246).
+STRING_TYPE = "str"
+#: The method that builds its words from the strings handed to it, whatever
+#: the joiner it is called on.
+JOIN_METHOD = "join"
 
 #: The containers whose members stand where their container stands: a
 #: member of a tuple compared against is compared against.
@@ -150,12 +160,17 @@ def fixed_words(node: ast.expr, constants: set[str]) -> bool:
         # A helper that returns fixed words (#261).
         return True
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        # A method called through the type: what it is called on is its first
+        # argument, the rest are the method's own (``str.format("…", …)``).
+        through_type = _dotted(node.func.value) == STRING_TYPE
+        called_on = node.args[0] if through_type and node.args else node.func.value
+        arguments = node.args[1:] if through_type else node.args
         # A method of fixed words (``.format``, ``.upper``), or a ``join`` of
         # them, whatever the joiner (#261).
-        if fixed_words(node.func.value, constants):
+        if fixed_words(called_on, constants):
             return True
-        return node.func.attr == "join" and any(
-            holds_fixed_words(argument, constants) for argument in node.args
+        return node.func.attr == JOIN_METHOD and any(
+            holds_fixed_words(argument, constants) for argument in arguments
         )
     return False
 
