@@ -174,6 +174,7 @@ from .services import (
     surrender,
     surrender_ends_battle,
     take_seat,
+    with_stored_shift_readings,
     withdrawn_from_session,
 )
 from .wording import (
@@ -1931,6 +1932,11 @@ def pending_payload(battle, actor: Actor) -> dict | None:
             pending.get("candidates", []),
             lambda: state.by_id(seat.pk).position,
             seat.pk,
+        )
+        # A menu stored before each Shift's hex was read (#382) is read
+        # here, so the page and the log say the same of a picked hex.
+        payload["candidates"] = with_stored_shift_readings(
+            profile.name, state, seat.pk, payload["candidates"]
         )
         if push_menu.asks_about_a_push(payload["candidates"]):
             # The figure has acted: no cast or craft is open to it, and the

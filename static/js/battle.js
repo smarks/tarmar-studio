@@ -2205,6 +2205,22 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * An option as it reads from the hex picked for its Shift (#382): the
+     * server's line, cost and scoring of it from there, since the Shift comes
+     * before the blow. The option itself with no hex picked, or for a hex it
+     * has no reading of, as the log prices it there.
+     *
+     * @param {object} candidate - a menu option
+     * @param {number[]|null} destination - the hex picked, or null
+     * @returns {object}
+     */
+    function readFrom(candidate, destination) {
+        const readings = candidate.shift_readings;
+        const reading = destination && readings ? readings[hexKey(destination)] : undefined;
+        return reading ? { ...candidate, ...reading } : candidate;
+    }
+
+    /**
      * The pause as it reads with the caster casting from the hex they would
      * Shift to first (#365): the server's reading of the aim from there, and
      * no target in a friend it leaves behind, with the server's reason.
@@ -3700,15 +3716,24 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         plain.forEach(({ candidate, index }) => {
+            const selected = index === opts.selectedIndex;
+            const shown = selected ? readFrom(candidate, opts.destination) : candidate;
+            // An option that Shifts first carries its readings (#382), and
+            // at a hex with none reads as offered, as the log then prices
+            // it; for a move to a picked hex the AI's score is for its own
+            // move (#367).
+            const ownMove = selected && opts.destination && !candidate.shift_readings;
             const option = buildOption(
                 candidate,
                 candidate.name,
-                filledWords(words.advice, {
-                    score: scoreText(candidate), rationale: candidate.rationale,
-                }),
-                index === opts.selectedIndex,
+                ownMove
+                    ? filledWords(words.advice_own_move, { score: scoreText(candidate) })
+                    : filledWords(words.advice, {
+                        score: scoreText(shown), rationale: shown.rationale,
+                    }),
+                selected,
                 `option-${index}`,
-                candidate
+                shown
             );
             if (index === aiPick) { tagAiPick(option); }
             // An anchor (tarmar-engine #30) is a plain row like any other:
@@ -6075,6 +6100,7 @@ if (typeof module !== 'undefined' && module.exports) {
             refusedMoveNotices,
             sameHex,
             hexBearing,
+            readFrom,
             destinationPicker,
             castStillHeld,
             teamOrderOf,

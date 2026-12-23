@@ -291,6 +291,9 @@ ai_pick = "AI pick"
 option_aimed = "{option}: {aimed}"
 # The AI's scoring, behind the switch: its score and its working.
 advice = "score {score} — {rationale}"
+# The same for a move to a hex the player has picked, which the AI scores as
+# the move it would make itself (tarmar-studio #367).
+advice_own_move = "score {score} — for the move the AI would make itself, not the hex picked"
 show_scoring = "Show the AI's scoring"
 hide_scoring = "Hide the AI's scoring"
 # {cost} is the option's cost line, from [tarmar_menu] or [classic_menu].
@@ -1130,6 +1133,10 @@ bare_handed_one = "{names} is on the board with no weapon, fighting bare-handed.
 bare_handed = "{names} are on the board with no weapon, fighting bare-handed."
 # A player's choice in the log; {rationale} is the option's own line.
 chosen_by = "chosen by {owner} — {rationale}"
+# The same for a move to a hex the player picked (tarmar-studio #367), where
+# the AI's score and working are for the move it would make itself; {picked}
+# is where the hex lies from the figure ("3 hexes north-east").
+chosen_hex = "chosen by {owner} — to the hex they picked, {picked}; the score is the AI's, for the move it would make itself"
 # A place on the roster left for a player, nobody has taken yet; {number}
 # counts from 1 (tarmar-studio #334: "place", not "seat", wherever a player
 # reads it).

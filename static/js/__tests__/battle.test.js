@@ -6648,6 +6648,88 @@ describe('the hex picker (#819, #866)', () => {
             .toThrow('no bearing for hex 0,1');
     });
 
+    describe('an option that Shifts first, read from the hex picked (#382)', () => {
+        const ATTACK_WITH_SHIFTS = {
+            letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 5.36, score_text: '5.360',
+            rationale: 'odds from here', target_id: 4, strikes: 'Fenn', spell_key: '',
+            plain: '12 in 20 to hit', cost: '',
+            destinations: [[0, 1], [1, -1]],
+            destination_bearings: ['1 hex south-east', '1 hex north-east'],
+            // Only the first hex has a reading: from the other the engine
+            // would offer no such attack.
+            shift_readings: {
+                '0,1': {
+                    plain: '10 in 20 to hit', cost: 'a free attack',
+                    score_text: '4.525', rationale: 'odds from there',
+                },
+            },
+        };
+
+        function shown(options) {
+            document.body.innerHTML = '<div id="turn-panel"></div>';
+            const panel = document.getElementById('turn-panel');
+            battle.renderTurnPanel(panel, pendingWith([ATTACK_WITH_SHIFTS]), {
+                words: PANEL_WORDS, selectedIndex: 0, showScoring: true, ...options,
+            });
+            const option = panel.querySelector('.turn-option');
+            return {
+                plain: option.querySelector('.turn-option-plain').textContent,
+                cost: option.querySelector('.turn-option-cost').textContent,
+                advice: option.querySelector('.turn-option-advice').textContent,
+            };
+        }
+
+        test('the option reads as the server read it from the hex picked', () => {
+            const there = shown({ destination: [0, 1] });
+            expect(there.plain).toBe('10 in 20 to hit');
+            expect(there.cost).toContain('a free attack');
+            expect(there.advice).toBe('turn_panel.advice odds from there 4.525');
+        });
+
+        test('with no hex picked it reads from where it stands', () => {
+            const here = shown({ destination: null });
+            expect(here.plain).toBe('12 in 20 to hit');
+            expect(here.advice).toBe('turn_panel.advice odds from here 5.360');
+        });
+
+        test('at a hex it has no reading of, it reads as offered, as the log then prices it', () => {
+            // The log's line for the choice is the option's own where the
+            // engine has no such option after the Shift (#382 review).
+            const there = shown({ destination: [1, -1] });
+            expect(there.plain).toBe('12 in 20 to hit');
+            expect(there.advice).toBe('turn_panel.advice odds from here 5.360');
+        });
+
+        test('one with no hex read at all is still a Shift, not a move', () => {
+            document.body.innerHTML = '<div id="turn-panel"></div>';
+            const panel = document.getElementById('turn-panel');
+            battle.renderTurnPanel(
+                panel, pendingWith([{ ...ATTACK_WITH_SHIFTS, shift_readings: {} }]),
+                { words: PANEL_WORDS, selectedIndex: 0, showScoring: true, destination: [0, 1] }
+            );
+            expect(panel.querySelector('.turn-option-advice').textContent)
+                .toBe('turn_panel.advice odds from here 5.360');
+        });
+
+        test('a move to a hex picked says the same of its score (#367)', () => {
+            document.body.innerHTML = '<div id="turn-panel"></div>';
+            const panel = document.getElementById('turn-panel');
+            battle.renderTurnPanel(panel, pendingWith([MOVE_WITH_HEXES]), {
+                words: PANEL_WORDS, selectedIndex: 0, showScoring: true, destination: [0, 1],
+            });
+            expect(panel.querySelector('.turn-option-advice').textContent)
+                .toBe('turn_panel.advice_own_move 0');
+        });
+
+        test('only the option the hex was picked for reads from it', () => {
+            expect(battle.readFrom(ATTACK_WITH_SHIFTS, [0, 1]).plain).toBe('10 in 20 to hit');
+            expect(battle.readFrom(ATTACK_WITH_SHIFTS, null)).toBe(ATTACK_WITH_SHIFTS);
+            expect(battle.readFrom(MOVE_WITH_HEXES, [0, 1])).toBe(MOVE_WITH_HEXES);
+            const unselected = shown({ selectedIndex: null, destination: [0, 1] });
+            expect(unselected.plain).toBe('12 in 20 to hit');
+        });
+    });
+
     test('renderArena draws a button per hex, the chosen one marked', () => {
         document.body.innerHTML = '<svg id="arena"></svg>';
         const svg = document.getElementById('arena');

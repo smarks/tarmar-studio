@@ -230,6 +230,7 @@ class TurnPanelWords:
     ai_pick: str = sentence()
     option_aimed: str = sentence("option", "aimed", required=("option", "aimed"))
     advice: str = sentence("score", "rationale", required=("rationale",))
+    advice_own_move: str = sentence("score")
     show_scoring: str = sentence()
     hide_scoring: str = sentence()
     costs: str = sentence("cost", required=("cost",))
@@ -860,6 +861,7 @@ class ServicesWords:
     bare_handed_one: str = sentence("names", required=("names",))
     bare_handed: str = sentence("names", required=("names",))
     chosen_by: str = sentence("owner", "rationale", required=("rationale",))
+    chosen_hex: str = sentence("owner", "picked", required=("picked",))
     open_seat: str = sentence("number")
 
 

@@ -62,6 +62,7 @@ from tarmar_engine.policy import (
     Candidate,
     Forecast,
     casting_drops_the_weapon,
+    score_text,
 )
 from tarmar_engine.resolution import DIE_FACES
 from tarmar_engine.spells import SPELLS, Spell
@@ -74,7 +75,7 @@ from . import magic_bounds, mounted_only, profiles, workings
 from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
-from .spell_aim import cast_aimed_where
+from .spell_aim import cast_aimed_where, hex_key, shifted_to
 from .wording import (
     ClassicMenuWords,
     TarmarMenuWords,
@@ -97,7 +98,21 @@ DESTINATION_BEARINGS_KEY = "destination_bearings"
 MOUNTED_ONLY_KEY = "mounted_only"
 #: The key, on a decision's cast aimed at a hex, for where that was (#365).
 AIMED_AT_KEY = "aimed_at"
+#: The pending menu's key on an option that Shifts first, for how it reads
+#: from each hex it may Shift to (#382), by ``spell_aim.hex_key``.
+SHIFT_READINGS_KEY = "shift_readings"
+#: A described option's line and cost, in its payload and in a Shift's
+#: reading of it; and the engine's names for its score as printed and its
+#: rationale (``Candidate.to_payload``), which a reading carries too.
+PLAIN_KEY = "plain"
+COST_KEY = "cost"
+SCORE_TEXT_KEY = "score_text"
+RATIONALE_KEY = "rationale"
 RULES_LETTER_KEY = "rules_letter"
+
+#: ATTEMPT HTH, whose grapple the engine makes only after the Shift chosen
+#: with it (action-options.md's o).
+ATTEMPT_HTH_OPTION = "o"
 
 #: The key of whom an option strikes, added as the menu is served.
 STRIKES_KEY = "strikes"
@@ -319,9 +334,38 @@ def _offered_hexes(
     """Every hex the engine would take for this option aimed at this target,
     from its own rule (``tarmar_engine.movement``), in a fixed order. The
     target is named whatever the option: the engine decides which must end
-    beside it (#369)."""
+    beside it (#369).
+
+    An ATTEMPT HTH keeps only the hexes its grapple may then be made from
+    (#382): the engine asks "Entering Hand-to-Hand" of the grapple once the
+    Shift is made, and from a hex that admits none (no longer at the
+    enemy's rear, say) the Shift is made and the grapple refused. The menu
+    reads the same rule (``combat_math.hth_entry_reason``) of the Shift's hex
+    on the board as it stands at the choice. That is not a promise of entry:
+    before the grapple is made in phase 5, another figure closing in too, or
+    the target's own Shift, can still change it.
+    """
     target_id = target.combatant_id if target is not None else None
-    return tuple(sorted(movement.legal_destinations(state, actor, letter, target_id)))
+    cells = movement.legal_destinations(state, actor, letter, target_id)
+    if actions.base_option(letter) == ATTEMPT_HTH_OPTION and target is not None:
+        cells = frozenset(
+            cell for cell in cells if _grapple_admitted_from(state, actor, cell, target)
+        )
+    return tuple(sorted(cells))
+
+
+def _grapple_admitted_from(
+    state: BattleState,
+    actor: CombatantState,
+    cell: tuple[int, int],
+    target: CombatantState,
+) -> bool:
+    """Whether a grapple of ``target`` may be made after a Shift to ``cell``."""
+    board, moved = shifted_to(state, actor, cell, target.combatant_id)
+    return (
+        combat_math.hth_entry_reason(board, moved, board.by_id(target.combatant_id))
+        is not None
+    )
 
 
 def _step_inside_line(
@@ -1057,7 +1101,7 @@ def _plain_line(
         stuck = _no_step_away(state, actor, option)
         if stuck:
             plain = tarmar.step_away_stuck.format(line=plain, stuck=stuck)
-    elif option == "o":
+    elif option == ATTEMPT_HTH_OPTION:
         plain = tarmar.grapple.format(aimed=aimed)
         cost = _dropped_to_close(state, actor)
     elif option == "q":
@@ -1117,6 +1161,60 @@ def _plain_line(
     return plain, cost
 
 
+@dataclass(frozen=True)
+class ShiftReading:
+    """How an option that Shifts first reads from one hex it may Shift to
+    (tarmar-studio #382): what the page shows of it once that hex is picked.
+
+    The menu describes its options where the figure stands, but the Shift
+    comes first, and from the hex it goes to the figure may strike another
+    side of its enemy, or have other enemies facing it.
+
+    Attributes:
+        plain: The option's sentence read from there.
+        cost: What it costs from there, or "" when nothing.
+        score_text: The AI's score of it from there, as the engine prints it.
+        rationale: The AI's working of that score.
+    """
+
+    plain: str
+    cost: str
+    score_text: str
+    rationale: str
+
+    def to_payload(self) -> dict:
+        """The reading under the keys the option's own payload uses for the
+        same things, so the page may read either alike."""
+        return {
+            PLAIN_KEY: self.plain,
+            COST_KEY: self.cost,
+            SCORE_TEXT_KEY: self.score_text,
+            RATIONALE_KEY: self.rationale,
+        }
+
+
+def shift_reading(
+    board: BattleState, figure: CombatantState, option: Candidate
+) -> ShiftReading:
+    """How ``option`` reads with its figure in the hex of its Shift.
+
+    Args:
+        board: The board after the Shift (``spell_aim.after_the_shift``).
+        figure: The figure on it.
+        option: The engine's same option on that board, priced there.
+    """
+    target = (
+        board.by_id(int(option.target_id)) if option.target_id is not None else None
+    )
+    plain, cost = _plain_line(board, figure, option, target)
+    return ShiftReading(
+        plain=plain,
+        cost=cost,
+        score_text=score_text(option.score),
+        rationale=option.rationale,
+    )
+
+
 @dataclass
 class DescribedCandidate(Candidate):
     """An engine candidate as a player weighs it (issue #788).
@@ -1159,6 +1257,12 @@ class DescribedCandidate(Candidate):
             log says it (:func:`battle.spell_aim.aimed_where`), or "": the
             decision keeps the hex, and not where its caster then stood or
             who was in it.
+        shift_readings: For an option that Shifts first, how it reads from
+            each hex of ``destinations`` it may Shift to (#382), as
+            ``(hex, reading)`` pairs, without a hex the engine would offer no
+            such option from (so empty when it offers none from any); ``None``
+            for an option the readings were not taken of, which the page
+            reads as one that takes no Shift.
     """
 
     ai_choice: bool = False
@@ -1171,13 +1275,14 @@ class DescribedCandidate(Candidate):
     borrowed: int = 0
     mounted_only_weapon: str = ""
     aimed_at: str = ""
+    shift_readings: tuple[tuple[tuple[int, int], ShiftReading], ...] | None = None
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
         payload["ai_choice"] = self.ai_choice
         if self.described:
-            payload["plain"] = self.plain
-            payload["cost"] = self.cost
+            payload[PLAIN_KEY] = self.plain
+            payload[COST_KEY] = self.cost
             payload["target_name"] = self.target_name
         if self.borrowed:
             payload["borrowed"] = self.borrowed
@@ -1193,11 +1298,18 @@ class DescribedCandidate(Candidate):
         it by. Only an option that takes one carries the keys, and the
         decision the log records does not: the hex chosen is on its
         ``chosen``, and the board's every legal hex would swell each manual
-        decision by hundreds of entries."""
+        decision by hundreds of entries. An option that Shifts first carries
+        how it reads from each of its hexes (#382) the same way, an empty
+        reading when no hex has one, so the page can tell it Shifts first."""
         payload = self.to_payload()
         if self.destinations:
             payload[DESTINATIONS_KEY] = [list(cell) for cell in self.destinations]
             payload[DESTINATION_BEARINGS_KEY] = list(self.destination_bearings)
+        if self.shift_readings is not None:
+            payload[SHIFT_READINGS_KEY] = {
+                hex_key(cell): reading.to_payload()
+                for cell, reading in self.shift_readings
+            }
         if self.mounted_only_weapon:
             payload[MOUNTED_ONLY_KEY] = self.mounted_only_weapon
         return payload

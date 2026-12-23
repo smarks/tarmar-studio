@@ -27,6 +27,7 @@ from tarmar_engine.magic import (
     MagicRules,
     casting_success_ceiling,
 )
+from tarmar_engine.movement import SHIFT_OPTIONS
 from tarmar_engine.policy import Candidate
 from tarmar_engine.spells import Spell
 from tarmar_engine.weapons import missile_rate_from_note
@@ -3066,41 +3067,181 @@ def _cast_at_hex(state, actor, cast: Candidate, target_hex) -> Candidate | None:
     )
 
 
-def _forecast_after_the_shift(
-    profile_name: str, state, actor, cast: Candidate, named: dict
-) -> Candidate:
-    """A chosen cast with the forecast the log gives of it read from the hex
-    it is cast from (#365): whom a burst would strike, and so what it is
-    worth, turns on the Shift made before it.
+#: Advises a figure on a board: the profile's AI with every target, or the
+#: same with its answers kept for each board it has seen (:func:`_advised_once`).
+Advise = Callable[[Any, Any], tuple[Any, Any, policy.Decision]]
 
-    The menu prices its casts where the caster stands. This is the engine's
-    own price of the same cast on the board after the Shift
-    (``spell_aim.cast_from``).
+
+def _advised_once(profile_name: str) -> Advise:
+    """The profile's every-target AI, asked once for each place a figure
+    stands in and way it faces after a Shift: the boards
+    ``spell_aim.after_the_shift`` gives differ in nothing else. Returns each
+    answer with the board and figure it was asked of."""
+    decide = profiles.decider_for(profile_name, every_target=True)
+    asked: dict = {}
+
+    def advise(board, figure) -> tuple[Any, Any, policy.Decision]:
+        where = (figure.position, figure.facing)
+        if where not in asked:
+            asked[where] = (board, figure, decide(board, figure))
+        return asked[where]
+
+    return advise
+
+
+def _read_after_the_shift(
+    state, actor, option: Candidate, named: dict, advise: Advise
+) -> tuple[Any, Any, Candidate] | None:
+    """The engine's own pricing of an option on the board after the Shift
+    chosen with it (#365, #382).
+
+    The menu prices its options where the figure stands, but the Shift comes
+    first: whom a burst strikes turns on where its caster then stands, and a
+    blow's odds on which side of its enemy it lands.
+
+    Args:
+        state: The board as the choice is made.
+        actor: The figure choosing.
+        option: The option, its Shift's hex as its ``destination``.
+        named: The option as :func:`names_option` reads one.
+        advise: Asks the AI of a board (:func:`_advised_once`).
+
+    Returns:
+        The board after the Shift, the figure on it, and the engine's same
+        option priced there; ``None`` for an option that takes no Shift, with
+        none chosen, and where the menu after it has no such option, as for a
+        cast on a friend it leaves behind, which the engine refuses in the log.
+    """
+    board, figure = spell_aim.after_the_shift(state, actor, option)
+    if figure is actor:
+        return None
+    board, figure, advice = advise(board, figure)
+    after = _match_candidate(advice.candidates, named)
+    return None if after is None else (board, figure, after)
+
+
+def _forecast_after_the_shift(
+    profile_name: str, state, actor, option: Candidate, named: dict
+) -> Candidate:
+    """A chosen option with the forecast the log gives of it read from the
+    hex of the Shift made before it (#365, #382), by
+    :func:`_read_after_the_shift`.
 
     Args:
         profile_name: The battle's rules profile.
         state: The board as the choice is made.
-        actor: The caster.
-        cast: The chosen option, its Shift on it.
+        actor: The figure choosing.
+        option: The chosen option, its Shift on it.
         named: The recorded choice, as :func:`names_option` reads one.
 
     Returns:
-        The cast; ``cast`` itself for another option, for one with no Shift,
-        and where the menu after it has no such cast, as for a friend it
-        leaves behind, which the engine refuses in the log.
+        The option priced after the Shift, or ``option`` itself where
+        :func:`_read_after_the_shift` has nothing.
     """
-    if base_option(cast.letter) not in CAST_OPTIONS:
-        return cast
-    board, caster = spell_aim.cast_from(state, actor, cast)
-    if caster is actor:
-        return cast
-    advice = profiles.decider_for(profile_name, every_target=True)(board, caster)
-    after = _match_candidate(advice.candidates, named)
-    if after is None:
-        return cast
-    return replace(
-        cast, score=after.score, forecast=after.forecast, rationale=after.rationale
+    read = _read_after_the_shift(
+        state, actor, option, named, _advised_once(profile_name)
     )
+    if read is None:
+        return option
+    _board, _figure, after = read
+    return replace(
+        option, score=after.score, forecast=after.forecast, rationale=after.rationale
+    )
+
+
+def _with_shift_readings(profile_name: str, state, actor, menu: list) -> list:
+    """A player's menu with how each option that Shifts first reads from
+    each hex it may Shift to (#382), for the page to show once a hex is
+    picked. A cast's is the cast stage's own (:func:`caster_magic`, #365); a
+    classic menu has no Shifts to read.
+
+    Args:
+        profile_name: The battle's rules profile.
+        state: The board the menu was built on.
+        actor: The figure choosing.
+        menu: Its menu (``turn_menu.player_menu``).
+
+    Returns:
+        The menu, each such option with its ``shift_readings``, empty where
+        no hex has one.
+    """
+    if profile_name != TARMAR_PROFILE:
+        return menu
+    advise = _advised_once(profile_name)
+    read = []
+    for option in menu:
+        if not _read_from_its_hexes(option.letter) or not option.destinations:
+            read.append(option)
+            continue
+        named = option.to_payload()
+        readings = tuple(
+            (cell, turn_menu.shift_reading(*after))
+            for cell in option.destinations
+            if (
+                after := _read_after_the_shift(
+                    state, actor, replace(option, destination=cell), named, advise
+                )
+            )
+            is not None
+        )
+        read.append(replace(option, shift_readings=readings))
+    return read
+
+
+def _read_from_its_hexes(letter: str) -> bool:
+    """Does the page read an option with this letter from each hex of its
+    Shift (:func:`_with_shift_readings`)? A cast's are the cast stage's."""
+    base = base_option(letter)
+    return base in SHIFT_OPTIONS and base not in CAST_OPTIONS
+
+
+def with_stored_shift_readings(
+    profile_name: str, state, figure_id: int | str, candidates: list[dict]
+) -> list[dict]:
+    """A pending menu as stored, each option that Shifts first with how it
+    reads from each of its hexes (#382).
+
+    A pause stored before the readings has none, and the page would then
+    read a Shift's hex differently from the log, which prices the choice
+    from there. They are read here as the pause reads them
+    (:func:`_with_shift_readings`), from the board the menu was built on, into
+    copies: the stored menu and its token are left as they are.
+
+    Args:
+        profile_name: The battle's rules profile.
+        state: The board the menu was built on (``profiles.shown_state``).
+        figure_id: The awaited figure.
+        candidates: The menu as the page reads it (``turn_menu.stored_menu``).
+
+    Returns:
+        ``candidates``, with readings filled into each such option that has
+        none.
+    """
+    unread = [
+        index
+        for index, entry in enumerate(candidates)
+        if _read_from_its_hexes(entry["letter"])
+        and entry.get(turn_menu.DESTINATIONS_KEY)
+        and turn_menu.SHIFT_READINGS_KEY not in entry
+    ]
+    if profile_name != TARMAR_PROFILE or not unread:
+        return candidates
+    actor = state.by_id(int(figure_id))
+    read = _with_shift_readings(
+        profile_name, state, actor, turn_menu.player_menu(profile_name, state, actor)
+    )
+    filled = list(candidates)
+    for index in unread:
+        entry = candidates[index]
+        option = _match_candidate(read, turn_menu.naming_the_caster(entry, figure_id))
+        readings = (
+            None
+            if option is None
+            else turn_menu.menu_payload(option).get(turn_menu.SHIFT_READINGS_KEY)
+        )
+        if readings is not None:
+            filled[index] = {**entry, turn_menu.SHIFT_READINGS_KEY: readings}
+    return filled
 
 
 def _hex_refusal(
@@ -4671,9 +4812,19 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         # every target, its AI pick marked, described, built here from the
         # live state because the rolled-back turn does not keep it.
         menu = turn_menu.player_menu(profile.name, state, actor)
+
+        def ask(*, stale: bool = False) -> PlayerInputNeeded:
+            # The menu a pause stores reads each Shift's hex (#382); a choice
+            # replayed against it needs none of that, so only a pause pays.
+            return PlayerInputNeeded(
+                combatant_id,
+                _with_shift_readings(profile.name, state, actor, menu),
+                stale=stale,
+            )
+
         recorded = inputs.get(str(combatant_id))
         if recorded is None:
-            raise PlayerInputNeeded(combatant_id, menu)
+            raise ask()
         named = turn_menu.naming_the_caster(recorded, combatant_id)
         chosen = _match_candidate(menu, named)
         # A choice of another weapon that would now take up a mounted-only one
@@ -4682,7 +4833,7 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         if chosen is None or (
             chosen.mounted_only_weapon and not recorded.get(turn_menu.MOUNTED_ONLY_KEY)
         ):
-            raise PlayerInputNeeded(combatant_id, menu, stale=True)
+            raise ask(stale=True)
         # The hex the person picked (#819, #866), checked against the menu
         # when it was recorded; the engine checks it again on the board as
         # it stands when the move is made, and logs a refusal. With no hex
@@ -4698,17 +4849,23 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         if target_hex is not None:
             chosen = _cast_at_hex(state, actor, chosen, target_hex)
             if chosen is None:
-                raise PlayerInputNeeded(combatant_id, menu, stale=True)
+                raise ask(stale=True)
         else:
             chosen = _forecast_after_the_shift(
                 profile.name, state, actor, chosen, named
             )
-        picked = replace(
-            chosen,
-            rationale=words().services.chosen_by.format(
-                owner=owner, rationale=chosen.rationale
-            ),
-        )
+        said = words().services
+        if destination is not None and base_option(chosen.letter) not in SHIFT_OPTIONS:
+            # A move to a hex the person picked (#367): the engine prices
+            # the option by the move it would make itself, so its working
+            # would tell of another move; the line says whose the score is.
+            rationale = said.chosen_hex.format(
+                owner=owner,
+                picked=profiles.tarmar_hex_bearing(actor.position, tuple(destination)),
+            )
+        else:
+            rationale = said.chosen_by.format(owner=owner, rationale=chosen.rationale)
+        picked = replace(chosen, rationale=rationale)
         return policy.Decision(chosen=picked, candidates=menu)
 
     return decide

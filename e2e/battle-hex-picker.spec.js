@@ -14,6 +14,7 @@ const {
 } = require('./fixtures');
 const { readDjangoJson, runDjangoShell } = require('./django');
 const { menuWords, menuLine } = require('./turn-menu');
+const { battleLine } = require('./rulings');
 const { uniqueName } = require('./unique-name');
 const {
     awaited, battleIdFromUrl, firstManualTurn, holdGround, optionRow, secondFigureHolds,
@@ -102,6 +103,45 @@ print("BEHIND", json.dumps({
 `, 'BEHIND');
 }
 
+/**
+ * How the paused figure's attack at ``target`` reads where it stands, and
+ * from each hex its Shift may go to, as the pause stores them (#382).
+ *
+ * @param {number} battleId
+ * @param {string} target - the name of the figure struck
+ * @returns {{plain: string, readings: Object<string, {plain: string,
+ *     rationale: string}>}} the readings by hex, as "q,r"
+ */
+function attackReadings(battleId, target) {
+    return readDjangoJson(`
+import json
+from battle import turn_menu
+from battle.models import Battle
+pending = Battle.objects.get(pk=${battleId}).pending_input_json
+(attack,) = [
+    entry for entry in pending["candidates"]
+    if entry["name"] == "ATTACK" and entry["target_name"] == ${JSON.stringify(target)}
+]
+print("READINGS", json.dumps({
+    "plain": attack[turn_menu.PLAIN_KEY],
+    "readings": attack[turn_menu.SHIFT_READINGS_KEY],
+}))
+`, 'READINGS');
+}
+
+/**
+ * What the log credits a move to a picked hex with (#367), from where the
+ * owner's name stands on: the configured words, with the hex's bearing.
+ *
+ * @param {string} bearing - the picked hex's, from the mover
+ * @returns {string}
+ */
+function creditForAPickedHex(bearing) {
+    const cut = '\u0000';
+    return battleLine('services', 'chosen_hex', { owner: cut, picked: bearing })
+        .split(cut).pop().trim();
+}
+
 /** The hexes drawn as buttons on the board, as "q,r", in order. */
 async function offeredHexes(page) {
     const marks = page.locator('#battle-arena .arena-destination');
@@ -131,11 +171,24 @@ test.describe('The hex picker', () => {
                 }
                 await optionRow(adminPage, 'DEFEND').click();
                 expect(await offeredHexes(adminPage)).toEqual([...shifts].sort());
-                await optionRow(adminPage, 'ATTACK').filter({ hasText: target }).click();
+                const attack = optionRow(adminPage, 'ATTACK').filter({ hasText: target });
+                await attack.click();
                 expect(await offeredHexes(adminPage)).toEqual([...beside].sort());
-                await adminPage.locator('#battle-arena .arena-destination').first().click();
+                // The attack reads from the hex picked, which the Shift
+                // leaves the target's back for (#382): a hex whose odds
+                // differ from where the attacker stands, or this would
+                // prove nothing.
+                const { plain, readings } = attackReadings(battleIdFromUrl(adminPage), target);
+                const differing = beside.filter((hex) => readings[hex].plain !== plain);
+                expect(differing.length).toBeGreaterThan(0);
+                const [hex] = differing;
+                await expect(attack.locator('.turn-option-plain')).toHaveText(plain);
+                await adminPage.locator(`#battle-arena .arena-destination[data-hex="${hex}"]`).click();
+                await expect(attack.locator('.turn-option-plain')).toHaveText(readings[hex].plain);
+                foretold = readings[hex].rationale;
                 await confirmTurn(adminPage.locator('#turn-panel .turn-confirm'));
             };
+            let foretold = '';
             await advanceTurn(adminPage);
             let name = '';
             for (let figure = 0; figure < 3; figure += 1) {
@@ -151,6 +204,9 @@ test.describe('The hex picker', () => {
             expect(lines.some((line) => line.startsWith(`${attacker} shifts`))).toBe(true);
             expect(lines.some((line) => line.startsWith(`${attacker} attacks ${target} `)))
                 .toBe(true);
+            // The log's forecast is the one the page showed for that hex.
+            await expect(turnOne.locator('.event-decision', { hasText: foretold }))
+                .toHaveCount(1);
         });
 
     test('a player picks the hex a MOVE runs to', async ({ adminPage }) => {
@@ -193,6 +249,10 @@ test.describe('The hex picker', () => {
         expect(lines.some((line) => new RegExp(
             `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of their start$`
         ).test(line))).toBe(true);
+        // The forecast says the AI's score is for its own move (#367).
+        await expect(turnOne.locator('.event-decision', {
+            hasText: creditForAPickedHex(bearing),
+        })).toHaveCount(1);
     });
 
     test('a menu stored before the bearings still names and takes its hexes',

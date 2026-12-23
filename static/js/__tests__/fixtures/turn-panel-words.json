@@ -7,6 +7,7 @@
     "ai_pick": "turn_panel.ai_pick",
     "option_aimed": "turn_panel.option_aimed {aimed} {option}",
     "advice": "turn_panel.advice {rationale} {score}",
+    "advice_own_move": "turn_panel.advice_own_move {score}",
     "show_scoring": "turn_panel.show_scoring",
     "hide_scoring": "turn_panel.hide_scoring",
     "costs": "turn_panel.costs {cost}",
