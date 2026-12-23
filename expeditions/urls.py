@@ -6,10 +6,13 @@ from .encounter_views import (
     encounter_clear,
     encounter_roll,
     figure_pools,
+    figure_refine,
     figure_remove,
     figure_rename,
     figure_sheet,
+    figure_tables_roll,
     figure_vary,
+    people_add,
 )
 from .views import (
     ExpeditionCreateView,
@@ -97,6 +100,7 @@ urlpatterns = [
         beasts_add_random,
         name="beasts_add_random",
     ),
+    path("<int:pk>/encounters/add-people/", people_add, name="people_add"),
     path(
         "<int:pk>/encounters/<int:encounter_id>/clear/",
         encounter_clear,
@@ -121,6 +125,16 @@ urlpatterns = [
         "<int:pk>/figures/<int:figure_id>/vary/",
         figure_vary,
         name="figure_vary",
+    ),
+    path(
+        "<int:pk>/figures/<int:figure_id>/refine/",
+        figure_refine,
+        name="figure_refine",
+    ),
+    path(
+        "<int:pk>/figures/<int:figure_id>/tables/",
+        figure_tables_roll,
+        name="figure_tables_roll",
     ),
     path(
         "<int:pk>/figures/<int:figure_id>/remove/",

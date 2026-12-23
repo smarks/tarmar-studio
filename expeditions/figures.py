@@ -42,6 +42,11 @@ POSITIVE_NUMBER_FIELDS: tuple[str, ...] = (
 #: The whole numbers that may be 0: a rooted plant does not move, and bare
 #: hide stops nothing.
 NUMBER_FIELDS_FROM_NONE: tuple[str, ...] = (STOPS, MOVEMENT)
+#: The least each whole number of a stat block may be, by its key.
+NUMBER_LEASTS: dict[str, int] = {
+    **dict.fromkeys(POSITIVE_NUMBER_FIELDS, 1),
+    **dict.fromkeys(NUMBER_FIELDS_FROM_NONE, 0),
+}
 #: Every key of a stat block.
 STAT_FIELDS: tuple[str, ...] = (
     *POSITIVE_NUMBER_FIELDS,
@@ -60,8 +65,9 @@ ATTACK_FIELDS: tuple[str, ...] = (ATTACK_NAME, ATTACK_DAMAGE, ATTACK_WEAPON_CLAS
 class StatsInvalid(ValueError):
     """A stat block that is not one the dashboard may store.
 
-    Raised for whoever wrote the code that built it: no Game Master types a
-    stat block until the Refine form arrives, which will say its own refusals.
+    Raised for whoever wrote the code that built it. What a Game Master
+    types into the Refine form is refused in his own words before it gets
+    here (:mod:`expeditions.refine`).
     """
 
 
@@ -118,10 +124,7 @@ def validate_stats(stats: object) -> None:
     """
     if not isinstance(stats, Mapping) or set(stats) != set(STAT_FIELDS):
         raise StatsInvalid(f"a stat block holds exactly {', '.join(STAT_FIELDS)}")
-    for name, least in (
-        *((name, 1) for name in POSITIVE_NUMBER_FIELDS),
-        *((name, 0) for name in NUMBER_FIELDS_FROM_NONE),
-    ):
+    for name, least in NUMBER_LEASTS.items():
         if not _is_whole_number(stats[name]) or stats[name] < least:
             raise StatsInvalid(f"{name} must be a whole number, {least} or more")
     if stats[ARMOUR_TIER] not in ARMOUR_TIERS:

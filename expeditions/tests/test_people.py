@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.utils.html import escape
 
 from characters import services as character_services
+from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import Character
 from common.rolling import Roller, pinned_dice, roll_payload
 from common.test_helpers import main_of, make_beast
@@ -130,6 +131,19 @@ class RolledBandTest(PeopleTestCase):
                 self.assertEqual(
                     figure.is_monster, member.fights_as.beast_slug is not None
                 )
+
+    def test_its_people_s_own_dice_are_kept_after_the_tables(self):
+        """Every die of the encounter is in its event: after the tables' and
+        the band's, the dice each person's attributes were rolled with."""
+        event, encounter, rolled, expected = self.roll()
+        people = self.people(encounter)
+        self.assertTrue(people)
+        after_the_band = event.payload[PAYLOAD_ROLLS][
+            len(rolled.rolls) + len(expected.rolls) :
+        ]
+        self.assertGreaterEqual(
+            len(after_the_band), len(people) * len(CHARACTER_ATTRIBUTE_FIELDS)
+        )
 
     def test_each_head_has_a_name_of_its_own_by_its_role(self):
         _event, encounter, _rolled, expected = self.roll()

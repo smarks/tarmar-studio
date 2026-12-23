@@ -1,16 +1,18 @@
 {% comment %}
 The encounters panel's contents (issue #427): what puts monsters on the
 dashboard. Nothing here is typed in as a number or made up: "Roll encounter"
-rolls the site's wilderness tables for the terrain chosen, and a beast added
-by hand is the bestiary's own, by name or picked at random among a kind and a
-difficulty. Each is a POST that writes a log line; the figures appear in the
-monsters panel. Rendered for the dashboard and again in the answer to a roll
+rolls the site's wilderness tables for the terrain chosen, a beast added by
+hand is the bestiary's own, by name or picked at random among a kind and a
+difficulty, and a person added by hand is a character the site's generator
+rolls for the calling named. Each is a POST that writes a log line; the
+figures appear in the monsters panel. Rendered for the dashboard and again in the answer to a roll
 or an add, so the name typed is cleared for the next.
 
 Takes expedition, can_change, terrains, categories, difficulties, max_added,
-encounters_words and words (the dashboard's, for the refusal's button). The
-names the "by name" box suggests are the page's own list
-(#expedition-beast-names, in dashboard.html), drawn once.
+person_max_length, encounters_words and words (the dashboard's, for the
+refusal's button). What the "by name" box and the "who" box suggest are the
+page's own lists (#expedition-beast-names and #expedition-person-callings, in
+dashboard.html), drawn once.
 {% endcomment %}
 {% include "expeditions/_refusal.html" with message="" %}
 {% if can_change %}
@@ -63,6 +65,20 @@ names the "by name" box suggests are the page's own list
             <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="random-count">
         </label>
         <button type="submit" class="button secondary" data-focus-key="random-add">{{ encounters_words.random_button }}</button>
+    </form>
+</div>
+
+<div class="expedition-by-hand" data-expedition-error-scope>
+    <h3 id="expedition-person-heading">{{ encounters_words.person_heading }}</h3>
+    {% include "expeditions/_refusal.html" with message="" %}
+    <form method="post" action="{% url 'expeditions:people_add' expedition.pk %}" class="expedition-control-form" id="expedition-people-by-hand" data-expedition-action>
+        <label>{{ encounters_words.person_label }}
+            <input type="text" name="person" id="expedition-person-calling" list="expedition-person-callings" maxlength="{{ person_max_length }}" required autocomplete="off" data-focus-key="person-calling">
+        </label>
+        <label>{{ encounters_words.count_label }}
+            <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="person-count">
+        </label>
+        <button type="submit" class="button secondary" data-focus-key="person-add">{{ encounters_words.person_button }}</button>
     </form>
 </div>
 {% else %}

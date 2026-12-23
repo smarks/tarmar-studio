@@ -26,10 +26,13 @@ const EXPEDITION_POSTS = {
     encounterRoll: '/encounters/roll/',
     beastsAdd: '/encounters/add/',
     beastsAddRandom: '/encounters/add-random/',
+    peopleAdd: '/encounters/add-people/',
     encounterClear: /\/encounters\/\d+\/clear\/$/,
     figurePools: /\/figures\/\d+\/pools\/$/,
     figureRename: /\/figures\/\d+\/rename\/$/,
     figureVary: /\/figures\/\d+\/vary\/$/,
+    figureRefine: /\/figures\/\d+\/refine\/$/,
+    figureTables: /\/figures\/\d+\/tables\/$/,
     figureRemove: /\/figures\/\d+\/remove\/$/,
     // The name and the notes, each saved when its box is left (autosave.js).
     field: /\/expeditions\/\d+\/update-field\/$/,
@@ -195,6 +198,23 @@ async function addBeastNamed(page, beastName, count = 1, options = {}) {
 }
 
 /**
+ * Add people by hand through the encounters panel's own form.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} calling - who: an archetype's name or a calling
+ * @param {number} [count]
+ * @param {{expectStatus?: number}} [options] - the status a refusal under
+ *     test answers with
+ */
+async function addPeople(page, calling, count = 1, options = {}) {
+    const form = page.locator('#expedition-people-by-hand');
+    await form.locator('input[name="person"]').fill(calling);
+    await form.locator('input[name="count"]').fill(String(count));
+    await untilAnswered(page, EXPEDITION_POSTS.peopleAdd, () => (
+        form.locator('button[type="submit"]').click()
+    ), options);
+}
+
+/**
  * The day count as the dashboard shows it.
  * @param {import('@playwright/test').Page} page - on the dashboard
  * @returns {import('@playwright/test').Locator}
@@ -246,6 +266,7 @@ module.exports = {
     figureCards,
     pinnedBand,
     addBeastNamed,
+    addPeople,
     inTheDatabase,
     deleteExpeditionsNamed,
 };

@@ -655,7 +655,7 @@ class FieldSaved:
     event: ExpeditionEvent | None
 
 
-def _one_line_breaks(text: str) -> str:
+def one_line_breaks(text: str) -> str:
     """``text`` with every line break written as a page's box writes it.
 
     A browser's box holds its line breaks as ``\\n`` whatever was sent to it,
@@ -703,10 +703,10 @@ def update_field(
         # Both sides written the one way: the record may hold a text saved
         # somewhere that keeps a form's own line breaks (the admin stores
         # \r\n), and the page's box never does.
-        if _one_line_breaks(was) != _one_line_breaks(before):
+        if one_line_breaks(was) != one_line_breaks(before):
             raise ExpeditionRefusal(words().refusals.changed_elsewhere)
         data = {name: getattr(expedition, name) for name in EDITABLE_FIELDS}
-        data[field] = _one_line_breaks(value)
+        data[field] = one_line_breaks(value)
         form = ExpeditionFieldsForm(data, instance=expedition)
         if not form.is_valid():
             refusals = form.errors.get(field) or [

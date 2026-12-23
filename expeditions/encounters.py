@@ -6,8 +6,11 @@ roller, a monster is a copy of a bestiary beast's numbers
 (:func:`expeditions.figures.stats_of`), and a variation and a random pick are
 the bestiary generator's own (:func:`bestiary.generation.varied_fields`,
 :func:`~bestiary.generation.pick_base`), drawn with the same roller
-(:class:`common.rolling.RollerDraws`). Every roll and every change is written
-to the expedition's log as it happens, and every die is kept in its event.
+(:class:`common.rolling.RollerDraws`). A person, whether a head of a band
+the canon's group tables split or one added by hand for a calling, is a
+character the battle app's generator rolls with that roller
+(:func:`_stand_person`). Every roll and every change is written to the
+expedition's log as it happens, and every die is kept in its event.
 
 As in :mod:`expeditions.services`, every function that changes anything takes
 the acting account and refuses one that is not a Game Master or an admin, and
@@ -23,7 +26,7 @@ from typing import Any
 from django.db.models import Prefetch
 from django.utils import timezone
 
-from battle.generation import generate_character
+from battle.generation import ARCHETYPES, generate_character
 from battle.refusal_words import refusal_words as battle_refusal_words
 from battle.services import numbered_name
 from battle.views import COMBATANT_NAME_PATTERN
@@ -38,8 +41,9 @@ from characters import services as character_services
 from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.models import Character, CurrentCondition
 from characters.services import MAX_POOL_DAMAGE
-from common.rolling import Roller, RollerDraws, roll_payload
+from common.rolling import Roller, RollerDraws, RollRecord, roll_payload
 from encounters.generation import TERRAINS, GeneratedEncounter, generate_encounter
+from gm.foe_people import FOE_NAME_MAX_LENGTH, PersonFoe, person_foe
 
 from .events import record_event
 from .figures import (
@@ -47,6 +51,8 @@ from .figures import (
     BODY_POOL,
     FATIGUE_POOL,
     MOVEMENT,
+    NUMBER_LEASTS,
+    SIZE_HEXES,
     STOPS,
     AttributeReading,
     attribute_readings,
@@ -63,6 +69,7 @@ from .models import (
     KIND_FIGURE_REMOVED,
     KIND_FIGURE_RENAMED,
     KIND_FIGURE_VARIED,
+    KIND_PEOPLE_ADDED,
     Encounter,
     Expedition,
     ExpeditionEvent,
@@ -201,6 +208,60 @@ def group_lines(composition: GroupComposition) -> list[str]:
     return lines
 
 
+def _stand_person(
+    expedition: Expedition,
+    encounter: Encounter,
+    actor: Any,
+    roller: Roller,
+    *,
+    name: str,
+    archetype: str,
+    index: int,
+    people_names: set[str],
+) -> ExpeditionFigure:
+    """Stand one person: a real generated character and the figure for them.
+
+    The character is the battle app's own
+    (:func:`battle.generation.generate_character`, as the board's and the
+    AI-Game Master's people are): its attributes rolled with ``roller``, the
+    archetype's gear dealt from the catalog, unplayed, private, and the Game
+    Master's who asked. The figure links to it and has no stat block.
+
+    Args:
+        expedition: The expedition, its row locked by the caller.
+        encounter: The encounter the person stands in.
+        actor: The Game Master the character belongs to.
+        roller: What rolls the character's own dice.
+        name: What the page calls the figure, free on this dashboard.
+        archetype: One of :data:`battle.generation.ARCHETYPES`.
+        index: Which of this archetype they are among those standing now,
+            from 0: it varies the weapon skill, as it does for the board's
+            generated fighters.
+        people_names: The generated names already given in this encounter,
+            added to here, so no two of its people share one.
+    """
+    person = generate_character(
+        actor,
+        expedition.name,
+        index,
+        archetypes=(archetype,),
+        rng=random.Random(),
+        used_names=people_names,
+        stats_roller=roller,
+    )
+    people_names.add(person.display_name)
+    figure = ExpeditionFigure(
+        expedition=expedition,
+        encounter=encounter,
+        character=person.character,
+        species=person.display_name,
+        display_name=name,
+        stats=None,
+    )
+    figure.save()
+    return figure
+
+
 def _stand_group(
     expedition: Expedition,
     encounter: Encounter,
@@ -212,11 +273,8 @@ def _stand_group(
 
     A head that fights as a bestiary beast is a monster, as any other is. A
     head that fights as a person is a real generated character
-    (:func:`battle.generation.generate_character`, as the board's and the
-    AI-Game Master's people are): rolled with ``roller``, given the
-    archetype's gear from the catalog, unplayed, private, and the Game
-    Master's who rolled the encounter. Each is named by its role, numbered
-    as figures are.
+    (:func:`_stand_person`). Each is named by its role, numbered as figures
+    are.
     """
     taken = _taken_names(expedition)
     people_names: set[str] = set()
@@ -236,31 +294,21 @@ def _stand_group(
                 display_name=name,
                 stats=stats_of(beast),
             )
+            figure.save()
         else:
             assert pointer.archetype is not None
-            # The same-archetype index varies the weapon skill, as it does
-            # for the board's generated fighters.
             index = of_each_archetype.get(pointer.archetype, 0)
             of_each_archetype[pointer.archetype] = index + 1
-            person = generate_character(
+            figure = _stand_person(
+                expedition,
+                encounter,
                 actor,
-                expedition.name,
-                index,
-                archetypes=(pointer.archetype,),
-                rng=random.Random(),
-                used_names=people_names,
-                stats_roller=roller,
+                roller,
+                name=name,
+                archetype=pointer.archetype,
+                index=index,
+                people_names=people_names,
             )
-            people_names.add(person.display_name)
-            figure = ExpeditionFigure(
-                expedition=expedition,
-                encounter=encounter,
-                character=person.character,
-                species=person.display_name,
-                display_name=name,
-                stats=None,
-            )
-        figure.save()
         figures.append(figure)
     return figures
 
@@ -308,18 +356,17 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
         raise ExpeditionRefusal(words().refusals.unknown_terrain)
     with locked(expedition_id, actor) as expedition:
         # One roller for the whole encounter: the tables, then the band's
-        # make-up, then its people's own dice.
-        roller = Roller()
+        # make-up, then its people's own dice. Every die it throws is kept.
+        rolls: list[RollRecord] = []
+        roller = Roller(on_roll=rolls.append)
         rolled = generate_encounter(terrain, roller=roller)
         entry = rolled.entry
         chain = chain_lines(rolled)
-        rolls = list(rolled.rolls)
         composition = None
         if entry.beast_slug is None:
             composition = compose_group(entry.name, rolled.count or 1, roller)
         if composition is not None:
             chain += group_lines(composition)
-            rolls += composition.rolls
         encounter = Encounter.objects.create(
             expedition=expedition,
             terrain=terrain,
@@ -513,6 +560,114 @@ def _random_pick_line(category: str, difficulty: str) -> str:
     )
 
 
+def person_asked_for(written: str) -> PersonFoe:
+    """Who "add a person" was asked for: what to call them and build them as.
+
+    One of the archetypes the site builds, by its own name
+    (:data:`battle.generation.ARCHETYPES`), or a calling
+    :func:`gm.foe_people.person_foe` knows ("a scarred bandit", "guards"),
+    which is how the AI-Game Master's fights and the canon's group tables
+    name a person too.
+
+    Raises:
+        ExpeditionRefusal: Nothing was written, it is too long for a name,
+            or it names no one the site can build.
+    """
+    asked = " ".join(written.split())
+    refusals = words().refusals
+    if not asked:
+        raise ExpeditionRefusal(refusals.person_required)
+    if len(asked) > FOE_NAME_MAX_LENGTH:
+        raise ExpeditionRefusal(
+            refusals.figure_name_too_long.format(maximum=FOE_NAME_MAX_LENGTH)
+        )
+    if asked.lower() in ARCHETYPES:
+        return PersonFoe(label=_capitalised(asked.lower()), archetype=asked.lower())
+    person = person_foe(asked)
+    if person is None:
+        raise ExpeditionRefusal(
+            refusals.unknown_person.format(name=asked, archetypes=", ".join(ARCHETYPES))
+        )
+    return person
+
+
+def add_people(
+    expedition_id: int, actor: Any, *, calling: str, count: int
+) -> ExpeditionEvent:
+    """Stand people on the dashboard by hand: ``count`` of one calling.
+
+    Each is a real generated character (:func:`_stand_person`), rolled with
+    the site's roller, and every die is kept in the event's payload. They
+    stand together as one encounter added by hand.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change, whose characters they become.
+        calling: An archetype's name or a calling (:func:`person_asked_for`).
+        count: How many, from 1 to :data:`MAX_ADDED_AT_ONCE`.
+
+    Returns:
+        The log line; under it, who each one is.
+
+    Raises:
+        ExpeditionRefusal: The count is out of range, or the calling names
+            no one the site can build.
+    """
+    _check_count(count)
+    person = person_asked_for(calling)
+    with locked(expedition_id, actor) as expedition:
+        rolls: list[RollRecord] = []
+        roller = Roller(on_roll=rolls.append)
+        encounter = Encounter.objects.create(
+            expedition=expedition,
+            entry_name=person.label,
+            count=count,
+            stood_figures=True,
+            day=expedition.days_in_wilderness,
+            created_by=actor,
+        )
+        people_names: set[str] = set()
+        figures = [
+            _stand_person(
+                expedition,
+                encounter,
+                actor,
+                roller,
+                name=name,
+                archetype=person.archetype,
+                index=index,
+                people_names=people_names,
+            )
+            for index, name in enumerate(
+                _free_names(person.label, count, _taken_names(expedition))
+            )
+        ]
+        stood = words().log.person_stood
+        lines = [
+            stood.format(
+                name=figure.display_name,
+                person=figure.species,
+                archetype=person.archetype,
+            )
+            for figure in figures
+        ]
+        encounter.chain = lines
+        encounter.save(update_fields=["chain"])
+        return record_event(
+            expedition,
+            KIND_PEOPLE_ADDED,
+            actor=actor,
+            payload={
+                PAYLOAD_ENCOUNTER: encounter.pk,
+                PAYLOAD_FIGURES: [figure.pk for figure in figures],
+                PAYLOAD_ROLLS: roll_payload(rolls),
+            },
+            lines=lines,
+            name=person.label,
+            count=count,
+        )
+
+
 def clear_encounter(
     expedition_id: int, actor: Any, encounter_id: int
 ) -> ExpeditionEvent:
@@ -538,7 +693,7 @@ def clear_encounter(
         )
 
 
-def _standing_figure(expedition: Expedition, figure_id: int) -> ExpeditionFigure:
+def standing_figure(expedition: Expedition, figure_id: int) -> ExpeditionFigure:
     """A figure standing on the expedition's dashboard.
 
     Raises:
@@ -574,7 +729,7 @@ def rename_figure(
     if not name:
         raise ExpeditionRefusal(refusals.figure_name_required)
     with locked(expedition_id, actor) as expedition:
-        figure = _standing_figure(expedition, figure_id)
+        figure = standing_figure(expedition, figure_id)
         before = figure.display_name
         if name == before:
             return None
@@ -648,7 +803,7 @@ def set_figure_pools(
         raise ExpeditionRefusal(words().refusals.pools_nothing_given)
     said = words().party_panel
     with locked(expedition_id, actor) as expedition:
-        figure = _standing_figure(expedition, figure_id)
+        figure = standing_figure(expedition, figure_id)
         if not figure.is_monster:
             return _set_person_pools(expedition, actor, figure, fatigue, body)
         before = {
@@ -733,7 +888,7 @@ def _set_person_pools(
     )
 
 
-def _stat_labels() -> dict[str, str]:
+def stat_labels() -> dict[str, str]:
     """What the log and a card call each number of a stat block."""
     party = words().party_panel
     monsters = words().monsters_panel
@@ -744,6 +899,7 @@ def _stat_labels() -> dict[str, str]:
         ARMOUR_TIER: monsters.armour,
         STOPS: monsters.stops,
         MOVEMENT: monsters.movement,
+        SIZE_HEXES: monsters.size,
     }
 
 
@@ -765,7 +921,7 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
         ExpeditionRefusal: The figure's beast is no longer in the bestiary.
     """
     with locked(expedition_id, actor) as expedition:
-        figure = _standing_figure(expedition, figure_id)
+        figure = standing_figure(expedition, figure_id)
         if not figure.is_monster:
             raise ExpeditionRefusal(
                 words().refusals.vary_person.format(name=figure.display_name)
@@ -782,7 +938,7 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
         change = words().log.stat_change
         lines = [
             change.format(stat=label, before=before[name], after=after[name])
-            for name, label in _stat_labels().items()
+            for name, label in stat_labels().items()
             if before[name] != after[name]
         ]
         return record_event(
@@ -808,7 +964,7 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
         ExpeditionFigure.DoesNotExist: No such figure stands here.
     """
     with locked(expedition_id, actor) as expedition:
-        figure = _standing_figure(expedition, figure_id)
+        figure = standing_figure(expedition, figure_id)
         removed, name = figure.pk, figure.display_name
         character_id = figure.character_id
         figure.delete()
@@ -872,6 +1028,42 @@ class PersonReading:
 
 
 @dataclass(frozen=True)
+class NumberBox:
+    """One whole number of a monster's stat block, as the Refine form's box
+    for it.
+
+    Attributes:
+        name: Its key in the stat block, and the box's name.
+        label: What the form calls it.
+        value: What the stat block holds.
+        least: The least it may be.
+    """
+
+    name: str
+    label: str
+    value: int
+    least: int
+
+
+def number_boxes(stats: dict[str, Any]) -> list[NumberBox]:
+    """The Refine form's number boxes for a stat block, in the card's order.
+
+    The two pools are named as what they are unhurt, since the card beside
+    them shows what is left.
+    """
+    monsters = words().monsters_panel
+    labels = {
+        **stat_labels(),
+        FATIGUE_POOL: monsters.fatigue_pool_label,
+        BODY_POOL: monsters.body_pool_label,
+    }
+    return [
+        NumberBox(name=name, label=labels[name], value=stats[name], least=least)
+        for name, least in NUMBER_LEASTS.items()
+    ]
+
+
+@dataclass(frozen=True)
 class FigureCard:
     """One figure as its card shows it.
 
@@ -883,12 +1075,15 @@ class FigureCard:
             to vary from.
         person: For a person, their character's reading; ``None`` for a
             monster.
+        numbers: A monster's whole numbers, as the Refine form's boxes; none
+            for a person.
     """
 
     figure: ExpeditionFigure
     attributes: list[AttributeReading]
     can_vary: bool
     person: PersonReading | None = None
+    numbers: tuple[NumberBox, ...] = ()
 
 
 def _person_reading(figure: ExpeditionFigure) -> PersonReading:
@@ -913,6 +1108,7 @@ def _card(figure: ExpeditionFigure) -> FigureCard:
         figure=figure,
         attributes=attribute_readings(figure.stats),
         can_vary=figure.beast_id is not None,
+        numbers=tuple(number_boxes(figure.stats)),
     )
 
 

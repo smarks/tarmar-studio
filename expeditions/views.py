@@ -36,6 +36,7 @@ from django.views import View
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import DetailView, FormView, ListView
 
+from battle.generation import ARCHETYPES
 from bestiary.generation import DIFFICULTY_BANDS, catalog_queryset
 from bestiary.models import CATEGORY_CHOICES
 from characters.constants import MAX_DEATH_CAUSE_LENGTH
@@ -53,9 +54,10 @@ from common.roles import with_role_names
 from common.wording import fill_with_markup, link_markup
 from encounters.generation import TERRAINS
 from gm.character_sheet import CharacterSheet
+from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES
 from parties.refusal_words import refusal_words as parties_refusal_words
 
-from . import services
+from . import person_tables, services
 from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
 from .events import newest_events
 from .forms import ExpeditionForm
@@ -77,6 +79,7 @@ from .pickers import (
     has_addable,
     party_picker,
 )
+from .refine import refine_form
 from .wording import words
 
 #: The ``active_page`` every expedition page marks in the site menu.
@@ -294,7 +297,13 @@ def dashboard_context(
         "categories": CATEGORY_CHOICES,
         "difficulties": list(DIFFICULTY_BANDS),
         "max_added": MAX_ADDED_AT_ONCE,
+        "person_max_length": FOE_NAME_MAX_LENGTH,
         "figure_name_max_length": FIGURE_NAME_MAX_LENGTH,
+        "refine": refine_form(),
+        # What the loaded canon calls its tables for a person met, or "":
+        # read from the canon's page when a person's card is drawn, and
+        # once for however many cards one answer draws.
+        "person_tables_title": functools.cache(person_tables.page_title),
         "notes_words": words().notes_panel,
         "create_words": words().create_page,
         "log_words": words().log,
@@ -347,6 +356,9 @@ class ExpeditionDashboardView(BreadcrumbMixin, ExpeditionAccessMixin, DetailView
             context["beast_names"] = list(
                 catalog_queryset().order_by("name").values_list("name", flat=True)
             )
+            # And what the "add a person" box suggests: what the site builds
+            # a person as, then every calling it knows one by.
+            context["person_callings"] = [*ARCHETYPES, *sorted(PERSON_ARCHETYPES)]
         return context
 
 

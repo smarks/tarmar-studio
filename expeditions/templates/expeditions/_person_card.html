@@ -6,8 +6,15 @@ member's is; the template computes none. The name opens the whole sheet in
 the drawer. A person whose character has been deleted is a name and a Remove
 button.
 
+Who they are is the loaded canon's to say: where it has a page of tables for
+a person met, a button rolls each of them once for this person, and the rows
+the dice came to are printed here from the figure's own record. The page's
+title and every table's name are the canon's, as loaded; none is written in
+this file or in the wording.
+
 Takes card (expeditions.encounters.FigureCard with its person), expedition,
-can_change, monsters_words, party_words and words. A refusal is written on
+can_change, person_tables_title (the canon's name for that page, or ""),
+monsters_words, party_words and words. A refusal is written on
 this card (data-expedition-error-scope); each control names itself
 (data-focus-key) and each disclosure too (data-expedition-details).
 {% endcomment %}
@@ -31,6 +38,16 @@ this card (data-expedition-error-scope); each control names itself
     <p class="expedition-member-weapon">{% if person.weapon_in_hand %}{% filled party_words.in_hand weapon=person.weapon_in_hand %}{% else %}{% filled party_words.in_hand weapon=party_words.bare_hands %}{% endif %}</p>
     {% elif not person.shown %}
     <p class="expedition-member-state">{{ monsters_words.person_gone }}</p>
+    {% endif %}
+    {% if person.shown and figure.person_tables %}
+    <details class="expedition-person-tables" open data-expedition-details="figure-tables-{{ figure.pk }}">
+        <summary data-focus-key="figure-tables-{{ figure.pk }}">{{ figure.person_tables.title }}</summary>
+        <dl class="expedition-person-rolls">
+            {% for roll in figure.person_tables.rolls %}{% for cell in roll.cells %}
+            <div><dt>{{ cell.0 }}</dt><dd>{{ cell.1 }}{% if forloop.first %} <span class="party-member-detail">{% filled monsters_words.tables_die die=roll.die face=roll.face %}</span>{% endif %}</dd></div>
+            {% endfor %}{% endfor %}
+        </dl>
+    </details>
     {% endif %}
 
     {% include "expeditions/_refusal.html" with message="" %}
@@ -60,6 +77,20 @@ this card (data-expedition-error-scope); each control names itself
                 <button type="submit" class="button" data-focus-key="figure-rename-go-{{ figure.pk }}">{{ monsters_words.rename_button }}</button>
             </form>
         </details>
+        {% if person.shown and person_tables_title %}
+        {% if figure.person_tables %}
+        {% filled monsters_words.tables_roll_again_confirm name=figure.display_name page=person_tables_title as roll_again_question %}
+        {% filled monsters_words.tables_roll_again_button page=person_tables_title as roll_again_label %}
+        <form method="post" action="{% url 'expeditions:figure_tables_roll' expedition.pk figure.pk %}" data-expedition-action
+              data-expedition-confirm="{{ roll_again_question }}" data-expedition-confirm-label="{{ roll_again_label }}">
+            <button type="submit" class="button secondary" data-focus-key="figure-tables-roll-{{ figure.pk }}">{{ roll_again_label }}</button>
+        </form>
+        {% else %}
+        <form method="post" action="{% url 'expeditions:figure_tables_roll' expedition.pk figure.pk %}" data-expedition-action>
+            <button type="submit" class="button secondary" data-focus-key="figure-tables-roll-{{ figure.pk }}">{% filled monsters_words.tables_roll_button page=person_tables_title %}</button>
+        </form>
+        {% endif %}
+        {% endif %}
         {% filled monsters_words.remove_confirm name=figure.display_name as remove_question %}
         <form method="post" action="{% url 'expeditions:figure_remove' expedition.pk figure.pk %}" data-expedition-action
               data-expedition-confirm="{{ remove_question }}" data-expedition-confirm-label="{{ monsters_words.remove_button }}">

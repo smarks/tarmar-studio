@@ -37,7 +37,7 @@ const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
-    saveBox, figureCards, addBeastNamed, pinnedBand, deleteExpeditionsNamed,
+    saveBox, figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -125,6 +125,14 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await untilAnswered(page, EXPEDITION_POSTS.encounterRoll, () => page.click('#expedition-encounter-roll'));
             await expect(page.locator('.expedition-person').first()).toBeVisible();
         }
+        // A person added by hand, with the canon's tables for a person met
+        // rolled for them where the loaded canon has such tables.
+        await addPeople(page, 'guard', 1);
+        const tablesRoll = page.locator('.expedition-person form[action$="/tables/"] button').first();
+        if (await tablesRoll.count()) {
+            await untilAnswered(page, EXPEDITION_POSTS.figureTables, () => tablesRoll.click());
+            await expect(page.locator('.expedition-person-tables').first()).toBeVisible();
+        }
 
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -137,6 +145,11 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
                 await summary.click();
             }
+            // A monster's Refine form, whichever card came first: every box
+            // of its stat block, each attack's and the spare one's.
+            const refine = page.locator('.expedition-figure details.expedition-refine').first();
+            if (!(await refine.evaluate((details) => details.open))) await refine.locator('summary').click();
+            await expect(refine.locator('textarea')).toBeVisible();
             await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
             await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
             const shut = await violations(page);

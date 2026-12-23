@@ -17,7 +17,7 @@ from characters.views.characters import pool_value
 from common.helpers import _parse_json_body, database_integer
 from gm.character_sheet import CharacterSheet
 
-from . import encounters
+from . import encounters, person_tables, refine
 from .models import Expedition
 from .services import ExpeditionRefusal
 from .views import (
@@ -48,6 +48,7 @@ PERSON_CARD_TEMPLATE = "expeditions/_person_card.html"
 #: What the endpoints read off a request's body.
 TERRAIN = "terrain"
 BEAST = "beast"
+PERSON = "person"
 CATEGORY = "category"
 DIFFICULTY = "difficulty"
 COUNT = "count"
@@ -153,6 +154,19 @@ def beasts_add_random(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 
 @game_master_endpoint
+def people_add(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Add people by hand: an archetype or a calling (``person``), and how
+    many. Each is a generated character, rolled with the site's dice."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = encounters.add_people(
+        pk, request.user, calling=_text(data, PERSON), count=_count(data.get(COUNT))
+    )
+    return panels_answer(request, pk, event, ENCOUNTER_CHANGE_PANELS)
+
+
+@game_master_endpoint
 def encounter_clear(
     request: HttpRequest, pk: int, encounter_id: int
 ) -> HttpResponseBase:
@@ -199,6 +213,30 @@ def figure_pools(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseB
 def figure_vary(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseBase:
     """Vary a figure's numbers from the catalog's, within the bestiary's bounds."""
     event = encounters.vary_figure(pk, request.user, figure_id)
+    return _figure_card_answer(request, pk, event.message, figure_id)
+
+
+@game_master_endpoint
+def figure_refine(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseBase:
+    """Change a monster's own stat block to what the Refine form holds."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = refine.refine_figure(pk, request.user, figure_id, data)
+    if event is None:
+        # Saved with nothing changed: said plainly, with the card drawn
+        # again, and no log line.
+        said = words().monsters_panel.refine_unchanged
+        return _figure_card_answer(request, pk, said, figure_id, logged=False)
+    return _figure_card_answer(request, pk, event.message, figure_id)
+
+
+@game_master_endpoint
+def figure_tables_roll(
+    request: HttpRequest, pk: int, figure_id: int
+) -> HttpResponseBase:
+    """Roll the canon's tables for a person met, for one person."""
+    event = person_tables.roll_person_tables(pk, request.user, figure_id)
     return _figure_card_answer(request, pk, event.message, figure_id)
 
 

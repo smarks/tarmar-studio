@@ -68,6 +68,30 @@ pool_too_far = "{pool} {given} is further down than a record holds"
 vary_person = "{name} is a person with a sheet of their own; change them there"
 # {name}: the figure. Its beast was deleted from the bestiary.
 vary_no_base = "{name}'s beast is no longer in the bestiary, so there is nothing to vary it from"
+# "Add a person" sent with nothing written.
+person_required = "Say who to add: a guard, a bandit, an archer"
+# {name}: what was typed for a person. {archetypes}: what the site builds a
+# person as, by name.
+unknown_person = "{name} is no one the site knows how to build. Try a calling (a guard, a bandit, an archer, a wizard) or one of: {archetypes}"
+# {name}: the figure, a person. Their numbers are their sheet's.
+refine_person = "{name} is a person with a sheet of their own; change them there"
+# A number on the Refine form. {stat}: its name. {least}, {most}: its range.
+refine_number = "{stat} is a whole number from {least} to {most}"
+refine_unknown_tier = "Choose an armour tier from the list"
+# {attack}: the attack's name.
+refine_unknown_class = "Choose a weapon class from the list for {attack}"
+# A damage typed for an attack with no name.
+refine_attack_name_required = "An attack needs a name"
+# {maximum}: the most characters each holds.
+refine_attack_name_too_long = "An attack's name holds up to {maximum} characters"
+refine_damage_too_long = "An attack's damage holds up to {maximum} characters"
+refine_abilities_too_long = "The special abilities hold up to {maximum} characters"
+# {maximum}: the most attacks a figure has.
+refine_too_many_attacks = "A figure has up to {maximum} attacks"
+# {name}: the figure, a monster. The tables are for people.
+tables_monster = "{name} is a monster; those tables are rolled for a person"
+# The loaded rules have no such tables.
+no_person_tables = "The rules loaded here have no tables to roll for a person"
 
 [list_page]
 title = "Adventure dashboard"
@@ -193,6 +217,9 @@ any_kind = "Any kind"
 difficulty_label = "Difficulty"
 any_difficulty = "any difficulty"
 random_button = "Add at random"
+person_heading = "Add a person"
+person_label = "Who"
+person_button = "Add"
 # In the panel once the expedition has ended.
 ended = "The expedition has ended: it meets nothing more."
 
@@ -237,6 +264,30 @@ vary_button = "Vary"
 vary_confirm = "Vary {name}? Its numbers are rolled again from the bestiary's, within the bestiary's bounds."
 remove_button = "Remove"
 remove_confirm = "Remove {name} from the dashboard?"
+# The Refine form on a monster's card: its own stat block, changed by hand.
+refine_summary = "Refine"
+refine_button = "Save"
+# Said, not refused, when Save is pressed with nothing changed.
+refine_unchanged = "Nothing changed"
+# The two pools unhurt, which the card shows as the second of each pair.
+fatigue_pool_label = "Fatigue, unhurt"
+body_pool_label = "Body, unhurt"
+# {number}: which attack, counted from 1.
+refine_attack_legend = "Attack {number}"
+refine_new_attack_legend = "Another attack"
+refine_attack_note = "To take an attack off, clear its name and its damage."
+attack_name_label = "Name"
+attack_damage_label = "Damage"
+attack_class_label = "Weapon class"
+abilities_label = "Special abilities"
+# On a person's card. {page}: the page of tables, as the loaded rules name
+# it.
+tables_roll_button = "Roll {page}"
+tables_roll_again_button = "Roll {page} again"
+# {name}: the person.
+tables_roll_again_confirm = "Roll {page} again for {name}? What was rolled before is replaced."
+# Beside each table's result. {die}: the die. {face}: what came up.
+tables_die = "{die}: {face}"
 
 [days_panel]
 heading = "Days in the wilderness"
@@ -304,6 +355,22 @@ figure_varied = "{name}: varied from the bestiary's {species}"
 # Under that line, one for each number that changed. {stat}: its name.
 stat_change = "{stat}: {before} to {after}"
 figure_removed = "{name} removed from the dashboard"
+# {name}: who was asked for. {count}: how many.
+people_added = "People added by hand: {name} × {count}"
+# Under that line, one for each. {name}: the figure. {person}: the name the
+# generator gave them. {archetype}: what they were built as.
+person_stood = "{name} is {person}, {archetype}"
+# {name}: the figure whose stat block was changed by hand. Under it, a
+# stat_change line for each number, and one of these two.
+figure_refined = "{name}: refined by hand"
+refined_attacks = "Attacks changed"
+refined_abilities = "Special abilities changed"
+# {name}: the person. {page}: the page of tables rolled. Under it, a
+# table_roll line for each table.
+person_tables_rolled = "{name}: {page} rolled"
+# And one for each further column the same roll reads. {column}: its
+# heading. {entry}: the row's text there.
+table_also = "{column}: {entry}"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

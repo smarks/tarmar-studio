@@ -23,7 +23,7 @@ from encounters.generation import TERRAINS
 from expeditions import services, views
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
-from expeditions.figures import stats_of
+from expeditions.figures import ATTACKS, NUMBER_LEASTS, stats_of
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -47,7 +47,11 @@ from parties.models import Party, PartyMembership
 from parties.pickers import addable_rows
 from parties.refusal_words import refusal_words as parties_refusal_words
 
-from .helpers import ExpeditionTestCase, with_fixed_wording
+from .helpers import (
+    ExpeditionTestCase,
+    survival_save_showing,
+    with_fixed_wording,
+)
 
 #: The panels the answer to a change of the roster carries, and to a change
 #: of the day count: its own and the log, drawn again from the records.
@@ -521,12 +525,13 @@ class DashboardPageTest(ExpeditionTestCase):
     def test_every_card_and_the_add_part_have_their_own_place_for_a_refusal(self):
         content = main_of(self.page().content.decode())
         # One for the party panel, one on each of the two cards, one by the
-        # search; one for the days panel; three in the encounters panel (its
-        # own, and one for each way of adding by hand); one for the monsters
-        # panel. Every place has its own scope, and none shows anything yet.
-        self.assertEqual(content.count("data-expedition-error "), 9)
-        self.assertEqual(content.count("data-expedition-error-scope"), 9)
-        self.assertEqual(content.count("data-expedition-error hidden"), 9)
+        # search; one for the days panel; four in the encounters panel (its
+        # own, and one for each way of adding by hand: a beast by name, a
+        # beast at random, a person); one for the monsters panel. Every
+        # place has its own scope, and none shows anything yet.
+        self.assertEqual(content.count("data-expedition-error "), 10)
+        self.assertEqual(content.count("data-expedition-error-scope"), 10)
+        self.assertEqual(content.count("data-expedition-error hidden"), 10)
 
     def test_the_log_can_be_scrolled_from_the_keyboard(self):
         """Long, it scrolls inside its panel: a region that scrolls must take
@@ -846,7 +851,9 @@ class EndpointTest(ExpeditionTestCase):
             ("member_pools", {"fatigue": 1, "body": 1}),
         )
         for name, body in steps:
-            with self.subTest(change=name):
+            # The save is made, on dice named here: left to the dice she
+            # sometimes died of it, and marking the dead dead is refused.
+            with self.subTest(change=name), survival_save_showing(1, 1, 1):
                 response = self.post_json(self.url(name, self.mira.pk), body)
                 self.assertEqual(response.status_code, 200)
                 answer = response.json()
@@ -1238,30 +1245,36 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         """A figure typed and not sent must not come back after a reload as
         if the record held it: every box a panel's form sends says so."""
         Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=1)
-        self.stand()
-        boxes = re.findall(
-            r'<input type="(?:number|text)"[^>]*>',
-            "".join(
-                re.findall(
-                    r"<form[^>]*data-expedition-action.*?</form>",
-                    self.content(),
-                    re.S,
-                )
-            ),
+        (wolf,) = self.stand()
+        forms = "".join(
+            re.findall(
+                r"<form[^>]*data-expedition-action.*?</form>", self.content(), re.S
+            )
         )
+        boxes = re.findall(r'<input type="(?:number|text)"[^>]*>', forms)
+        attacks = len(wolf.stats[ATTACKS])
         # Fatigue, Body and the cause of death for each of two members; the
-        # day count; the beast's name and the two counts of the encounters
-        # panel; and a monster's Fatigue, Body and name.
-        self.assertEqual(len(boxes), 13)
+        # day count; the beast's name, who to add and the three counts of
+        # the encounters panel; a monster's Fatigue, Body and name; and its
+        # Refine form: a box for each whole number of its stat block, and a
+        # name and a damage for each attack and for the spare one.
+        self.assertEqual(
+            len(boxes), 6 + 1 + 5 + 3 + len(NUMBER_LEASTS) + 2 * (attacks + 1)
+        )
         for box in boxes:
             with self.subTest(box=box):
                 self.assertIn('autocomplete="off"', box)
-        # A list chosen from is put back by a browser as a box is.
+        # A list chosen from is put back by a browser as a box is: the
+        # terrain, the kind and the difficulty; and on the Refine form the
+        # armour tier and each attack's weapon class.
         selects = re.findall(r"<select[^>]*>", self.content())
-        self.assertEqual(len(selects), 3)
+        self.assertEqual(len(selects), 3 + 1 + attacks + 1)
         for select in selects:
             with self.subTest(select=select):
                 self.assertIn('autocomplete="off"', select)
+        # And so is a longer text: the special abilities.
+        (abilities,) = re.findall(r"<textarea[^>]*>", forms)
+        self.assertIn('autocomplete="off"', abilities)
 
     def test_the_questions_before_ending_and_deleting_are_the_configured_ones(self):
         content = self.content()

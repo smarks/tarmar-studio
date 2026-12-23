@@ -71,7 +71,10 @@ class EncountersPanelTest(PanelTestCase):
 
     def test_the_terrain_last_rolled_for_is_the_one_chosen(self):
         encounters.roll_encounter(self.expedition.pk, self.game_master, TERRAINS[2])
-        chosen = re.findall(r'<option value="([^"]*)" selected', self.content())
+        chosen = re.findall(
+            r'<option value="([^"]*)" selected',
+            found(r'<select name="terrain".*?</select>', self.content()),
+        )
         self.assertEqual(chosen, [TERRAINS[2]])
 
     def test_the_names_suggested_are_the_catalog_s_and_no_variant_s(self):
@@ -105,7 +108,9 @@ class EncountersPanelTest(PanelTestCase):
             found(r'<select name="difficulty".*?</select>', content),
         )
         self.assertEqual(difficulties, ["", *DIFFICULTY_BANDS])
-        self.assertEqual(content.count(f'max="{MAX_ADDED_AT_ONCE}"'), 2)
+        # One count for each way of adding by hand: a beast by name, a
+        # beast at random, a person.
+        self.assertEqual(content.count(f'max="{MAX_ADDED_AT_ONCE}"'), 3)
 
     def test_the_catalog_s_names_are_the_page_s_and_no_answer_sends_them_again(self):
         beast = first_catalog_beast()
@@ -182,7 +187,13 @@ class MonstersPanelTest(PanelTestCase):
     def test_each_control_posts_to_the_figure_s_own_address(self):
         (wolf,) = self.stand()
         content = self.content()
-        for name in ("figure_pools", "figure_rename", "figure_vary", "figure_remove"):
+        for name in (
+            "figure_pools",
+            "figure_rename",
+            "figure_refine",
+            "figure_vary",
+            "figure_remove",
+        ):
             with self.subTest(control=name):
                 self.assertIn(f'action="{self.url(name, wolf.pk)}"', content)
         self.assertIn(
@@ -506,7 +517,7 @@ class EncounterEndpointsTest(PanelTestCase):
         self.assertEqual(again.status_code, 404)
 
     def test_a_body_that_is_not_json_is_refused(self):
-        for name in ("encounter_roll", "beasts_add", "beasts_add_random"):
+        for name in ("encounter_roll", "beasts_add", "beasts_add_random", "people_add"):
             with self.subTest(address=name):
                 response = self.client.post(
                     self.url(name), "terrain=forest", content_type="application/json"
@@ -711,6 +722,8 @@ class FigureEndpointsTest(PanelTestCase):
                 "figure_pools",
                 "figure_rename",
                 "figure_vary",
+                "figure_refine",
+                "figure_tables_roll",
                 "figure_remove",
             ):
                 with self.subTest(whose=whose, address=name):
@@ -731,7 +744,7 @@ class FigureEndpointsTest(PanelTestCase):
                 self.assertEqual(response.status_code, 404)
 
     def test_a_body_that_is_not_json_is_refused(self):
-        for name in ("figure_pools", "figure_rename"):
+        for name in ("figure_pools", "figure_rename", "figure_refine"):
             with self.subTest(address=name):
                 response = self.client.post(
                     self.url(name, self.wolf.pk),
@@ -744,12 +757,22 @@ class FigureEndpointsTest(PanelTestCase):
 
     def test_an_ended_expedition_s_figures_are_changed_no_more(self):
         services.end_expedition(self.expedition.pk, self.game_master)
-        for name in ("figure_pools", "figure_rename", "figure_vary", "figure_remove"):
+        stats_before = dict(self.wolf.stats)
+        for name in (
+            "figure_pools",
+            "figure_rename",
+            "figure_vary",
+            "figure_refine",
+            "figure_tables_roll",
+            "figure_remove",
+        ):
             with self.subTest(address=name):
                 response = self.post_json(
-                    self.url(name, self.wolf.pk), {"fatigue": 1, "name": "Mine"}
+                    self.url(name, self.wolf.pk),
+                    {"fatigue": 1, "name": "Mine", "stops": 9},
                 )
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], words().refusals.ended)
         self.assertEqual(self.fresh().fatigue_damage, 0)
+        self.assertEqual(self.fresh().stats, stats_before)
         self.assertEqual(self.expedition.figures.count(), 2)

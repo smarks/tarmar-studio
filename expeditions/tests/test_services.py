@@ -10,9 +10,9 @@ from django.utils import timezone
 from characters import services as character_services
 from characters.models import Character
 from characters.services import CharacterChangeError
-from common.test_helpers import FacesRoller, create_character
+from common.test_helpers import create_character
 from encounters.generation import TERRAINS
-from expeditions import encounters, services
+from expeditions import encounters, person_tables, refine, services
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -41,7 +41,11 @@ from expeditions.wording import words
 from parties.models import Party, PartyMembership
 from parties.refusal_words import refusal_words as parties_refusal_words
 
-from .helpers import ExpeditionTestCase, with_fixed_wording
+from .helpers import (
+    ExpeditionTestCase,
+    survival_save_showing,
+    with_fixed_wording,
+)
 
 
 class OnlyAGameMasterTest(ExpeditionTestCase):
@@ -122,6 +126,15 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "remove_figure": lambda: encounters.remove_figure(
                 self.expedition.pk, self.player, self.wolf.pk
             ),
+            "add_people": lambda: encounters.add_people(
+                self.expedition.pk, self.player, calling="bandit", count=1
+            ),
+            "refine_figure": lambda: refine.refine_figure(
+                self.expedition.pk, self.player, self.wolf.pk, {"stops": 9}
+            ),
+            "roll_person_tables": lambda: person_tables.roll_person_tables(
+                self.expedition.pk, self.player, self.wolf.pk
+            ),
         }
 
     def test_every_changing_service_refuses_a_player(self):
@@ -148,7 +161,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         services are found by their signatures, not listed from memory."""
         taking_an_actor = {
             name
-            for module in (services, encounters)
+            for module in (services, encounters, refine, person_tables)
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
             and not name.startswith("_")
@@ -483,12 +496,7 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
         Character.objects.filter(pk=self.kael.pk).update(
             fatigue_damage=self.fatigue * 2
         )
-        real = character_services.roll_survival_save
-
-        def rolled(character_id, **kwargs):
-            return real(character_id, roller=FacesRoller(*faces), **kwargs)
-
-        with patch.object(character_services, "roll_survival_save", rolled):
+        with survival_save_showing(*faces):
             event = services.roll_member_survival_save(
                 self.expedition.pk, self.game_master, self.kael.pk
             )

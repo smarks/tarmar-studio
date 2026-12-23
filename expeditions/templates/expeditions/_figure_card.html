@@ -6,8 +6,13 @@ abilities are printed whole, as the bestiary writes them: many carry words
 beyond dice (a venom, "per head"), and those are the Game Master's to apply,
 so they have to be in front of him word for word.
 
+Refine changes that stat block by hand: every box holds what the block holds
+now, an armour tier and a weapon class are chosen from the rules' own, and an
+attack's damage is text, as the bestiary writes it. The spare attack at the
+end is how one is added; one emptied of its name and damage is taken off.
+
 Takes card (expeditions.encounters.FigureCard), expedition, can_change,
-monsters_words, party_words and words. A refusal is written on this card
+refine (expeditions.refine.RefineForm), monsters_words, party_words and words. A refusal is written on this card
 (data-expedition-error-scope); each control names itself (data-focus-key) and
 each disclosure too (data-expedition-details), as on a member's card.
 {% endcomment %}
@@ -68,6 +73,42 @@ each disclosure too (data-expedition-details), as on a member's card.
                     <input type="text" name="name" value="{{ figure.display_name }}" maxlength="{{ figure_name_max_length }}" required autocomplete="off" data-focus-key="figure-name-{{ figure.pk }}">
                 </label>
                 <button type="submit" class="button" data-focus-key="figure-rename-go-{{ figure.pk }}">{{ monsters_words.rename_button }}</button>
+            </form>
+        </details>
+        <details class="expedition-control expedition-refine" data-expedition-details="figure-refine-{{ figure.pk }}">
+            <summary data-focus-key="figure-refine-{{ figure.pk }}">{{ monsters_words.refine_summary }}</summary>
+            <form method="post" action="{% url 'expeditions:figure_refine' expedition.pk figure.pk %}" class="expedition-control-form expedition-refine-form" data-expedition-action>
+                <div class="expedition-refine-numbers">
+                    {% for box in card.numbers %}
+                    <label>{{ box.label }}
+                        <input type="number" name="{{ box.name }}" value="{{ box.value }}" min="{{ box.least }}" max="{{ refine.number_maximum }}" required inputmode="numeric" autocomplete="off" data-focus-key="refine-{{ box.name }}-{{ figure.pk }}">
+                    </label>
+                    {% endfor %}
+                    <label>{{ monsters_words.armour }}
+                        <select name="armour_tier" autocomplete="off" data-focus-key="refine-armour_tier-{{ figure.pk }}">
+                            {% for tier in refine.armour_tiers %}
+                            <option value="{{ tier }}"{% if tier == stats.armour_tier %} selected{% endif %}>{{ tier }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+                {% for attack in stats.attacks %}
+                <fieldset class="expedition-refine-attack">
+                    <legend>{% filled monsters_words.refine_attack_legend number=forloop.counter %}</legend>
+                    {% include "expeditions/_refine_attack.html" with place=forloop.counter attack_name=attack.name attack_damage=attack.damage attack_class=attack.weapon_class %}
+                </fieldset>
+                {% endfor %}
+                {% if stats.attacks|length < refine.max_attacks %}
+                <fieldset class="expedition-refine-attack">
+                    <legend>{{ monsters_words.refine_new_attack_legend }}</legend>
+                    {% include "expeditions/_refine_attack.html" with place=stats.attacks|length|add:1 attack_name="" attack_damage="" attack_class="" %}
+                </fieldset>
+                {% endif %}
+                <p class="expedition-refine-note">{{ monsters_words.refine_attack_note }}</p>
+                <label class="expedition-refine-abilities">{{ monsters_words.abilities_label }}
+                    <textarea name="special_abilities" rows="3" maxlength="{{ refine.abilities_max_length }}" autocomplete="off" data-focus-key="refine-abilities-{{ figure.pk }}">{{ stats.special_abilities }}</textarea>
+                </label>
+                <button type="submit" class="button" data-focus-key="refine-go-{{ figure.pk }}">{{ monsters_words.refine_button }}</button>
             </form>
         </details>
         {% if card.can_vary %}

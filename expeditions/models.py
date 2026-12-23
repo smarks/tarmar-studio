@@ -44,6 +44,9 @@ KIND_FIGURE_RENAMED = "figure_renamed"
 KIND_FIGURE_POOLS = "figure_pools"
 KIND_FIGURE_VARIED = "figure_varied"
 KIND_FIGURE_REMOVED = "figure_removed"
+KIND_PEOPLE_ADDED = "people_added"
+KIND_FIGURE_REFINED = "figure_refined"
+KIND_PERSON_TABLES_ROLLED = "person_tables_rolled"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -65,13 +68,17 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_FIGURE_POOLS,
     KIND_FIGURE_VARIED,
     KIND_FIGURE_REMOVED,
+    KIND_PEOPLE_ADDED,
+    KIND_FIGURE_REFINED,
+    KIND_PERSON_TABLES_ROLLED,
 )
 
 #: The kinds a later undo may hand back, each with a payload that says what
-#: to put back: a pool set (a member's or a monster's) and a figure varied
-#: hold what was there before and after; a change to the day count holds the
-#: count before and after; figures generated, by an encounter's roll or by
-#: hand, name the encounter they stand in.
+#: to put back: a pool set (a member's or a monster's), a figure varied, a
+#: stat block refined and a person's table roll hold what was there before
+#: and after; a change to the day count holds the count before and after;
+#: figures generated, by an encounter's roll or by hand, beasts or people,
+#: name the encounter they stand in.
 #:
 #: The rest are not undone here. A survival save, a death and a revive: a
 #: roll stands, and only an explicit revive reverses a death (Spencer's
@@ -87,6 +94,9 @@ UNDOABLE_KINDS = frozenset(
         KIND_BEASTS_ADDED,
         KIND_FIGURE_POOLS,
         KIND_FIGURE_VARIED,
+        KIND_PEOPLE_ADDED,
+        KIND_FIGURE_REFINED,
+        KIND_PERSON_TABLES_ROLLED,
     }
 )
 
@@ -304,6 +314,12 @@ class ExpeditionFigure(models.Model):
     number of theirs, their wounds among them, is the character's own
     record's, changed only through :mod:`characters.services`. A figure is
     never both.
+
+    What the canon's tables for a person met rolled for them
+    (:mod:`expeditions.person_tables`) is kept here, on the figure, and not
+    on the character: it is the Game Master's reading of who they are, some
+    of it hidden from the players, and a character may one day be handed to
+    one.
     """
 
     expedition = models.ForeignKey(
@@ -336,6 +352,9 @@ class ExpeditionFigure(models.Model):
     display_name = models.CharField(max_length=FIGURE_NAME_MAX_LENGTH)
     # A monster's own stat block; null for a person.
     stats = models.JSONField(null=True, blank=True)
+    # A person: the last roll of the canon's tables for a person met
+    # (expeditions.person_tables.rolled_page), or null for none yet.
+    person_tables = models.JSONField(null=True, blank=True)
     fatigue_damage = models.PositiveIntegerField(default=0)
     body_damage = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

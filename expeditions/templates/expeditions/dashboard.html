@@ -77,6 +77,12 @@
                 {% for name in beast_names %}<option value="{{ name }}"></option>{% endfor %}
             </datalist>
             {% endif %}
+            {% if person_callings %}
+            {# What the "who" box suggests. Outside the panel too. #}
+            <datalist id="expedition-person-callings">
+                {% for calling in person_callings %}<option value="{{ calling }}"></option>{% endfor %}
+            </datalist>
+            {% endif %}
         </section>
 
         <section class="expedition-panel expedition-monsters" aria-labelledby="expedition-monsters-heading">

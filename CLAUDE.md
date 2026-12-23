@@ -61,7 +61,7 @@ gh issue create --title "..." --label bug --label filed-by-claude --label "prior
 - `character_export/` - PDF/Markdown export functionality
 - `reference/` - Rules reference system (content in `reference/content/`)
 - `gm/` - GM chatbot (Ollama-powered, SSE streaming, session management)
-- `expeditions/` - The Game Master's adventure dashboard: one party's outing, its health, the encounters it rolls and the monsters they stand, its day count, its notes and its log (DM/admin only; wording in `config/expeditions.toml`)
+- `expeditions/` - The Game Master's adventure dashboard: one party's outing, its health, the encounters it rolls, the monsters and people they stand (each generated from the tables and the bestiary, a monster's stat block refined by hand afterwards), its day count, its notes and its log (DM/admin only; wording in `config/expeditions.toml`)
 - `cli/` - Offline CLI tool (`tarmar play` — the AI Game Master)
 - `common/` - Shared utilities (helpers, decorators, mixins, middleware, services)
   - `common/middleware.py` - Passphrase gate middleware

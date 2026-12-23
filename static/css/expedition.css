@@ -399,6 +399,84 @@
     color: var(--colour-ink-secondary);
 }
 
+/* The Refine form: a stat block's boxes, wrapping as the card's width lets
+   them, then one set for each attack. */
+.expedition-refine-form {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.expedition-refine-numbers,
+.expedition-refine-attack {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+}
+
+.expedition-refine-attack {
+    min-width: 0;
+    margin: 0;
+    padding: 0.35rem 0.5rem 0.5rem;
+    border: 1px solid var(--colour-hairline);
+}
+
+.expedition-refine-attack legend {
+    padding: 0 0.25rem;
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-refine-note {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-refine-abilities textarea {
+    width: 100%;
+    padding: 0.4rem 0.5rem;
+    box-sizing: border-box;
+    font: inherit;
+}
+
+.expedition-refine-form .button {
+    align-self: flex-start;
+}
+
+/* What the canon's tables rolled for a person: each column's heading and
+   the row the die came to. */
+.expedition-person-tables {
+    margin-top: 0.35rem;
+}
+
+.expedition-person-tables summary {
+    padding: 0.35rem 0;
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-person-rolls {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.expedition-person-rolls div {
+    padding: 0.15rem 0;
+}
+
+.expedition-person-rolls dt {
+    color: var(--colour-ink-secondary);
+    font-size: 0.85rem;
+}
+
+.expedition-person-rolls dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
 /* Printed whole, as the bestiary writes them. */
 .expedition-figure-attacks {
     margin: 0;
@@ -528,6 +606,12 @@
     .expedition-control summary {
         display: inline-flex;
         align-items: center;
+    }
+
+    .expedition-person-tables summary {
+        min-height: 44px;
+        padding: 0.7rem 0;
+        box-sizing: border-box;
     }
 
     /* An encounter's heading keeps its marker, so it is made tall by its

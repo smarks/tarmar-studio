@@ -2,17 +2,38 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
+from unittest.mock import patch
 
 from django.test import override_settings
 from django.urls import reverse
 
 from bestiary.generation import catalog_queryset
 from bestiary.models import Beast
-from common.test_helpers import BaseTestCase, create_character, make_beast
+from characters import services as character_services
+from characters.combat import MATRIX
+from common.test_helpers import (
+    BaseTestCase,
+    FacesRoller,
+    create_character,
+    make_beast,
+)
 from common.wording import fixed_wording
 from expeditions import encounters, services
+from expeditions.figures import (
+    ARMOUR_TIER,
+    ATTACK_DAMAGE,
+    ATTACK_FIELDS,
+    ATTACK_NAME,
+    ATTACK_WEAPON_CLASS,
+    ATTACKS,
+    NUMBER_LEASTS,
+    SPECIAL_ABILITIES,
+)
 from expeditions.models import Encounter, Expedition, ExpeditionFigure
+from expeditions.refine import MAX_ATTACKS, attack_field
 from expeditions.wording import ExpeditionsWording
 from parties.models import Party, PartyMembership
 
@@ -23,11 +44,47 @@ with_fixed_wording = override_settings(
 )
 
 
+@contextmanager
+def survival_save_showing(*faces: int) -> Iterator[None]:
+    """Have every survival save rolled inside the block show these dice.
+
+    A save's own dice decide whether the character lives, so a test that
+    goes on to do something with them afterwards names the dice: left to
+    chance, it passes or fails with the roll.
+    """
+    real = character_services.roll_survival_save
+
+    def rolled(character_id: int, **kwargs: Any):
+        return real(character_id, roller=FacesRoller(*faces), **kwargs)
+
+    with patch.object(character_services, "roll_survival_save", rolled):
+        yield
+
+
 def first_catalog_beast() -> Beast:
     """A beast of the bestiary's own catalog: the first by name."""
     beast = catalog_queryset().order_by("name").first()
     assert beast is not None
     return beast
+
+
+def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
+    """A stat block as its Refine form posts it untouched: every number as
+    the text its box holds, the armour tier, the special abilities, each
+    attack's three boxes by its place, and the spare attack's empty ones
+    with the weapon class its list starts on."""
+    given = {name: str(stats[name]) for name in NUMBER_LEASTS}
+    given[ARMOUR_TIER] = stats[ARMOUR_TIER]
+    given[SPECIAL_ABILITIES] = stats[SPECIAL_ABILITIES].strip()
+    for place, attack in enumerate(stats[ATTACKS], start=1):
+        for key in ATTACK_FIELDS:
+            given[attack_field(place, key)] = attack[key].strip()
+    if len(stats[ATTACKS]) < MAX_ATTACKS:
+        spare = len(stats[ATTACKS]) + 1
+        given[attack_field(spare, ATTACK_NAME)] = ""
+        given[attack_field(spare, ATTACK_DAMAGE)] = ""
+        given[attack_field(spare, ATTACK_WEAPON_CLASS)] = next(iter(MATRIX))
+    return given
 
 
 def base_of(figure: ExpeditionFigure) -> Beast:
