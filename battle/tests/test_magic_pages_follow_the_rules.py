@@ -30,6 +30,12 @@ battle board in hand-written sentences, and
   a casting that goes off and of one that does not (the ``true_magic`` block,
   tarmar-studio #208).
 
+Two public pages state a magic number by hand too (tarmar-studio #161):
+``runaway.md`` the caster's Anchor Roll and ``push-boosting.md`` the Control
+Roll and the total that always runs away. Every canon serves the same public
+pages, so those are held to the canon the server loads, whichever it is, and
+the suite runs under each.
+
 They have no shared source: the rules-as-data prose of issue #68 builds the
 sheet's and the Games Master prompt's sentences from the loaded canon, but
 these pages are plain markdown files that nothing generates. Editing the file
@@ -62,9 +68,10 @@ from tarmar_engine.magic import (
     TrueMagicRules,
 )
 
-from battle.magic_rules import CASTING_DICE
+from battle.magic_rules import CASTING_DICE, magic_rules
 from characters.constants import CORE_ATTRIBUTE_FIELDS
-from reference.paths import DEFAULT_CANON_DIR
+from common.rolling import parse_dice_specification
+from reference.paths import DEFAULT_CANON_DIR, PUBLIC_RULES_DIR
 
 from .magic_fixtures import DEFAULT_MAGIC_RULES
 
@@ -76,6 +83,9 @@ COUNTERSPELL_PAGE = MAGIC_MECHANICS_DIR / "counterspell.md"
 PUSH_PAGE = MAGIC_MECHANICS_DIR / "push.md"
 CHANNEL_PAGE = MAGIC_MECHANICS_DIR / "channel.md"
 TRUE_MAGIC_PAGE = MAGIC_MECHANICS_DIR / "true-magic.md"
+PUBLIC_MAGIC_DIR = PUBLIC_RULES_DIR / "magic"
+PUBLIC_RUNAWAY_PAGE = PUBLIC_MAGIC_DIR / "runaway.md"
+PUBLIC_PUSH_PAGE = PUBLIC_MAGIC_DIR / "push-boosting.md"
 
 #: Attribute abbreviations (as ``magic-rules.json`` spells them) to the name
 #: the pages print.
@@ -135,6 +145,12 @@ COUNTERSPELL_FAMILIARITY = r"each side adds \+(\d+) for each level of familiarit
 
 PUSH_CONTROL_ROLL = r"Control Roll \((\d+d\d+) against (\w+)\)"
 PUSH_AUTOMATIC_RUNAWAY = r"or roll an? (\d+), and the spell slips"
+
+#: The public pages' sentences (#161), which write a roll as its dice "≤" the
+#: attribute's abbreviation.
+PUBLIC_SELF_ANCHOR = r"Anchor Roll: .*? by rolling (\d+d\d+) ≤ (\w+)\."
+PUBLIC_PUSH_CONTROL_ROLL = r"Control Roll \((\d+d\d+) ≤ (\w+)\)"
+PUBLIC_PUSH_AUTOMATIC_RUNAWAY = r"or roll an? (\d+)—and the magic slips"
 
 CHANNEL_ONE_KIND = "every spell is of one kind of magic"
 CHANNEL_DERIVATION = (
@@ -317,6 +333,23 @@ def runaway_claims_of_page(page: Page, rules: RunawayRules) -> dict[str, object]
     }
 
 
+def public_runaway_claims_of_page(page: Page, rules: RunawayRules) -> dict[str, object]:
+    """What the public ``runaway.md`` says about the caster's Anchor Roll
+    (#161): :func:`runaway_claims_of_page`'s two claims, read from the
+    attribute's abbreviation."""
+    self_anchor = search(PUBLIC_SELF_ANCHOR, page)
+    return {
+        "self_anchor_dice": self_anchor.group(1),
+        "self_anchor_attribute": ATTRIBUTE_NAMES[self_anchor.group(2)],
+    }
+
+
+def public_runaway_claims_of_rules(rules: RunawayRules) -> dict[str, object]:
+    """The same two claims, from the loaded ``runaway`` block."""
+    claims = runaway_claims_of_rules(rules)
+    return {key: claims[key] for key in ("self_anchor_dice", "self_anchor_attribute")}
+
+
 def runaway_claims_of_rules(rules: RunawayRules) -> dict[str, object]:
     """The same claims, from the loaded ``runaway`` block."""
     return {
@@ -404,6 +437,20 @@ def push_claims_of_page(page: Page, rules: PushRules) -> dict[str, object]:
         "control_attribute": control_roll.group(2),
         "automatic_runaway_totals": [
             int(search(PUSH_AUTOMATIC_RUNAWAY, page).group(1))
+        ],
+    }
+
+
+def public_push_claims_of_page(page: Page, rules: PushRules) -> dict[str, object]:
+    """What the public ``push-boosting.md`` says about the Control Roll
+    (#161): :func:`push_claims_of_page`'s claims, read from the attribute's
+    abbreviation."""
+    control_roll = search(PUBLIC_PUSH_CONTROL_ROLL, page)
+    return {
+        "control_dice": control_roll.group(1),
+        "control_attribute": ATTRIBUTE_NAMES[control_roll.group(2)],
+        "automatic_runaway_totals": [
+            int(search(PUBLIC_PUSH_AUTOMATIC_RUNAWAY, page).group(1))
         ],
     }
 
@@ -665,6 +712,51 @@ class MagicPagesFollowTheRulesFileTest(SimpleTestCase):
         )
 
 
+class PublicMagicPagesFollowTheLoadedCanonTest(SimpleTestCase):
+    """The public pages state what the canon the server loads holds (#161)."""
+
+    def test_the_public_runaway_page_matches_the_runaway_block(self) -> None:
+        rules = magic_rules().runaway
+        assert rules is not None, "the loaded canon runs a Runaway"
+        self.assertEqual(
+            public_runaway_claims_of_page(read_page(PUBLIC_RUNAWAY_PAGE), rules),
+            public_runaway_claims_of_rules(rules),
+        )
+
+    def test_the_public_push_page_matches_the_push_block(self) -> None:
+        rules = magic_rules().push
+        assert rules is not None, "the loaded canon offers Push"
+        self.assertEqual(
+            public_push_claims_of_page(read_page(PUBLIC_PUSH_PAGE), rules),
+            push_claims_of_rules(rules),
+        )
+
+
+def more_dice(dice: str) -> str:
+    """``dice`` with one die more, for a page edit that changes a roll."""
+    count, sides, _ = parse_dice_specification(dice)
+    return f"{count + 1}d{sides}"
+
+
+def another_attribute(abbreviation: str) -> str:
+    """An attribute abbreviation other than ``abbreviation``."""
+    return next(other for other in ATTRIBUTE_NAMES if other != abbreviation)
+
+
+def roll_edits(match: re.Match[str]) -> tuple[tuple[str, str], ...]:
+    """Two edits of a stated roll, its dice and its attribute, each made from
+    the page's own sentence so no rule is typed here.
+
+    Args:
+        match: The sentence, its first two groups the dice and attribute.
+    """
+    sentence, dice, attribute = match.group(0, 1, 2)
+    return (
+        (sentence, sentence.replace(dice, more_dice(dice), 1)),
+        (sentence, sentence.replace(attribute, another_attribute(attribute), 1)),
+    )
+
+
 class MagicPageDriftIsCaughtTest(SimpleTestCase):
     """Changing a number on a page must fail the comparison above.
 
@@ -796,6 +888,36 @@ class MagicPageDriftIsCaughtTest(SimpleTestCase):
                 ("(3d6 against Intelligence)", "(2d6 against Intelligence)"),
                 ("(3d6 against Intelligence)", "(3d6 against Wisdom)"),
                 ("or roll an 18,", "or roll a 17,"),
+            ),
+        )
+
+    def test_public_runaway_page_edits_are_caught(self) -> None:
+        rules = magic_rules().runaway
+        assert rules is not None
+        page = read_page(PUBLIC_RUNAWAY_PAGE)
+        self.assert_edits_are_caught(
+            PUBLIC_RUNAWAY_PAGE,
+            rules,
+            public_runaway_claims_of_page,
+            public_runaway_claims_of_rules(rules),
+            roll_edits(search(PUBLIC_SELF_ANCHOR, page)),
+        )
+
+    def test_public_push_page_edits_are_caught(self) -> None:
+        rules = magic_rules().push
+        assert rules is not None
+        page = read_page(PUBLIC_PUSH_PAGE)
+        total = search(PUBLIC_PUSH_AUTOMATIC_RUNAWAY, page)
+        stated = total.group(0)
+        lower = str(int(total.group(1)) - 1)
+        self.assert_edits_are_caught(
+            PUBLIC_PUSH_PAGE,
+            rules,
+            public_push_claims_of_page,
+            push_claims_of_rules(rules),
+            (
+                *roll_edits(search(PUBLIC_PUSH_CONTROL_ROLL, page)),
+                (stated, stated.replace(total.group(1), lower, 1)),
             ),
         )
 

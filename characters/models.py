@@ -14,7 +14,7 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from battle.magic_rules import magic_schools
 from common.helpers import column_length, whole_number
-from common.roles import DM, GAME_MASTER
+from common.roles import GAME_MASTER
 from common.signed_numbers import signed
 
 from .constants import (
@@ -58,7 +58,7 @@ from .equipment import (
 from .equipment_rules import equipment_rules
 from .movement import compute_gaits
 from .movement import movement_modifier as _movement_modifier
-from .refusal_words import refusal_words
+from .refusal_words import refusal_words, unknown_starting_coin
 from .rules import (
     PERCENTILE_TOP,
     character_rules,
@@ -1992,7 +1992,7 @@ class Character(models.Model):
         note a new session character is introduced with all read this.
         """
         coin = (
-            f"Consult {DM} for starting coin"
+            f"{unknown_starting_coin()} for starting coin"
             if self.starting_coin is None
             else f"{self.starting_coin} starting coin"
         )

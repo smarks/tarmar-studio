@@ -11,8 +11,8 @@ from django.utils.html import escape
 
 from characters.models import Character
 from characters.refusal_words import refusal_words as characters_refusal_words
+from characters.refusal_words import unknown_starting_coin
 from common.refusal_words import refusal_words as common_refusal_words
-from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
 
 
@@ -954,7 +954,7 @@ class CharacterViewsTest(BaseTestCase):
         character.refresh_from_db()
         self.assertIsNone(character.starting_coin)
         page = self.client.get(reverse("characters:edit", args=[character.pk])).content
-        self.assertIn(f'placeholder="Consult {DM}"'.encode(), page)
+        self.assertIn(f'placeholder="{unknown_starting_coin()}"'.encode(), page)
 
     def test_character_update_total_xp_returns_level(self):
         """Updating total_xp returns the computed level."""

@@ -26,8 +26,7 @@ from character_export.export_utils import (
 from characters import services
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import CHARACTER_FIELDS, Character
-from characters.refusal_words import refusal_words
-from characters.refusal_words import refusal_words as characters_words
+from characters.refusal_words import refusal_words, unknown_starting_coin
 from characters.services import (
     FIELD_RULES,
     GAME_MASTER_UPDATE_FIELDS,
@@ -39,7 +38,6 @@ from characters.templatetags.character_fields import (
     ATTRIBUTE_LOCKED_NOTE_ID,
     SHARED_LOCKED_NOTES,
 )
-from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
 
 MIGRATION = importlib.import_module(
@@ -618,9 +616,11 @@ class SheetRollTest(BaseTestCase):
         character.refresh_from_db()
         self.assertEqual(character.wealth_level, "Rich")
         self.assertIsNone(character.starting_coin)
-        self.assertIn(f"starting coin = Consult {DM}", character.dice_log)
+        self.assertIn(f"starting coin = {unknown_starting_coin()}", character.dice_log)
         page = self.client.get(reverse("characters:edit", args=[character.pk]))
-        self.assertContains(page, f'data-readonly-field="starting_coin">Consult {DM}<')
+        self.assertContains(
+            page, f'data-readonly-field="starting_coin">{unknown_starting_coin()}<'
+        )
 
     def test_an_unset_rich_coin_exports_as_consult_dm(self):
         rich = create_character(self.player, wealth_level="Rich", starting_coin=None)
@@ -628,9 +628,7 @@ class SheetRollTest(BaseTestCase):
         markdown = generate_character_markdown(rich)
         exported = json.loads(generate_character_json(rich))
 
-        self.assertIn(
-            f"- **Starting Coin:** {characters_words().purse.consult_gm}", markdown
-        )
+        self.assertIn(f"- **Starting Coin:** {unknown_starting_coin()}", markdown)
         self.assertIsNone(exported["data"]["starting_coin"])
         self.assertIsNone(Character.clean_field_value("starting_coin", None))
 
@@ -651,7 +649,7 @@ class SheetRollTest(BaseTestCase):
         self.assertIn("Starting coin rerolled: 100 + d100(7) = 107", character.dice_log)
         refused = self.roll(rich, "starting_coin")
         self.assertEqual(refused.status_code, 400)
-        self.assertIn(f"Consult {DM}", refused.json()["error"])
+        self.assertIn(unknown_starting_coin(), refused.json()["error"])
 
     def test_appearance_is_rolled_when_it_is_missing(self):
         character = create_character(self.player, appearance_roll="")

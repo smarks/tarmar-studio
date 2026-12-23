@@ -349,7 +349,7 @@ runs.
             <tr>
                 <th>Starting Coin</th>
                 <td>
-                    {% role_name "human" "informal" as dm %}{% editable_number character "starting_coin" can_edit "Starting Coin" empty="Consult "|add:dm %}
+                    {% unknown_starting_coin as unknown_coin %}{% editable_number character "starting_coin" can_edit "Starting Coin" empty=unknown_coin %}
                     {% comment %}Rendered hidden for a Game Master while the wealth gives no coin, so a
                     wealth change that makes the coin rollable can show it (#792 sweep).{% endcomment %}
                     {% if can_edit and is_game_master or can_edit and sheet_rolls.starting_coin.available %}

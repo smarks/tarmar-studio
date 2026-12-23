@@ -19,6 +19,7 @@ from battle.engine.state import (
     GroundWeapon,
     WeaponState,
 )
+from battle.wording import words
 from common.test_helpers import BaseTestCase, make_beast
 
 
@@ -286,7 +287,7 @@ class ClassicCombatantTest(BaseTestCase):
             [
                 {
                     "key": "st",
-                    "label": "ST",
+                    "label": words().cast_stage.strength_pool,
                     "current": figure.strength - 4,
                     "maximum": figure.strength,
                 }

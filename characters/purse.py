@@ -25,10 +25,12 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from common.roles import with_role_names
+
 from .constants import MAX_COIN_REASON_LENGTH, too_long
 from .equipment import get_item
 from .models import Character
-from .refusal_words import refusal_words
+from .refusal_words import refusal_words, unknown_starting_coin
 
 #: Two decimal places: the catalog prices to the Minor MU (1/100 MU).
 CENT = Decimal("0.01")
@@ -64,8 +66,8 @@ def format_purse(character: Character) -> str:
     if character.starting_coin_known:
         return held
     if character.purse == 0:
-        return words.consult_gm
-    return words.held_and_unknown.format(held=held, unknown=words.consult_gm)
+        return unknown_starting_coin()
+    return words.held_and_unknown.format(held=held, unknown=unknown_starting_coin())
 
 
 def move_coin(character: Character, amount: Decimal, *, reason: str) -> str:
@@ -108,7 +110,13 @@ def move_coin(character: Character, amount: Decimal, *, reason: str) -> str:
     amount = _money(amount)
     balance = character.purse
     if amount < 0 and balance + amount < 0:
-        unknown = "" if character.starting_coin_known else words.starting_coin_unknown
+        unknown = (
+            ""
+            if character.starting_coin_known
+            else with_role_names(
+                words.starting_coin_unknown, consult_gm=unknown_starting_coin()
+            )
+        )
         raise PurseError(
             words.not_enough.format(
                 reason=reason,

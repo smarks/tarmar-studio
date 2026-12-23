@@ -40,6 +40,7 @@ from characters.models import (
     character_int_field_maximum,
     character_int_field_minimum,
 )
+from characters.refusal_words import unknown_starting_coin
 from characters.rules import character_rules
 from common.helpers import column_length
 
@@ -234,6 +235,14 @@ def shared_locked_note(
     }
 
 
+@register.simple_tag(name="unknown_starting_coin")
+def unknown_starting_coin_phrase() -> str:
+    """What a Rich character's starting coin reads as until a Game Master
+    records it: the configured phrase (issue #160), which the sheet and the
+    Games Master's panel print and neither types."""
+    return unknown_starting_coin()
+
+
 @register.inclusion_tag("characters/_editable_number.html", takes_context=True)
 def editable_number(context, character, field, can_edit, label="", empty="—"):
     """One whole-number cell (starting coin, total XP): an input, or the number.
@@ -247,7 +256,7 @@ def editable_number(context, character, field, can_edit, label="", empty="—"):
     :param can_edit: Whether this viewer may edit the character.
     :param label: The cell's heading; becomes the input's accessible name.
     :param empty: What an unset value reads as (a Rich character's coin is
-        "Consult DM", issue #749).
+        :func:`unknown_starting_coin_phrase`'s, issues #749, #160).
     """
     return {
         "field": field,

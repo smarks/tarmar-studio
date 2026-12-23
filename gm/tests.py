@@ -2231,6 +2231,25 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
         self.assertIn("An attribute check with no skill rolls", self.prompt)
         self.assertIn(f"Casting roll: {CASTING_DICE} ≤ ", self.prompt)
 
+    def test_the_casting_roll_is_stated_once(self):
+        # Issue #158: the core section once said what a spell is cast with
+        # as well, its dice typed beside the imported constant. The roll is
+        # said once, by the magic section. Its attributes are read from that
+        # sentence, so the test types none of them, and matched whatever
+        # letters lead them, so a second copy worded otherwise is found too.
+        from battle.magic_rules import CASTING_DICE
+
+        sentence = re.search(
+            rf"Casting roll: {re.escape(CASTING_DICE)} ≤ (\S+(?: or \S+)*)",
+            self.prompt,
+        )
+        assert sentence is not None, "the magic section states no casting roll"
+        names = re.findall(r"[A-Z]{3}", sentence.group(1))
+        casting_roll = rf"{re.escape(CASTING_DICE)} ≤ " + " or ".join(
+            rf"\w*{name}" for name in names
+        )
+        self.assertEqual(len(re.findall(casting_roll, self.prompt)), 1)
+
     def test_the_forced_retreat_says_the_blocked_saves_dice(self):
         # Issue #168: the blocked retreat's save is the engine's Tarmar
         # profile's dice, said from them.
@@ -2317,10 +2336,10 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
         )
 
     def test_the_starting_coin_is_the_pages(self):
-        from characters.refusal_words import refusal_words as character_words
+        from characters.refusal_words import unknown_starting_coin
         from gm import rules_lookup
 
-        consult_dm = character_words().purse.consult_gm
+        consult_dm = unknown_starting_coin()
         coin = rules_lookup.look_up("starting_coin")
         page = _rules_page("characters/wealth.md")
         for row, said in (

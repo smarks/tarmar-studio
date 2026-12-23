@@ -39,6 +39,7 @@ from battle.services import (
     set_seat_ready,
     start_battle,
 )
+from battle.tests.rulings_words import with_fixed_words
 from battle.tests.test_services import make_beast
 from battle.tests.test_viewmodel import classic_snapshot, tarmar_combatant
 from battle.wording import words
@@ -256,9 +257,36 @@ class TarmarDetailShapeTest(BaseTestCase):
             )
         )
         rows = rows_of(detail, "Magic")
-        self.assertEqual(rows["Mana"], "4 / 6")
+        self.assertEqual(rows[words().cast_stage.mana_pool], "4 / 6")
         self.assertEqual(rows["Spells"], "blur, flame")
         self.assertEqual(rows["In effect"], "blur")
+
+
+@with_fixed_words
+class PoolNamesAreTheCastStagesTest(BaseTestCase):
+    """Issue #159: the card names a caster's pool as the cast stage does, from
+    the configured words, so the two cannot call one pool two things. Run
+    under fixed words, in which each sentence is its own key, so a name
+    typed in code shows here."""
+
+    def test_a_tarmar_casters_mana_row(self):
+        combatant = tarmar_combatant(max_mana=6, mana=4, spells=["blur"])
+        state = BattleState(arena_radius=4, combatants=[combatant])
+        view = viewmodel.tarmar_view(
+            state, next_sequence=1, detail_ids=frozenset({combatant.combatant_id})
+        )
+        rows = {
+            row["label"]: row["value"]
+            for group in view["combatants"][0]["detail"]["groups"]
+            for row in group["rows"]
+        }
+        self.assertEqual(rows[words().cast_stage.mana_pool], "4 / 6")
+
+    def test_a_classic_figures_strength_pool(self):
+        state, _roster = classic_state([classic_snapshot(3, "Kestra")], seed=3)
+        view = viewmodel.classic_view(state, turn=0, next_sequence=1)
+        (pool,) = view["combatants"][0]["pools"]
+        self.assertEqual(pool["label"], words().cast_stage.strength_pool)
 
 
 class ClassicDetailShapeTest(BaseTestCase):

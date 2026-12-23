@@ -16,7 +16,7 @@
  * are a Game Master's, whose typed foes are built as typed.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach, advanceTurn, untilAnswered, POSTS, escaped } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { refusal, refusalFixedParts } = require('./refusals');
@@ -171,7 +171,9 @@ test.describe('GM session — the Characters pane draws every character one way'
             expect(builtLabels).toContain(label);
         }
         expect(builtLabels.indexOf('Literacy')).toBe(builtLabels.indexOf('Background') + 1);
-        await expect(built.locator('.gm-sheet-purse')).toHaveText(new RegExp(`gp|Consult ${ROLE_NAMES.human.informal}`));
+        // Coin, or the configured phrase for a coin not yet set (#160).
+        const unknownCoin = escaped(refusal('characters', 'purse', 'consult_gm'));
+        await expect(built.locator('.gm-sheet-purse')).toHaveText(new RegExp(`gp|${unknownCoin}`));
     });
 });
 

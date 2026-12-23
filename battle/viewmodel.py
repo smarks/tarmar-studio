@@ -299,7 +299,14 @@ def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
         movement.append(_row("Size", f"{combatant.size_hexes} hexes"))
     magic = []
     if combatant.max_mana or combatant.spells or combatant.active_spells:
-        magic.append(_row("Mana", f"{combatant.mana} / {combatant.max_mana}"))
+        # The pool's name is the cast stage's (#159), so the card and the
+        # spell list cannot call one pool two things.
+        magic.append(
+            _row(
+                words().cast_stage.mana_pool,
+                f"{combatant.mana} / {combatant.max_mana}",
+            )
+        )
         if combatant.spells:
             magic.append(_row("Spells", ", ".join(combatant.spells)))
     in_effect = _spells_in_effect(state, combatant)
@@ -758,7 +765,15 @@ def _classic_figure(figure, layout, detail_ids: frozenset[int]) -> dict:
             not figure.collapsed and not figure.is_dead,
             f"{kind} — {weapon.name}" if weapon else f"{kind} — unarmed",
         ),
-        "pools": _pools((ST_POOL, "ST", figure.current_st, figure.strength)),
+        # The cast stage's name for the pool a classic wizard pays (#159).
+        "pools": _pools(
+            (
+                ST_POOL,
+                words().cast_stage.strength_pool,
+                figure.current_st,
+                figure.strength,
+            )
+        ),
         # The classic runner logs lines rather than roll records, so a dead
         # figure has no chain of rolls to cite. Empty, not absent: the card
         # asks every combatant the same question.

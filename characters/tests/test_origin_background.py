@@ -27,13 +27,13 @@ from django.urls import reverse
 from character_export.export_utils import generate_character_json
 from characters import services
 from characters.models import Character
+from characters.refusal_words import unknown_starting_coin
 from characters.rules import character_rules
 from characters.services import (
     BACKGROUND_ALREADY_ROLLED,
     ORIGIN_FIXED_REASON,
     CharacterChangeError,
 )
-from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
 from gm.models import GMSession, SessionCharacter
 
@@ -695,7 +695,7 @@ class BackgroundSummaryTest(BaseTestCase):
 
         self.assertEqual(
             character.background_summary,
-            f"origin Rural; provenance Merchant (Trader); wealth Rich, Consult {DM} "
+            f"origin Rural; provenance Merchant (Trader); wealth Rich, {unknown_starting_coin()} "
             "for starting coin",
         )
 
