@@ -273,6 +273,6 @@ def test_the_percentage_patterns_stay_fast_on_a_long_run_of_digits(output):
     # The old patterns split a run of digits between "\d+" and "\d*": 10 to 26 s
     # on each of these (measured on one machine, 2026-10-18), so code that
     # backtracks again fails here.
-    started = time.perf_counter()
+    started = time.process_time()
     assert update_coverage_threshold.coverage_from_output(output) is None
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0

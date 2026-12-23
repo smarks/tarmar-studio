@@ -197,9 +197,9 @@ class FoeTextTest(SimpleTestCase):
         for input_label, text in crafted.items():
             for pattern_label, apply_pattern in patterns.items():
                 with self.subTest(input=input_label, pattern=pattern_label):
-                    started = time.perf_counter()
+                    started = time.process_time()
                     apply_pattern(text)
-                    self.assertLess(time.perf_counter() - started, 1.0)
+                    self.assertLess(time.process_time() - started, 1.0)
 
 
 class FoeResolutionTest(BaseTestCase):

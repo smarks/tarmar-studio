@@ -1193,10 +1193,17 @@ describe('parseChoicePrompt', () => {
             'guard: a star before spaces in the last option': `1. A\n2. B *a${spaces}* C`,
             'a leading run of spaces': `${spaces}1. A\n2. B`,
         };
+        // The CPU seconds this process spends, not the wall clock, so a loaded
+        // machine does not fail it while a pattern that backtracks still does
+        // (tarmar-studio #466).
+        const cpuSeconds = () => {
+            const { user, system } = process.cpuUsage();
+            return (user + system) / 1e6;
+        };
         for (const [label, reply] of Object.entries(crafted)) {
-            const started = Date.now();
+            const started = cpuSeconds();
             parseChoicePrompt(reply);
-            expect({ label, seconds: (Date.now() - started) / 1000 < 1 }).toEqual({ label, seconds: true });
+            expect({ label, seconds: cpuSeconds() - started < 1 }).toEqual({ label, seconds: true });
         }
     });
 

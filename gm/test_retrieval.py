@@ -276,9 +276,9 @@ class HeadingTest(SimpleTestCase):
         for input_label, line in crafted.items():
             for reader_label, read in readers.items():
                 with self.subTest(input=input_label, pattern=reader_label):
-                    started = time.perf_counter()
+                    started = time.process_time()
                     read(line)
-                    self.assertLess(time.perf_counter() - started, 1.0)
+                    self.assertLess(time.process_time() - started, 1.0)
 
 
 @skip_unless_canon_expects("retrieval_cases")

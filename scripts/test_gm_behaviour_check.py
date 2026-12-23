@@ -3230,9 +3230,9 @@ def test_the_named_target_pattern_stays_fast_on_crafted_input(crafted):
     # 10.6 s on each unguarded input below (1,400 to 2,000 spaces a run,
     # measured on one machine, 2026-10-18), where 5,000 took 272 s. Code that
     # backtracks again fails here; the new pattern takes milliseconds.
-    started = time.perf_counter()
+    started = time.process_time()
     list(harness._NAMED_TARGET.finditer(crafted))
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0
 
 
 # The other patterns issue #44 made linear, each with what it reads. These
@@ -3448,9 +3448,9 @@ def test_the_figure_patterns_stay_fast_on_crafted_input(label):
     # fails here; the new patterns take milliseconds.
     get_pattern, crafted = _crafted_for_the_figure_patterns()[label]
     pattern = get_pattern()
-    started = time.perf_counter()
+    started = time.process_time()
     list(pattern.finditer(crafted))
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0
 
 
 # ---- What a player is told of True Magic (#208) ----

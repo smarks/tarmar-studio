@@ -344,9 +344,9 @@ class FormTagReadingTest(SimpleTestCase):
         # in many ways, and the pattern tried them all before failing.
         text = "<form " + "{%}}{{%" * 5000
 
-        started = time.perf_counter()
+        started = time.process_time()
         self.assertEqual(form_tags(text), [])
-        self.assertLess(time.perf_counter() - started, 0.5)
+        self.assertLess(time.process_time() - started, 0.5)
 
     def test_a_tag_over_several_lines_is_read_whole(self):
         text = '<form\n  method="post"\n  class="a b"\n  id="c">'
