@@ -61,7 +61,7 @@ gh issue create --title "..." --label bug --label filed-by-claude --label "prior
 - `character_export/` - PDF/Markdown export functionality
 - `reference/` - Rules reference system (content in `reference/content/`)
 - `gm/` - GM chatbot (Ollama-powered, SSE streaming, session management)
-- `expeditions/` - The Game Master's adventure dashboard: one party's outing, its health, its day count, its notes and its log (DM/admin only; wording in `config/expeditions.toml`)
+- `expeditions/` - The Game Master's adventure dashboard: one party's outing, its health, the encounters it rolls and the monsters they stand, its day count, its notes and its log (DM/admin only; wording in `config/expeditions.toml`)
 - `cli/` - Offline CLI tool (`tarmar play` — the AI Game Master)
 - `common/` - Shared utilities (helpers, decorators, mixins, middleware, services)
   - `common/middleware.py` - Passphrase gate middleware
@@ -188,7 +188,7 @@ The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anythin
 - `/tarmar/reference/` - Rules reference
 - `/tarmar/export/` - Character export
 - `/tarmar/gm/expeditions/` - Adventure dashboard: the list of expeditions (DM/admin only)
-- `/tarmar/gm/expeditions/<id>/` - One expedition's dashboard: the party panel, the days in the wilderness, the notes and the log
+- `/tarmar/gm/expeditions/<id>/` - One expedition's dashboard: the party panel, encounters and monsters, the days in the wilderness, the notes and the log
 - `/tarmar/gm/` - GM chatbot (requires login)
 - `/tarmar/gm/stream/` - GM SSE streaming endpoint
 - `/tarmar/gm/save/` - Save/rename GM session

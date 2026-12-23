@@ -19,9 +19,11 @@ from common.pagination import PAGE_SIZE
 from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import with_role_names
 from common.test_helpers import create_character, main_of, menu_of
+from encounters.generation import TERRAINS
 from expeditions import services, views
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
+from expeditions.figures import stats_of
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -63,9 +65,21 @@ class GatingTest(ExpeditionTestCase):
     #: What fills each id an address takes.
     METHODS = ("get", "post")
 
+    def setUp(self):
+        super().setUp()
+        # A monster standing, for the addresses that name an encounter or a
+        # figure, and the log as it stood before anybody knocked.
+        (self.wolf,) = self.stand()
+        self.kinds_before = self.kinds()
+
     def addresses(self):
         """Every address the app serves, by its URL name."""
-        ids = {"pk": self.expedition.pk, "character_id": self.kael.pk}
+        ids = {
+            "pk": self.expedition.pk,
+            "character_id": self.kael.pk,
+            "encounter_id": self.wolf.encounter_id,
+            "figure_id": self.wolf.pk,
+        }
         found = {}
         for pattern in expedition_urls.urlpatterns:
             takes = pattern.pattern.converters
@@ -89,6 +103,10 @@ class GatingTest(ExpeditionTestCase):
                     "field": "notes",
                     "value": "x",
                     "was": "",
+                    "terrain": TERRAINS[0],
+                    "beast": self.wolf.species,
+                    "count": 1,
+                    "name": "x",
                 },
             ),
         }
@@ -105,6 +123,8 @@ class GatingTest(ExpeditionTestCase):
                 "days",
                 "update_field",
                 "reopen",
+                "encounter_roll",
+                "figure_vary",
             },
             set(found),
         )
@@ -141,10 +161,18 @@ class GatingTest(ExpeditionTestCase):
         self.assertEqual(self.kael.fatigue_damage, 0)
         self.assertTrue(self.kael.is_alive)
         self.assertEqual(self.party.memberships.count(), 2)
-        self.assertEqual(self.kinds(), [KIND_STARTED])
+        self.assertEqual(self.kinds(), self.kinds_before)
+        self.wolf.refresh_from_db()
+        self.assertEqual(self.wolf.display_name, self.wolf.species)
+        self.assertEqual(self.wolf.fatigue_damage, 0)
+        self.assertEqual(self.wolf.stats, stats_of(self.wolf.beast))
+        self.assertIsNone(self.encounter_of(self.wolf).cleared_at)
+        self.assertEqual(self.expedition.figures.count(), 1)
+        self.assertEqual(self.expedition.encounters.count(), 1)
         self.expedition.refresh_from_db()
         self.assertTrue(self.expedition.is_under_way)
         self.assertFalse(self.expedition.is_deleted)
+        self.assertEqual(self.expedition.terrain, "")
         self.assertEqual(self.expedition.days_in_wilderness, 0)
         self.assertEqual(self.expedition.notes, "")
         self.assertEqual(self.expedition.name, "Into the Hills")
@@ -480,10 +508,12 @@ class DashboardPageTest(ExpeditionTestCase):
     def test_every_card_and_the_add_part_have_their_own_place_for_a_refusal(self):
         content = main_of(self.page().content.decode())
         # One for the party panel, one on each of the two cards, one by the
-        # search, and one for the days panel.
-        self.assertEqual(content.count("data-expedition-error "), 5)
-        self.assertEqual(content.count("data-expedition-error-scope"), 5)
-        self.assertEqual(content.count("data-expedition-error hidden"), 5)
+        # search; one for the days panel; three in the encounters panel (its
+        # own, and one for each way of adding by hand); one for the monsters
+        # panel. Every place has its own scope, and none shows anything yet.
+        self.assertEqual(content.count("data-expedition-error "), 9)
+        self.assertEqual(content.count("data-expedition-error-scope"), 9)
+        self.assertEqual(content.count("data-expedition-error hidden"), 9)
 
     def test_the_log_numbers_each_line_with_its_own_place(self):
         ExpeditionEvent.objects.bulk_create(
@@ -759,6 +789,26 @@ class EndpointTest(ExpeditionTestCase):
             escape(self.expedition.events.get(kind=KIND_POOLS).message),
             answer["panels"][PANEL_LOG],
         )
+
+    def test_a_member_gone_before_the_card_was_drawn_answers_with_no_card(self):
+        """Removed on another page between the change and the answer: the
+        change stands and is said, and there is no card to send."""
+        change = services.set_member_pools
+
+        def set_then_removed(*args, **kwargs):
+            event = change(*args, **kwargs)
+            self.party.memberships.filter(character=self.kael).delete()
+            return event
+
+        with patch.object(services, "set_member_pools", side_effect=set_then_removed):
+            response = self.post_json(
+                self.url("member_pools", self.kael.pk), {"fatigue": 1}
+            )
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(answer["cards"], {})
+        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertTrue(answer["said"])
 
     def test_every_change_to_one_member_answers_with_that_card_alone(self):
         Character.objects.filter(pk=self.mira.pk).update(
@@ -1140,6 +1190,7 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         """A figure typed and not sent must not come back after a reload as
         if the record held it: every box a panel's form sends says so."""
         Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=1)
+        self.stand()
         boxes = re.findall(
             r'<input type="(?:number|text)"[^>]*>',
             "".join(
@@ -1150,12 +1201,19 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
                 )
             ),
         )
-        # Fatigue, Body and the cause of death for each of two members, and
-        # the day count.
-        self.assertEqual(len(boxes), 7)
+        # Fatigue, Body and the cause of death for each of two members; the
+        # day count; the beast's name and the two counts of the encounters
+        # panel; and a monster's Fatigue, Body and name.
+        self.assertEqual(len(boxes), 13)
         for box in boxes:
             with self.subTest(box=box):
                 self.assertIn('autocomplete="off"', box)
+        # A list chosen from is put back by a browser as a box is.
+        selects = re.findall(r"<select[^>]*>", self.content())
+        self.assertEqual(len(selects), 3)
+        for select in selects:
+            with self.subTest(select=select):
+                self.assertIn('autocomplete="off"', select)
 
     def test_the_questions_before_ending_and_deleting_are_the_configured_ones(self):
         content = self.content()

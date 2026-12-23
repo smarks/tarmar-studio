@@ -36,7 +36,7 @@ const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
-    saveBox, deleteExpeditionsNamed,
+    saveBox, figureCards, addBeastNamed, deleteExpeditionsNamed,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -111,14 +111,24 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         expeditionName = uniqueName('Axe Expedition');
         const dashboard = await startExpedition(page, expeditionName);
         await addMember(page, member);
+        // A monster standing as well, and a refusal showing beside the form
+        // that asked for a beast the bestiary lacks.
+        const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, firstBeast, 2);
 
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
-            // Every control drawn: the row's two disclosures opened.
+            // Every control drawn: the row's two disclosures opened, and a
+            // monster's.
             for (const summary of await memberRow(page, member).locator('summary').all()) {
                 await summary.click();
             }
+            for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
+                await summary.click();
+            }
+            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
+            await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
             const shut = await violations(page);
             expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
 

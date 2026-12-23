@@ -37,18 +37,7 @@ was open and gives the keyboard focus back.
 
     {% if row.has_pools %}
     <div class="expedition-pools">
-        {% filled party_words.pool_reading pool=party_words.fatigue current=condition.fatigue maximum=condition.fatigue_maximum as fatigue_reading %}
-        <span class="expedition-pool expedition-pool-fatigue">
-            <span class="expedition-pool-label">{{ party_words.fatigue }}</span>
-            <meter min="0" max="{{ condition.fatigue_maximum }}" value="{% if condition.fatigue > 0 %}{{ condition.fatigue }}{% else %}0{% endif %}" aria-label="{{ fatigue_reading }}"></meter>
-            <span class="expedition-pool-figure">{{ condition.fatigue }}/{{ condition.fatigue_maximum }}</span>
-        </span>
-        {% filled party_words.pool_reading pool=party_words.body current=condition.body maximum=condition.body_maximum as body_reading %}
-        <span class="expedition-pool expedition-pool-body">
-            <span class="expedition-pool-label">{{ party_words.body }}</span>
-            <meter min="0" max="{{ condition.body_maximum }}" value="{% if condition.body > 0 %}{{ condition.body }}{% else %}0{% endif %}" aria-label="{{ body_reading }}"></meter>
-            <span class="expedition-pool-figure">{{ condition.body }}/{{ condition.body_maximum }}</span>
-        </span>
+        {% include "expeditions/_pools.html" with fatigue=condition.fatigue fatigue_maximum=condition.fatigue_maximum body=condition.body body_maximum=condition.body_maximum %}
         {% if character.mana_text %}<span class="expedition-pool expedition-pool-mana">{{ character.mana_text }}</span>{% endif %}
     </div>
     {% endif %}

@@ -6,6 +6,7 @@ transaction that made the change, so the log never lags what the panels show.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +36,7 @@ def record_event(
     *,
     actor: Any,
     payload: dict[str, Any] | None = None,
+    lines: Sequence[str] = (),
     **fields: object,
 ) -> ExpeditionEvent:
     """Write one line to the expedition's log.
@@ -53,6 +55,8 @@ def record_event(
         kind: One of :data:`expeditions.models.EVENT_KINDS`.
         actor: The account that made the change.
         payload: What changed, field by field, for a later undo.
+        lines: What the log shows under the line, each as the server wrote
+            it: the rolls that led to an encounter, a figure's new numbers.
         **fields: What fills the kind's sentence.
 
     Returns:
@@ -77,6 +81,7 @@ def record_event(
                     sequence=last_sequence(expedition) + 1,
                     kind=kind,
                     message=message,
+                    lines=list(lines),
                     payload=payload or {},
                     undoable=kind in UNDOABLE_KINDS,
                     created_by=actor,

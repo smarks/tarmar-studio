@@ -639,6 +639,20 @@ def resolve_beasts(
     return beasts
 
 
+def numbered_name(name: str, occurrence: int) -> str:
+    """A repeated figure's display name: the first keeps the bare name.
+
+    The one place the number's shape is written, "Cougar (2)" (issue #187):
+    the board's rosters and the adventure dashboard's monsters (tarmar-studio
+    #427) both number their repeats with it.
+
+    Args:
+        name: The species' name.
+        occurrence: Which of that name this is, counted from 1.
+    """
+    return name if occurrence == 1 else f"{name} ({occurrence})"
+
+
 def _beast_display_names(beasts: list[Beast]) -> list[str]:
     """Unique display names: a repeated pick gets a parenthesized number.
 
@@ -649,8 +663,7 @@ def _beast_display_names(beasts: list[Beast]) -> list[str]:
     names = []
     for beast in beasts:
         counts[beast.name] = counts.get(beast.name, 0) + 1
-        occurrence = counts[beast.name]
-        names.append(beast.name if occurrence == 1 else f"{beast.name} ({occurrence})")
+        names.append(numbered_name(beast.name, counts[beast.name]))
     return names
 
 

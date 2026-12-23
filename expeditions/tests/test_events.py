@@ -14,8 +14,11 @@ from expeditions.events import (
 )
 from expeditions.models import (
     EVENT_KINDS,
+    KIND_BEASTS_ADDED,
     KIND_DAYS,
     KIND_DEATH,
+    KIND_ENCOUNTER_ROLLED,
+    KIND_FIGURE_POOLS,
     KIND_MEMBER_ADDED,
     KIND_POOLS,
     KIND_RENAMED,
@@ -99,10 +102,36 @@ class WordsAndFlagsTest(ExpeditionTestCase):
         self.assertEqual(event.message, "log.member_added Kael")
         self.assertEqual(event.created_by, self.game_master)
 
-    def test_only_a_pool_set_and_a_day_change_may_be_undone_later(self):
-        self.assertEqual(UNDOABLE_KINDS, {KIND_POOLS, KIND_DAYS})
+    def test_only_pools_days_and_generated_figures_may_be_undone_later(self):
+        self.assertEqual(
+            UNDOABLE_KINDS,
+            {
+                KIND_POOLS,
+                KIND_DAYS,
+                KIND_ENCOUNTER_ROLLED,
+                KIND_BEASTS_ADDED,
+                KIND_FIGURE_POOLS,
+            },
+        )
         # Every sentence's blanks, so one call writes a line of any kind.
-        blanks = {"name": "Kael", "note": "x", "before": 1, "after": 2, "party": "y"}
+        blanks = dict.fromkeys(
+            (
+                "name",
+                "note",
+                "before",
+                "after",
+                "party",
+                "terrain",
+                "entry",
+                "count",
+                "species",
+                "fatigue",
+                "fatigue_maximum",
+                "body",
+                "body_maximum",
+            ),
+            "x",
+        )
         for kind in EVENT_KINDS:
             with self.subTest(kind=kind):
                 event = record_event(

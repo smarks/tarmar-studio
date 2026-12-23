@@ -10,6 +10,7 @@ from bestiary.generation import (
     VARIATION,
     generate_variant,
     pick_base,
+    varied_fields,
 )
 from bestiary.models import Beast
 from common.test_helpers import make_beast as shared_make_beast
@@ -85,6 +86,35 @@ class PickBaseTest(TestCase):
 class GenerateVariantTest(TestCase):
     def setUp(self):
         self.base = make_beast()
+
+    def test_a_saved_variant_s_numbers_are_the_shared_arithmetic_s(self):
+        """``varied_fields`` is the variation in one place: a saved variant
+        holds exactly what it gives for the same draws, and it saves nothing
+        itself (the adventure dashboard keeps its monsters' numbers on rows
+        of its own, tarmar-studio #427)."""
+        beasts_before = Beast.objects.count()
+        numbers = varied_fields(self.base, random.Random(42))
+        self.assertEqual(Beast.objects.count(), beasts_before)
+        variant = generate_variant(self.base, rng=random.Random(42))
+        for field_name, value in numbers.items():
+            with self.subTest(field=field_name):
+                self.assertEqual(getattr(variant, field_name), value)
+        self.assertEqual(
+            set(numbers),
+            {
+                "strength",
+                "dexterity",
+                "intelligence",
+                "wisdom",
+                "constitution",
+                "charisma",
+                "movement",
+                "stops",
+                "fatigue_pool",
+                "body_pool",
+                "armour_tier",
+            },
+        )
 
     def test_str_is_the_name(self):
         self.assertEqual(str(self.base), "Test Wolf")

@@ -44,6 +44,27 @@ notes_too_long = "The notes hold up to {maximum} characters"
 # another tab or another Game Master has changed it since. What was typed is
 # left in the box.
 changed_elsewhere = "This was changed somewhere else since this page was opened, so what you typed is not saved. Copy it, reload the page, and add it to what is there now."
+# An encounter asked for a terrain the tables do not have.
+unknown_terrain = "Choose a terrain from the list"
+# {name}: what was typed for a beast.
+unknown_beast = "The bestiary has no beast named {name}; choose one from the list"
+# A random beast asked for a kind or a difficulty the bestiary does not have.
+unknown_kind = "Choose a kind and a difficulty from the lists"
+no_beast_matches = "The bestiary has no beast of that kind and difficulty"
+# {maximum}: the most figures added by hand at once.
+count_out_of_range = "Add from 1 to {maximum} at a time"
+figure_name_required = "A figure needs a name"
+# {maximum}: the most characters a figure's name holds.
+figure_name_too_long = "A figure's name holds up to {maximum} characters"
+# {name}: the name asked for.
+figure_name_unchanged = "{name} is its name already"
+figure_name_taken = "Another figure here is named {name}"
+pools_nothing_given = "Give a current Fatigue or Body to set"
+# {pool}: Fatigue or Body. {maximum}: the pool unhurt. {given}: what was asked.
+pool_above_maximum = "{pool} cannot be above its maximum of {maximum}; {given} was given"
+pool_too_far = "{pool} {given} is further down than a record holds"
+# {name}: the figure. Its beast was deleted from the bestiary.
+vary_no_base = "{name}'s beast is no longer in the bestiary, so there is nothing to vary it from"
 
 [list_page]
 title = "Adventure dashboard"
@@ -152,6 +173,61 @@ nothing_to_add = "Every character you can add is already in this party."
 add_button = "Add"
 create_character = "Create a character"
 
+[encounters_panel]
+heading = "Encounters"
+terrain_label = "Terrain"
+roll_button = "Roll encounter"
+by_hand_heading = "Add a beast by name"
+beast_label = "Beast"
+count_label = "How many"
+add_button = "Add"
+random_heading = "Add a beast at random"
+kind_label = "Kind"
+# The first choice of each list, and what the log calls it.
+any_kind = "Any kind"
+difficulty_label = "Difficulty"
+any_difficulty = "any difficulty"
+random_button = "Add at random"
+# In the panel once the expedition has ended.
+ended = "The expedition has ended: it meets nothing more."
+
+[monsters_panel]
+heading = "Monsters"
+none = "No monsters standing. Roll an encounter, or add a beast."
+# The heading of one encounter. {entry}: the table row's name, or the
+# beast's. {count}: how many appeared.
+encounter_title = "{entry} × {count}"
+# Under the heading. {terrain}: the terrain rolled for. {day}: the day count
+# when it was met.
+met_rolled = "{terrain}, day {day}"
+met_by_hand = "Added by hand, day {day}"
+# A table row the bestiary has no beast for.
+no_stats = "The bestiary has no stat block for this one. It is recorded here with its count; run it from your own notes."
+# An encounter whose every figure was removed.
+no_figures = "No figure of this encounter is left standing."
+clear_button = "Clear this encounter"
+# {entry}: the encounter's name.
+clear_confirm = "Clear {entry} from the dashboard? Its lines stay in the log."
+# What a card calls each number of a stat block that is not an attribute.
+armour = "Armour"
+stops = "Stops"
+movement = "Movement"
+size = "Size in hexes"
+attacks_heading = "Attacks"
+# One attack, as the bestiary writes it. {name}, {damage}, {weapon_class}.
+attack = "{name} ({damage}), {weapon_class}"
+# The same for an attack the bestiary gives no damage for.
+attack_no_damage = "{name}, {weapon_class}"
+abilities_heading = "Special abilities"
+rename_summary = "Rename"
+name_label = "Name"
+rename_button = "Rename"
+vary_button = "Vary"
+# {name}: the figure.
+vary_confirm = "Vary {name}? Its numbers are rolled again from the bestiary's, within the bestiary's bounds."
+remove_button = "Remove"
+remove_confirm = "Remove {name} from the dashboard?"
+
 [days_panel]
 heading = "Days in the wilderness"
 fewer_button = "−1 day"
@@ -189,6 +265,29 @@ days = "Days in the wilderness: {after} (was {before})"
 # {before}, {after}: the expedition's name.
 renamed = "Renamed from {before} to {after}"
 reopened = "The expedition was reopened"
+# {terrain}: the terrain rolled for. {entry}: the row the dice came to.
+# {count}: how many appeared.
+encounter_rolled = "Encounter rolled for the {terrain}: {entry} × {count}"
+# Under that line, one for each table consulted. {table}: the table's name.
+# {dice}: the dice rolled. {roll}: what came up. {entry}: the row it named.
+table_roll = "{table} table, {dice}: {roll}, {entry}"
+# And one for the row's own dice. {faces}: each die. {total}: their sum.
+count_roll = "Number appearing, {dice}: {faces} for {total}"
+# {name}: the beast. {count}: how many.
+beasts_added = "Added by hand: {name} × {count}"
+# Under that line for a beast picked at random. {kind}, {difficulty}: what
+# it was picked among.
+random_pick = "Picked at random among: {kind}, {difficulty}"
+encounter_cleared = "{entry} cleared from the dashboard"
+# {before}, {after}: a figure's name.
+figure_renamed = "{before} renamed {after}"
+# {name}: the figure. The rest: its pools now, against their maxima.
+figure_pools = "{name}: set to Fatigue {fatigue}/{fatigue_maximum}, Body {body}/{body_maximum}"
+# {name}: the figure. {species}: the beast it was varied from.
+figure_varied = "{name}: varied from the bestiary's {species}"
+# Under that line, one for each number that changed. {stat}: its name.
+stat_change = "{stat}: {before} to {after}"
+figure_removed = "{name} removed from the dashboard"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

@@ -21,6 +21,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 
+from .figures import BODY_POOL, FATIGUE_POOL, validate_stats
+
 #: What an event is, by the key of its line in ``config/expeditions.toml``'s
 #: ``[log]`` table, so a kind and its sentence are named once.
 KIND_STARTED = "started"
@@ -35,6 +37,13 @@ KIND_REVIVE = "revive"
 KIND_DAYS = "days"
 KIND_RENAMED = "renamed"
 KIND_REOPENED = "reopened"
+KIND_ENCOUNTER_ROLLED = "encounter_rolled"
+KIND_BEASTS_ADDED = "beasts_added"
+KIND_ENCOUNTER_CLEARED = "encounter_cleared"
+KIND_FIGURE_RENAMED = "figure_renamed"
+KIND_FIGURE_POOLS = "figure_pools"
+KIND_FIGURE_VARIED = "figure_varied"
+KIND_FIGURE_REMOVED = "figure_removed"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -49,19 +58,37 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_DAYS,
     KIND_RENAMED,
     KIND_REOPENED,
+    KIND_ENCOUNTER_ROLLED,
+    KIND_BEASTS_ADDED,
+    KIND_ENCOUNTER_CLEARED,
+    KIND_FIGURE_RENAMED,
+    KIND_FIGURE_POOLS,
+    KIND_FIGURE_VARIED,
+    KIND_FIGURE_REMOVED,
 )
 
-#: The kinds a later undo may hand back: a pool set, whose payload holds the
-#: damage columns before and after, and a change to the day count, whose
-#: payload holds the count before and after. A survival save, a death and a
-#: revive are never among them: a roll stands, and only an explicit revive
-#: reverses a death (Spencer's ruling on #854). The rest have a way back of
-#: their own: a member added is removed and one removed is added again, an
-#: expedition ended is reopened, one started is deleted, and a name is put
-#: back by typing the old one. A party chosen has none and needs none: one is
-#: chosen only for an expedition whose own party no longer exists, and from
-#: then on the party is changed as any party is, a member at a time.
-UNDOABLE_KINDS = frozenset({KIND_POOLS, KIND_DAYS})
+#: The kinds a later undo may hand back: a pool set (a member's or a
+#: monster's), whose payload holds the damage columns before and after; a
+#: change to the day count, whose payload holds the count before and after;
+#: and figures generated, by an encounter's roll or by hand, whose payload
+#: names the encounter they stand in. A survival save, a death and a revive
+#: are never among them: a roll stands, and only an explicit revive reverses
+#: a death (Spencer's ruling on #854). The rest have a way back of their own:
+#: a member added is removed and one removed is added again, an expedition
+#: ended is reopened, one started is deleted, a name is put back by typing
+#: the old one, and a figure varied is varied again: the catalog's own
+#: numbers are one more press away. A party chosen has none and needs none:
+#: one is chosen only for an expedition whose own party no longer exists,
+#: and from then on the party is changed as any party is, a member at a time.
+UNDOABLE_KINDS = frozenset(
+    {
+        KIND_POOLS,
+        KIND_DAYS,
+        KIND_ENCOUNTER_ROLLED,
+        KIND_BEASTS_ADDED,
+        KIND_FIGURE_POOLS,
+    }
+)
 
 #: The most days the count holds. No rule reads the count (it is the Game
 #: Master's own tally), so this is only what keeps a mistyped figure off the
@@ -69,6 +96,10 @@ UNDOABLE_KINDS = frozenset({KIND_POOLS, KIND_DAYS})
 MAX_DAYS_IN_WILDERNESS = 9999
 #: How much the notes hold.
 NOTES_MAX_LENGTH = 20000
+#: Room for a terrain's name (encounters.generation.TERRAINS).
+TERRAIN_MAX_LENGTH = 20
+#: Room for a figure's name on the page: a beast's name and its number.
+FIGURE_NAME_MAX_LENGTH = 120
 
 EVENT_SEQUENCE = "sequence"
 
@@ -105,6 +136,13 @@ class Expedition(models.Model):
     # The Game Master's own notes, free text.
     notes = models.TextField(
         blank=True, default="", db_default="", max_length=NOTES_MAX_LENGTH
+    )
+    # The terrain the last encounter was rolled for, so the next roll starts
+    # there: one of encounters.generation.TERRAINS, or blank before the first.
+    # db_default for the reason above: the release still serving does not
+    # know the column.
+    terrain = models.CharField(
+        max_length=TERRAIN_MAX_LENGTH, blank=True, default="", db_default=""
     )
     # Null while the expedition is under way.
     ended_at = models.DateTimeField(null=True, blank=True)
@@ -158,7 +196,9 @@ class ExpeditionEvent(models.Model):
     # later slice adds kinds, and a choice list would cost a migration apiece.
     kind = models.CharField(max_length=40)
     message = models.TextField()
-    # The engine's own event lines for an action; empty until combat.
+    # What the log shows under the message, each line as the server wrote
+    # it: the rolls that led to an encounter, a varied figure's new numbers,
+    # and later the engine's own event lines for an action.
     lines = models.JSONField(default=list, blank=True)
     payload = models.JSONField(default=dict, blank=True)
     undoable = models.BooleanField(default=False)
@@ -188,3 +228,130 @@ class ExpeditionEvent(models.Model):
         """Refuse a kind the log has no sentence for."""
         if self.kind not in EVENT_KINDS:
             raise ValidationError({"kind": f"Unknown event kind: {self.kind}"})
+
+
+class Encounter(models.Model):
+    """What the party met: a row of the encounter tables, or beasts added by hand.
+
+    The figures that stand in it are :class:`ExpeditionFigure` rows. A rolled
+    encounter keeps the chain of rolls that led to it, each line as the
+    server wrote it, so the page shows what the dice did however the tables
+    read later. An encounter cleared from the dashboard stays as a record.
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="encounters"
+    )
+    # Blank for beasts added by hand.
+    terrain = models.CharField(max_length=TERRAIN_MAX_LENGTH, blank=True, default="")
+    # The table row's name, or the beast's for a group added by hand.
+    entry_name = models.CharField(max_length=FIGURE_NAME_MAX_LENGTH)
+    # How many appeared: the row's dice as rolled, or the number asked for.
+    # Null for a row with no dice of its own, which is one.
+    count = models.PositiveIntegerField(null=True, blank=True)
+    # The table's own aside to the Game Master about the row.
+    note = models.TextField(blank=True, default="")
+    # The rolls, in order, as lines; empty for a group added by name.
+    chain = models.JSONField(default=list, blank=True)
+    # Whether figures were stood for it: false for a table row the bestiary
+    # has no beast for, which is recorded with its count and its note alone.
+    stood_figures = models.BooleanField(default=False)
+    # The day count when it was met.
+    day = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    # Set when the Game Master clears it from the dashboard.
+    cleared_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.entry_name
+
+    @property
+    def by_hand(self) -> bool:
+        """Whether the Game Master added it, with no table rolled."""
+        return not self.terrain
+
+
+class ExpeditionFigure(models.Model):
+    """One monster on the dashboard, with a stat block of its own.
+
+    ``stats`` is a copy of the beast's numbers taken when the figure is
+    generated (:mod:`expeditions.figures`), and the figure is read from that
+    copy alone: the ``beast`` link is provenance, and what Vary starts from.
+    So deleting a beast from the bestiary cannot disarm a figure, and
+    changing a figure changes nothing in the bestiary. The board's
+    ``BattleCombatant`` treats a beast the same way.
+
+    Its wounds are stored as the loss, for the reason ``Character`` stores
+    them that way: the pools' maxima are in ``stats``, and a figure varied or
+    refined keeps what it has lost.
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="figures"
+    )
+    encounter = models.ForeignKey(
+        Encounter, on_delete=models.CASCADE, related_name="figures"
+    )
+    # Always the catalog's own beast, never a generated variant.
+    beast = models.ForeignKey(
+        "bestiary.Beast",
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    # What it is, as the catalog named it when it was generated.
+    species = models.CharField(max_length=100)
+    display_name = models.CharField(max_length=FIGURE_NAME_MAX_LENGTH)
+    stats = models.JSONField()
+    fatigue_damage = models.PositiveIntegerField(default=0)
+    body_damage = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+
+    def __str__(self) -> str:
+        return self.display_name
+
+    def save(self, *args, **kwargs) -> None:
+        """Save the figure, its stat block held to the shape a figure has.
+
+        Raises:
+            StatsInvalid: The block is not one
+                :func:`expeditions.figures.validate_stats` accepts. A writer
+                that saves many at once (``bulk_create``) passes this by and
+                checks its blocks itself.
+        """
+        validate_stats(self.stats)
+        super().save(*args, **kwargs)
+
+    @property
+    def fatigue_maximum(self) -> int:
+        """Its Fatigue unhurt, from its own stat block."""
+        return self.stats[FATIGUE_POOL]
+
+    @property
+    def body_maximum(self) -> int:
+        """Its Body unhurt, from its own stat block."""
+        return self.stats[BODY_POOL]
+
+    @property
+    def current_fatigue(self) -> int:
+        """Its Fatigue now; below 0 for a figure hurt past its pool."""
+        return self.fatigue_maximum - self.fatigue_damage
+
+    @property
+    def current_body(self) -> int:
+        """Its Body now; below 0 for a figure hurt past its pool."""
+        return self.body_maximum - self.body_damage

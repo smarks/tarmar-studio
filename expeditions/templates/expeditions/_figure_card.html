@@ -1,0 +1,88 @@
+{% comment %}
+One monster's card (issue #427). Every number is the figure's own stat block's
+(ExpeditionFigure.stats), copied from the bestiary when it was generated, and
+what it has lost; the template computes none. Its attacks and its special
+abilities are printed whole, as the bestiary writes them: many carry words
+beyond dice (a venom, "per head"), and those are the Game Master's to apply,
+so they have to be in front of him word for word.
+
+Takes card (expeditions.encounters.FigureCard), expedition, can_change,
+monsters_words, party_words and words. A refusal is written on this card
+(data-expedition-error-scope); each control names itself (data-focus-key) and
+each disclosure too (data-expedition-details), as on a member's card.
+{% endcomment %}
+{% load wording %}
+{% with figure=card.figure stats=card.figure.stats %}
+<li class="expedition-figure" data-figure-id="{{ figure.pk }}" data-expedition-card="figure-{{ figure.pk }}" data-expedition-error-scope>
+    <div class="expedition-member-head">
+        <strong class="expedition-figure-name">{{ figure.display_name }}</strong>
+        {% if figure.display_name != figure.species %}<span class="party-member-detail expedition-figure-species">{{ figure.species }}</span>{% endif %}
+    </div>
+    <div class="expedition-pools">
+        {% include "expeditions/_pools.html" with fatigue=figure.current_fatigue fatigue_maximum=figure.fatigue_maximum body=figure.current_body body_maximum=figure.body_maximum %}
+    </div>
+    <dl class="expedition-figure-stats">
+        {% for attribute in card.attributes %}
+        <div><dt>{{ attribute.short_name }}</dt><dd data-stat="{{ attribute.short_name }}">{{ attribute.score }}</dd></div>
+        {% endfor %}
+    </dl>
+    <dl class="expedition-figure-stats">
+        <div><dt>{{ monsters_words.armour }}</dt><dd data-stat="armour_tier">{{ stats.armour_tier }}</dd></div>
+        <div><dt>{{ monsters_words.stops }}</dt><dd data-stat="stops">{{ stats.stops }}</dd></div>
+        <div><dt>{{ monsters_words.movement }}</dt><dd data-stat="movement">{{ stats.movement }}</dd></div>
+        <div><dt>{{ monsters_words.size }}</dt><dd data-stat="size_hexes">{{ stats.size_hexes }}</dd></div>
+    </dl>
+    {% if stats.attacks %}
+    <h4 class="expedition-figure-heading">{{ monsters_words.attacks_heading }}</h4>
+    <ul class="expedition-figure-attacks">
+        {% for attack in stats.attacks %}
+        <li>{% if attack.damage %}{% filled monsters_words.attack name=attack.name damage=attack.damage weapon_class=attack.weapon_class %}{% else %}{% filled monsters_words.attack_no_damage name=attack.name weapon_class=attack.weapon_class %}{% endif %}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if stats.special_abilities %}
+    <h4 class="expedition-figure-heading">{{ monsters_words.abilities_heading }}</h4>
+    <p class="expedition-figure-abilities">{{ stats.special_abilities }}</p>
+    {% endif %}
+
+    {% include "expeditions/_refusal.html" with message="" %}
+
+    {% if can_change %}
+    <div class="expedition-member-controls">
+        <details class="expedition-control" data-expedition-details="figure-pools-{{ figure.pk }}">
+            <summary data-focus-key="figure-pools-{{ figure.pk }}">{{ party_words.set_pools_summary }}</summary>
+            <form method="post" action="{% url 'expeditions:figure_pools' expedition.pk figure.pk %}" class="expedition-control-form" data-expedition-action>
+                <label>{{ party_words.fatigue }}
+                    <input type="number" name="fatigue" value="{{ figure.current_fatigue }}" max="{{ figure.fatigue_maximum }}" inputmode="numeric" autocomplete="off" data-focus-key="figure-fatigue-{{ figure.pk }}">
+                </label>
+                <label>{{ party_words.body }}
+                    <input type="number" name="body" value="{{ figure.current_body }}" max="{{ figure.body_maximum }}" inputmode="numeric" autocomplete="off" data-focus-key="figure-body-{{ figure.pk }}">
+                </label>
+                <button type="submit" class="button" data-focus-key="figure-set-{{ figure.pk }}">{{ party_words.set_pools_button }}</button>
+            </form>
+        </details>
+        <details class="expedition-control" data-expedition-details="figure-rename-{{ figure.pk }}">
+            <summary data-focus-key="figure-rename-{{ figure.pk }}">{{ monsters_words.rename_summary }}</summary>
+            <form method="post" action="{% url 'expeditions:figure_rename' expedition.pk figure.pk %}" class="expedition-control-form" data-expedition-action>
+                <label>{{ monsters_words.name_label }}
+                    <input type="text" name="name" value="{{ figure.display_name }}" maxlength="{{ figure_name_max_length }}" required autocomplete="off" data-focus-key="figure-name-{{ figure.pk }}">
+                </label>
+                <button type="submit" class="button" data-focus-key="figure-rename-go-{{ figure.pk }}">{{ monsters_words.rename_button }}</button>
+            </form>
+        </details>
+        {% if card.can_vary %}
+        {% filled monsters_words.vary_confirm name=figure.display_name as vary_question %}
+        <form method="post" action="{% url 'expeditions:figure_vary' expedition.pk figure.pk %}" data-expedition-action
+              data-expedition-confirm="{{ vary_question }}" data-expedition-confirm-label="{{ monsters_words.vary_button }}">
+            <button type="submit" class="button secondary" data-focus-key="figure-vary-{{ figure.pk }}">{{ monsters_words.vary_button }}</button>
+        </form>
+        {% endif %}
+        {% filled monsters_words.remove_confirm name=figure.display_name as remove_question %}
+        <form method="post" action="{% url 'expeditions:figure_remove' expedition.pk figure.pk %}" data-expedition-action
+              data-expedition-confirm="{{ remove_question }}" data-expedition-confirm-label="{{ monsters_words.remove_button }}">
+            <button type="submit" class="button secondary" data-focus-key="figure-remove-{{ figure.pk }}">{{ monsters_words.remove_button }}</button>
+        </form>
+    </div>
+    {% endif %}
+</li>
+{% endwith %}

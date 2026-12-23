@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.test import override_settings
 from django.urls import reverse
 
-from common.test_helpers import BaseTestCase, create_character
+from bestiary.generation import catalog_queryset
+from bestiary.models import Beast
+from common.test_helpers import BaseTestCase, create_character, make_beast
 from common.wording import fixed_wording
-from expeditions import services
-from expeditions.models import Expedition
+from expeditions import encounters, services
+from expeditions.models import Encounter, Expedition, ExpeditionFigure
 from expeditions.wording import ExpeditionsWording
 from parties.models import Party, PartyMembership
 
@@ -17,6 +21,20 @@ from parties.models import Party, PartyMembership
 with_fixed_wording = override_settings(
     EXPEDITIONS_WORDING=fixed_wording(ExpeditionsWording)
 )
+
+
+def first_catalog_beast() -> Beast:
+    """A beast of the bestiary's own catalog: the first by name."""
+    beast = catalog_queryset().order_by("name").first()
+    assert beast is not None
+    return beast
+
+
+def base_of(figure: ExpeditionFigure) -> Beast:
+    """The catalog beast a figure was copied from, which the test expects
+    to be there still."""
+    assert figure.beast is not None
+    return figure.beast
 
 
 class ExpeditionTestCase(BaseTestCase):
@@ -41,6 +59,36 @@ class ExpeditionTestCase(BaseTestCase):
         """An expedition URL by its short name, for this expedition by default."""
         target = expedition or self.expedition
         return reverse(f"expeditions:{name}", args=[target.pk, *args])
+
+    def stand(
+        self,
+        count: int = 1,
+        *,
+        expedition: Expedition | None = None,
+        **beast_fields: Any,
+    ) -> list[ExpeditionFigure]:
+        """Stand ``count`` figures of a test beast on an expedition's dashboard.
+
+        Through the service a Game Master's "add by name" calls, so the log
+        holds its line. The beast is ``common.test_helpers.make_beast``'s,
+        with ``beast_fields`` over its defaults; one of the same slug is used
+        again.
+        """
+        target = expedition or self.expedition
+        slug = str(beast_fields.get("slug", "test-wolf"))
+        beast = Beast.objects.filter(slug=slug).first() or make_beast(**beast_fields)
+        event = encounters.add_beasts(
+            target.pk, self.game_master, count=count, name=beast.slug
+        )
+        return list(
+            ExpeditionFigure.objects.filter(
+                encounter_id=event.payload[encounters.PAYLOAD_ENCOUNTER]
+            )
+        )
+
+    def encounter_of(self, figure: ExpeditionFigure) -> Encounter:
+        """The encounter a figure stands in, read fresh."""
+        return Encounter.objects.get(pk=figure.encounter_id)
 
     def kinds(self, expedition: Expedition | None = None) -> list[str]:
         """The kinds in an expedition's log, oldest first."""

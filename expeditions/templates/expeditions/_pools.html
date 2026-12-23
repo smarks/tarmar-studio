@@ -1,0 +1,21 @@
+{% comment %}
+Fatigue and Body now, each against its maximum, as a bar and a figure (issue
+#427): a party member's from the character's record, a monster's from its own
+stat block and what it has lost. The bar stops at nothing; the figure beside
+it goes below. The template computes neither. Takes fatigue, fatigue_maximum,
+body, body_maximum and party_words (the pools' names and how a bar is read
+aloud).
+{% endcomment %}
+{% load wording %}
+{% filled party_words.pool_reading pool=party_words.fatigue current=fatigue maximum=fatigue_maximum as fatigue_reading %}
+<span class="expedition-pool expedition-pool-fatigue">
+    <span class="expedition-pool-label">{{ party_words.fatigue }}</span>
+    <meter min="0" max="{{ fatigue_maximum }}" value="{% if fatigue > 0 %}{{ fatigue }}{% else %}0{% endif %}" aria-label="{{ fatigue_reading }}"></meter>
+    <span class="expedition-pool-figure">{{ fatigue }}/{{ fatigue_maximum }}</span>
+</span>
+{% filled party_words.pool_reading pool=party_words.body current=body maximum=body_maximum as body_reading %}
+<span class="expedition-pool expedition-pool-body">
+    <span class="expedition-pool-label">{{ party_words.body }}</span>
+    <meter min="0" max="{{ body_maximum }}" value="{% if body > 0 %}{{ body }}{% else %}0{% endif %}" aria-label="{{ body_reading }}"></meter>
+    <span class="expedition-pool-figure">{{ body }}/{{ body_maximum }}</span>
+</span>

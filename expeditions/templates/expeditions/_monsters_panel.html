@@ -1,0 +1,50 @@
+{% comment %}
+The monsters panel's contents (issue #427): every encounter standing on the
+dashboard, newest first, and the figures in each. An encounter can be folded
+away and stays folded when the panel is drawn again (data-expedition-details).
+A rolled encounter shows the rolls that led to it, as they were written when
+the dice were thrown. A table row the bestiary has no beast for shows its
+count and the table's own note, and no figure.
+
+Rendered for the dashboard and again, from the records, in the answer to
+every change to an encounter or a figure. Takes encounter_groups
+(expeditions.encounters.EncounterGroup), expedition, can_change,
+monsters_words, party_words and words.
+{% endcomment %}
+{% load wording %}
+{% include "expeditions/_refusal.html" with message="" %}
+{% for group in encounter_groups %}
+{% with encounter=group.encounter %}
+<details class="expedition-encounter" open data-expedition-details="encounter-{{ encounter.pk }}" data-encounter-id="{{ encounter.pk }}" data-expedition-error-scope>
+    <summary data-focus-key="encounter-{{ encounter.pk }}">
+        <h3 class="expedition-encounter-title">{% if encounter.count %}{% filled monsters_words.encounter_title entry=encounter.entry_name count=encounter.count %}{% else %}{{ encounter.entry_name }}{% endif %}</h3>
+        <span class="expedition-encounter-met">{% if encounter.by_hand %}{% filled monsters_words.met_by_hand day=encounter.day %}{% else %}{% filled monsters_words.met_rolled terrain=encounter.terrain|capfirst day=encounter.day %}{% endif %}</span>
+    </summary>
+    {% include "expeditions/_refusal.html" with message="" %}
+    {% if encounter.chain %}
+    <ul class="expedition-encounter-chain">
+        {% for line in encounter.chain %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if encounter.note %}<p class="expedition-encounter-note">{{ encounter.note }}</p>{% endif %}
+    {% if group.cards %}
+    <ul class="expedition-figures">
+        {% for card in group.cards %}{% include "expeditions/_figure_card.html" %}{% endfor %}
+    </ul>
+    {% elif encounter.stood_figures %}
+    <p class="party-none">{{ monsters_words.no_figures }}</p>
+    {% else %}
+    <p class="expedition-encounter-no-stats">{{ monsters_words.no_stats }}</p>
+    {% endif %}
+    {% if can_change %}
+    {% filled monsters_words.clear_confirm entry=encounter.entry_name as clear_question %}
+    <form method="post" action="{% url 'expeditions:encounter_clear' expedition.pk encounter.pk %}" class="expedition-encounter-clear" data-expedition-action
+          data-expedition-confirm="{{ clear_question }}" data-expedition-confirm-label="{{ monsters_words.clear_button }}">
+        <button type="submit" class="button secondary" data-focus-key="clear-{{ encounter.pk }}">{{ monsters_words.clear_button }}</button>
+    </form>
+    {% endif %}
+</details>
+{% endwith %}
+{% empty %}
+<p class="party-none" id="expedition-no-monsters">{{ monsters_words.none }}</p>
+{% endfor %}

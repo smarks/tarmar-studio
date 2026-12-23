@@ -1,5 +1,14 @@
 from django.urls import path
 
+from .encounter_views import (
+    beasts_add,
+    encounter_clear,
+    encounter_roll,
+    figure_pools,
+    figure_remove,
+    figure_rename,
+    figure_vary,
+)
 from .views import (
     ExpeditionCreateView,
     ExpeditionDashboardView,
@@ -75,6 +84,36 @@ urlpatterns = [
         "<int:pk>/party/<int:character_id>/revive/",
         member_revive,
         name="member_revive",
+    ),
+    # Encounters and monsters: rolled on the tables or copied from the
+    # bestiary, never typed. Each is a 404 for an encounter or a figure that
+    # does not stand on this expedition's dashboard.
+    path("<int:pk>/encounters/roll/", encounter_roll, name="encounter_roll"),
+    path("<int:pk>/encounters/add/", beasts_add, name="beasts_add"),
+    path(
+        "<int:pk>/encounters/<int:encounter_id>/clear/",
+        encounter_clear,
+        name="encounter_clear",
+    ),
+    path(
+        "<int:pk>/figures/<int:figure_id>/rename/",
+        figure_rename,
+        name="figure_rename",
+    ),
+    path(
+        "<int:pk>/figures/<int:figure_id>/pools/",
+        figure_pools,
+        name="figure_pools",
+    ),
+    path(
+        "<int:pk>/figures/<int:figure_id>/vary/",
+        figure_vary,
+        name="figure_vary",
+    ),
+    path(
+        "<int:pk>/figures/<int:figure_id>/remove/",
+        figure_remove,
+        name="figure_remove",
     ),
     path(
         "<int:pk>/sheet/<int:character_id>/",

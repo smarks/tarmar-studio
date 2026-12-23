@@ -64,10 +64,23 @@
             </div>
         </section>
 
-        <section class="expedition-panel expedition-log-panel" aria-labelledby="expedition-log-heading">
-            <h2 id="expedition-log-heading">{{ words.log_heading }}</h2>
-            <div data-expedition-panel="log">
-                {% include "expeditions/_log.html" %}
+        <section class="expedition-panel expedition-encounters" aria-labelledby="expedition-encounters-heading">
+            <h2 id="expedition-encounters-heading">{{ encounters_words.heading }}</h2>
+            <div data-expedition-panel="encounters" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_encounters_panel.html" %}
+            </div>
+            {% if beast_names %}
+            {# What the "by name" box suggests as a name is typed. Outside the panel, so a change does not send the whole catalog again. #}
+            <datalist id="expedition-beast-names">
+                {% for name in beast_names %}<option value="{{ name }}"></option>{% endfor %}
+            </datalist>
+            {% endif %}
+        </section>
+
+        <section class="expedition-panel expedition-monsters" aria-labelledby="expedition-monsters-heading">
+            <h2 id="expedition-monsters-heading">{{ monsters_words.heading }}</h2>
+            <div data-expedition-panel="monsters" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_monsters_panel.html" %}
             </div>
         </section>
 
@@ -93,6 +106,14 @@
             {% else %}
             <p class="party-none" id="expedition-notes-none">{{ notes_words.none }}</p>
             {% endif %}
+        </section>
+
+        {# In the page in the order the panels are laid out, so the keyboard and a screen reader meet them as the eye does. #}
+        <section class="expedition-panel expedition-log-panel" aria-labelledby="expedition-log-heading">
+            <h2 id="expedition-log-heading">{{ words.log_heading }}</h2>
+            <div data-expedition-panel="log">
+                {% include "expeditions/_log.html" %}
+            </div>
         </section>
 
         <section class="expedition-panel expedition-manage" aria-labelledby="expedition-manage-heading">

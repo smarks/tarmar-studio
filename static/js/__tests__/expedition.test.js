@@ -98,11 +98,65 @@ function foundRow(id) {
         </form>`;
 }
 
+const ROLL_URL = '/tarmar/gm/expeditions/4/encounters/roll/';
+const clearUrl = (id) => `/tarmar/gm/expeditions/4/encounters/${id}/clear/`;
+const figureRemoveUrl = (id) => `/tarmar/gm/expeditions/4/figures/${id}/remove/`;
+const figurePoolsUrl = (id) => `/tarmar/gm/expeditions/4/figures/${id}/pools/`;
+
+/** A monster's card as the server draws it. */
+function figureCard(id) {
+    return `
+        <li data-figure-id="${id}" data-expedition-card="figure-${id}" data-expedition-error-scope>
+            <strong>Figure ${id}</strong>
+            ${refusal()}
+            <details data-expedition-details="figure-pools-${id}">
+                <summary data-focus-key="figure-pools-${id}">Set Fatigue / Body</summary>
+                <form action="${figurePoolsUrl(id)}" data-expedition-action>
+                    <input type="number" name="fatigue" value="9" data-focus-key="figure-fatigue-${id}">
+                    <button type="submit" data-focus-key="figure-set-${id}">Set</button>
+                </form>
+            </details>
+            <form action="${figureRemoveUrl(id)}" data-expedition-action>
+                <button type="submit" data-focus-key="figure-remove-${id}">Remove</button>
+            </form>
+        </li>`;
+}
+
+/** A standing encounter as the server draws it: open, its figures inside. */
+function encounterGroup(id, figures) {
+    return `
+        <details open data-expedition-details="encounter-${id}" data-expedition-error-scope>
+            <summary data-focus-key="encounter-${id}">Encounter ${id}</summary>
+            ${refusal()}
+            <ul>${figures.map(figureCard).join('')}</ul>
+            <form action="${clearUrl(id)}" data-expedition-action>
+                <button type="submit" data-focus-key="clear-${id}">Clear this encounter</button>
+            </form>
+        </details>`;
+}
+
+/** The monsters panel as the server draws it for its encounters. */
+function monstersPanel(groups) {
+    return `${refusal()}${groups.length ? groups.join('') : '<p id="expedition-no-monsters">No monsters standing.</p>'}`;
+}
+
+/** The encounters panel: the roll. */
+function encountersPanel(terrain = 'forest') {
+    return `${refusal()}
+        <form action="${ROLL_URL}" data-expedition-action id="roll-form">
+            <select name="terrain" data-focus-key="encounter-terrain">
+                <option value="plains"${terrain === 'plains' ? ' selected' : ''}>Plains</option>
+                <option value="forest"${terrain === 'forest' ? ' selected' : ''}>Forest</option>
+            </select>
+            <button type="submit" data-focus-key="encounter-roll">Roll encounter</button>
+        </form>`;
+}
+
 function partyPanel(cards, { found = '', withSearch = true } = {}) {
     return `${refusal()}<ul>${cards.join('')}</ul>${withSearch ? search(found) : ''}`;
 }
 
-function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, ended = false } = {}) {
+function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, ended = false, monsters = [] } = {}) {
     document.title = 'Into the Hills';
     document.body.innerHTML = `
         <header id="site-header"><a href="/">Tarmar Studio</a></header>
@@ -113,6 +167,8 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
                 <p role="status" data-expedition-status></p>
                 <div id="grid">
                     <div data-expedition-panel="party" data-expedition-error-scope tabindex="-1">${panel}</div>
+                    <div data-expedition-panel="encounters" data-expedition-error-scope tabindex="-1">${encountersPanel()}</div>
+                    <div data-expedition-panel="monsters" data-expedition-error-scope tabindex="-1">${monstersPanel(monsters)}</div>
                     <div data-expedition-panel="log"><p id="expedition-log-none">Nothing recorded yet.</p></div>
                     <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">${daysPanel(days)}</div>
                     <div data-field="notes"><textarea id="expedition-notes" class="autosave" data-keeps-refused-text>as the page drew them</textarea></div>
@@ -955,6 +1011,127 @@ describe('an answer draws only what the change touched', () => {
             <select data-focus-key="kind"><option value="a" selected>A</option><option value="b">B</option></select>` } });
 
         expect(byKey('kind').value).toBe('b');
+    });
+});
+
+describe('encounters and monsters', () => {
+    const monsters = () => document.querySelector('[data-expedition-panel="monsters"]');
+    const encounter = (id) => document.querySelector(`[data-expedition-details="encounter-${id}"]`);
+    const figure = (id) => document.querySelector(`[data-expedition-card="figure-${id}"]`);
+
+    function press(key) {
+        byKey(key).focus();
+        byKey(key).closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        return flush();
+    }
+
+    test('a roll sends the terrain chosen and draws in what the server stood', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(recorded({
+            encounters: encountersPanel('forest'),
+            monsters: monstersPanel([encounterGroup(3, [21, 22])]),
+            log: '<ol><li>Encounter rolled for the forest</li></ol>',
+        }, 'Encounter rolled for the forest'));
+
+        await press('encounter-roll');
+        await flush();
+
+        const [url, options] = global.fetch.mock.calls[0];
+        expect(url).toContain(ROLL_URL);
+        expect(JSON.parse(options.body)).toEqual({ terrain: 'forest' });
+        expect(monsters().querySelectorAll('[data-expedition-card]')).toHaveLength(2);
+        expect(document.getElementById('expedition-no-monsters')).toBeNull();
+        // The button pressed still has the focus, for the next roll.
+        expect(document.activeElement).toBe(byKey('encounter-roll'));
+        expect(statusText()).toBe('Encounter rolled for the forest');
+        // The party was not drawn again.
+        expect(memberCard(7)).not.toBeNull();
+    });
+
+    test('an encounter the reader folded away stays folded, and a new one arrives open', () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21])] });
+        encounter(3).open = false;
+
+        expedition.paintPanels({ monsters: monstersPanel([encounterGroup(4, [31]), encounterGroup(3, [21])]) });
+
+        expect(encounter(3).open).toBe(false);
+        expect(encounter(4).open).toBe(true);
+    });
+
+    test('a figure\'s controls stay as they were: open ones open, the rest shut', () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21, 22])] });
+        figure(21).querySelector('details').open = true;
+
+        expedition.paintPanels({ monsters: monstersPanel([encounterGroup(3, [21, 22])]) });
+
+        expect(figure(21).querySelector('details').open).toBe(true);
+        expect(figure(22).querySelector('details').open).toBe(false);
+        expect(encounter(3).open).toBe(true);
+    });
+
+    test('a figure removed: the focus is on the card that was beside it', async () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21, 22])] });
+        global.fetch.mockReturnValue(recorded({ monsters: monstersPanel([encounterGroup(3, [22])]) }));
+
+        await press('figure-remove-21');
+
+        expect(figure(21)).toBeNull();
+        expect(figure(22).contains(document.activeElement)).toBe(true);
+    });
+
+    test('the last figure removed: the focus is on the monsters panel, not on the party\'s search', async () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21])] });
+        global.fetch.mockReturnValue(recorded({ monsters: monstersPanel([encounterGroup(3, [])]) }));
+
+        await press('figure-remove-21');
+
+        expect(document.activeElement).toBe(monsters());
+        expect(document.activeElement).not.toBe(document.querySelector('[data-picker-search]'));
+    });
+
+    test('an encounter cleared: the focus is on the next thing in the monsters panel', async () => {
+        loadPage(undefined, { monsters: [encounterGroup(4, [31]), encounterGroup(3, [21])] });
+        global.fetch.mockReturnValue(recorded({ monsters: monstersPanel([encounterGroup(3, [21])]) }));
+
+        await press('clear-4');
+
+        expect(encounter(4)).toBeNull();
+        expect(document.activeElement).toBe(byKey('encounter-3'));
+    });
+
+    test('the only encounter cleared: the focus is on the monsters panel itself', async () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21])] });
+        global.fetch.mockReturnValue(recorded({ monsters: monstersPanel([]) }));
+
+        await press('clear-3');
+
+        expect(document.getElementById('expedition-no-monsters')).not.toBeNull();
+        expect(document.activeElement).toBe(monsters());
+    });
+
+    test('a refusal of a figure\'s control is written on that figure\'s card', async () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21, 22])] });
+        global.fetch.mockReturnValue(jsonResponse({ error: 'Fatigue cannot be above its maximum' }, { ok: false, status: 400 }));
+
+        figure(22).querySelector('details form')
+            .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+
+        expect(refusalIn(figure(22))).toBe('Fatigue cannot be above its maximum');
+        expect(refusalIn(figure(21))).toBeNull();
+        expect(refusalIn(encounter(3))).toBeNull();
+        expect(refusalIn(monsters())).toBeNull();
+        expect(refusalIn(panelElement())).toBeNull();
+    });
+
+    test('a refusal of Clear is written on its encounter, not on a figure', async () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21])] });
+        global.fetch.mockReturnValue(jsonResponse({ error: 'No such expedition' }, { ok: false, status: 404 }));
+
+        await press('clear-3');
+
+        expect(refusalIn(encounter(3))).toBe('No such expedition');
+        expect(refusalIn(figure(21))).toBeNull();
     });
 });
 

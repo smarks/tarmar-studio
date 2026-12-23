@@ -44,6 +44,19 @@ class RefusalWords:
     name_one_line: str = sentence()
     notes_too_long: str = sentence("maximum")
     changed_elsewhere: str = sentence()
+    unknown_terrain: str = sentence()
+    unknown_beast: str = sentence("name")
+    unknown_kind: str = sentence()
+    no_beast_matches: str = sentence()
+    count_out_of_range: str = sentence("maximum")
+    figure_name_required: str = sentence()
+    figure_name_too_long: str = sentence("maximum")
+    figure_name_unchanged: str = sentence("name")
+    figure_name_taken: str = sentence("name")
+    pools_nothing_given: str = sentence()
+    pool_above_maximum: str = sentence("pool", "maximum", "given")
+    pool_too_far: str = sentence("pool", "given")
+    vary_no_base: str = sentence("name")
 
 
 @dataclass(frozen=True)
@@ -142,6 +155,56 @@ class PartyPanelWords:
 
 
 @dataclass(frozen=True)
+class EncountersPanelWords:
+    """The encounters panel: the roll, and beasts added by hand."""
+
+    heading: str = sentence()
+    terrain_label: str = sentence()
+    roll_button: str = sentence()
+    by_hand_heading: str = sentence()
+    beast_label: str = sentence()
+    count_label: str = sentence()
+    add_button: str = sentence()
+    random_heading: str = sentence()
+    kind_label: str = sentence()
+    any_kind: str = sentence()
+    difficulty_label: str = sentence()
+    any_difficulty: str = sentence()
+    random_button: str = sentence()
+    ended: str = sentence()
+
+
+@dataclass(frozen=True)
+class MonstersPanelWords:
+    """The monsters panel: each standing encounter and each figure's card."""
+
+    heading: str = sentence()
+    none: str = sentence()
+    encounter_title: str = sentence("entry", "count")
+    met_rolled: str = sentence("terrain", "day")
+    met_by_hand: str = sentence("day")
+    no_stats: str = sentence()
+    no_figures: str = sentence()
+    clear_button: str = sentence()
+    clear_confirm: str = sentence("entry")
+    armour: str = sentence()
+    stops: str = sentence()
+    movement: str = sentence()
+    size: str = sentence()
+    attacks_heading: str = sentence()
+    attack: str = sentence("name", "damage", "weapon_class")
+    attack_no_damage: str = sentence("name", "weapon_class")
+    abilities_heading: str = sentence()
+    rename_summary: str = sentence()
+    name_label: str = sentence()
+    rename_button: str = sentence()
+    vary_button: str = sentence()
+    vary_confirm: str = sentence("name")
+    remove_button: str = sentence()
+    remove_confirm: str = sentence("name")
+
+
+@dataclass(frozen=True)
 class DaysPanelWords:
     """The days panel: the count and the controls that change it."""
 
@@ -180,6 +243,19 @@ class LogWords:
     days: str = sentence("before", "after")
     renamed: str = sentence("before", "after")
     reopened: str = sentence()
+    encounter_rolled: str = sentence("terrain", "entry", "count")
+    table_roll: str = sentence("table", "dice", "roll", "entry")
+    count_roll: str = sentence("dice", "faces", "total")
+    beasts_added: str = sentence("name", "count")
+    random_pick: str = sentence("kind", "difficulty")
+    encounter_cleared: str = sentence("entry")
+    figure_renamed: str = sentence("before", "after")
+    figure_pools: str = sentence(
+        "name", "fatigue", "fatigue_maximum", "body", "body_maximum"
+    )
+    figure_varied: str = sentence("name", "species")
+    stat_change: str = sentence("stat", "before", "after")
+    figure_removed: str = sentence("name")
 
 
 @dataclass(frozen=True)
@@ -201,6 +277,8 @@ class ExpeditionsWording:
     create_page: CreatePageWords
     dashboard: DashboardWords
     party_panel: PartyPanelWords
+    encounters_panel: EncountersPanelWords
+    monsters_panel: MonstersPanelWords
     days_panel: DaysPanelWords
     notes_panel: NotesPanelWords
     log: LogWords

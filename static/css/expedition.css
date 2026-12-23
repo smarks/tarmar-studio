@@ -36,20 +36,20 @@
 }
 
 /* The panels. Named areas, so a narrower layout only says where each goes:
-   later panels (encounters, monsters, combat) take their own names beside
-   these. */
+   later panels (combat, the AI box) take their own names beside these.
+   What the table is looking at is on top: the party, and beside it what puts
+   monsters on the page; then the monsters across the whole width, since a
+   pack is many cards; then the day count (narrow) beside the notes (wide);
+   and the log and the expedition's own controls last. */
 .expedition-grid {
     display: grid;
     gap: 1rem;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    /* The first row is as tall as the log; the party's length goes to the
-       second, so the panel under the log sits right under it. The day count
-       is a narrow panel and the notes a wide one, under them all. */
-    grid-template-rows: auto 1fr auto;
     grid-template-areas:
-        "party party log"
-        "party party manage"
-        "days notes notes";
+        "party party encounters"
+        "monsters monsters monsters"
+        "days notes notes"
+        "log log manage";
     align-items: start;
 }
 
@@ -57,6 +57,8 @@
 .expedition-log-panel { grid-area: log; }
 .expedition-manage { grid-area: manage; }
 .expedition-days { grid-area: days; }
+.expedition-encounters { grid-area: encounters; }
+.expedition-monsters { grid-area: monsters; }
 .expedition-notes { grid-area: notes; }
 
 .expedition-panel {
@@ -127,7 +129,8 @@
     padding: 0;
 }
 
-.expedition-member {
+.expedition-member,
+.expedition-figure {
     padding: 0.6rem 0.75rem;
     border: 1px solid var(--colour-hairline);
     border-radius: 6px;
@@ -245,6 +248,12 @@
     color: var(--colour-ink-secondary);
 }
 
+.expedition-control-form select {
+    padding: 0.4rem 0.5rem;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
 .expedition-control-form input[type="number"] {
     width: 5.5rem;
     padding: 0.4rem 0.5rem;
@@ -278,6 +287,123 @@
     display: block;
     color: var(--colour-ink-muted);
     font-size: 0.8rem;
+}
+
+/* The encounters panel: a beast added by hand, under the roll. */
+.expedition-by-hand {
+    margin-top: 0.5rem;
+}
+
+/* One standing encounter, which folds away. */
+.expedition-encounter {
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--colour-hairline);
+}
+
+.expedition-encounter:first-of-type {
+    border-top: none;
+    padding-top: 0;
+}
+
+.expedition-encounter > summary {
+    padding: 0.25rem 0;
+    cursor: pointer;
+}
+
+/* A heading, on the summary's own line beside its marker. */
+.expedition-panel .expedition-encounter-title {
+    display: inline;
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.expedition-encounter-met {
+    margin-left: 0.5rem;
+    color: var(--colour-ink-secondary);
+    font-size: 0.9rem;
+}
+
+/* The rolls that led to it, and under a log line the lines it carries. */
+.expedition-encounter-chain,
+.expedition-log-under {
+    margin: 0.25rem 0;
+    padding-left: 1.25rem;
+    color: var(--colour-ink-secondary);
+    font-size: 0.9rem;
+}
+
+.expedition-encounter-note,
+.expedition-encounter-no-stats {
+    margin: 0.25rem 0;
+    overflow-wrap: anywhere;
+}
+
+/* A row, so the button is as wide as its words and no wider. */
+.expedition-encounter-clear {
+    display: flex;
+    flex-direction: row;
+    margin: 0.5rem 0 0;
+}
+
+/* The figures of an encounter: cards side by side, as many as fit. */
+.expedition-figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+    gap: 0.75rem;
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+}
+
+.expedition-figure-name {
+    overflow-wrap: anywhere;
+}
+
+/* A stat block's numbers: each a name and its value, wrapping as they must. */
+.expedition-figure-stats {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.9rem;
+    margin: 0.35rem 0 0;
+    font-size: 0.9rem;
+}
+
+.expedition-figure-stats div {
+    display: flex;
+    flex-direction: row;
+    gap: 0.3rem;
+}
+
+.expedition-figure-stats dt {
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-figure-stats dd {
+    margin: 0;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.expedition-figure-heading {
+    margin: 0.5rem 0 0.15rem;
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+}
+
+/* Printed whole, as the bestiary writes them. */
+.expedition-figure-attacks {
+    margin: 0;
+    padding-left: 1.1rem;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.expedition-figure-abilities {
+    margin: 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
 }
 
 /* The day count: the figure large enough to read across a table. */
@@ -377,6 +503,8 @@
         grid-template-rows: auto;
         grid-template-areas:
             "party party"
+            "encounters encounters"
+            "monsters monsters"
             "days notes"
             "log log"
             "manage manage";
@@ -395,6 +523,15 @@
         align-items: center;
     }
 
+    /* An encounter's heading keeps its marker, so it is made tall by its
+       padding and its least height, not by a flex box. */
+    .expedition-encounter > summary {
+        min-height: 44px;
+        padding: 0.7rem 0;
+        box-sizing: border-box;
+    }
+
+    .expedition-control-form select,
     .expedition-control-form input,
     .expedition-field input,
     .expedition-party .picker-search {
@@ -409,6 +546,8 @@
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas:
             "party"
+            "encounters"
+            "monsters"
             "days"
             "notes"
             "log"

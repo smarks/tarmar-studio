@@ -11,7 +11,8 @@ from characters import services as character_services
 from characters.models import Character
 from characters.services import CharacterChangeError
 from common.test_helpers import FacesRoller, create_character
-from expeditions import services
+from encounters.generation import TERRAINS
+from expeditions import encounters, services
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -48,8 +49,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
     did or did not gate the request before it."""
 
     def calls_as_the_player(self):
-        """Every changing service but revive, called by the player, by name."""
+        """Every changing service but revive, called by the player, by name.
+
+        Stands a monster first (``self.wolf``), for the calls that change one.
+        """
         stranger = create_character(self.player, name="Stranger")
+        (self.wolf,) = self.stand()
         return {
             "create_expedition": lambda: services.create_expedition(
                 self.player, "Mine", None
@@ -93,13 +98,42 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "reopen_expedition": lambda: services.reopen_expedition(
                 self.expedition.pk, self.player
             ),
+            "roll_encounter": lambda: encounters.roll_encounter(
+                self.expedition.pk, self.player, TERRAINS[0]
+            ),
+            "add_beasts": lambda: encounters.add_beasts(
+                self.expedition.pk, self.player, count=1, name=self.wolf.species
+            ),
+            "clear_encounter": lambda: encounters.clear_encounter(
+                self.expedition.pk, self.player, self.wolf.encounter_id
+            ),
+            "rename_figure": lambda: encounters.rename_figure(
+                self.expedition.pk, self.player, self.wolf.pk, "Mine"
+            ),
+            "set_figure_pools": lambda: encounters.set_figure_pools(
+                self.expedition.pk, self.player, self.wolf.pk, fatigue=1
+            ),
+            "vary_figure": lambda: encounters.vary_figure(
+                self.expedition.pk, self.player, self.wolf.pk
+            ),
+            "remove_figure": lambda: encounters.remove_figure(
+                self.expedition.pk, self.player, self.wolf.pk
+            ),
         }
 
     def test_every_changing_service_refuses_a_player(self):
-        for name, call in self.calls_as_the_player().items():
+        calls = self.calls_as_the_player()
+        kinds_before = self.kinds()
+        for name, call in calls.items():
             with self.subTest(service=name), self.assertRaises(PermissionDenied):
                 call()
-        self.assertEqual(self.kinds(), [KIND_STARTED])
+        self.assertEqual(self.kinds(), kinds_before)
+        self.wolf.refresh_from_db()
+        self.assertEqual(self.wolf.display_name, self.wolf.species)
+        self.assertEqual(self.wolf.fatigue_damage, 0)
+        self.assertIsNone(self.encounter_of(self.wolf).cleared_at)
+        self.assertEqual(self.expedition.figures.count(), 1)
+        self.assertEqual(self.expedition.encounters.count(), 1)
         self.assertEqual(Expedition.objects.count(), 1)
         self.assertEqual(self.party.memberships.count(), 2)
         self.expedition.refresh_from_db()
@@ -111,15 +145,16 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         services are found by their signatures, not listed from memory."""
         taking_an_actor = {
             name
-            for name, function in inspect.getmembers(services, inspect.isfunction)
-            if function.__module__ == services.__name__
+            for module in (services, encounters)
+            for name, function in inspect.getmembers(module, inspect.isfunction)
+            if function.__module__ == module.__name__
             and not name.startswith("_")
             and "actor" in inspect.signature(function).parameters
         }
-        # require_game_master is the gate itself; revive_member has the test
-        # below to itself; member_rows only reads, for whoever is looking.
-        # locked is what every service holds the row with, asking the gate
-        # first.
+        # require_game_master is the gate itself and locked is what every
+        # service holds the row with, asking the gate first; revive_member
+        # has the test below to itself; member_rows only reads, for whoever
+        # is looking.
         elsewhere = {"require_game_master", "locked", "revive_member", "member_rows"}
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))
 

@@ -36,6 +36,8 @@ from django.views import View
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import DetailView, FormView, ListView
 
+from bestiary.generation import DIFFICULTY_BANDS, catalog_queryset
+from bestiary.models import CATEGORY_CHOICES
 from characters.constants import MAX_DEATH_CAUSE_LENGTH
 from characters.models import Character
 from characters.services import CharacterChangeError
@@ -49,17 +51,22 @@ from common.pickers import asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import with_role_names
 from common.wording import fill_with_markup, link_markup
+from encounters.generation import TERRAINS
 from gm.character_sheet import CharacterSheet
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from . import services
+from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
 from .events import newest_events
 from .forms import ExpeditionForm
 from .models import (
+    FIGURE_NAME_MAX_LENGTH,
     MAX_DAYS_IN_WILDERNESS,
     NOTES_MAX_LENGTH,
+    Encounter,
     Expedition,
     ExpeditionEvent,
+    ExpeditionFigure,
 )
 from .pickers import (
     OFFERS_NEW_PARAMETER,
@@ -86,11 +93,15 @@ LIST_PAGE_PARAM = "page"
 PANEL_PARTY = "party"
 PANEL_LOG = "log"
 PANEL_DAYS = "days"
+PANEL_ENCOUNTERS = "encounters"
+PANEL_MONSTERS = "monsters"
 DASHBOARD_TEMPLATE = "expeditions/dashboard.html"
 PANEL_TEMPLATES = {
     PANEL_PARTY: "expeditions/_party_panel.html",
     PANEL_LOG: "expeditions/_log.html",
     PANEL_DAYS: "expeditions/_days_panel.html",
+    PANEL_ENCOUNTERS: "expeditions/_encounters_panel.html",
+    PANEL_MONSTERS: "expeditions/_monsters_panel.html",
 }
 #: The panels each kind of change draws again: its own and the log, and no
 #: other, so a figure being typed in another panel is never drawn over.
@@ -274,6 +285,16 @@ def dashboard_context(
         "words": said,
         "party_words": words().party_panel,
         "days_words": words().days_panel,
+        "encounters_words": words().encounters_panel,
+        "monsters_words": words().monsters_panel,
+        # Read when a template draws them, so an answer that carries the
+        # party's panel alone does not read the monsters.
+        "encounter_groups": functools.partial(encounter_groups, expedition),
+        "terrains": TERRAINS,
+        "categories": CATEGORY_CHOICES,
+        "difficulties": list(DIFFICULTY_BANDS),
+        "max_added": MAX_ADDED_AT_ONCE,
+        "figure_name_max_length": FIGURE_NAME_MAX_LENGTH,
         "notes_words": words().notes_panel,
         "create_words": words().create_page,
         "log_words": words().log,
@@ -319,6 +340,13 @@ class ExpeditionDashboardView(BreadcrumbMixin, ExpeditionAccessMixin, DetailView
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update(dashboard_context(self.request, self.object))
+        if self.object.is_under_way:
+            # What the "by name" box suggests as a name is typed: the
+            # catalog's own beasts, never a generated variant. The page's
+            # alone: no answer to a change sends the catalog again.
+            context["beast_names"] = list(
+                catalog_queryset().order_by("name").values_list("name", flat=True)
+            )
         return context
 
 
@@ -370,7 +398,13 @@ def game_master_endpoint(
             return _json_error(str(refusal))
         except PermissionDenied:
             return _json_error(denied, status=403)
-        except (Expedition.DoesNotExist, Character.DoesNotExist, services.NotAMember):
+        except (
+            Expedition.DoesNotExist,
+            Character.DoesNotExist,
+            Encounter.DoesNotExist,
+            ExpeditionFigure.DoesNotExist,
+            services.NotAMember,
+        ):
             return _not_found()
 
     return guarded
@@ -404,30 +438,36 @@ def member_card_name(character_id: int) -> str:
     return f"member-{character_id}"
 
 
-def member_card_answer(
-    request: HttpRequest, pk: int, event: ExpeditionEvent, character_id: int
+def card_answer(
+    request: HttpRequest,
+    pk: int,
+    event: ExpeditionEvent,
+    card_context: Callable[[dict[str, Any]], tuple[str, str, dict[str, Any]] | None],
 ) -> JsonResponse:
-    """The answer to a change to one member: that member's card, and the log.
+    """The answer to a change to one card: that card drawn again, and the log.
 
-    The rest of the party panel is not sent and so is not drawn again: a
-    figure being typed on another member's card, or a name in the search,
-    is left exactly as it is.
+    The rest of the card's panel is not sent and so is not drawn again: a
+    figure being typed on another card, or a name in a search, is left
+    exactly as it is.
 
     Args:
         request: The request, for who is looking.
         pk: The expedition's primary key.
         event: The log line the change wrote.
-        character_id: The member the change was to.
+        card_context: Given the dashboard's context as it now stands, the
+            card's name on the page, its template and what the template
+            needs beside that context; or ``None`` when the card is no
+            longer there to draw.
     """
     expedition = Expedition.objects.select_related("party").get(pk=pk)
     context = dashboard_context(request, expedition)
-    cards = {
-        member_card_name(character_id): render_to_string(
-            MEMBER_CARD_TEMPLATE, {**context, "row": row}, request=request
+    cards = {}
+    found = card_context(context)
+    if found is not None:
+        name, template, its_own = found
+        cards[name] = render_to_string(
+            template, {**context, **its_own}, request=request
         )
-        for row in context["members"]
-        if row.character.pk == character_id
-    }
     return JsonResponse(
         {
             "success": True,
@@ -440,6 +480,31 @@ def member_card_answer(
             },
         }
     )
+
+
+def member_card_answer(
+    request: HttpRequest, pk: int, event: ExpeditionEvent, character_id: int
+) -> JsonResponse:
+    """The answer to a change to one member: that member's card, and the log.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        event: The log line the change wrote.
+        character_id: The member the change was to.
+    """
+
+    def member_card(context: dict[str, Any]):
+        for row in context["members"]:
+            if row.character.pk == character_id:
+                return (
+                    member_card_name(character_id),
+                    MEMBER_CARD_TEMPLATE,
+                    {"row": row},
+                )
+        return None
+
+    return card_answer(request, pk, event, member_card)
 
 
 def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, str]:
