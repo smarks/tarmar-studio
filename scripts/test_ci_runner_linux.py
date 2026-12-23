@@ -292,7 +292,7 @@ def test_ci_fails_in_both_modes_when_weasyprint_lacks_a_library():
     guard_index, guard = ci_test_job_step("WeasyPrint loads every library it asks for")
     assert "if" not in guard
     assert guard["run"] == (
-        'uv run python -W error::DeprecationWarning -c "import weasyprint"'
+        "uv run pytest -q --no-cov -n0 character_export/tests.py -k WeasyPrintLoadsTest"
     )
     assert sync_index < install_index < guard_index < pytest_index
 

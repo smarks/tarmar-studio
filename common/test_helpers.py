@@ -4,10 +4,11 @@ import logging
 import re
 import string
 import subprocess
+import sys
 import threading
 import time
 import unittest
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -180,6 +181,51 @@ PER_REQUEST_TOKENS = (
     re.compile(rb'name="csrfmiddlewaretoken" value="[^"]*"'),
     re.compile(rb' nonce="[^"]*"'),
 )
+
+
+#: Imports WeasyPrint as the PDF export does, with the warning it gives for a
+#: library it asks for and cannot find made an error (issues #218, #254).
+WEASYPRINT_IMPORT = [
+    sys.executable,
+    "-W",
+    "error::DeprecationWarning",
+    "-c",
+    "import weasyprint",
+]
+
+
+def assert_weasyprint_loads(environment: Mapping[str, str]) -> None:
+    """Fail unless WeasyPrint loads every native library it asks for (#254).
+
+    The PDF tests used to skip where WeasyPrint would not import, so a machine
+    without its libraries passed with no PDF ever rendered. They now fail
+    there, and this says why. The import runs in a fresh process: macOS reads
+    the library path only when a process starts, and a module already
+    imported in this one would not warn again.
+
+    Args:
+        environment: The environment the PDF export would run in: the
+            suite's own, or the one ``./run`` gives the server.
+
+    Raises:
+        AssertionError: WeasyPrint did not import cleanly; the message holds
+            what it printed.
+    """
+    imported = subprocess.run(
+        WEASYPRINT_IMPORT,
+        env=dict(environment),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if imported.returncode != 0:
+        raise AssertionError(
+            "WeasyPrint cannot load its native libraries, so no PDF can be "
+            "rendered. Run the suite through ./run, which gives macOS the "
+            "Homebrew library path, with Pango installed (brew install pango); "
+            "on Linux install scripts/ci-runner-linux/weasyprint-apt-packages.txt."
+            f"\n{imported.stderr}"
+        )
 
 
 def without_per_request_tokens(page: bytes) -> bytes:

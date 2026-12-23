@@ -91,10 +91,10 @@ jobs:
           xargs sudo apt-get install -y --no-install-recommends < "$packages"
 
       # In both modes: a library WeasyPrint asks for and cannot find is a
-      # warning on import, and the PDF tests skip where it will not import at
-      # all. -W error makes either one fail here (issue #218).
+      # warning on import, which the suite's own check makes fail (issues
+      # #218, #254). This step runs that one test before the long steps.
       - name: WeasyPrint loads every library it asks for
-        run: uv run python -W error::DeprecationWarning -c "import weasyprint"
+        run: uv run pytest -q --no-cov -n0 character_export/tests.py -k WeasyPrintLoadsTest
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
