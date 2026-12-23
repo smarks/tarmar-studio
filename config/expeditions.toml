@@ -64,6 +64,8 @@ pools_nothing_given = "Give a current Fatigue or Body to set"
 # {pool}: Fatigue or Body. {maximum}: the pool unhurt. {given}: what was asked.
 pool_above_maximum = "{pool} cannot be above its maximum of {maximum}; {given} was given"
 pool_too_far = "{pool} {given} is further down than a record holds"
+# {name}: the figure, a person. A person has no bestiary numbers to vary.
+vary_person = "{name} is a person with a sheet of their own; change them there"
 # {name}: the figure. Its beast was deleted from the bestiary.
 vary_no_base = "{name}'s beast is no longer in the bestiary, so there is nothing to vary it from"
 
@@ -206,6 +208,8 @@ met_rolled = "{terrain}, day {day}"
 met_by_hand = "Added by hand, day {day}"
 # A table row the bestiary has no beast for.
 no_stats = "The bestiary has no stat block for this one. It is recorded here with its count; run it from your own notes."
+# A person whose character has been deleted since.
+person_gone = "This person's character was deleted. Only the name is left here."
 # An encounter whose every figure was removed.
 no_figures = "No figure of this encounter is left standing."
 clear_button = "Clear this encounter"
@@ -284,6 +288,12 @@ beasts_added = "Added by hand: {name} × {count}"
 # Under that line for a beast picked at random. {kind}, {difficulty}: what
 # it was picked among.
 random_pick = "Picked at random among: {kind}, {difficulty}"
+# Under an encounter's line when the band was split by the group tables.
+# {dice}: the dice rolled. {roll}: what came up. {strength}: the band's
+# strength. {leader}: what its leader is.
+group_strength = "Strength, {dice}: {roll}, {strength}; led by {leader}"
+# And one for each other head. {role}: what the head is.
+group_member = "A head, {dice}: {roll}, {role}"
 encounter_cleared = "{entry} cleared from the dashboard"
 # {before}, {after}: a figure's name.
 figure_renamed = "{before} renamed {after}"

@@ -143,7 +143,7 @@ class MemberRow:
         )
 
 
-def _weapon_in_hand(character: Character) -> str:
+def weapon_in_hand_name(character: Character) -> str:
     """The name of the weapon the sheet has in the character's hand."""
     index = character.weapon_in_hand_index
     if index is None:
@@ -183,7 +183,7 @@ def member_rows(expedition: Expedition, viewer: Any) -> list[MemberRow]:
                 character=character,
                 shown=shown,
                 condition=character.condition if shown else None,
-                weapon_in_hand=_weapon_in_hand(character) if shown else "",
+                weapon_in_hand=weapon_in_hand_name(character) if shown else "",
             )
         )
     return rows
@@ -407,7 +407,7 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
         )
 
 
-def _damage_columns(character: Character) -> dict[str, int]:
+def damage_columns(character: Character) -> dict[str, int]:
     """The character's pool damage, by column, for an event's payload."""
     return {name: getattr(character, name) for name in POOL_DAMAGE_FIELDS}
 
@@ -444,7 +444,7 @@ def set_member_pools(
             that read and the lock would be missing from ``before``, so an
             undo would hand back the wrong pools.
             """
-            before.update(_damage_columns(locked))
+            before.update(damage_columns(locked))
 
         result = character_services.set_current_pools(
             character.pk,
@@ -461,7 +461,7 @@ def set_member_pools(
             payload={
                 PAYLOAD_CHARACTER: character.pk,
                 PAYLOAD_BEFORE: before,
-                PAYLOAD_AFTER: _damage_columns(result.character),
+                PAYLOAD_AFTER: damage_columns(result.character),
             },
             name=character.name,
             note=result.note,

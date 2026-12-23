@@ -333,6 +333,13 @@
     font-size: 0.9rem;
 }
 
+/* How strong the dice made a band of people. */
+.expedition-encounter-strength {
+    margin: 0.25rem 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
 .expedition-encounter-note,
 .expedition-encounter-no-stats {
     margin: 0.25rem 0;

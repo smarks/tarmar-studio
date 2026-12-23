@@ -52,6 +52,7 @@ from expeditions.figures import (
     StatsInvalid,
     stats_of,
 )
+from expeditions.groups import load_groups
 from expeditions.models import (
     FIGURE_NAME_MAX_LENGTH,
     KIND_BEASTS_ADDED,
@@ -104,13 +105,22 @@ def a_lone_beast(rolled):
 
 
 def no_stat_block(rolled):
-    """A row the bestiary has no beast for, with dice for how many."""
-    return rolled.entry.beast_slug is None and rolled.count is not None
+    """A row with dice for how many that stands nothing: the bestiary has no
+    beast for it, and the loaded canon's group tables no section."""
+    return (
+        rolled.entry.beast_slug is None
+        and rolled.count is not None
+        and rolled.entry.name not in load_groups()
+    )
 
 
 def through_a_subtable(rolled):
-    """A row reached through more than one table."""
-    return len(rolled.steps) >= 2 and rolled.count is not None
+    """A beast's row reached through more than one table."""
+    return (
+        len(rolled.steps) >= 2
+        and rolled.count is not None
+        and rolled.entry.beast_slug is not None
+    )
 
 
 class RollTest(ExpeditionTestCase):
@@ -250,12 +260,16 @@ class RollTest(ExpeditionTestCase):
     def test_every_terrain_rolls_whatever_the_dice(self):
         """Forty throws on each terrain: every one is recorded, and stands
         exactly what the generator says those dice name."""
+        split_by_the_tables = load_groups()
         for terrain in TERRAINS:
             for seed in range(1, 41):
                 with self.subTest(terrain=terrain, seed=seed):
                     _event, encounter, expected = self.roll(terrain, seed)
                     stands = 0
-                    if expected.entry.beast_slug is not None:
+                    if (
+                        expected.entry.beast_slug is not None
+                        or expected.entry.name in split_by_the_tables
+                    ):
                         stands = expected.count or 1
                     self.assertEqual(encounter.figures.count(), stands)
 

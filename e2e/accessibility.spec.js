@@ -30,13 +30,14 @@ const {
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { pinDice } = require('./dice');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
 const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
-    saveBox, figureCards, addBeastNamed, deleteExpeditionsNamed,
+    saveBox, figureCards, addBeastNamed, pinnedBand, deleteExpeditionsNamed,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -115,6 +116,15 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         // that asked for a beast the bestiary lacks.
         const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, firstBeast, 2);
+        // And a band of people, where the loaded canon's tables split one:
+        // their cards are drawn too.
+        const band = pinnedBand();
+        if (band !== null) {
+            await pinDice(page, '**/encounters/roll/', band.seed);
+            await page.selectOption('#expedition-terrain', band.terrain);
+            await untilAnswered(page, EXPEDITION_POSTS.encounterRoll, () => page.click('#expedition-encounter-roll'));
+            await expect(page.locator('.expedition-person').first()).toBeVisible();
+        }
 
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });

@@ -8,6 +8,7 @@ from .encounter_views import (
     figure_pools,
     figure_remove,
     figure_rename,
+    figure_sheet,
     figure_vary,
 )
 from .views import (
@@ -100,6 +101,11 @@ urlpatterns = [
         "<int:pk>/encounters/<int:encounter_id>/clear/",
         encounter_clear,
         name="encounter_clear",
+    ),
+    path(
+        "<int:pk>/figures/<int:figure_id>/sheet/",
+        figure_sheet,
+        name="figure_sheet",
     ),
     path(
         "<int:pk>/figures/<int:figure_id>/rename/",

@@ -253,9 +253,15 @@ class Encounter(models.Model):
     note = models.TextField(blank=True, default="")
     # The rolls, in order, as lines; empty for a group added by name.
     chain = models.JSONField(default=list, blank=True)
-    # Whether figures were stood for it: false for a table row the bestiary
-    # has no beast for, which is recorded with its count and its note alone.
+    # Whether figures were stood for it: false for a table row that has
+    # neither a bestiary beast nor a section in the canon's group tables,
+    # which is recorded with its count and its note alone.
     stood_figures = models.BooleanField(default=False)
+    # For a band of people split by the canon's group tables
+    # (expeditions.groups): how strong the dice made it, in the table's own
+    # words. Blank for anything else. db_default: the release still serving
+    # during a deploy writes encounters without knowing the column.
+    strength = models.TextField(blank=True, default="", db_default="")
     # The day count when it was met.
     day = models.PositiveIntegerField(default=0)
     created_by = models.ForeignKey(
@@ -282,18 +288,22 @@ class Encounter(models.Model):
 
 
 class ExpeditionFigure(models.Model):
-    """One monster on the dashboard, with a stat block of its own.
+    """One figure standing on the dashboard: a monster, or a person.
 
-    ``stats`` is a copy of the beast's numbers taken when the figure is
-    generated (:mod:`expeditions.figures`), and the figure is read from that
-    copy alone: the ``beast`` link is provenance, and what Vary starts from.
-    So deleting a beast from the bestiary cannot disarm a figure, and
-    changing a figure changes nothing in the bestiary. The board's
-    ``BattleCombatant`` treats a beast the same way.
+    **A monster** has a stat block of its own. ``stats`` is a copy of the
+    beast's numbers taken when the figure is generated
+    (:mod:`expeditions.figures`), and the figure is read from that copy
+    alone: the ``beast`` link is provenance, and what Vary starts from. So
+    deleting a beast from the bestiary cannot disarm a figure, and changing a
+    figure changes nothing in the bestiary. The board's ``BattleCombatant``
+    treats a beast the same way. Its wounds are stored here as the loss, for
+    the reason ``Character`` stores them that way.
 
-    Its wounds are stored as the loss, for the reason ``Character`` stores
-    them that way: the pools' maxima are in ``stats``, and a figure varied or
-    refined keeps what it has lost.
+    **A person** is a real generated character (``character``), as the board's
+    and the AI-Game Master's people are, and has no stat block here: every
+    number of theirs, their wounds among them, is the character's own
+    record's, changed only through :mod:`characters.services`. A figure is
+    never both.
     """
 
     expedition = models.ForeignKey(
@@ -310,40 +320,66 @@ class ExpeditionFigure(models.Model):
         null=True,
         blank=True,
     )
-    # What it is, as the catalog named it when it was generated.
+    # A person: the generated character whose record holds their numbers.
+    # SET_NULL: a character hard-deleted with its owner's account leaves the
+    # figure as a name on the page, to be removed.
+    character = models.ForeignKey(
+        "characters.Character",
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    # A monster: what it is, as the catalog named it when it was generated.
+    # A person: their own name, as it was generated.
     species = models.CharField(max_length=100)
     display_name = models.CharField(max_length=FIGURE_NAME_MAX_LENGTH)
-    stats = models.JSONField()
+    # A monster's own stat block; null for a person.
+    stats = models.JSONField(null=True, blank=True)
     fatigue_damage = models.PositiveIntegerField(default=0)
     body_damage = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(character__isnull=False, beast__isnull=False),
+                name="figure_not_both_a_person_and_a_beast",
+            )
+        ]
 
     def __str__(self) -> str:
         return self.display_name
 
+    @property
+    def is_monster(self) -> bool:
+        """Whether it fights from a stat block of its own, not a character's."""
+        return self.stats is not None
+
     def save(self, *args, **kwargs) -> None:
-        """Save the figure, its stat block held to the shape a figure has.
+        """Save the figure, a monster's stat block held to the shape it has.
 
         Raises:
-            StatsInvalid: The block is not one
+            StatsInvalid: A monster's block is not one
                 :func:`expeditions.figures.validate_stats` accepts. A writer
                 that saves many at once (``bulk_create``) passes this by and
                 checks its blocks itself.
         """
-        validate_stats(self.stats)
+        if self.is_monster:
+            validate_stats(self.stats)
         super().save(*args, **kwargs)
 
     @property
     def fatigue_maximum(self) -> int:
-        """Its Fatigue unhurt, from its own stat block."""
+        """A monster's Fatigue unhurt, from its own stat block."""
+        assert self.stats is not None, "a person's pools are the character's"
         return self.stats[FATIGUE_POOL]
 
     @property
     def body_maximum(self) -> int:
-        """Its Body unhurt, from its own stat block."""
+        """A monster's Body unhurt, from its own stat block."""
+        assert self.stats is not None, "a person's pools are the character's"
         return self.stats[BODY_POOL]
 
     @property

@@ -16,11 +16,14 @@ holds the expedition's row locked while it works.
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 from typing import Any
 
+from django.db.models import Prefetch
 from django.utils import timezone
 
+from battle.generation import generate_character
 from battle.refusal_words import refusal_words as battle_refusal_words
 from battle.services import numbered_name
 from battle.views import COMBATANT_NAME_PATTERN
@@ -31,7 +34,9 @@ from bestiary.generation import (
     varied_fields,
 )
 from bestiary.models import CATEGORY_CHOICES, Beast
+from characters import services as character_services
 from characters.constants import CORE_ATTRIBUTE_FIELDS
+from characters.models import Character, CurrentCondition
 from characters.services import MAX_POOL_DAMAGE
 from common.rolling import Roller, RollerDraws, roll_payload
 from encounters.generation import TERRAINS, GeneratedEncounter, generate_encounter
@@ -48,6 +53,7 @@ from .figures import (
     stats_of,
     validate_stats,
 )
+from .groups import GroupComposition, compose_group
 from .models import (
     FIGURE_NAME_MAX_LENGTH,
     KIND_BEASTS_ADDED,
@@ -62,7 +68,14 @@ from .models import (
     ExpeditionEvent,
     ExpeditionFigure,
 )
-from .services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal, locked
+from .services import (
+    PAYLOAD_AFTER,
+    PAYLOAD_BEFORE,
+    ExpeditionRefusal,
+    damage_columns,
+    locked,
+    weapon_in_hand_name,
+)
 from .wording import words
 
 #: The most figures one "add by hand" stands on the dashboard at once.
@@ -76,6 +89,8 @@ PAYLOAD_ENCOUNTER = "encounter_id"
 PAYLOAD_FIGURE = "figure_id"
 PAYLOAD_FIGURES = "figure_ids"
 PAYLOAD_ROLLS = "rolls"
+#: Whether removing a person's figure deleted their generated character too.
+PAYLOAD_CHARACTER_RETIRED = "character_deleted"
 #: The damage columns a pool set's payload holds before and after.
 FATIGUE_DAMAGE = "fatigue_damage"
 BODY_DAMAGE = "body_damage"
@@ -163,6 +178,93 @@ def _stand(
     )
 
 
+def group_lines(composition: GroupComposition) -> list[str]:
+    """The rolls that made a band, one line each: its strength, then each
+    other head in the order rolled."""
+    said = words().log
+    strength_roll, *member_rolls = composition.rolls
+    leader, *others = composition.members
+    lines = [
+        said.group_strength.format(
+            dice=strength_roll.specification,
+            roll=strength_roll.total,
+            strength=composition.strength,
+            leader=leader.role,
+        )
+    ]
+    lines += [
+        said.group_member.format(
+            dice=record.specification, roll=record.total, role=member.role
+        )
+        for record, member in zip(member_rolls, others, strict=True)
+    ]
+    return lines
+
+
+def _stand_group(
+    expedition: Expedition,
+    encounter: Encounter,
+    composition: GroupComposition,
+    actor: Any,
+    roller: Roller,
+) -> list[ExpeditionFigure]:
+    """Stand each head of a band the group tables made.
+
+    A head that fights as a bestiary beast is a monster, as any other is. A
+    head that fights as a person is a real generated character
+    (:func:`battle.generation.generate_character`, as the board's and the
+    AI-Game Master's people are): rolled with ``roller``, given the
+    archetype's gear from the catalog, unplayed, private, and the Game
+    Master's who rolled the encounter. Each is named by its role, numbered
+    as figures are.
+    """
+    taken = _taken_names(expedition)
+    people_names: set[str] = set()
+    of_each_archetype: dict[str, int] = {}
+    figures = []
+    for member in composition.members:
+        (name,) = _free_names(member.role, 1, taken)
+        taken.add(name)
+        pointer = member.fights_as
+        if pointer.beast_slug is not None:
+            beast = catalog_queryset().get(slug=pointer.beast_slug)
+            figure = ExpeditionFigure(
+                expedition=expedition,
+                encounter=encounter,
+                beast=beast,
+                species=beast.name,
+                display_name=name,
+                stats=stats_of(beast),
+            )
+        else:
+            assert pointer.archetype is not None
+            # The same-archetype index varies the weapon skill, as it does
+            # for the board's generated fighters.
+            index = of_each_archetype.get(pointer.archetype, 0)
+            of_each_archetype[pointer.archetype] = index + 1
+            person = generate_character(
+                actor,
+                expedition.name,
+                index,
+                archetypes=(pointer.archetype,),
+                rng=random.Random(),
+                used_names=people_names,
+                stats_roller=roller,
+            )
+            people_names.add(person.display_name)
+            figure = ExpeditionFigure(
+                expedition=expedition,
+                encounter=encounter,
+                character=person.character,
+                species=person.display_name,
+                display_name=name,
+                stats=None,
+            )
+        figure.save()
+        figures.append(figure)
+    return figures
+
+
 def _catalog_beast(entry_name: str, slug: str) -> Beast:
     """The catalog beast an encounter row names.
 
@@ -184,10 +286,12 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
     """Roll an encounter on the wilderness tables and stand what it names.
 
     The tables are rolled with the site's roller. A row the bestiary has a
-    beast for adds that many figures; a row it has none for (a band of
-    people, a creature of the campaign's own) is recorded with its count and
-    its note and adds no figure. The terrain becomes the expedition's, so the
-    next roll starts there.
+    beast for adds that many figures. A band of people the canon's group
+    tables have a section for (:mod:`expeditions.groups`) is split by them,
+    on the same roller: its strength, its leader and each other head, each a
+    figure. Any other row (a creature of the campaign's own, a band the
+    tables lack) is recorded with its count and its note and adds no figure.
+    The terrain becomes the expedition's, so the next roll starts there.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -203,9 +307,19 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
     if terrain not in TERRAINS:
         raise ExpeditionRefusal(words().refusals.unknown_terrain)
     with locked(expedition_id, actor) as expedition:
-        rolled = generate_encounter(terrain, roller=Roller())
+        # One roller for the whole encounter: the tables, then the band's
+        # make-up, then its people's own dice.
+        roller = Roller()
+        rolled = generate_encounter(terrain, roller=roller)
         entry = rolled.entry
         chain = chain_lines(rolled)
+        rolls = list(rolled.rolls)
+        composition = None
+        if entry.beast_slug is None:
+            composition = compose_group(entry.name, rolled.count or 1, roller)
+        if composition is not None:
+            chain += group_lines(composition)
+            rolls += composition.rolls
         encounter = Encounter.objects.create(
             expedition=expedition,
             terrain=terrain,
@@ -213,7 +327,8 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
             count=rolled.count,
             note=entry.note or "",
             chain=chain,
-            stood_figures=entry.beast_slug is not None,
+            stood_figures=entry.beast_slug is not None or composition is not None,
+            strength=composition.strength if composition is not None else "",
             day=expedition.days_in_wilderness,
             created_by=actor,
         )
@@ -221,6 +336,8 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
         if entry.beast_slug is not None:
             beast = _catalog_beast(entry.name, entry.beast_slug)
             figures = _stand(expedition, encounter, beast, rolled.count or 1)
+        elif composition is not None:
+            figures = _stand_group(expedition, encounter, composition, actor, roller)
         expedition.terrain = terrain
         expedition.save(update_fields=["terrain", "updated_at"])
         return record_event(
@@ -230,7 +347,7 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
             payload={
                 PAYLOAD_ENCOUNTER: encounter.pk,
                 PAYLOAD_FIGURES: [figure.pk for figure in figures],
-                PAYLOAD_ROLLS: roll_payload(rolled.rolls),
+                PAYLOAD_ROLLS: roll_payload(rolls),
             },
             lines=chain,
             terrain=terrain,
@@ -532,6 +649,8 @@ def set_figure_pools(
     said = words().party_panel
     with locked(expedition_id, actor) as expedition:
         figure = _standing_figure(expedition, figure_id)
+        if not figure.is_monster:
+            return _set_person_pools(expedition, actor, figure, fatigue, body)
         before = {
             FATIGUE_DAMAGE: figure.fatigue_damage,
             BODY_DAMAGE: figure.body_damage,
@@ -561,6 +680,57 @@ def set_figure_pools(
             body=figure.current_body,
             body_maximum=figure.body_maximum,
         )
+
+
+def _set_person_pools(
+    expedition: Expedition,
+    actor: Any,
+    figure: ExpeditionFigure,
+    fatigue: int | None,
+    body: int | None,
+) -> ExpeditionEvent:
+    """Set a person's pools on their own record, as a party member's are set.
+
+    Through :func:`characters.services.set_current_pools`, so the character's
+    history gets its line and its sheet shows the same figures.
+
+    Raises:
+        ExpeditionFigure.DoesNotExist: The person's character is gone.
+        Character.DoesNotExist: It was deleted.
+        CharacterChangeError: The character service's own refusal.
+    """
+    if figure.character_id is None:
+        raise ExpeditionFigure.DoesNotExist(figure.display_name)
+    before: dict[str, int] = {}
+
+    def read_before(locked_character: Character) -> None:
+        before.update(damage_columns(locked_character))
+
+    result = character_services.set_current_pools(
+        figure.character_id,
+        fatigue=fatigue,
+        body=body,
+        actor=actor,
+        authorize=read_before,
+        is_game_master=actor.can_manage_users,
+    )
+    condition = result.character.condition
+    assert condition is not None, "a generated character's pools are known"
+    return record_event(
+        expedition,
+        KIND_FIGURE_POOLS,
+        actor=actor,
+        payload={
+            PAYLOAD_FIGURE: figure.pk,
+            PAYLOAD_BEFORE: before,
+            PAYLOAD_AFTER: damage_columns(result.character),
+        },
+        name=figure.display_name,
+        fatigue=condition.fatigue,
+        fatigue_maximum=condition.fatigue_maximum,
+        body=condition.body,
+        body_maximum=condition.body_maximum,
+    )
 
 
 def _stat_labels() -> dict[str, str]:
@@ -596,6 +766,10 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
     """
     with locked(expedition_id, actor) as expedition:
         figure = _standing_figure(expedition, figure_id)
+        if not figure.is_monster:
+            raise ExpeditionRefusal(
+                words().refusals.vary_person.format(name=figure.display_name)
+            )
         if figure.beast is None:
             raise ExpeditionRefusal(
                 words().refusals.vary_no_base.format(name=figure.display_name)
@@ -636,29 +810,111 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
     with locked(expedition_id, actor) as expedition:
         figure = _standing_figure(expedition, figure_id)
         removed, name = figure.pk, figure.display_name
+        character_id = figure.character_id
         figure.delete()
+        payload: dict[str, Any] = {PAYLOAD_FIGURE: removed}
+        if character_id is not None:
+            payload[PAYLOAD_CHARACTER_RETIRED] = _retire_generated(character_id)
         return record_event(
             expedition,
             KIND_FIGURE_REMOVED,
             actor=actor,
-            payload={PAYLOAD_FIGURE: removed},
+            payload=payload,
             name=name,
         )
 
 
+def _retire_generated(character_id: int) -> bool:
+    """Soft-delete a person's generated character once their figure is gone.
+
+    Only while it is still what the encounter made: never played, in no
+    party, seated in no battle, and standing on no other dashboard.
+    Otherwise somebody has taken it up, and it is left alone. A soft delete,
+    as the sheet's own Delete is: it can be restored.
+
+    Returns:
+        Whether the character was deleted.
+    """
+    character = (
+        Character.objects.select_for_update()
+        .filter(pk=character_id, is_deleted=False)
+        .first()
+    )
+    if (
+        character is None
+        or character.is_played
+        or character.party_memberships.exists()
+        or character.battle_combatants.exists()
+        or ExpeditionFigure.objects.filter(character=character).exists()
+    ):
+        return False
+    character.is_deleted = True
+    character.deleted_at = timezone.now()
+    character.save(update_fields=["is_deleted", "deleted_at"])
+    return True
+
+
+@dataclass(frozen=True)
+class PersonReading:
+    """A person's figure, read from their character's own record.
+
+    Attributes:
+        character: The generated character, or ``None`` when it is gone.
+        shown: Whether more than the name is drawn: false for a character
+            that was deleted, here or on its own sheet.
+        condition: Where the injury table puts them now.
+        weapon_in_hand: The name of the weapon in hand, or ``""`` for none.
+    """
+
+    character: Character | None
+    shown: bool
+    condition: CurrentCondition | None
+    weapon_in_hand: str
+
+
 @dataclass(frozen=True)
 class FigureCard:
-    """One monster as its card shows it.
+    """One figure as its card shows it.
 
     Attributes:
         figure: The figure.
-        attributes: Its six attributes, named as the sheet abbreviates them.
-        can_vary: Whether the catalog still has the beast to vary it from.
+        attributes: A monster's six attributes, named as the sheet
+            abbreviates them; none for a person.
+        can_vary: Whether it is a monster the catalog still has the beast
+            to vary from.
+        person: For a person, their character's reading; ``None`` for a
+            monster.
     """
 
     figure: ExpeditionFigure
     attributes: list[AttributeReading]
     can_vary: bool
+    person: PersonReading | None = None
+
+
+def _person_reading(figure: ExpeditionFigure) -> PersonReading:
+    character = figure.character
+    shown = character is not None and not character.is_deleted
+    return PersonReading(
+        character=character,
+        shown=shown,
+        condition=character.condition if character is not None and shown else None,
+        weapon_in_hand=(
+            weapon_in_hand_name(character) if character is not None and shown else ""
+        ),
+    )
+
+
+def _card(figure: ExpeditionFigure) -> FigureCard:
+    if not figure.is_monster:
+        return FigureCard(
+            figure=figure, attributes=[], can_vary=False, person=_person_reading(figure)
+        )
+    return FigureCard(
+        figure=figure,
+        attributes=attribute_readings(figure.stats),
+        can_vary=figure.beast_id is not None,
+    )
 
 
 @dataclass(frozen=True)
@@ -675,19 +931,15 @@ def encounter_groups(expedition: Expedition) -> list[EncounterGroup]:
     Reads only: nothing is locked and nothing is written.
     """
     standing = expedition.encounters.filter(cleared_at__isnull=True).prefetch_related(
-        "figures"
+        Prefetch(
+            "figures",
+            queryset=ExpeditionFigure.objects.select_related("character__user"),
+        )
     )
     return [
         EncounterGroup(
             encounter=encounter,
-            cards=[
-                FigureCard(
-                    figure=figure,
-                    attributes=attribute_readings(figure.stats),
-                    can_vary=figure.beast_id is not None,
-                )
-                for figure in encounter.figures.all()
-            ],
+            cards=[_card(figure) for figure in encounter.figures.all()],
         )
         for encounter in standing
     ]

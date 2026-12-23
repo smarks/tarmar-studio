@@ -1,0 +1,383 @@
+"""A band of people on the dashboard: split by the group tables, each head
+a figure (tarmar-studio #427).
+
+The group tables here are this file's own, written under a real encounter
+row's name so the encounter tables can roll it; no canon's rows are read.
+"""
+
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+from django.db import IntegrityError, transaction
+from django.utils.html import escape
+
+from characters.models import Character
+from common.rolling import Roller, pinned_dice, roll_payload
+from common.test_helpers import main_of, make_beast
+from encounters.generation import TERRAINS, generate_encounter
+from expeditions import encounters, groups, services
+from expeditions.encounter_views import figure_card_name
+from expeditions.encounters import (
+    PAYLOAD_CHARACTER_RETIRED,
+    PAYLOAD_ENCOUNTER,
+    PAYLOAD_ROLLS,
+    encounter_groups,
+)
+from expeditions.figures import stats_of
+from expeditions.groups import GROUPS_PAGE_SLUG, compose_group
+from expeditions.models import (
+    KIND_FIGURE_POOLS,
+    KIND_FIGURE_REMOVED,
+    Encounter,
+    ExpeditionFigure,
+)
+from expeditions.services import ExpeditionRefusal
+from expeditions.views import PANEL_LOG
+from expeditions.wording import words
+from parties.models import PartyMembership
+
+from .helpers import ExpeditionTestCase
+from .test_encounters import seed_for
+
+#: The encounter row the page below splits, and one it does not.
+SPLIT_ROW = "Bandit band"
+PAGE = f"""# Encounter Groups
+
+## {SPLIT_ROW}
+
+| d4  | Band: strength | Led by    | Leader fights as | Each other head rolls on |
+| --- | -------------- | --------- | ---------------- | ------------------------ |
+| 1−2 | Ragged         | Loudmouth | thug             | Band: ragged             |
+| 3−4 | Drilled        | Sergeant  | sergeant         | Band: drilled            |
+
+| d4  | Band: ragged | Fights as |
+| --- | ------------ | --------- |
+| 1−2 | Footpad      | thug      |
+| 3   | Slinger      | archer    |
+| 4   | Cur          | Test Wolf |
+
+| d4  | Band: drilled | Fights as |
+| --- | ------------- | --------- |
+| 1−2 | Pikeman       | soldier   |
+| 3   | Bowman        | archer    |
+| 4   | War dog       | Test Wolf |
+"""
+
+
+def the_split_row(rolled):
+    return rolled.entry.name == SPLIT_ROW and (rolled.count or 0) >= 5
+
+
+class PeopleTestCase(ExpeditionTestCase):
+    """The page above as the loaded canon's, the wolf it names, and a band
+    rolled from it with the dice pinned."""
+
+    def setUp(self):
+        super().setUp()
+        self.wolf_beast = make_beast()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        (Path(folder.name) / f"{GROUPS_PAGE_SLUG}.md").write_text(
+            PAGE, encoding="utf-8"
+        )
+        patched = mock.patch.object(groups, "GM_TOOLS_DIR", Path(folder.name))
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.terrain = TERRAINS[0]
+        self.seed = seed_for(self.terrain, the_split_row)
+        self.characters_before = Character.objects.count()
+
+    def roll(self):
+        """Roll the band, and what the tables say of the same dice."""
+        with pinned_dice(self.seed):
+            event = encounters.roll_encounter(
+                self.expedition.pk, self.game_master, self.terrain
+            )
+        roller = Roller(seed=self.seed)
+        rolled = generate_encounter(self.terrain, roller=roller)
+        expected = compose_group(SPLIT_ROW, rolled.count or 1, roller)
+        assert expected is not None
+        encounter = Encounter.objects.get(pk=event.payload[PAYLOAD_ENCOUNTER])
+        return event, encounter, rolled, expected
+
+    def people(self, encounter):
+        return [figure for figure in encounter.figures.all() if not figure.is_monster]
+
+
+class RolledBandTest(PeopleTestCase):
+    def test_the_band_is_the_one_the_tables_make_of_the_same_dice(self):
+        event, encounter, rolled, expected = self.roll()
+        figures = list(encounter.figures.all())
+
+        self.assertEqual(len(figures), rolled.count)
+        self.assertEqual(encounter.strength, expected.strength)
+        self.assertTrue(encounter.stood_figures)
+        self.assertEqual(encounter.count, rolled.count)
+        # Every die of it is kept: the tables', then the band's.
+        self.assertEqual(
+            event.payload[PAYLOAD_ROLLS][: len(rolled.rolls) + len(expected.rolls)],
+            roll_payload([*rolled.rolls, *expected.rolls]),
+        )
+        # One line for each table, one for how many, one for the strength
+        # and one for each other head.
+        self.assertEqual(len(encounter.chain), len(rolled.rolls) + len(expected.rolls))
+        self.assertEqual(event.lines, encounter.chain)
+        for figure, member in zip(figures, expected.members, strict=True):
+            with self.subTest(role=member.role):
+                self.assertTrue(figure.display_name.startswith(member.role))
+                self.assertEqual(
+                    figure.is_monster, member.fights_as.beast_slug is not None
+                )
+
+    def test_each_head_has_a_name_of_its_own_by_its_role(self):
+        _event, encounter, _rolled, expected = self.roll()
+        names = [figure.display_name for figure in encounter.figures.all()]
+        self.assertEqual(len(set(names)), len(names))
+        roles = [member.role for member in expected.members]
+        for role in set(roles):
+            numbered = [name for name in names if name.startswith(role)]
+            self.assertEqual(len(numbered), roles.count(role))
+            self.assertIn(role, numbered)
+
+    def test_a_person_is_a_real_generated_character_of_the_game_master_s(self):
+        _event, encounter, _rolled, _expected = self.roll()
+        people = self.people(encounter)
+        self.assertTrue(people)
+        for figure in people:
+            character = figure.character
+            assert character is not None
+            with self.subTest(figure=figure.display_name):
+                self.assertIsNone(figure.stats)
+                self.assertIsNone(figure.beast)
+                self.assertEqual(character.user, self.game_master)
+                self.assertFalse(character.is_played)
+                self.assertFalse(character.is_public)
+                self.assertIsNotNone(character.condition)
+                self.assertTrue(character.equipment)
+                # Their own name, kept on the figure beside the role.
+                self.assertTrue(figure.species)
+                self.assertIn(figure.species, character.name)
+        self.assertEqual(len({figure.character_id for figure in people}), len(people))
+
+    def test_a_head_that_fights_as_a_beast_is_a_monster_like_any_other(self):
+        _event, encounter, _rolled, _expected = self.roll()
+        monsters = [figure for figure in encounter.figures.all() if figure.is_monster]
+        for figure in monsters:
+            self.assertEqual(figure.beast, self.wolf_beast)
+            self.assertEqual(figure.stats, stats_of(self.wolf_beast))
+            self.assertIsNone(figure.character)
+
+    def test_a_row_the_page_has_no_section_for_stands_nothing_as_before(self):
+        seed = seed_for(
+            self.terrain,
+            lambda rolled: (
+                rolled.entry.beast_slug is None
+                and rolled.count is not None
+                and rolled.entry.name != SPLIT_ROW
+            ),
+        )
+        with pinned_dice(seed):
+            event = encounters.roll_encounter(
+                self.expedition.pk, self.game_master, self.terrain
+            )
+        encounter = Encounter.objects.get(pk=event.payload[PAYLOAD_ENCOUNTER])
+        self.assertEqual(encounter.figures.count(), 0)
+        self.assertFalse(encounter.stood_figures)
+        self.assertEqual(encounter.strength, "")
+        self.assertEqual(Character.objects.count(), self.characters_before)
+
+    def test_a_refused_roll_leaves_no_character_behind(self):
+        with (
+            mock.patch.object(
+                encounters, "record_event", side_effect=RuntimeError("after the band")
+            ),
+            self.assertRaises(RuntimeError),
+            pinned_dice(self.seed),
+        ):
+            encounters.roll_encounter(
+                self.expedition.pk, self.game_master, self.terrain
+            )
+        self.assertEqual(ExpeditionFigure.objects.count(), 0)
+        self.assertEqual(Character.objects.count(), self.characters_before)
+
+    def test_a_figure_is_never_both_a_person_and_a_beast(self):
+        _event, encounter, _rolled, _expected = self.roll()
+        person = self.people(encounter)[0]
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ExpeditionFigure.objects.filter(pk=person.pk).update(beast=self.wolf_beast)
+
+
+class PersonFigureTest(PeopleTestCase):
+    def setUp(self):
+        super().setUp()
+        _event, self.encounter, _rolled, _expected = self.roll()
+        self.person = self.people(self.encounter)[0]
+        self.login_as(self.game_master)
+
+    def character(self) -> Character:
+        return Character.objects.get(pk=self.person.character_id)
+
+    def card(self):
+        (group,) = encounter_groups(self.expedition)
+        return next(card for card in group.cards if card.figure.pk == self.person.pk)
+
+    def page(self) -> str:
+        return main_of(self.client.get(self.url("dashboard")).content.decode())
+
+    def test_their_card_reads_their_character_s_own_record(self):
+        card = self.card()
+        assert card.person is not None and card.person.condition is not None
+        self.assertTrue(card.person.shown)
+        self.assertEqual(card.attributes, [])
+        self.assertFalse(card.can_vary)
+        condition = self.character().condition
+        assert condition is not None
+        self.assertEqual(card.person.condition.fatigue, condition.fatigue)
+        content = self.page()
+        self.assertIn(f"{condition.fatigue}/{condition.fatigue_maximum}", content)
+        self.assertIn(self.url("figure_sheet", self.person.pk), content)
+        self.assertNotIn(self.url("figure_vary", self.person.pk), content)
+        self.assertIn(self.encounter.strength, content)
+
+    def test_their_whole_sheet_opens_in_the_drawer(self):
+        response = self.client.get(self.url("figure_sheet", self.person.pk))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "gm-sheet")
+        monster = next(f for f in self.encounter.figures.all() if f.is_monster)
+        self.assertEqual(
+            self.client.get(self.url("figure_sheet", monster.pk)).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get(self.url("figure_sheet", 999_999)).status_code, 404
+        )
+
+    def test_their_pools_are_set_on_their_own_record(self):
+        condition = self.character().condition
+        assert condition is not None
+        target = condition.fatigue_maximum - 4
+        response = self.post_json(
+            self.url("figure_pools", self.person.pk), {"fatigue": target}
+        )
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(self.character().fatigue_damage, 4)
+        event = self.expedition.events.filter(kind=KIND_FIGURE_POOLS).last()
+        assert event is not None
+        self.assertTrue(event.undoable)
+        self.assertEqual(answer["said"], event.message)
+        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        card = answer["cards"][figure_card_name(self.person.pk)]
+        self.assertIn(f"{target}/{condition.fatigue_maximum}", card)
+        self.assertIn("expedition-person", card)
+        # The character's own history holds the change, as a member's does.
+        self.assertTrue(self.character().history)
+        # Above its maximum is the character service's own refusal.
+        over = self.post_json(
+            self.url("figure_pools", self.person.pk),
+            {"fatigue": condition.fatigue_maximum + 1},
+        )
+        self.assertEqual(over.status_code, 400)
+
+    def test_a_person_is_not_varied(self):
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            encounters.vary_figure(self.expedition.pk, self.game_master, self.person.pk)
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.vary_person.format(name=self.person.display_name),
+        )
+
+    def test_removed_their_generated_character_goes_with_them(self):
+        event = encounters.remove_figure(
+            self.expedition.pk, self.game_master, self.person.pk
+        )
+        self.assertEqual(event.kind, KIND_FIGURE_REMOVED)
+        self.assertIs(event.payload[PAYLOAD_CHARACTER_RETIRED], True)
+        self.assertFalse(ExpeditionFigure.objects.filter(pk=self.person.pk).exists())
+        character = self.character()
+        self.assertTrue(character.is_deleted)
+        self.assertIsNotNone(character.deleted_at)
+
+    def test_a_character_somebody_has_taken_up_is_left_alone(self):
+        cases = {
+            "played": lambda character: Character.objects.filter(
+                pk=character.pk
+            ).update(is_played=True),
+            "in a party": lambda character: PartyMembership.objects.create(
+                party=self.party, character=character
+            ),
+        }
+        people = self.people(self.encounter)
+        for (case, take_up), figure in zip(cases.items(), people, strict=False):
+            assert figure.character is not None
+            take_up(figure.character)
+            event = encounters.remove_figure(
+                self.expedition.pk, self.game_master, figure.pk
+            )
+            with self.subTest(case=case):
+                self.assertIs(event.payload[PAYLOAD_CHARACTER_RETIRED], False)
+                self.assertFalse(
+                    Character.objects.get(pk=figure.character_id).is_deleted
+                )
+        self.assertGreaterEqual(len(people), 2)
+
+    def test_a_monster_removed_says_nothing_of_a_character(self):
+        monster = next(f for f in self.encounter.figures.all() if f.is_monster)
+        event = encounters.remove_figure(
+            self.expedition.pk, self.game_master, monster.pk
+        )
+        self.assertNotIn(PAYLOAD_CHARACTER_RETIRED, event.payload)
+
+    def test_clearing_the_encounter_leaves_its_people_s_characters(self):
+        encounters.clear_encounter(
+            self.expedition.pk, self.game_master, self.encounter.pk
+        )
+        self.assertFalse(self.character().is_deleted)
+
+    def test_a_person_whose_character_was_deleted_is_a_name_and_a_remove(self):
+        Character.objects.filter(pk=self.person.character_id).update(is_deleted=True)
+        card = self.card()
+        assert card.person is not None
+        self.assertFalse(card.person.shown)
+        self.assertIsNone(card.person.condition)
+        content = self.page()
+        self.assertIn(escape(words().monsters_panel.person_gone), content)
+        self.assertNotIn(self.url("figure_sheet", self.person.pk), content)
+        self.assertNotIn(self.url("figure_pools", self.person.pk), content)
+        self.assertIn(self.url("figure_remove", self.person.pk), content)
+        self.assertEqual(
+            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 404
+        )
+        gone = self.post_json(self.url("figure_pools", self.person.pk), {"fatigue": 1})
+        self.assertEqual(gone.status_code, 404)
+        event = encounters.remove_figure(
+            self.expedition.pk, self.game_master, self.person.pk
+        )
+        self.assertIs(event.payload[PAYLOAD_CHARACTER_RETIRED], False)
+
+    def test_a_person_whose_character_is_gone_for_good_is_a_name_too(self):
+        Character.objects.filter(pk=self.person.character_id).delete()
+        self.person.refresh_from_db()
+        self.assertIsNone(self.person.character)
+        card = self.card()
+        assert card.person is not None
+        self.assertFalse(card.person.shown)
+        self.assertIn(escape(words().monsters_panel.person_gone), self.page())
+        gone = self.post_json(self.url("figure_pools", self.person.pk), {"fatigue": 1})
+        self.assertEqual(gone.status_code, 404)
+
+    def test_a_person_is_renamed_like_any_figure(self):
+        response = self.post_json(
+            self.url("figure_rename", self.person.pk), {"name": "Black Tom"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "Black Tom", response.json()["cards"][figure_card_name(self.person.pk)]
+        )
+
+    def test_an_ended_expedition_shows_its_people_and_changes_none(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        content = self.page()
+        self.assertIn(self.person.display_name, content)
+        self.assertNotIn(self.url("figure_pools", self.person.pk), content)
+        self.assertNotIn(self.url("figure_remove", self.person.pk), content)

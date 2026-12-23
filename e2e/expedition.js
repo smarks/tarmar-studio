@@ -9,7 +9,7 @@
  */
 
 const { expect, searchPicker, untilAnswered } = require('./fixtures');
-const { runDjangoShell } = require('./django');
+const { runDjangoShell, readDjangoJsonOnce } = require('./django');
 
 /** Where the pages live. */
 const EXPEDITIONS_PATH = '/tarmar/gm/expeditions/';
@@ -127,6 +127,48 @@ async function addMember(page, characterName) {
 }
 
 /**
+ * Dice for an encounter that is a band of people the loaded canon's group
+ * tables split, with what the tables make of the same dice; or null when the
+ * loaded canon has no such tables. Asked of the server's own code, so no row
+ * of any canon is written in a spec. The tables do not change under a
+ * running server, so this is read once for the worker.
+ * @returns {{terrain: string, seed: number, entry: string, count: number,
+ *     strength: string, roles: string[], people: number, beasts: number}|null}
+ */
+function pinnedBand() {
+    return readDjangoJsonOnce(`
+import json
+from common.rolling import Roller
+from encounters.generation import TERRAINS, generate_encounter
+from expeditions.groups import compose_group, load_groups
+
+def found():
+    split = load_groups()
+    for terrain in TERRAINS:
+        for seed in range(1, 300):
+            roller = Roller(seed=seed)
+            rolled = generate_encounter(terrain, roller=roller)
+            if rolled.entry.name in split and 3 <= (rolled.count or 0) <= 6:
+                band = compose_group(rolled.entry.name, rolled.count, roller)
+                people = [m for m in band.members if m.fights_as.archetype]
+                if len(people) >= 2:
+                    return {
+                        "terrain": terrain,
+                        "seed": seed,
+                        "entry": rolled.entry.name,
+                        "count": rolled.count,
+                        "strength": band.strength,
+                        "roles": [m.role for m in band.members],
+                        "people": len(people),
+                        "beasts": len(band.members) - len(people),
+                    }
+    return None
+
+print("PINNED_BAND " + json.dumps(found()))
+`, 'PINNED_BAND');
+}
+
+/**
  * Every monster's card on the dashboard.
  * @param {import('@playwright/test').Page} page - on the dashboard
  * @returns {import('@playwright/test').Locator}
@@ -202,6 +244,7 @@ module.exports = {
     daysCount,
     saveBox,
     figureCards,
+    pinnedBand,
     addBeastNamed,
     inTheDatabase,
     deleteExpeditionsNamed,

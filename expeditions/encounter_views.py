@@ -9,12 +9,16 @@ panels for a change to what stands on the page, and the log with each.
 
 from __future__ import annotations
 
-from django.http import HttpRequest, HttpResponseBase
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase
+from django.shortcuts import get_object_or_404, render
+from django.views.decorators.http import require_GET
 
 from characters.views.characters import pool_value
 from common.helpers import _parse_json_body, database_integer
+from gm.character_sheet import CharacterSheet
 
 from . import encounters
+from .models import Expedition
 from .services import ExpeditionRefusal
 from .views import (
     PANEL_ENCOUNTERS,
@@ -22,6 +26,7 @@ from .views import (
     PANEL_MONSTERS,
     card_answer,
     game_master_endpoint,
+    game_master_page,
     panels_answer,
 )
 from .wording import words
@@ -37,6 +42,8 @@ FIGURES_GONE_PANELS = (PANEL_MONSTERS, PANEL_LOG)
 #: that figure's card again and no other: what is being typed on another
 #: figure's card stays as it is.
 FIGURE_CARD_TEMPLATE = "expeditions/_figure_card.html"
+#: The same for a figure that is a person: their character's own figures.
+PERSON_CARD_TEMPLATE = "expeditions/_person_card.html"
 
 #: What the endpoints read off a request's body.
 TERRAIN = "terrain"
@@ -72,11 +79,10 @@ def _figure_card_answer(
         for group in context["encounter_groups"]():
             for card in group.cards:
                 if card.figure.pk == figure_id:
-                    return (
-                        figure_card_name(figure_id),
-                        FIGURE_CARD_TEMPLATE,
-                        {"card": card},
+                    template = (
+                        PERSON_CARD_TEMPLATE if card.person else FIGURE_CARD_TEMPLATE
                     )
+                    return figure_card_name(figure_id), template, {"card": card}
         return None
 
     return card_answer(request, pk, said, figure_card, logged=logged)
@@ -201,3 +207,31 @@ def figure_remove(request: HttpRequest, pk: int, figure_id: int) -> HttpResponse
     """Take a figure off the dashboard."""
     event = encounters.remove_figure(pk, request.user, figure_id)
     return panels_answer(request, pk, event, FIGURES_GONE_PANELS)
+
+
+@require_GET
+@game_master_page
+def figure_sheet(request: HttpRequest, pk: int, figure_id: int) -> HttpResponse:
+    """A person's whole sheet, for the dashboard's drawer.
+
+    A 404 for a figure that does not stand on this expedition's dashboard,
+    for a monster (which has no sheet: its card is its whole stat block),
+    and for a person whose character has been deleted.
+    """
+    expedition = get_object_or_404(Expedition, pk=pk, is_deleted=False)
+    figure = (
+        expedition.figures.select_related("character")
+        .filter(pk=figure_id, encounter__cleared_at__isnull=True)
+        .first()
+    )
+    character = figure.character if figure is not None else None
+    if character is None or character.is_deleted:
+        raise Http404(words().refusals.not_found)
+    return render(
+        request,
+        "expeditions/_sheet_drawer.html",
+        {
+            "sheet": CharacterSheet.from_character(character),
+            "words": words().dashboard,
+        },
+    )

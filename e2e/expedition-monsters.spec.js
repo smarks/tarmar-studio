@@ -26,7 +26,7 @@ const {
 } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed,
-    deleteExpeditionsNamed,
+    pinnedBand, deleteExpeditionsNamed,
 } = require('./expedition');
 
 const LOG_ENTRY = '#expedition-log .expedition-log-entry';
@@ -51,6 +51,7 @@ import json
 from bestiary.generation import catalog_queryset, varied_fields
 from common.rolling import Roller, RollerDraws
 from encounters.generation import generate_encounter
+from expeditions.groups import load_groups
 
 SHOWN = {"STR": "strength", "DEX": "dexterity", "CON": "constitution", "stops": "stops", "movement": "movement", "armour_tier": "armour_tier"}
 
@@ -98,7 +99,7 @@ def found(terrain, wanted):
 first = catalog_queryset().order_by("name").first()
 print("PINNED_ENCOUNTERS " + json.dumps({
     "pack": found("forest", lambda rolled: rolled.entry.beast_slug and (rolled.count or 0) >= 4),
-    "noStatBlock": found("plains", lambda rolled: not rolled.entry.beast_slug and rolled.count),
+    "noStatBlock": found("plains", lambda rolled: not rolled.entry.beast_slug and rolled.count and rolled.entry.name not in load_groups()),
     "catalog": {"name": first.name, "fatigue": first.fatigue_pool, "category": first.category},
 }))
 `, 'PINNED_ENCOUNTERS');
@@ -123,7 +124,7 @@ print("MONSTERS_RECORD " + json.dumps({
             "name": figure.display_name,
             "species": figure.species,
             "category": figure.beast.category if figure.beast else "",
-            "fatigue": figure.current_fatigue,
+            "fatigue": figure.current_fatigue if figure.is_monster else None,
             "same_as_catalog": bool(figure.beast) and all(
                 figure.stats[key] == getattr(figure.beast, key) for key in figure.stats
             ),
@@ -349,6 +350,71 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(page.locator(ENCOUNTER).nth(1).locator('.expedition-encounter-no-stats')).toBeHidden();
         expect(await page.locator(ENCOUNTER).nth(1).evaluate((details) => details.open)).toBe(false);
         expect(await page.locator(ENCOUNTER).first().evaluate((details) => details.open)).toBe(true);
+    });
+
+    test('a band of people is split by the group tables, and each head is a figure', async ({ page }) => {
+        test.setTimeout(120000);
+        const band = pinnedBand();
+        test.skip(band === null, 'the loaded canon has no group tables to split a band by');
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Band'));
+
+        await rollPinned(page, band);
+
+        // As many figures as the encounter's dice said, each named by the
+        // role the tables rolled for it; the band's strength above them.
+        const encounter = page.locator(ENCOUNTER);
+        await expect(encounter).toHaveCount(1);
+        await expect(encounter.locator('.expedition-encounter-title')).toContainText(band.entry);
+        await expect(encounter.locator('.expedition-encounter-strength')).toHaveText(band.strength);
+        await expect(encounter.locator('.expedition-encounter-no-stats')).toHaveCount(0);
+        const cards = figureCards(page);
+        await expect(cards).toHaveCount(band.count);
+        const names = await cards.locator('.expedition-figure-name').allTextContents();
+        expect(new Set(names).size).toBe(band.count);
+        band.roles.forEach((role, index) => expect(names[index].trim().startsWith(role), `${names[index]} is a ${role}`).toBe(true));
+        const people = page.locator('.expedition-figure.expedition-person');
+        await expect(people).toHaveCount(band.people);
+        // The tables' rolls, then the strength roll and one for each other head.
+        const line = page.locator(LOG_ENTRY).first();
+        await expect(line).toHaveAttribute('data-event-kind', 'encounter_rolled');
+        const under = await line.locator('.expedition-log-under li').count();
+        expect(under).toBeGreaterThanOrEqual(band.count + 2);
+        await expect(encounter.locator('.expedition-encounter-chain li')).toHaveCount(under);
+
+        // A person is a real character: the whole sheet opens in the drawer.
+        const person = people.first();
+        const personName = (await person.locator('.expedition-figure-name').textContent()).trim();
+        await person.locator('.expedition-figure-name').click();
+        const drawer = page.locator('#expedition-sheet-drawer');
+        await expect(drawer.locator('.gm-sheet')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(drawer).toBeHidden();
+        await expect(person.locator('.expedition-figure-name')).toBeFocused();
+
+        // Their pools are set on their own record, and the card shows it.
+        const figure = (await person.locator('.expedition-pool-fatigue .expedition-pool-figure').textContent()).trim();
+        const maximum = Number(figure.split('/')[1]);
+        await person.locator('details.expedition-control').first().locator('summary').click();
+        await person.locator('input[name="fatigue"]').fill(String(maximum - 5));
+        await untilAnswered(page, EXPEDITION_POSTS.figurePools, () => (
+            person.locator('form[action$="/pools/"] button[type="submit"]').click()
+        ));
+        await expect(person.locator('.expedition-pool-fatigue .expedition-pool-figure'))
+            .toHaveText(`${maximum - 5}/${maximum}`);
+        await page.reload();
+        const again = page.locator('.expedition-figure.expedition-person', { hasText: personName });
+        await expect(again.locator('.expedition-pool-fatigue .expedition-pool-figure'))
+            .toHaveText(`${maximum - 5}/${maximum}`);
+        // A person has no bestiary numbers to vary.
+        await expect(again.locator('form[action$="/vary/"]')).toHaveCount(0);
+
+        // Removed, asked first: one figure fewer.
+        await again.locator('form[action$="/remove/"] button').click();
+        await untilAnswered(page, EXPEDITION_POSTS.figureRemove, () => page.click(CONFIRM_YES));
+        await expect(figureCards(page)).toHaveCount(band.count - 1);
+        const record = onTheRecord(dashboard);
+        expect(record.standing).toHaveLength(band.count - 1);
     });
 
     test('a beast is added by name, a name the bestiary lacks is refused, and one is picked at random', async ({ page }) => {

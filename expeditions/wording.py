@@ -57,6 +57,7 @@ class RefusalWords:
     pool_above_maximum: str = sentence("pool", "maximum", "given")
     pool_too_far: str = sentence("pool", "given")
     vary_no_base: str = sentence("name")
+    vary_person: str = sentence("name")
 
 
 @dataclass(frozen=True)
@@ -186,6 +187,7 @@ class MonstersPanelWords:
     met_by_hand: str = sentence("day")
     no_stats: str = sentence()
     no_figures: str = sentence()
+    person_gone: str = sentence()
     clear_button: str = sentence()
     clear_confirm: str = sentence("entry")
     armour: str = sentence()
@@ -250,6 +252,8 @@ class LogWords:
     count_roll: str = sentence("dice", "faces", "total")
     beasts_added: str = sentence("name", "count")
     random_pick: str = sentence("kind", "difficulty")
+    group_strength: str = sentence("dice", "roll", "strength", "leader")
+    group_member: str = sentence("dice", "roll", "role")
     encounter_cleared: str = sentence("entry")
     figure_renamed: str = sentence("before", "after")
     figure_pools: str = sentence(

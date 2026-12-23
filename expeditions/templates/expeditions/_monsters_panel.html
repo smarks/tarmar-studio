@@ -3,8 +3,10 @@ The monsters panel's contents (issue #427): every encounter standing on the
 dashboard, newest first, and the figures in each. An encounter can be folded
 away and stays folded when the panel is drawn again (data-expedition-details).
 A rolled encounter shows the rolls that led to it, as they were written when
-the dice were thrown. A table row the bestiary has no beast for shows its
-count and the table's own note, and no figure.
+the dice were thrown. A band of people the canon's group tables split shows
+how strong the dice made it, and each head as a figure: a person
+(_person_card.html) or a beast. A row with neither a beast nor a section in
+those tables shows its count and the table's own note, and no figure.
 
 Rendered for the dashboard and again, from the records, in the answer to
 every change to an encounter or a figure. Takes encounter_groups
@@ -26,10 +28,11 @@ monsters_words, party_words and words.
         {% for line in encounter.chain %}<li>{{ line }}</li>{% endfor %}
     </ul>
     {% endif %}
+    {% if encounter.strength %}<p class="expedition-encounter-strength">{{ encounter.strength }}</p>{% endif %}
     {% if encounter.note %}<p class="expedition-encounter-note">{{ encounter.note }}</p>{% endif %}
     {% if group.cards %}
     <ul class="expedition-figures">
-        {% for card in group.cards %}{% include "expeditions/_figure_card.html" %}{% endfor %}
+        {% for card in group.cards %}{% if card.person %}{% include "expeditions/_person_card.html" %}{% else %}{% include "expeditions/_figure_card.html" %}{% endif %}{% endfor %}
     </ul>
     {% elif encounter.stood_figures %}
     <p class="party-none">{{ monsters_words.no_figures }}</p>

@@ -11,7 +11,8 @@ Rendered for the dashboard and again in the answer to every change. Takes log
 {% load local_time %}
 {% if log.events %}
 {% if log.shown_line %}<p class="expedition-log-shown" id="expedition-log-shown">{{ log.shown_line }}</p>{% endif %}
-<ol class="expedition-log" id="expedition-log">
+{# The list scrolls once it is long, so it takes the keyboard's focus (the arrow keys then scroll it) and says what it is. #}
+<ol class="expedition-log" id="expedition-log" tabindex="0" aria-labelledby="expedition-log-heading" data-focus-key="expedition-log">
     {% for event in log.events %}
     <li class="expedition-log-entry" value="{{ event.sequence }}" data-event-kind="{{ event.kind }}" data-event-sequence="{{ event.sequence }}">
         <span class="expedition-log-line">{{ event.message }}</span>

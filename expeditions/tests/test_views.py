@@ -200,6 +200,8 @@ class GatingTest(ExpeditionTestCase):
     #: Of those, the one a POST is also meant for: the form that starts an
     #: expedition.
     ALSO_POSTED = frozenset({"create"})
+    #: Reads of a figure that is a person: a GET, and a 404 for a monster.
+    READS_A_PERSON = frozenset({"figure_sheet"})
 
     def test_an_address_that_changes_anything_takes_only_a_post(self):
         """A Game Master's GET of every address: the reads answer, and each
@@ -210,7 +212,18 @@ class GatingTest(ExpeditionTestCase):
         for name, url in self.addresses().items():
             with self.subTest(address=name):
                 expected = 200 if name in self.READ_BY_GET else 405
+                if name in self.READS_A_PERSON:
+                    # The walk's figure is a monster, which has no sheet.
+                    expected = 404
                 self.assertEqual(self.client.get(url).status_code, expected)
+        self.assert_nothing_changed()
+
+    def test_a_read_of_a_person_takes_no_post_either(self):
+        self.login_as(self.game_master)
+        for name in self.READS_A_PERSON:
+            with self.subTest(address=name):
+                response = self.post_json(self.addresses()[name], {})
+                self.assertEqual(response.status_code, 405)
         self.assert_nothing_changed()
 
     def test_an_address_that_only_reads_takes_no_post(self):
@@ -514,6 +527,17 @@ class DashboardPageTest(ExpeditionTestCase):
         self.assertEqual(content.count("data-expedition-error "), 9)
         self.assertEqual(content.count("data-expedition-error-scope"), 9)
         self.assertEqual(content.count("data-expedition-error hidden"), 9)
+
+    def test_the_log_can_be_scrolled_from_the_keyboard(self):
+        """Long, it scrolls inside its panel: a region that scrolls must take
+        the keyboard's focus, and says what it is to a screen reader."""
+        log = re.search(
+            r'<ol class="expedition-log"[^>]*>', self.page().content.decode()
+        )
+        assert log is not None
+        self.assertIn('tabindex="0"', log.group())
+        self.assertIn('aria-labelledby="expedition-log-heading"', log.group())
+        self.assertIn('id="expedition-log-heading"', self.page().content.decode())
 
     def test_the_log_numbers_each_line_with_its_own_place(self):
         ExpeditionEvent.objects.bulk_create(
