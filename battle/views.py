@@ -1591,6 +1591,7 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
     """
     summaries = []
     able = may_surrender(battle)
+    on_the_board = profiles.figures_on_the_board(battle)
     for combatant in battle.combatants.select_related("player", "character"):
         claimed = seat_is_held(combatant)
         # Who plays the figure is what the card says and the menu follows;
@@ -1599,6 +1600,7 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
         # looking at a player's seat.
         plays_it = plays(actor, battle, combatant)
         acts_for = decides_for(actor, battle, combatant)
+        present = profiles.stands_on_the_board(on_the_board, combatant.pk)
         if combatant.beast_id:
             kind = "beast"
         elif combatant.is_open_seat and not claimed:
@@ -1648,6 +1650,11 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 # the click on exactly the figures the endpoint would take.
                 "can_set_control": acts_for,
                 "can_rename": acts_for,
+                # Whether the figure stands on the board (tarmar-studio #412):
+                # every seat in a lobby, which has none yet; once the fight
+                # has one, a figure that surrendered or was withdrawn has
+                # left it, and only its row stays.
+                "on_the_board": present,
                 # The figure's Surrender button, for a viewer who acts for it,
                 # and what it asks while the figure may surrender (#411).
                 "surrender_button": (
@@ -1661,7 +1668,12 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 # A character's owner plays it; a Game Master takes an absent
                 # owner's seat and the owner or he hands it back (#853).
                 # Empty where this viewer has no such control.
-                **seat_hand_offs(battle, combatant, actor),
+                **seat_hand_offs(
+                    battle,
+                    combatant,
+                    actor,
+                    on_the_board=present,
+                ),
             }
         )
     return summaries
@@ -1671,7 +1683,7 @@ def players_panel(seats: list[dict]) -> dict:
     """The battle page's panel of who plays each figure (#308, #337).
 
     Every figure has one designated player, a person or the AI; the panel
-    lists the figures this viewer may hand from one to the other
+    lists the figures on the board this viewer may hand from one to the other
     (``can_set_control``, which is :func:`battle.access.decides_for`, the
     rule ``combatant_control`` enforces), each with a menu of the two. Read
     off stored state, so the panel says the same thing after a reload.
@@ -1685,14 +1697,17 @@ def players_panel(seats: list[dict]) -> dict:
         choice (``person_mode``, ``ai_mode``, ``ai_option``).
     """
     said = words().control
-    waiting = sum(1 for seat in seats if seat["is_manual"])
+    # The figures on the board, not the rows: one that surrendered or was
+    # withdrawn is neither waited on nor handed to anyone (tarmar-studio #412).
+    figures = [seat for seat in seats if seat["on_the_board"]]
+    waiting = sum(1 for seat in figures if seat["is_manual"])
     lede = (
-        said.waiting_count.format(count=waiting, total=len(seats))
+        said.waiting_count.format(count=waiting, total=len(figures))
         if waiting
         else said.nothing_waits.format(advance=said.advance_turn)
     )
     return {
-        "player_rows": [seat for seat in seats if seat["can_set_control"]],
+        "player_rows": [seat for seat in figures if seat["can_set_control"]],
         "players_lede": lede,
         "players_help": said.players_help.format(
             ai=said.ai_owner, advance=said.advance_turn
@@ -1838,13 +1853,22 @@ def rendered_surrender(
     return render_to_string("battle/_surrender.html", {"seat": offer}, request=request)
 
 
-def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
+def seat_hand_offs(
+    battle, combatant, actor: Actor, *, on_the_board: bool
+) -> dict[str, str]:
     """The take-seat and return-seat endpoints this viewer may use (#853).
 
     Worked out here, beside the seat summary, so ``battle.js`` renders a
     button only where :func:`battle.services.take_seat` and
     :func:`battle.services.return_seat` would accept the post; the services
     hold the same rule, so a hidden button is never the only guard.
+
+    Args:
+        battle: The battle.
+        combatant: The figure's row.
+        actor: The viewer.
+        on_the_board: Whether the figure stands on the board: nobody stands
+            in for one that has left it (tarmar-studio #412).
 
     Returns:
         ``take_seat_url`` and ``return_seat_url``, each ``""`` when not
@@ -1861,6 +1885,7 @@ def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
     runner = runs_the_seats(battle, actor.user)
     if (
         runner
+        and on_the_board
         and seat_is_held(combatant)
         and combatant.player_id != actor.user.pk
         and not withdrawn_from_session(battle, character)
@@ -2319,10 +2344,14 @@ def hth_agreement_panel(battle, actor: Actor) -> dict | None:
     record = agreement.Agreement.of(battle)
     rows = list(battle.combatants.order_by("pk"))
     names = {row.pk: row.display_name for row in rows}
+    offered = offered_figures(battle, rows)
     hth_words = words().hth_agreement
     return {
         "panel_id": HTH_AGREEMENT_PANEL_ID,
-        "record": json.dumps(battle.hth_agreement_json, sort_keys=True),
+        "record": json.dumps(
+            {RULING_RECORD: battle.hth_agreement_json, OFFERED_RECORD: offered},
+            sort_keys=True,
+        ),
         "words": hth_words,
         "and_word": words().common.and_word,
         "line": agreement.describe(record, names) or hth_words.none_marked,
@@ -2336,8 +2365,37 @@ def hth_agreement_panel(battle, actor: Actor) -> dict | None:
             for first, second in sorted(record.pairs)
         ],
         "can_rule": runs_the_seats(battle, actor.user),
-        "combatants": [{"id": row.pk, "name": row.display_name} for row in rows],
+        "combatants": offered,
     }
+
+
+#: The keys of a ruling panel's ``data-record``, which battle.js compares
+#: before it repaints the panel: the ruling, and the figures its form offers,
+#: which change when one leaves the board (tarmar-studio #412).
+RULING_RECORD = "ruling"
+OFFERED_RECORD = "figures"
+
+
+def offered_figures(battle, rows: list) -> list[dict]:
+    """The figures a ruling panel's form offers: those on the board.
+
+    Every seat in a lobby, which has no board yet; once the fight has one,
+    not a figure that surrendered or was withdrawn, whose row stays and to
+    which no ruling would reach (tarmar-studio #412).
+
+    Args:
+        battle: The battle.
+        rows: Its ``BattleCombatant`` rows, in the order to offer them.
+
+    Returns:
+        ``{"id", "name"}`` for each figure offered.
+    """
+    on_the_board = profiles.figures_on_the_board(battle)
+    return [
+        {"id": row.pk, "name": row.display_name}
+        for row in rows
+        if profiles.stands_on_the_board(on_the_board, row.pk)
+    ]
 
 
 def recorded_ruling(entry: FigureRuling, *, line: str, undo_button: str) -> dict:
@@ -2416,10 +2474,14 @@ def magic_bounds_panel(battle, actor: Actor) -> dict | None:
         return None
     rows = list(battle.combatants.order_by("pk"))
     names = {row.pk: row.display_name for row in rows}
+    figures = offered_figures(battle, rows)
     bounds_words = words().magic_bounds
     return {
         "panel_id": MAGIC_BOUNDS_PANEL_ID,
-        "record": json.dumps(battle.magic_bounds_lifted_json, sort_keys=True),
+        "record": json.dumps(
+            {RULING_RECORD: battle.magic_bounds_lifted_json, OFFERED_RECORD: figures},
+            sort_keys=True,
+        ),
         "words": bounds_words,
         "none_lifted_line": magic_bounds.none_lifted_line(),
         # The (?) names the bounds this panel can lift (tarmar-studio #335):
@@ -2441,7 +2503,7 @@ def magic_bounds_panel(battle, actor: Actor) -> dict | None:
             for lifting in record.in_order()
         ],
         "can_rule": bool(offered) and runs_the_seats(battle, actor.user),
-        "combatants": [{"id": row.pk, "name": row.display_name} for row in rows],
+        "combatants": figures,
         "bounds": [
             {"key": bound, "label": capfirst(magic_bounds.bound_label(bound))}
             for bound in offered
@@ -2540,7 +2602,7 @@ def working_grants_panel(battle, actor: Actor) -> dict | None:
             {
                 working_grants.RECORD: battle.workings_granted_json,
                 "lines": [[grant["line"], grant["waits"]] for grant in grants],
-                "figures": grantees,
+                OFFERED_RECORD: grantees,
             },
             sort_keys=True,
         ),
@@ -2635,7 +2697,6 @@ class BattleDetailView(
         context["lobby_words"] = words().lobby
         context["control_words"] = words().control
         context.update(players_panel(context["seats"]))
-        context["my_seat"] = battle.combatants.filter(actor.seat_filter()).first()
         # The lobby's own seat, the one this viewer claimed: what its lede,
         # its claim offer and its ready toggle ask about. A maker also sits
         # in their own characters from the setup (#252), which are on the
@@ -2654,11 +2715,13 @@ class BattleDetailView(
         # control line from the same source the DM's desk does.
         # Every seat this viewer sits in: a Games Master session's fight seats
         # the whole party to its player, who gets a card per figure (#762;
-        # this used to take the first and drop the rest).
+        # this used to take the first and drop the rest). Only figures on the
+        # board: one that surrendered or was withdrawn has no player to
+        # change (tarmar-studio #412).
         context["my_seat_summaries"] = [
             seat
             for seat in context["seats"]
-            if seat["is_you"] and seat["can_set_control"]
+            if seat["is_you"] and seat["can_set_control"] and seat["on_the_board"]
         ]
         said = words().control
         context["my_figures_lede"] = with_bold_names(
@@ -2687,9 +2750,14 @@ class BattleDetailView(
         )
         # A viewer with no role in a started battle is watching (#250): the
         # header says so, and no control affordance renders for them.
+        # A viewer whose only figures have left the board (surrendered or
+        # withdrawn) is watching too: "on the board" is what a seat means once
+        # the fight has one (tarmar-studio #412).
         context["is_spectator"] = (
             not context["can_control"]
-            and context["my_seat"] is None
+            and not any(
+                seat["is_you"] and seat["on_the_board"] for seat in context["seats"]
+            )
             and battle.status != Battle.STATUS_LOBBY
         )
         if battle.status == Battle.STATUS_LOBBY:

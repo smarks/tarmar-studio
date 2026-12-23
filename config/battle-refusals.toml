@@ -96,6 +96,10 @@ battle_over = "This battle is over"
 # A surrender (tarmar-studio #411) for a figure down or gone, and for one the
 # AI plays.
 out_of_the_fight = "{name} is already out of the fight"
+# A ruling, a change of player or a stand-in for a figure that surrendered or
+# was withdrawn: its row stays, and nothing done to it reaches the board
+# (tarmar-studio #412).
+left_the_board = "{name} has left the board, so nothing can be ruled or changed for them now"
 ai_never_surrenders = "The AI plays {name}, and the AI never surrenders. Play them yourself first, then surrender"
 # A turn waiting on {pusher}'s push (#385) ends before anyone changes hands, and
 # no other player may end it for them.

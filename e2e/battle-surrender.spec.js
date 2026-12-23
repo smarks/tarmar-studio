@@ -112,6 +112,20 @@ test('with others still fighting, the fight goes on, and an open page drops the 
     await expect(page.locator('#battle-arena .arena-combatant')).toHaveCount(2);
     await expect(surrenderButton(watching)).toHaveCount(0);
 
+    // Off the board, so off the Game Master's panels too (#412): the rulings'
+    // forms offer only the two still on it, repainted on the open page, and
+    // the panel of who plays whom lists them alone.
+    for (const select of [
+        '#battle-hth-agreement select[name="first"]',
+        '#battle-magic-bounds select[name="combatant"]',
+    ]) {
+        await expect(page.locator(`${select} option`)).toHaveCount(2);
+        await expect(page.locator(`${select} option`, { hasText: mine })).toHaveCount(0);
+    }
+    await page.reload();
+    await expect(page.locator('.control-combatant')).toHaveCount(2);
+    await expect(page.locator('.control-combatant', { hasText: mine })).toHaveCount(0);
+
     // The AI's two fight on: a turn plays out, waiting on nobody.
     const turn = Number(await page.locator('#battle-turn').textContent());
     await advanceTurn(page);

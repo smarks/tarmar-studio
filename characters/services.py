@@ -3447,9 +3447,11 @@ def seated_in_a_live_fight(character: Character) -> bool:
     """Whether a live record-writing fight has this character on its board.
 
     Read through the reverse relation, so this module needs no import of the
-    battle app. A lobby has no board yet; a character its owner withdrew from
-    the fight's session has left the board (#871 review), and so has one that
-    surrendered (#411).
+    battle app. A lobby has no board yet. A figure on the board is the one
+    rule (tarmar-studio #414): a row is not one, so a character that
+    surrendered (#411), or was withdrawn and then attached to the session
+    again, is not fighting. One its owner withdrew is not held by the session
+    either (#871 review).
     """
     live = character.battle_combatants.filter(
         battle__writes_to_records=True, battle__is_deleted=False
@@ -3458,7 +3460,7 @@ def seated_in_a_live_fight(character: Character) -> bool:
         battle__gm_sessions__characters=character
     )
     seats = live.filter(held).select_related("battle")
-    return any(not seat.has_surrendered() for seat in seats)
+    return any(seat.is_on_the_board() for seat in seats)
 
 
 def survival_save_refusal(character: Character, *, is_game_master: bool) -> str | None:

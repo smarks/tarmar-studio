@@ -13,7 +13,7 @@ import hashlib
 import json
 import logging
 import random
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Concatenate
@@ -3440,6 +3440,7 @@ def set_hth_agreement(
         refuse_classic=hth_words.refuse_classic,
         combatant_ids=pair or (),
         refuse_combatant=hth_words.refuse_pair,
+        takes_back=not agreed,
         change=change,
     )
 
@@ -3852,6 +3853,27 @@ class _RulingChange:
     payload: dict
 
 
+def _refuse_off_the_board(battle: Battle, rows: Iterable[BattleCombatant]) -> None:
+    """Refuse a change to any of ``rows`` whose figure has left the board.
+
+    A battle still in its lobby has no board yet, so every seat may be
+    changed there. Once it has one, a figure that surrendered or was
+    withdrawn keeps its row, and nothing done to the row would reach the
+    fight (tarmar-studio #412).
+
+    Raises:
+        BattleRefusal: naming the first such figure.
+    """
+    on_the_board = profiles.figures_on_the_board(battle)
+    if on_the_board is None:
+        return
+    for row in rows:
+        if not profiles.stands_on_the_board(on_the_board, row.pk):
+            raise BattleRefusal(
+                refusal_words().services.left_the_board.format(name=row.display_name)
+            )
+
+
 def _record_ruling(
     battle_id: int,
     actor: Actor,
@@ -3860,6 +3882,7 @@ def _record_ruling(
     refuse_classic: str,
     combatant_ids: Collection[int],
     refuse_combatant: str,
+    takes_back: bool,
     change: Callable[[Battle, User, dict[int, BattleCombatant]], _RulingChange | None],
 ) -> tuple[Battle, BattleEvent | None]:
     """Record a Game Master's ruling on a battle: the steps every one takes.
@@ -3882,6 +3905,10 @@ def _record_ruling(
         combatant_ids: The ``BattleCombatant`` pks the ruling names; none for
             a ruling on the whole battle.
         refuse_combatant: The ruling's refusal for a pk not in this battle.
+        takes_back: The ruling takes one back rather than making it. A figure
+            that has left the board may still have one taken back, which
+            changes nothing on the board, but none made for it
+            (tarmar-studio #412).
         change: Given the locked battle, the Game Master and the named
             figures by pk, the change to make, or ``None`` when the ruling
             already stands as asked. Raises ``BattleRefusal`` for the
@@ -3893,7 +3920,8 @@ def _record_ruling(
 
     Raises:
         BattleRefusal: not the fight's Game Master, a classic battle, a
-            figure not in this battle, or a refusal ``change`` raises.
+            figure not in this battle, a ruling made for a figure that has
+            left the board, or a refusal ``change`` raises.
     """
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
@@ -3905,6 +3933,8 @@ def _record_ruling(
         }
         if any(combatant_id not in figures for combatant_id in combatant_ids):
             raise BattleRefusal(refuse_combatant)
+        if not takes_back:
+            _refuse_off_the_board(battle, figures.values())
         ruled = change(battle, game_master, figures)
         if ruled is None:
             return battle, None
@@ -4012,6 +4042,7 @@ def set_magic_bounds_lifted(
         refuse_classic=bounds_words.refuse_classic,
         combatant_ids=(combatant_id,),
         refuse_combatant=bounds_words.refuse_combatant,
+        takes_back=not lifted,
         change=change,
     )
 
@@ -4117,6 +4148,7 @@ def set_working_granted(
         refuse_classic=grant_words.refuse_classic,
         combatant_ids=(combatant_id,),
         refuse_combatant=grant_words.refuse_combatant,
+        takes_back=not granted,
         change=change,
     )
 
@@ -4147,8 +4179,9 @@ def set_combatant_control_mode(
 
     Raises:
         BattleRefusal: for a mode that is not automatic or manual, a
-            combatant not in this battle, or a push that another player has
-            still to choose.
+            combatant not in this battle or no longer on its board
+            (tarmar-studio #412), or a push that another player has still to
+            choose.
     """
     mode = control.clean_combatant_mode(mode)
     with transaction.atomic():
@@ -4158,6 +4191,7 @@ def set_combatant_control_mode(
         )
         if combatant is None:
             raise BattleRefusal(refusal_words().services.no_such_combatant)
+        _refuse_off_the_board(battle, (combatant,))
         was_manual = control.is_manual(battle, combatant)
         combatant.control_mode = mode
         if control.is_manual(battle, combatant) != was_manual:
@@ -4313,8 +4347,8 @@ def take_seat(
 
     Raises:
         ValueError: Not this fight's Game Master, the battle is over, not a
-            saved character, withdrawn, nobody holds the seat (#60), or the
-            seat is already his.
+            saved character, withdrawn, off the board (tarmar-studio #412),
+            nobody holds the seat (#60), or the seat is already his.
     """
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
@@ -4325,6 +4359,7 @@ def take_seat(
             raise BattleRefusal(
                 refusal_words().services.withdrawn_seat.format(name=seat.display_name)
             )
+        _refuse_off_the_board(battle, (seat,))
         if not seat_is_held(seat):
             raise BattleRefusal(
                 refusal_words().services.no_seat_to_take.format(name=seat.display_name)

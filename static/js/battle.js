@@ -4461,8 +4461,9 @@ if (typeof module !== 'undefined' && module.exports) {
      *
      * The server renders each Game Master's ruling panel with its own
      * partial and keys it by the panel's element id (views.ruling_panels_html);
-     * a panel counts as changed when its ``data-record`` (the stored ruling)
-     * differs from the one on the page, so the CSRF token a fresh render
+     * a panel counts as changed when its ``data-record`` (the stored ruling
+     * and the figures it offers, tarmar-studio #412) differs from the one on
+     * the page, so the CSRF token a fresh render
      * carries never counts. An empty string means the battle shows no such
      * panel. Panels are looked up by id within ``scope``, as everything
      * ``initBattlePage`` wires is; panels it does not carry are left alone.

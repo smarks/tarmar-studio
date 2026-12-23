@@ -1044,6 +1044,42 @@ def shown_state(battle) -> Any:
     return for_battle(battle).load(board or battle.state_json)
 
 
+def figures_on_the_board(battle) -> frozenset[int] | None:
+    """The figures standing on the battle's board, by ``BattleCombatant`` pk.
+
+    The one answer to whether a figure is in the fight (tarmar-studio #412,
+    #414): one that surrendered or was withdrawn has left the board and its
+    row stays, so a battle's rows are not its figures. Read off the saved
+    state, as :meth:`BattleProfile.holds` reads it; a fallen figure still
+    lies on the board.
+
+    Args:
+        battle: The battle.
+
+    Returns:
+        The pks; None for a battle still in its lobby, which has no board.
+    """
+    if not battle.state_json:
+        return None
+    profile = for_battle(battle)
+    return frozenset(profile.figure_vitals(profile.load(battle.state_json)))
+
+
+def stands_on_the_board(on_the_board: frozenset[int] | None, figure_pk: int) -> bool:
+    """Whether a figure counts as present, given :func:`figures_on_the_board`.
+
+    Every figure does in a lobby (``on_the_board`` None), which has no board
+    yet and where every seat may still be changed; once the fight has one,
+    only the figures standing on it (tarmar-studio #412, #414).
+
+    Args:
+        on_the_board: What :func:`figures_on_the_board` answered for the
+            figure's battle.
+        figure_pk: The figure's ``BattleCombatant`` pk.
+    """
+    return on_the_board is None or figure_pk in on_the_board
+
+
 def tarmar_engine_profile() -> EngineTarmarProfile:
     """The engine's Tarmar profile, carrying the loaded canon's magic rules.
 

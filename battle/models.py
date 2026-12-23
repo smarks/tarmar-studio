@@ -437,6 +437,16 @@ class BattleCombatant(models.Model):
     def __str__(self):
         return f"{self.display_name} in {self.battle.name}"
 
+    def is_on_the_board(self) -> bool:
+        """Whether the figure stands on its battle's board (tarmar-studio
+        #412, #414): never in a lobby, which has no board, nor once it has
+        surrendered or been withdrawn (:func:`battle.profiles.figures_on_the_board`)."""
+        # Imported here: the profiles module imports this one.
+        from .profiles import figures_on_the_board
+
+        on_the_board = figures_on_the_board(self.battle)
+        return on_the_board is not None and self.pk in on_the_board
+
     def has_surrendered(self) -> bool:
         """Whether the figure gave up this battle (tarmar-studio #411): it has
         left the board for good, though the battle may go on. A restart, which
