@@ -327,6 +327,35 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         expect(onTheRecord(dashboard).notes).toBe('Written in the other tab. And this.');
     });
 
+    test('a page gone stale counts no day twice', async ({ page, context }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Stale Days'));
+        await expect(daysCount(page)).toHaveText('0');
+
+        // A second tab on the same expedition counts the day first.
+        const other = await context.newPage();
+        await other.goto(dashboard);
+        await untilAnswered(other, EXPEDITION_POSTS.days, () => other.click(MORE));
+        await expect(daysCount(other)).toHaveText('1');
+        await other.close();
+
+        // This tab still shows 0. Its day is the one already counted: the
+        // press is refused in words on the days panel, and no day is added.
+        const refusal = page.locator(`${DAYS_PANEL} [data-expedition-error]`);
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE), { expectStatus: 400 });
+        await expect(refusal).toBeVisible();
+        await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
+        expect(onTheRecord(dashboard).days).toBe(1);
+        expect(onTheRecord(dashboard).kinds.filter((kind) => kind === 'days')).toHaveLength(1);
+
+        // Reloaded, the page shows the count, and counts on from it.
+        await page.reload();
+        await expect(daysCount(page)).toHaveText('1');
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
+        await expect(daysCount(page)).toHaveText('2');
+        expect(onTheRecord(dashboard).days).toBe(2);
+    });
+
     test('an ended expedition keeps its count and its notes and offers no way to change them', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Ended Notes'));

@@ -26,6 +26,7 @@ from expeditions.seating import DEFENDING, OFF_BALANCE, WEAPON, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
+from .helpers import set_facts, start_over
 from .test_resolve import ResolveTestCase
 
 
@@ -56,18 +57,30 @@ class StatedTestCase(ResolveTestCase):
             self.never.start()
 
     def state(
-        self, total: object, pairing: Pairing | None = None, actor=None, held=None
+        self,
+        total: object,
+        pairing: Pairing | None = None,
+        actor=None,
+        held=None,
+        asked=None,
     ):
         """State a total, as a page just drawn would send it: saying how
-        many dice it shows as held, unless the test names another number."""
-        asked = pairing or self.mine
+        many dice it shows as held and which roll its box asks for, unless
+        the test names another."""
+        row = pairing or self.mine
         return state_die(
             self.expedition.pk,
             actor or self.game_master,
-            asked.pk,
+            row.pk,
             total,
-            len(self.held(asked)) if held is None else held,
+            len(self.held(row)) if held is None else held,
+            self.asked(row) if asked is None else asked,
         )
+
+    def asked(self, pairing: Pairing | None = None) -> str:
+        """The roll the row's box asks for now, as the box would send it."""
+        row = Pairing.objects.get(pk=(pairing or self.mine).pk)
+        return read_exchange(row).asked_mark
 
     def held(self, pairing: Pairing | None = None) -> list[int]:
         return Pairing.objects.get(pk=(pairing or self.mine).pk).stated
@@ -398,21 +411,15 @@ class RefusedAndHeldTest(StatedTestCase):
         self.state(self.a_hit())
         facts = {"arc": "rear", "range_hexes": "", "modifier": 4}
         with self.assertRaises(ExpeditionRefusal) as refused:
-            combat.set_facts(
-                self.expedition.pk, self.game_master, self.mine.pk, **facts
-            )
+            set_facts(self.expedition.pk, self.game_master, self.mine.pk, **facts)
         self.assertEqual(str(refused.exception), words().refusals.facts_locked)
         pairing = self.fresh(self.mine)
         self.assertEqual((pairing.arc, pairing.modifier), ("front", 0))
 
-        self.assertTrue(
-            combat.start_over(self.expedition.pk, self.game_master, self.mine.pk)
-        )
+        self.assertTrue(start_over(self.expedition.pk, self.game_master, self.mine.pk))
         self.assertEqual(self.held(), [])
-        self.assertFalse(
-            combat.start_over(self.expedition.pk, self.game_master, self.mine.pk)
-        )
-        combat.set_facts(self.expedition.pk, self.game_master, self.mine.pk, **facts)
+        self.assertFalse(start_over(self.expedition.pk, self.game_master, self.mine.pk))
+        set_facts(self.expedition.pk, self.game_master, self.mine.pk, **facts)
         self.assertEqual(self.fresh(self.mine).modifier, 4)
 
     def test_the_server_rolls_nothing_for_a_row_with_dice_held(self):
@@ -453,7 +460,7 @@ class RefusedAndHeldTest(StatedTestCase):
         self.assertEqual(row.stated, (face,))
         self.assert_refused(stale, 7)
         # Started over, the row asks for the attack again.
-        combat.start_over(self.expedition.pk, self.game_master, self.mine.pk)
+        start_over(self.expedition.pk, self.game_master, self.mine.pk)
         fresh = read_exchange(self.fresh(self.mine))
         assert fresh.owed is not None
         self.assertEqual((fresh.owed.purpose, fresh.stated_note), ("attack", ""))
@@ -474,7 +481,7 @@ class RefusedAndHeldTest(StatedTestCase):
 
     def test_what_cannot_be_resolved_from_here_cannot_be_stated_either(self):
         refusals = words().refusals
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.mine.pk,
@@ -488,7 +495,7 @@ class RefusedAndHeldTest(StatedTestCase):
         self.assertTrue(charging.line)
         self.assertEqual((charging.owed, charging.stated_note), (None, ""))
         self.assert_refused(refusals.charge_at_the_table, 15)
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.mine.pk,
@@ -514,9 +521,11 @@ class RefusedAndHeldTest(StatedTestCase):
             self.state(15, actor=self.player)
         self.assertEqual(self.held(), [])
         with self.assertRaises(Pairing.DoesNotExist):
-            state_die(self.expedition.pk, self.game_master, self.mine.pk + 999, 15, 0)
+            state_die(
+                self.expedition.pk, self.game_master, self.mine.pk + 999, 15, 0, ""
+            )
         with self.assertRaises(Pairing.DoesNotExist):
-            combat.start_over(self.expedition.pk, self.game_master, self.mine.pk + 999)
+            start_over(self.expedition.pk, self.game_master, self.mine.pk + 999)
 
 
 class TheRollThePageAskedForTest(StatedTestCase):
@@ -536,19 +545,107 @@ class TheRollThePageAskedForTest(StatedTestCase):
     def test_a_page_drawn_before_the_dice_were_started_over_states_nothing(self):
         face = self.a_hit()
         self.state(face)
-        combat.start_over(self.expedition.pk, self.game_master, self.mine.pk)
+        start_over(self.expedition.pk, self.game_master, self.mine.pk)
         # It asked for the damage; the row asks for the attack again.
         self.assert_refused(words().refusals.stated_out_of_step, 7, held=1)
         self.assertEqual(self.held(), [])
 
+    def test_as_many_held_and_another_roll_asked_for_states_nothing(self):
+        """The count alone does not name the roll. A page that asked for
+        the damage after one d20; the dice started over and a natural 20
+        stated in another tab; the row holds one die again and asks for the
+        confirm. A 7 typed for the damage must not be taken as that d20."""
+        self.state(self.a_hit())
+        stale = self.asked()
+        self.assertEqual(len(self.held()), 1)
+        start_over(self.expedition.pk, self.game_master, self.mine.pk)
+        self.state(20)
+        self.assertEqual(self.held(), [20])
+        self.assertNotEqual(self.asked(), stale)
+        refusals = words().refusals
+        self.assert_refused(refusals.stated_out_of_step, 7, held=1, asked=stale)
+        for not_a_roll in ("", 7, True, ["1d20", "confirm"]):
+            with self.subTest(asked=not_a_roll):
+                self.assert_refused(
+                    refusals.stated_out_of_step, 7, held=1, asked=not_a_roll
+                )
+        # Not said at all: refused in words that say so.
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            state_die(self.expedition.pk, self.game_master, self.mine.pk, 7, 1, None)
+        self.assertEqual(str(refused.exception), refusals.nothing_seen)
+        self.assertEqual(self.held(), [20])
+        # The page as it now is is answered.
+        self.state(7)
+        self.assertEqual(self.held(), [20, 7])
+
+    def test_the_mark_of_a_roll_is_its_dice_and_what_they_are_for(self):
+        row = read_exchange(self.fresh(self.mine))
+        assert row.owed is not None
+        self.assertEqual(
+            row.asked_mark, f"{row.owed.dice}{combat.MARK_JOINER}{row.owed.purpose}"
+        )
+        self.assertEqual(row.asked_mark, combat.asked_mark(row.owed))
+
+    def test_start_over_lets_go_of_the_dice_the_page_showed_and_no_others(self):
+        face = self.a_hit()
+        self.state(face)
+        shown = combat.stated_mark(self.held())
+        self.assertEqual(shown, str(face))
+        start_over(self.expedition.pk, self.game_master, self.mine.pk)
+        self.state(20)
+        self.state(7)
+        self.assertEqual(combat.stated_mark(self.held()), f"20{combat.MARK_JOINER}7")
+        refusals = words().refusals
+        for seen, refusal in (
+            (shown, refusals.start_over_moved_on),
+            ("", refusals.start_over_moved_on),
+            ("20", refusals.start_over_moved_on),
+            ([20, 7], refusals.start_over_moved_on),
+            (True, refusals.start_over_moved_on),
+            (None, refusals.nothing_seen),
+        ):
+            with (
+                self.subTest(seen=seen),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                combat.start_over(
+                    self.expedition.pk, self.game_master, self.mine.pk, seen
+                )
+            self.assertEqual(str(refused.exception), refusal)
+        self.assertEqual(self.held(), [20, 7])
+        self.assertTrue(
+            combat.start_over(
+                self.expedition.pk,
+                self.game_master,
+                self.mine.pk,
+                combat.stated_mark(self.held()),
+            )
+        )
+        self.assertEqual(self.held(), [])
+        # With none held there is nothing to let go of, whatever was shown.
+        for seen in (shown, "", None):
+            self.assertFalse(
+                combat.start_over(
+                    self.expedition.pk, self.game_master, self.mine.pk, seen
+                )
+            )
+
     def test_how_many_are_held_is_a_number_and_is_never_guessed(self):
         refusal = words().refusals.stated_out_of_step
-        for held in ("", "0", False, True, 0.5, [0], {}, -1, 1):
+        for held in ("", "0", False, True, 0.5, 0.0, [0], {}, -1, 1):
             with self.subTest(held=held):
                 self.assert_refused(refusal, 15, held=held)
+        # Not said at all: refused in words that say so.
         with self.assertRaises(ExpeditionRefusal) as refused:
-            state_die(self.expedition.pk, self.game_master, self.mine.pk, 15, None)
-        self.assertEqual(str(refused.exception), refusal)
+            state_die(
+                self.expedition.pk,
+                self.game_master,
+                self.mine.pk,
+                15,
+                None,
+                self.asked(),
+            )
+        self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
         self.assertEqual(self.held(), [])
 
 

@@ -21,7 +21,7 @@ from common.test_helpers import (
     make_beast,
 )
 from common.wording import fixed_wording
-from expeditions import encounters, services
+from expeditions import combat, encounters, services
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -33,7 +33,7 @@ from expeditions.figures import (
     SPECIAL_ABILITIES,
     block_mark,
 )
-from expeditions.models import Encounter, Expedition, ExpeditionFigure
+from expeditions.models import Encounter, Expedition, ExpeditionFigure, Pairing
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
 from expeditions.wording import ExpeditionsWording
 from parties.models import Party, PartyMembership
@@ -154,3 +154,26 @@ class ExpeditionTestCase(BaseTestCase):
         """The kinds in an expedition's log, oldest first."""
         target = expedition or self.expedition
         return list(target.events.values_list("kind", flat=True))
+
+
+def step_days(expedition_id: int, actor: Any, step: int):
+    """Count a day more or fewer, as a page just drawn would ask: saying
+    the count it shows."""
+    seen = Expedition.objects.get(pk=expedition_id).days_in_wilderness
+    return services.step_days(expedition_id, actor, step, seen)
+
+
+def set_facts(expedition_id: int, actor: Any, pairing_id: int, **facts: object):
+    """State a pairing's facts, as its form just drawn would: saying the
+    facts it shows. A pairing that is not there is said to show none."""
+    pairing = Pairing.objects.filter(pk=pairing_id).first()
+    seen = combat.facts_mark(pairing) if pairing is not None else ""
+    return combat.set_facts(expedition_id, actor, pairing_id, seen=seen, **facts)
+
+
+def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
+    """Start a pairing's stated dice over, as a page just drawn would:
+    saying the dice it shows as held."""
+    pairing = Pairing.objects.filter(pk=pairing_id).first()
+    seen = combat.stated_mark(pairing.stated) if pairing is not None else ""
+    return combat.start_over(expedition_id, actor, pairing_id, seen)

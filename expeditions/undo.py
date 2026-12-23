@@ -80,6 +80,7 @@ from .services import (
     damage_columns,
     live_party,
     locked,
+    refuse_unless_seen,
     retire_generated,
     take_off_roster,
 )
@@ -571,10 +572,11 @@ def undo(expedition_id: int, actor: Any, sequence: object) -> ExpeditionEvent:
             event, why_not = next_undo(expedition)
             if event is None:
                 raise ExpeditionRefusal(why_not or words().refusals.undo_nothing)
-            if isinstance(sequence, bool) or sequence != event.sequence:
-                raise ExpeditionRefusal(
-                    words().refusals.undo_moved_on.format(line=event.message)
-                )
+            refuse_unless_seen(
+                sequence,
+                event.sequence,
+                words().refusals.undo_moved_on.format(line=event.message),
+            )
             trying = event.pk
             lines = _UNDO[event.kind](expedition, actor, event)
             event.undone_at = timezone.now()

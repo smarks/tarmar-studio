@@ -609,6 +609,25 @@ describe('a picker that grows in place of paging (the dashboard\'s Add a charact
         expect(names(picker)).toEqual(['Wren', 'Wrenna']);
     });
 
+    test('spaces typed around a search are not a different search: more is asked for', async () => {
+        const picker = buildGrowing();
+        const input = picker.querySelector('[data-picker-search]');
+        // The rows answer "bre"; the box holds it with a space either side,
+        // which is the search the endpoint would be asked for all the same.
+        input.setAttribute('value', 'bre');
+        input.value = '  bre ';
+        const calls = answering(page([row(3, 'Brennan')], '3 matching', null));
+        loadPicker();
+
+        picker.querySelector('[data-picker-more]').click();
+        await settle();
+
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(calls[0].searchParams.get('q')).toBe('bre');
+        expect(calls[0].searchParams.get('page')).toBe('2');
+        expect(names(picker)).toEqual(['Aldwin', 'Brea', 'Brennan']);
+    });
+
     test('a page drawn for a search already typed offers more of that search', async () => {
         const picker = buildGrowing();
         const input = picker.querySelector('[data-picker-search]');

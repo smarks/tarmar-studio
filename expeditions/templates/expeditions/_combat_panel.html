@@ -90,6 +90,8 @@ combat_words, party_words and words.
         {# While dice thrown at the table are held, the numbers they were thrown against are locked. #}
         {% if exchange.stated %}<p class="expedition-saves-note expedition-facts-locked">{{ combat_words.facts_locked_note }}</p>{% endif %}
         <form method="post" action="{% url 'expeditions:pairing_facts' expedition.pk pairing.pk %}" class="expedition-control-form" data-expedition-action>
+            {# The three as this form shows them: it sends all three whichever is changed, and is refused if they have moved since. #}
+            <input type="hidden" name="seen" value="{{ exchange.facts_mark }}">
             {% if exchange.arc_moot %}
             {# Down, the target shows its rear to every hex: no choice of arc would change the number, so none is offered. The arc already set is kept. #}
             <input type="hidden" name="arc" value="{{ pairing.arc }}">

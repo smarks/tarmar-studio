@@ -61,6 +61,7 @@ from expeditions.seating import (
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
+from .helpers import set_facts
 from .test_combat import TableTestCase
 
 #: Dice for the rules' own outcomes of a d20 and what follows it. A face of
@@ -261,7 +262,7 @@ class ABlowTest(ResolveTestCase):
     def test_the_game_master_s_modifier_is_in_the_roll_the_engine_makes(self):
         row = read_exchange(self.wolf_at_kael)
         assert row.face is not None
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.wolf_at_kael.pk,
@@ -366,7 +367,7 @@ class ABlowTest(ResolveTestCase):
         self.assertTrue(hurt[OPENED_FIGHT])
 
     def test_a_flank_blow_is_the_engine_s_charge_attack_and_is_called_so(self):
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.wolf_at_kael.pk,
@@ -405,7 +406,7 @@ class ABlowTest(ResolveTestCase):
                 stated="",
             ),
         )
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.wolf_at_kael.pk,
@@ -524,7 +525,7 @@ class APersonAndTheirWeaponTest(ResolveTestCase):
             self.expedition.pk, self.game_master, self.guard_ref, self.wolf_ref
         )
         # From the rear the engine lets anyone close, whoever is quicker.
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             at_wolf.pk,
@@ -625,7 +626,7 @@ class RefusedTest(ResolveTestCase):
         """The row prices the engine's charge; its move is not the
         dashboard's to make, and the engine, asked for the blow from there,
         would only say the charge fell short."""
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.wolf_at_kael.pk,
@@ -775,7 +776,7 @@ class AMemberSBlowRolledHereTest(ResolveTestCase):
                 )
                 self.assertEqual(self.dice.asked, [])
         # A charge from a range; a member out of the fight.
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.mine.pk,
@@ -889,6 +890,13 @@ class WhoseDiceRollForAMemberTest(ResolveTestCase):
         self.assertEqual(self.held(), [])
 
     def test_resolve_every_attack_takes_in_the_members_set_to_it_and_no_other(self):
+        # Every blow a named miss. Left to the site's dice this failed on one
+        # seed of the 120 the review tried: a blow that landed in one press
+        # took a later press's attack off the menu, and that pairing was
+        # passed over.
+        every_blow_misses = mock.patch.object(resolve, "Roller", lambda: Named(*A_MISS))
+        every_blow_misses.start()
+        self.addCleanup(every_blow_misses.stop)
         kaels = combat.pair(
             self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
         )
@@ -943,7 +951,7 @@ class ResolveAllTest(ResolveTestCase):
         no_shot = combat.pair(
             self.expedition.pk, self.game_master, figure_ref(mate.pk), self.wolf_ref
         )
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             no_shot.pk,
@@ -1097,7 +1105,7 @@ class ShotsWaitTest(ResolveTestCase):
         )
 
     def at_range(self, hexes: int) -> Pairing:
-        combat.set_facts(
+        set_facts(
             self.expedition.pk,
             self.game_master,
             self.shooting.pk,

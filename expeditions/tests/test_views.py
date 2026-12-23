@@ -1425,7 +1425,7 @@ class DaysEndpointTest(ExpeditionTestCase):
         return words().refusals.days_out_of_range.format(maximum=MAX_DAYS_IN_WILDERNESS)
 
     def test_a_step_answers_with_the_count_and_the_line_it_wrote(self):
-        response = self.post_json(self.url("days"), {"step": "1"})
+        response = self.post_json(self.url("days"), {"step": "1", "seen_days": "0"})
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(self.days(), 1)
@@ -1444,9 +1444,80 @@ class DaysEndpointTest(ExpeditionTestCase):
     def test_a_step_is_read_as_the_page_s_form_sends_it_or_as_a_number(self):
         for sent, expected in (("1", 1), (1, 2), ("-1", 1), (-1, 0)):
             with self.subTest(sent=sent):
-                response = self.post_json(self.url("days"), {"step": sent})
+                # The count the page shows, as its form sends it or a number.
+                seen = self.days() if isinstance(sent, int) else str(self.days())
+                response = self.post_json(
+                    self.url("days"), {"step": sent, "seen_days": seen}
+                )
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(self.days(), expected)
+
+    def test_a_whole_number_off_a_body_is_read_however_long_it_is(self):
+        """``int`` refuses a run of thousands of digits, in nobody's words.
+        One that long is read as a number past every range instead."""
+        from expeditions.views import WHOLE_NUMBER_DIGITS, whole_number
+
+        past = 10**WHOLE_NUMBER_DIGITS
+        for given, read in (
+            ("7", 7),
+            (" -3 ", -3),
+            ("+12", 12),
+            ("0", 0),
+            ("9" * WHOLE_NUMBER_DIGITS, 10**WHOLE_NUMBER_DIGITS - 1),
+            # The sign is no digit: the longest run is as long below nothing.
+            ("-" + "9" * WHOLE_NUMBER_DIGITS, 1 - 10**WHOLE_NUMBER_DIGITS),
+            ("9" * (WHOLE_NUMBER_DIGITS + 1), past),
+            ("-" + "9" * (WHOLE_NUMBER_DIGITS + 1), -past),
+            ("+" + "1" * 5000, past),
+            ("-" + "1" * 5000, -past),
+            # Anything else as it came, for the service to refuse.
+            (7, 7),
+            (True, True),
+            (None, None),
+            ("", ""),
+            ("seven", "seven"),
+            ("1.5", "1.5"),
+            ("--1", "--1"),
+            (1.5, 1.5),
+        ):
+            with self.subTest(given=str(given)[:24]):
+                found = whole_number(given)
+                self.assertEqual(found, read)
+                self.assertIs(type(found), type(read))
+
+    def test_each_step_s_form_says_the_count_the_page_shows(self):
+        self.post_json(self.url("days"), {"days": "3"})
+        panel = self.client.get(self.url("dashboard")).content.decode()
+        steps = re.findall(
+            r'<form[^>]*/days/"[^>]*>\s*<input type="hidden" name="step" value="(-?1)">'
+            r'\s*<input type="hidden" name="seen_days" value="(\d+)">',
+            panel,
+        )
+        self.assertEqual(steps, [("-1", "3"), ("1", "3")])
+
+    def test_a_step_from_a_page_the_count_has_left_behind_counts_no_day(self):
+        """Two tabs each showing 0: the second press would count the same
+        day twice."""
+        stale = {"step": "1", "seen_days": "0"}
+        self.assertEqual(self.post_json(self.url("days"), stale).status_code, 200)
+        refusals = words().refusals
+        moved_on = refusals.days_moved_on.format(days=1)
+        for body, refusal in (
+            (stale, moved_on),
+            ({"step": "-1", "seen_days": "2"}, moved_on),
+            ({"step": "1", "seen_days": ""}, moved_on),
+            ({"step": "1", "seen_days": "one"}, moved_on),
+            ({"step": "1", "seen_days": True}, moved_on),
+            ({"step": "1", "seen_days": 1.0}, moved_on),
+            ({"step": "1", "seen_days": "9" * 5000}, moved_on),
+            ({"step": "1"}, refusals.nothing_seen),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("days"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.assertEqual(self.days(), 1)
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
 
     def test_the_count_is_set_outright(self):
         for sent, expected in (("12", 12), (3, 3), ("0", 0)):
@@ -1495,7 +1566,7 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
     def test_a_day_fewer_than_none_is_refused_and_says_the_range(self):
-        response = self.post_json(self.url("days"), {"step": "-1"})
+        response = self.post_json(self.url("days"), {"step": "-1", "seen_days": "0"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], self.out_of_range())
 

@@ -9,8 +9,6 @@ arranging the table does not.
 
 from __future__ import annotations
 
-import re
-
 from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
@@ -30,6 +28,7 @@ from .views import (
     outcome_answer,
     panels_answer,
     said_answer,
+    whole_number,
 )
 from .wording import words
 
@@ -69,21 +68,11 @@ HELD = "held"
 TURN = "turn"
 SEQUENCE = "sequence"
 
-#: A whole number as a form sends one: a sign and digits, of any length.
-_WHOLE = re.compile(r"[+-]?[0-9]+")
-
-
-def _whole(given: object) -> object:
-    """A whole number off a request's body, however large or small.
-
-    Returns:
-        The integer, for an ``int`` (no ``bool``) or text that writes one;
-        anything else as it came, for the service to refuse in its words.
-        Not held to any range here: the service's refusal says the range.
-    """
-    if isinstance(given, str) and _WHOLE.fullmatch(given.strip()):
-        return int(given.strip())
-    return given
+#: What a form sends back to say what it was showing when it was pressed:
+#: a pairing's facts, the roll its box asked for, the dice it held.
+SEEN = "seen"
+ASKED = "asked"
+STATED = "stated"
 
 
 #: How a stance's form says a press takes it; anything else lets it go.
@@ -125,6 +114,7 @@ def pairing_facts(request: HttpRequest, pk: int, pairing_id: int) -> HttpRespons
         arc=data.get(ARC),
         range_hexes=data.get(RANGE),
         modifier=data.get(MODIFIER),
+        seen=data.get(SEEN),
     )
     # What the row now reads, so a screen reader hears the number move.
     exchange = combat.read_exchange(pairing)
@@ -187,7 +177,7 @@ def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = combat.next_turn(pk, request.user, _whole(data.get(TURN)))
+    event = combat.next_turn(pk, request.user, whole_number(data.get(TURN)))
     return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 
@@ -213,7 +203,12 @@ def state_die(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBas
     if error:
         return error
     outcome = resolve.state_die(
-        pk, request.user, pairing_id, _whole(data.get(TOTAL)), _whole(data.get(HELD))
+        pk,
+        request.user,
+        pairing_id,
+        whole_number(data.get(TOTAL)),
+        whole_number(data.get(HELD)),
+        data.get(ASKED),
     )
     if isinstance(outcome, Owed):
         return said_answer(
@@ -229,9 +224,13 @@ def state_die(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBas
 
 @game_master_endpoint
 def start_over(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
-    """Let go of the dice stated for a pairing's blow."""
+    """Let go of the dice stated for a pairing's blow: the ones the page
+    was showing as held (``stated``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
     said = words().combat_panel
-    held = combat.start_over(pk, request.user, pairing_id)
+    held = combat.start_over(pk, request.user, pairing_id, data.get(STATED))
     return said_answer(
         request, pk, said.started_over if held else said.nothing_held, ARRANGED_PANELS
     )
@@ -278,7 +277,7 @@ def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = undoing.undo(pk, request.user, _whole(data.get(SEQUENCE)))
+    event = undoing.undo(pk, request.user, whole_number(data.get(SEQUENCE)))
     return panels_answer(request, pk, event, UNDO_PANELS)
 
 

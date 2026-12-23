@@ -55,7 +55,7 @@ from expeditions.seating import (
 )
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, with_fixed_wording
+from .helpers import ExpeditionTestCase, set_facts, with_fixed_wording
 
 A_SWORD = [{"item_id": "broadsword", "quantity": 1}]
 #: The engine's two names for a blow with the weapon in hand: from where the
@@ -1171,9 +1171,7 @@ class ArrangingTheTableTest(TableTestCase):
 
         def state(**facts):
             given = {"arc": ARC_FRONT, "range_hexes": "", "modifier": "0", **facts}
-            return combat.set_facts(
-                self.expedition.pk, self.game_master, pairing.pk, **given
-            )
+            return set_facts(self.expedition.pk, self.game_master, pairing.pk, **given)
 
         kinds_before = self.kinds()
         stated = state(arc=ARC_REAR, range_hexes="4", modifier="-3")
@@ -1253,7 +1251,7 @@ class ArrangingTheTableTest(TableTestCase):
         )
         for change in (
             lambda: combat.unpair(self.expedition.pk, self.game_master, pairing.pk),
-            lambda: combat.set_facts(
+            lambda: set_facts(
                 self.expedition.pk,
                 self.game_master,
                 pairing.pk,
@@ -1293,7 +1291,7 @@ class ArrangingTheTableTest(TableTestCase):
             "unpair": lambda: combat.unpair(
                 self.expedition.pk, self.game_master, self.at_the_wolf.pk
             ),
-            "set_facts": lambda: combat.set_facts(
+            "set_facts": lambda: set_facts(
                 self.expedition.pk,
                 self.game_master,
                 self.at_the_wolf.pk,
@@ -1479,6 +1477,49 @@ class StanceAndTurnTest(TableTestCase):
         # Refused, the change leaves nothing behind: not even their seat.
         self.assertFalse(Seat.objects.filter(member=unfinished).exists())
 
+    def test_facts_are_changed_from_the_facts_the_form_showed(self):
+        """The form sends arc, range and modifier together. One drawn
+        before another tab set the range would put the old range back."""
+        pairing = combat.pair(
+            self.expedition.pk,
+            self.game_master,
+            member_ref(self.kael.pk),
+            figure_ref(self.wolf.pk),
+        )
+        shown = combat.facts_mark(pairing)
+        joiner = combat.MARK_JOINER
+        self.assertEqual(shown, f"{pairing.arc}{joiner}{joiner}{pairing.modifier}")
+
+        def change(seen: object, **facts: object):
+            return combat.set_facts(
+                self.expedition.pk,
+                self.game_master,
+                pairing.pk,
+                seen=seen,
+                **{"arc": ARC_FRONT, "range_hexes": None, "modifier": 0, **facts},
+            )
+
+        changed = change(shown, range_hexes="4", modifier=2)
+        self.assertEqual(combat.facts_mark(changed), f"{ARC_FRONT}{joiner}4{joiner}2")
+        refusals = words().refusals
+        for seen, refusal in (
+            (shown, refusals.facts_moved_on),
+            ("", refusals.facts_moved_on),
+            ((ARC_FRONT, 4, 2), refusals.facts_moved_on),
+            (True, refusals.facts_moved_on),
+            (None, refusals.nothing_seen),
+        ):
+            with (
+                self.subTest(seen=seen),
+                self.assertRaises(combat.ExpeditionRefusal) as refused,
+            ):
+                change(seen, modifier=5)
+            self.assertEqual(str(refused.exception), refusal)
+        now = Pairing.objects.get(pk=pairing.pk)
+        self.assertEqual((now.arc, now.range_hexes, now.modifier), (ARC_FRONT, 4, 2))
+        change(combat.facts_mark(now), range_hexes="4", modifier=5)
+        self.assertEqual(Pairing.objects.get(pk=pairing.pk).modifier, 5)
+
     def test_next_is_the_turn_after_the_one_the_page_showed(self):
         """A page drawn before the turn moved on would begin yet another,
         and let go of a stance taken in the turn it never showed."""
@@ -1486,15 +1527,24 @@ class StanceAndTurnTest(TableTestCase):
         self.next_turn()
         self.stance(member_ref(self.kael.pk), DEFENDING)
         kinds_before = self.kinds()
-        for stale in (0, 2, -1, None, "1", True, 1.5, [1]):
+        moved_on = refusals.turn_moved_on.format(turn=1)
+        for stale, refusal in (
+            (0, moved_on),
+            (2, moved_on),
+            (-1, moved_on),
+            ("1", moved_on),
+            (True, moved_on),
+            (1.5, moved_on),
+            ([1], moved_on),
+            # No turn named at all: said as that, not as a turn moved on.
+            (None, refusals.nothing_seen),
+        ):
             with (
                 self.subTest(seen=stale),
                 self.assertRaises(combat.ExpeditionRefusal) as refused,
             ):
                 combat.next_turn(self.expedition.pk, self.game_master, stale)
-            self.assertEqual(
-                str(refused.exception), refusals.turn_moved_on.format(turn=1)
-            )
+            self.assertEqual(str(refused.exception), refusal)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
         self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})

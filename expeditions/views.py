@@ -15,6 +15,7 @@ what the server drew from the records.
 from __future__ import annotations
 
 import functools
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -136,6 +137,8 @@ MEMBER_CARD_TEMPLATE = "expeditions/_party_row.html"
 #: What the days endpoint reads off its body: one step, or the count outright.
 DAYS_STEP = "step"
 DAYS_COUNT = "days"
+#: With a step: the count the page was showing when it was pressed.
+DAYS_SEEN = "seen_days"
 #: A step as the page's form sends it, and as the service takes it.
 DAY_STEPS_SENT = {str(step): step for step in services.DAY_STEPS}
 
@@ -693,9 +696,44 @@ def member_revive(request: HttpRequest, pk: int, character_id: int) -> HttpRespo
     return member_card_answer(request, pk, event, character_id)
 
 
+#: A whole number as a form sends one: a sign and digits, of any length.
+_WHOLE = re.compile(r"[+-]?[0-9]+")
+
+#: The longest run of digits read as the number it writes. A longer one is
+#: read as a number past every count, total and range the dashboard holds:
+#: ``int`` itself refuses a run of thousands of digits, and that refusal
+#: would not be in anyone's words.
+WHOLE_NUMBER_DIGITS = 18
+
+
+def whole_number(given: object) -> object:
+    """A whole number off a request's body, however large or small.
+
+    Returns:
+        The integer, for an ``int`` (no ``bool``) or text that writes one;
+        anything else as it came, for the service to refuse in its words.
+        Not held to any range here: the service's refusal says the range.
+        Text of more than :data:`WHOLE_NUMBER_DIGITS` digits is read as a
+        one followed by that many noughts, with its sign: past every range
+        and equal to nothing a page was shown, so the service still refuses
+        it, with the field's own reason.
+    """
+    if not isinstance(given, str):
+        return given
+    written = given.strip()
+    if not _WHOLE.fullmatch(written):
+        return given
+    digits = written.lstrip("+-")
+    if len(digits) > WHOLE_NUMBER_DIGITS:
+        past_every_range = 10**WHOLE_NUMBER_DIGITS
+        return -past_every_range if written.startswith("-") else past_every_range
+    return int(written)
+
+
 @game_master_endpoint
 def days(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Change the day count: one step (``step``), or the count itself (``days``)."""
+    """Change the day count: one step (``step``) from the count the page
+    showed (``seen_days``), or the count itself (``days``)."""
     data, error = _parse_json_body(request)
     if error:
         return error
@@ -703,7 +741,9 @@ def days(request: HttpRequest, pk: int) -> HttpResponseBase:
         step = DAY_STEPS_SENT.get(str(data[DAYS_STEP]))
         if step is None:
             raise services.ExpeditionRefusal(words().refusals.days_step_unknown)
-        event = services.step_days(pk, request.user, step)
+        event = services.step_days(
+            pk, request.user, step, whole_number(data.get(DAYS_SEEN))
+        )
     else:
         try:
             count = database_integer(data.get(DAYS_COUNT))

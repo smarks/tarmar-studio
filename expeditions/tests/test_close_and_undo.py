@@ -48,7 +48,7 @@ from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
-from .helpers import survival_save_showing
+from .helpers import step_days, survival_save_showing
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -514,7 +514,7 @@ class UndoABlowTest(FightTestCase):
     def test_a_blow_is_not_handed_back_to_the_dead(self):
         """Dead by their own sheet, which the dashboard's log knows nothing
         of: refused, and the line set aside so Undo is not stopped by it."""
-        older = services.step_days(self.expedition.pk, self.game_master, 1)
+        older = step_days(self.expedition.pk, self.game_master, 1)
         event = self.act(A_BLOW)
         taken = self.damage()
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
@@ -641,23 +641,22 @@ class TheLineThePageNamedTest(FightTestCase):
         offered, _why = next_undo(self.expedition)
         assert offered is not None
         kinds_before = self.kinds()
-        for sequence in (
-            None,
-            "",
-            str(offered.sequence),
-            True,
-            1.5,
-            [offered.sequence],
+        moved_on = words().refusals.undo_moved_on.format(line=offered.message)
+        for sequence, refusal in (
+            ("", moved_on),
+            (str(offered.sequence), moved_on),
+            (True, moved_on),
+            (1.5, moved_on),
+            ([offered.sequence], moved_on),
+            # Not named at all: said as that.
+            (None, words().refusals.nothing_seen),
         ):
             with (
                 self.subTest(sequence=sequence),
                 self.assertRaises(ExpeditionRefusal) as refused,
             ):
                 undo.undo(self.expedition.pk, self.game_master, sequence)
-            self.assertEqual(
-                str(refused.exception),
-                words().refusals.undo_moved_on.format(line=offered.message),
-            )
+            self.assertEqual(str(refused.exception), refusal)
         self.assertEqual(self.kinds(), kinds_before)
 
     def test_true_is_not_the_first_line_s_number(self):
@@ -776,7 +775,7 @@ class UndoEveryKindTest(FightTestCase):
         before = dict(self.wolf.stats)
         guard = self.a_person("guard")
         made: list[ExpeditionEvent | None] = [
-            services.step_days(self.expedition.pk, self.game_master, 1),
+            step_days(self.expedition.pk, self.game_master, 1),
             services.set_member_pools(
                 self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
             ),
@@ -924,7 +923,7 @@ class UndoEveryKindTest(FightTestCase):
         )
 
     def test_the_day_count_changed_since_is_left(self):
-        services.step_days(self.expedition.pk, self.game_master, 1)
+        step_days(self.expedition.pk, self.game_master, 1)
         type(self.expedition).objects.filter(pk=self.expedition.pk).update(
             days_in_wilderness=5
         )
@@ -963,7 +962,7 @@ class UndoEveryKindTest(FightTestCase):
         self.assertEqual(self.damage(), taken)
 
     def test_the_day_count_is_set_back(self):
-        event = services.step_days(self.expedition.pk, self.game_master, 1)
+        event = step_days(self.expedition.pk, self.game_master, 1)
         self.assert_undone(event)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.days_in_wilderness, 0)

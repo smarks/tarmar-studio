@@ -125,6 +125,17 @@ stated_not_a_number = "State what the dice showed as a whole number"
 # A total sent from a page that shows the row as it no longer is: another
 # die was stated, or the dice were started over, since it was drawn.
 stated_out_of_step = "This row has moved on since the page was drawn, and now asks for a different roll. Nothing was taken. Reload the page and look at the row again."
+# A change that acts on what its page was showing (the turn, the day count,
+# the dice held, a row's facts, the line Undo offered), asked for without
+# saying what that was. The dashboard's own forms always say.
+nothing_seen = "The page did not say what it was showing when this was pressed, so nothing was changed. Reload the page and try again."
+# A day counted from a page drawn before the count moved. {days}: the count
+# as it is now.
+days_moved_on = "The count is already {days}: it moved since this page was drawn. No day was counted. Reload the page."
+# A row's arc, range or modifier sent from a form drawn before they changed.
+facts_moved_on = "This row's arc, range or modifier changed since the page was drawn. Nothing was changed. Reload the page and look at the row again."
+# Start over pressed on a page drawn before the dice held changed.
+start_over_moved_on = "The dice held for this row have changed since the page was drawn. None were let go. Reload the page and look at the row again."
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
 # turn it is now.
 turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun. Reload the page."
@@ -488,8 +499,11 @@ no_combat_to_end = "There is no fight to end"
 stance_unchanged = "Nothing to change: that is how they stand already"
 # Why a fight closed by itself, after "is closed:".
 closed_left = "they are no longer at the table"
-# On a row whose attacker is a monster or a person: the server rolls.
+# On any row with a blow the dashboard resolves: the server rolls it, for a
+# monster, a person or a party member alike.
 resolve_button = "Resolve"
+# Every monster's and person's attack, and each party member's whose dice
+# are set to be rolled here.
 resolve_all_button = "Resolve every attack rolled here"
 # Beside an option the dashboard resolves. {letter}: the engine's letter.
 act_button = "Do {letter}"

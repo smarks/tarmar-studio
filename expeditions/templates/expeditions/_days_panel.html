@@ -12,10 +12,12 @@ and words (the dashboard's, for the refusal's button).
 <div class="expedition-days-steps">
     <form method="post" action="{% url 'expeditions:days' expedition.pk %}" data-expedition-action>
         <input type="hidden" name="step" value="-1">
+        <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
         <button type="submit" class="button secondary" id="expedition-days-fewer" data-focus-key="days-fewer"{% if expedition.days_in_wilderness <= 0 %} disabled{% endif %}>{{ days_words.fewer_button }}</button>
     </form>
     <form method="post" action="{% url 'expeditions:days' expedition.pk %}" data-expedition-action>
         <input type="hidden" name="step" value="1">
+        <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
         <button type="submit" class="button" id="expedition-days-more" data-focus-key="days-more"{% if expedition.days_in_wilderness >= max_days %} disabled{% endif %}>{{ days_words.more_button }}</button>
     </form>
 </div>

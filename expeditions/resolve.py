@@ -61,13 +61,20 @@ from .combat import (
     menu_for,
     paired_attack,
     position_of,
+    read_exchange,
     seat_ref,
 )
 from .dice import DieOwed, KeptRolls, Owed, StatedDice
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
 from .seating import NotSeated, kept_after, seat_name, seated, weapon_kept
-from .services import STARTED_BODY, STARTED_FATIGUE, ExpeditionRefusal, locked
+from .services import (
+    STARTED_BODY,
+    STARTED_FATIGUE,
+    ExpeditionRefusal,
+    locked,
+    refuse_unless_seen,
+)
 from .table import play
 from .wording import words
 
@@ -455,7 +462,12 @@ def act(
 
 
 def state_die(
-    expedition_id: int, actor: Any, pairing_id: int, total: object, held: object
+    expedition_id: int,
+    actor: Any,
+    pairing_id: int,
+    total: object,
+    held: object,
+    asked: object,
 ) -> ExpeditionEvent | Owed:
     """Take one total thrown at the table for a pairing's attack.
 
@@ -481,6 +493,11 @@ def state_die(
             drawn before another die was stated or the dice were started
             over asks for a different roll than the row now does: a 3 typed
             for a d20 must not be taken as the damage.
+        asked: The roll the page that asked was asking for, as
+            :func:`asked_mark` writes one: its dice and what they are for.
+            The count alone does not name the roll: after the dice are
+            started over and one is stated afresh, the row may hold as many
+            as the stale page showed and be asking for a different die.
 
     Returns:
         The log line when the action is resolved, else the die now owed.
@@ -489,7 +506,8 @@ def state_die(
         Pairing.DoesNotExist: The expedition has no such pairing.
         ExpeditionRefusal: ``total`` is no whole number, or one the dice the
             engine asked for cannot show; the row holds another number of
-            dice than the page that asked was showing; the dice held no
+            dice than the page that asked was showing, or asks for another
+            roll than that page asked for; the dice held no
             longer fit the figures as they now stand; or any refusal of
             :func:`_resolve`.
     """
@@ -499,8 +517,13 @@ def state_die(
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = _pairing(expedition, pairing_id)
-        if isinstance(held, bool) or held != len(pairing.stated):
-            raise ExpeditionRefusal(refusals.stated_out_of_step)
+        refuse_unless_seen(held, len(pairing.stated), refusals.stated_out_of_step)
+        # A row that asks for no die now draws no box, and its mark is empty:
+        # a total for it is refused below, in the words that say why (the
+        # dice held no longer fit, or nothing is priced).
+        refuse_unless_seen(
+            asked, read_exchange(pairing).asked_mark, refusals.stated_out_of_step
+        )
         stated = [*pairing.stated, total]
         dice = StatedDice(stated)
         try:

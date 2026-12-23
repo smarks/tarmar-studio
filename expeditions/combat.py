@@ -34,7 +34,7 @@ writes its line.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -93,6 +93,7 @@ from .services import (
     locked,
     member_character,
     open_fights,
+    refuse_unless_seen,
 )
 from .table import HAND_TO_HAND, Table, lay_out, play
 from .wording import words
@@ -148,6 +149,10 @@ ON_THE_DASHBOARD: frozenset[str] = frozenset(
 STANCES: tuple[str, ...] = (DEFENDING, DODGING, PRONE)
 #: A modifier as the form sends it: a sign and a few ASCII digits.
 _SIGNED_NUMBER = re.compile(r"[+-]?[0-9]{1,3}")
+
+#: What stands between the parts of a mark a form sends back to say what it
+#: was showing (:func:`facts_mark`, :func:`stated_mark`).
+MARK_JOINER = ","
 
 
 def seat_ref(seat: Seat) -> str:
@@ -366,6 +371,7 @@ def set_facts(
     arc: object,
     range_hexes: object,
     modifier: object,
+    seen: object,
 ) -> Pairing:
     """State where a pairing's attacker stands, and the Game Master's own
     modifier to the roll.
@@ -378,15 +384,21 @@ def set_facts(
         range_hexes: Nothing for a blow hand to hand, or how many hexes a
             shot or a throw flies.
         modifier: A whole number added to the attacker's roll.
+        seen: The three as the form that asked was showing them
+            (:func:`facts_mark`). The form sends all three whichever was
+            changed, so one drawn before another tab changed the range
+            would otherwise put the old range back with its new modifier.
 
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
-        ExpeditionRefusal: A fact is not one a pairing may have, or dice
-            stated at the table are held for the pairing.
+        ExpeditionRefusal: A fact is not one a pairing may have, dice
+            stated at the table are held for the pairing, or its facts are
+            no longer the ones the form showed.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = expedition.pairings.get(pk=pairing_id)
+        refuse_unless_seen(seen, facts_mark(pairing), words().refusals.facts_moved_on)
         if pairing.stated:
             # The number a die was thrown against cannot move after the die
             # is seen.
@@ -398,6 +410,26 @@ def set_facts(
         pairing.modifier = _modifier(modifier)
         pairing.save(update_fields=["arc", "range_hexes", "modifier"])
         return pairing
+
+
+def facts_mark(pairing: Pairing) -> str:
+    """A pairing's arc, range and modifier as one mark, which its form
+    sends back to say what it was showing (:func:`set_facts`)."""
+    hexes = "" if pairing.range_hexes is None else pairing.range_hexes
+    return f"{pairing.arc}{MARK_JOINER}{hexes}{MARK_JOINER}{pairing.modifier}"
+
+
+def asked_mark(owed: Owed) -> str:
+    """The roll a row asks for as one mark, which its box sends back with
+    the total typed (:func:`expeditions.resolve.state_die`): the dice and
+    what they are for."""
+    return f"{owed.dice}{MARK_JOINER}{owed.purpose}"
+
+
+def stated_mark(stated: Sequence[int]) -> str:
+    """The dice held for a pairing as one mark, which Start over sends back
+    to say which dice it is letting go of (:func:`start_over`)."""
+    return MARK_JOINER.join(str(total) for total in stated)
 
 
 def set_rolled_here(
@@ -442,23 +474,37 @@ def set_rolled_here(
         return member.name, True
 
 
-def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
+def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) -> bool:
     """Let go of the dice stated at the table for a pairing's attack.
 
     Nothing of a half-entered action was ever written, so there is nothing
     else to put back; the pairing's facts may be changed again.
 
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        pairing_id: The pairing.
+        seen: The dice the page that asked was showing as held
+            (:func:`stated_mark`). Those are the dice it lets go of: a page
+            drawn before they were started over and stated afresh in another
+            tab would otherwise throw away dice its reader never saw.
+
     Returns:
-        Whether any dice were held.
+        Whether any dice were held. With none held there is nothing to let
+        go of, whatever the page showed.
 
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
+        ExpeditionRefusal: Dice are held, and not the ones the page showed.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = expedition.pairings.get(pk=pairing_id)
         if not pairing.stated:
             return False
+        refuse_unless_seen(
+            seen, stated_mark(pairing.stated), words().refusals.start_over_moved_on
+        )
         pairing.stated = []
         pairing.save(update_fields=["stated"])
         return True
@@ -563,13 +609,15 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
         The log line, naming the turn begun.
 
     Raises:
-        ExpeditionRefusal: The turn is no longer the one the page showed.
+        ExpeditionRefusal: The page did not say which turn it showed, or
+            the turn is no longer that one.
     """
     with locked(expedition_id, actor) as expedition:
-        if isinstance(seen, bool) or seen != expedition.turn:
-            raise ExpeditionRefusal(
-                words().refusals.turn_moved_on.format(turn=expedition.turn)
-            )
+        refuse_unless_seen(
+            seen,
+            expedition.turn,
+            words().refusals.turn_moved_on.format(turn=expedition.turn),
+        )
         clear_departed(expedition, actor)
         for seat in expedition.seats.exclude(table_state={}):
             # Only the flags are the turn's to change; a weapon out of the
@@ -869,6 +917,22 @@ class Exchange:
     stated: tuple[int, ...] = ()
     stated_note: str = ""
     saves: tuple[SaveOwed, ...] = ()
+
+    @property
+    def facts_mark(self) -> str:
+        """The pairing's facts as its form shows them (:func:`facts_mark`)."""
+        return facts_mark(self.pairing)
+
+    @property
+    def asked_mark(self) -> str:
+        """The roll the row's box asks for, as the box sends it back with
+        the total typed (:func:`asked_mark`); ``""`` when it asks for none."""
+        return asked_mark(self.owed) if self.owed is not None else ""
+
+    @property
+    def stated_mark(self) -> str:
+        """The dice held as the row shows them (:func:`stated_mark`)."""
+        return stated_mark(self.stated)
 
 
 def lowest_winning_face(target_number: int, bonus: int) -> int:

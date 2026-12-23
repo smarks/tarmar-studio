@@ -40,6 +40,7 @@ from expeditions.views import (
 from expeditions.wording import words
 from parties.models import PartyMembership
 
+from .helpers import set_facts, start_over, step_days
 from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -182,7 +183,14 @@ class ThePanelTest(CombatPanelTestCase):
             row,
         )
         self.assertEqual(
-            form_fields(facts), {"arc": ARC_REAR, "range": "", "modifier": "2"}
+            form_fields(facts),
+            {
+                "arc": ARC_REAR,
+                "range": "",
+                "modifier": "2",
+                # What the form shows, sent back with whatever is changed.
+                "seen": combat.facts_mark(self.fresh(pairing)),
+            },
         )
         self.assertEqual(re.findall(r'<option value="([^"]*)"', facts), list(ARCS))
         self.assertIn(f'max="{MAX_RANGE_HEXES}"', facts)
@@ -359,7 +367,7 @@ class ArrangingEndpointsTest(CombatPanelTestCase):
 
         response = self.post_json(
             self.url("pairing_facts", pairing.pk),
-            {"arc": ARC_REAR, "range": "", "modifier": "1"},
+            {**form_fields(facts), "arc": ARC_REAR, "range": "", "modifier": "1"},
         )
         self.assertEqual(response.status_code, 200)
         answer = response.json()
@@ -372,6 +380,8 @@ class ArrangingEndpointsTest(CombatPanelTestCase):
     def test_a_fact_a_pairing_may_not_have_is_refused_in_words(self):
         pairing = self.kael_at_the_wolf()
         refusals = words().refusals
+        seen = combat.facts_mark(pairing)
+        long_run = "9" * 5000
         for body, refusal in (
             ({"arc": "above", "range": "", "modifier": "0"}, refusals.unknown_arc),
             ({"range": "", "modifier": "0"}, refusals.unknown_arc),
@@ -380,15 +390,67 @@ class ArrangingEndpointsTest(CombatPanelTestCase):
                 refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
             ),
             (
+                {"arc": ARC_FRONT, "range": long_run, "modifier": "0"},
+                refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
+            ),
+            (
                 {"arc": ARC_FRONT, "range": "", "modifier": "99"},
                 refusals.modifier_out_of_range.format(maximum=combat.MAX_SITUATIONAL),
+            ),
+            (
+                {"arc": ARC_FRONT, "range": "", "modifier": long_run},
+                refusals.modifier_out_of_range.format(maximum=combat.MAX_SITUATIONAL),
+            ),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(
+                    self.url("pairing_facts", pairing.pk), {**body, "seen": seen}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.assertEqual(self.fresh(pairing).arc, ARC_FRONT)
+
+    def test_facts_from_a_form_the_row_has_left_behind_are_refused(self):
+        """The form sends all three whichever is changed. One drawn before
+        another tab set the range would put the old range back."""
+        pairing = self.kael_at_the_wolf()
+        stale = form_fields(found(r'<form[^>]*/facts/".*?</form>', self.panel()))
+        set_facts(
+            self.expedition.pk,
+            self.game_master,
+            pairing.pk,
+            arc=ARC_FRONT,
+            range_hexes="4",
+            modifier=0,
+        )
+        refusals = words().refusals
+        for body, refusal in (
+            ({**stale, "modifier": "2"}, refusals.facts_moved_on),
+            ({**stale, "seen": ""}, refusals.facts_moved_on),
+            ({**stale, "seen": 7}, refusals.facts_moved_on),
+            ({**stale, "seen": True}, refusals.facts_moved_on),
+            (
+                {name: value for name, value in stale.items() if name != "seen"},
+                refusals.nothing_seen,
             ),
         ):
             with self.subTest(body=body):
                 response = self.post_json(self.url("pairing_facts", pairing.pk), body)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], refusal)
-        self.assertEqual(self.fresh(pairing).arc, ARC_FRONT)
+        now = self.fresh(pairing)
+        self.assertEqual((now.arc, now.range_hexes, now.modifier), (ARC_FRONT, 4, 0))
+        # The form as it is drawn now is taken.
+        fresh = form_fields(found(r'<form[^>]*/facts/".*?</form>', self.panel()))
+        self.assertEqual(fresh["seen"], combat.facts_mark(now))
+        self.assertEqual(
+            self.post_json(
+                self.url("pairing_facts", pairing.pk), {**fresh, "modifier": "2"}
+            ).status_code,
+            200,
+        )
+        now = self.fresh(pairing)
+        self.assertEqual((now.range_hexes, now.modifier), (4, 2))
 
     def test_a_pairing_is_parted_and_one_that_is_not_here_is_a_404(self):
         pairing = self.kael_at_the_wolf()
@@ -608,7 +670,7 @@ class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
 
     def test_a_change_that_touches_no_fighter_leaves_the_panel_alone(self):
         for url, body in (
-            (self.url("days"), {"step": 1}),
+            (self.url("days"), {"step": 1, "seen_days": 0}),
             (
                 self.url("update_field"),
                 {"field": "notes", "value": "a note", "was": ""},
@@ -916,13 +978,13 @@ class UndoEndpointTest(CombatPanelTestCase):
         return found(r'<div data-expedition-panel="log">.*?</section>', self.content())
 
     def test_the_log_says_what_undo_would_take_back_before_it_is_pressed(self):
-        event = services.step_days(self.expedition.pk, self.game_master, 1)
+        event = step_days(self.expedition.pk, self.game_master, 1)
         log = self.log()
         self.assertIn(f'action="{self.url("undo")}"', log)
         self.assertIn(escape(words().log.undo_would.format(line=event.message)), log)
 
     def test_undo_is_one_press_for_a_line_that_stood_nothing(self):
-        services.step_days(self.expedition.pk, self.game_master, 1)
+        step_days(self.expedition.pk, self.game_master, 1)
         form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
         self.assertNotIn("data-expedition-confirm", form)
 
@@ -945,7 +1007,7 @@ class UndoEndpointTest(CombatPanelTestCase):
         )
 
     def test_an_undo_answers_with_every_panel_and_marks_the_line_undone(self):
-        event = services.step_days(self.expedition.pk, self.game_master, 1)
+        event = step_days(self.expedition.pk, self.game_master, 1)
         # The form as drawn names the line it would take back.
         form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
         self.assertEqual(form_fields(form), {"sequence": str(event.sequence)})
@@ -971,13 +1033,21 @@ class UndoEndpointTest(CombatPanelTestCase):
 
     def test_an_undo_from_a_page_the_log_has_left_behind_is_refused(self):
         stale = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
-        newer = services.step_days(self.expedition.pk, self.game_master, 1)
+        newer = step_days(self.expedition.pk, self.game_master, 1)
         refusal = words().refusals.undo_moved_on.format(line=newer.message)
-        for body in (form_fields(stale), {}, {"sequence": ""}, {"sequence": "x"}):
+        for body, why in (
+            (form_fields(stale), refusal),
+            ({"sequence": ""}, refusal),
+            ({"sequence": "x"}, refusal),
+            # A run of digits too long to be any line's number.
+            ({"sequence": "9" * 5000}, refusal),
+            ({"sequence": "-" + "9" * 5000}, refusal),
+            ({}, words().refusals.nothing_seen),
+        ):
             with self.subTest(body=body):
                 response = self.post_json(self.url("undo"), body)
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], refusal)
+                self.assertEqual(response.json()["error"], why)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.days_in_wilderness, 1)
 
@@ -988,11 +1058,18 @@ class UndoEndpointTest(CombatPanelTestCase):
             self.post_json(self.url("next_turn"), form_fields(form)).status_code, 200
         )
         refusal = words().refusals.turn_moved_on.format(turn=1)
-        for body in (form_fields(form), {}, {"turn": ""}, {"turn": "soon"}):
+        for body, why in (
+            (form_fields(form), refusal),
+            ({"turn": ""}, refusal),
+            ({"turn": "soon"}, refusal),
+            ({"turn": "9" * 5000}, refusal),
+            # No turn named at all: said as that, not as a turn moved on.
+            ({}, words().refusals.nothing_seen),
+        ):
             with self.subTest(body=body):
                 response = self.post_json(self.url("next_turn"), body)
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], refusal)
+                self.assertEqual(response.json()["error"], why)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
 
@@ -1012,7 +1089,7 @@ class UndoEndpointTest(CombatPanelTestCase):
         )
 
     def test_an_ended_expedition_offers_no_undo(self):
-        services.step_days(self.expedition.pk, self.game_master, 1)
+        step_days(self.expedition.pk, self.game_master, 1)
         services.end_expedition(self.expedition.pk, self.game_master)
         self.assertNotIn(self.url("undo"), self.log())
 
@@ -1038,11 +1115,16 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
 
     def state(self, total: object, pairing: Pairing | None = None):
         """Send a total as the row's own box would: with how many dice the
-        row holds, which is what a page just drawn shows."""
-        asked = pairing or self.mine
-        held = len(Pairing.objects.get(pk=asked.pk).stated)
+        row holds and which roll it asks for, which is what a page just
+        drawn shows."""
+        row = Pairing.objects.get(pk=(pairing or self.mine).pk)
         return self.post_json(
-            self.url("state_die", asked.pk), {"total": total, "held": str(held)}
+            self.url("state_die", row.pk),
+            {
+                "total": total,
+                "held": str(len(row.stated)),
+                "asked": read_exchange(row).asked_mark,
+            },
         )
 
     def a_hit(self) -> int:
@@ -1110,7 +1192,7 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
         self.assertEqual(facts.count(" disabled"), 4)
         locked = self.post_json(
             self.url("pairing_facts", self.mine.pk),
-            {"arc": "rear", "range": "", "modifier": "0"},
+            {**form_fields(facts), "arc": "rear", "range": "", "modifier": "0"},
         )
         self.assertEqual(locked.status_code, 400)
         self.assertEqual(locked.json()["error"], words().refusals.facts_locked)
@@ -1168,6 +1250,9 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
             (-3, range_words),
             (str(10**30), range_words),
             (10**30, range_words),
+            # A run of digits longer than Python will read as a number.
+            ("9" * 5000, range_words),
+            ("-" + "9" * 5000, range_words),
         ):
             with self.subTest(total=total):
                 response = self.state(total)
@@ -1181,15 +1266,27 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
         """The box as drawn says how many dice it shows as held. A second
         tab's box, drawn before the d20 was stated, sends 0."""
         stale = form_fields(self.box(self.row(self.mine, self.panel())))
-        self.assertEqual(stale, {"held": "0", "total": ""})
+        self.assertEqual(stale, {"held": "0", "asked": "1d20,attack", "total": ""})
         face = self.a_hit()
         self.state(face)
-        refusal = words().refusals.stated_out_of_step
-        for body in (
-            {**stale, "total": "3"},
-            {"total": "3"},
-            {"total": "3", "held": ""},
-            {"total": "3", "held": "one"},
+        now = form_fields(self.box(self.row(self.mine, self.panel())))
+        self.assertEqual(now, {"held": "1", "asked": "2d6,damage", "total": ""})
+        refusals = words().refusals
+        for body, refusal in (
+            ({**stale, "total": "3"}, refusals.stated_out_of_step),
+            ({**now, "total": "3", "held": ""}, refusals.stated_out_of_step),
+            ({**now, "total": "3", "held": "one"}, refusals.stated_out_of_step),
+            ({**now, "total": "3", "held": "9" * 5000}, refusals.stated_out_of_step),
+            # As many held as the row holds, and another roll asked for.
+            (
+                {**now, "total": "3", "asked": "1d20,attack"},
+                refusals.stated_out_of_step,
+            ),
+            ({**now, "total": "3", "asked": ""}, refusals.stated_out_of_step),
+            ({**now, "total": "3", "asked": 2}, refusals.stated_out_of_step),
+            # Not said at all.
+            ({"total": "3", "asked": now["asked"]}, refusals.nothing_seen),
+            ({"total": "3", "held": "1"}, refusals.nothing_seen),
         ):
             with self.subTest(body=body):
                 response = self.post_json(self.url("state_die", self.mine.pk), body)
@@ -1213,8 +1310,12 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
         start_over = found(r'<form[^>]*/start-over/".*?</form>', row)
         self.assertIn('class="expedition-control-form"', start_over)
         self.assertNotIn(self.url("state_die", self.mine.pk), row)
+        self.assertEqual(form_fields(start_over), {"stated": str(face)})
         self.assertEqual(
-            self.post_json(self.url("start_over", self.mine.pk), {}).status_code, 200
+            self.post_json(
+                self.url("start_over", self.mine.pk), form_fields(start_over)
+            ).status_code,
+            200,
         )
         self.assertNotIn("/start-over/", self.row(self.mine, self.panel()))
 
@@ -1229,8 +1330,11 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
 
     def test_starting_over_lets_the_dice_go_and_says_so(self):
         said = words().combat_panel
-        self.state(self.a_hit())
-        response = self.post_json(self.url("start_over", self.mine.pk), {})
+        face = self.a_hit()
+        self.state(face)
+        response = self.post_json(
+            self.url("start_over", self.mine.pk), {"stated": str(face)}
+        )
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(answer["said"], said.started_over)
@@ -1240,8 +1344,45 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
             'data-owed-purpose="attack"',
             self.row(self.mine, answer["panels"][PANEL_COMBAT]),
         )
-        again = self.post_json(self.url("start_over", self.mine.pk), {}).json()
-        self.assertEqual(again["said"], said.nothing_held)
+        # Pressed again, from any page: nothing is held, and that is said.
+        for body in ({"stated": str(face)}, {"stated": ""}, {}):
+            again = self.post_json(self.url("start_over", self.mine.pk), body).json()
+            self.assertEqual(again["said"], said.nothing_held)
+
+    def test_starting_over_from_a_page_the_dice_have_left_behind_is_refused(self):
+        """A page that showed one die held lets go of that die, and not of
+        the dice stated since in another tab."""
+        face = self.a_hit()
+        self.state(face)
+        stale = form_fields(
+            found(
+                r'<form[^>]*/start-over/".*?</form>', self.row(self.mine, self.panel())
+            )
+        )
+        self.assertEqual(stale, {"stated": str(face)})
+        start_over(self.expedition.pk, self.game_master, self.mine.pk)
+        other = face + 1 if face < 19 else face - 1
+        self.state(other)
+        refusals = words().refusals
+        for body, refusal in (
+            (stale, refusals.start_over_moved_on),
+            ({"stated": ""}, refusals.start_over_moved_on),
+            ({"stated": other}, refusals.start_over_moved_on),
+            ({"stated": True}, refusals.start_over_moved_on),
+            ({}, refusals.nothing_seen),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("start_over", self.mine.pk), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [other])
+        bad = self.client.post(
+            self.url("start_over", self.mine.pk),
+            data="not json",
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [other])
 
     def test_dice_held_that_no_longer_fit_leave_only_start_over(self):
         self.state(self.a_hit())

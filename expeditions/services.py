@@ -933,28 +933,64 @@ def _write_days(
     )
 
 
-def step_days(expedition_id: int, actor: Any, step: int) -> ExpeditionEvent:
-    """Count one day more, or one day fewer.
+def refuse_unless_seen(seen: object, showing: object, moved_on: str) -> None:
+    """Refuse a change asked for from a page that no longer shows the record.
 
-    The count is the Game Master's own tally: no rule reads it. The step is
-    taken from the count the locked row holds, so two presses at once count
-    two days.
+    A press acts on what its page was showing: the turn, the day count, the
+    dice held, the line Undo offered. A page drawn before another tab or
+    another press moved the record on would otherwise do something its
+    reader never saw: begin a turn twice over, count a day twice, take a
+    total as the wrong die.
+
+    Args:
+        seen: What the page said it was showing, off the request.
+        showing: What the record holds now, in the same shape.
+        moved_on: The refusal's words when the two differ.
+
+    Raises:
+        ExpeditionRefusal: The page said nothing of what it showed, or the
+            record has moved on since it was drawn.
+    """
+    if seen is None:
+        raise ExpeditionRefusal(words().refusals.nothing_seen)
+    # The same kind of thing as well as the same value: in Python True
+    # equals 1 and so does 1.0, and neither is a count a page was shown.
+    if type(seen) is not type(showing) or seen != showing:
+        raise ExpeditionRefusal(moved_on)
+
+
+def step_days(
+    expedition_id: int, actor: Any, step: int, seen: object
+) -> ExpeditionEvent:
+    """Count one day more, or one day fewer, than the page was showing.
+
+    The count is the Game Master's own tally: no rule reads it.
 
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
         step: ``1`` or ``-1``.
+        seen: The count the page that asked was showing. The step is from
+            that count: a page drawn before the count moved (in another tab,
+            or by a press already answered) would otherwise count the same
+            day twice.
 
     Returns:
         The log line the change wrote, its payload the count before and after.
 
     Raises:
-        ExpeditionRefusal: ``step`` is neither, or would take the count below
-            0 or past the most it holds.
+        ExpeditionRefusal: ``step`` is neither, the count is no longer the
+            one the page showed, or the step would take it below 0 or past
+            the most it holds.
     """
     if step not in DAY_STEPS:
         raise ExpeditionRefusal(words().refusals.days_step_unknown)
     with locked(expedition_id, actor) as expedition:
+        refuse_unless_seen(
+            seen,
+            expedition.days_in_wilderness,
+            words().refusals.days_moved_on.format(days=expedition.days_in_wilderness),
+        )
         event = _write_days(expedition, actor, expedition.days_in_wilderness + step)
         # A step is never no change: it is one day either way.
         assert event is not None
