@@ -280,6 +280,26 @@ assert not Character.objects.filter(name__startswith=named).exists(), "a generat
 `);
 }
 
+/**
+ * Put a broadsword in a character's hand, so the engine has a blow to
+ * offer, and give them the same numbers every run. A new character's
+ * attributes are rolled, and what a row needs, who may close with whom and
+ * how much a wound leaves all turn on them: left to the draw, a spec here
+ * could pass for one character and fail for the next.
+ * @param {string} characterName - the exact name the spec gave them
+ */
+function armWithASword(characterName) {
+    runDjangoShell(`
+from characters.models import Character
+
+Character.objects.filter(name=${JSON.stringify(characterName)}).update(
+    equipment=[{"item_id": "broadsword", "quantity": 1}],
+    strength=14, dexterity=12, intelligence=10, wisdom=13, constitution=15, charisma=8,
+    fatigue_roll=7, fatigue_damage=0, body_damage=0,
+)
+`);
+}
+
 module.exports = {
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,
@@ -298,4 +318,5 @@ module.exports = {
     addPeople,
     inTheDatabase,
     deleteExpeditionsNamed,
+    armWithASword,
 };

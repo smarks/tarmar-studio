@@ -38,6 +38,7 @@ const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
     saveBox, figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed,
+    armWithASword,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -109,6 +110,10 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         const member = uniqueName('Axe Member');
         await loginAs(page, TEST_ADMIN);
         await createNamedCharacter(page, member);
+        // A sword in hand and the same numbers every run, so the member's
+        // row prices a blow whatever their attributes were rolled as: the
+        // steps below state a die for it.
+        armWithASword(member);
         expeditionName = uniqueName('Axe Expedition');
         const dashboard = await startExpedition(page, expeditionName);
         await addMember(page, member);
