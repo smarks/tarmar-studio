@@ -8,6 +8,7 @@ a real call.
 """
 
 import errno
+import re
 import socket
 import urllib.error
 import urllib.request
@@ -95,10 +96,24 @@ class EveryPathToOllamaIsRefusedTest(SimpleTestCase):
                 pass
             self.assert_refused_at_the_socket()
 
-    def test_embedding_through_a_client_is_refused(self):
+    def test_an_embedding_is_refused_at_the_opener(self):
+        # gm.retrieval embeds through the client's opener (#315), not a client
+        # of its own, so the opener is the layer that refuses it.
         with guarded():
             with self.assertRaises(httpx.ConnectError):
                 retrieval.embed_texts(["a"], model="model", base_url=DEFAULT_ORIGIN)
+            self.assertEqual(
+                ollama_guard.take_refused(), [f"POST {DEFAULT_ORIGIN}/api/embed"]
+            )
+
+    def test_a_client_built_by_hand_is_refused_at_the_socket(self):
+        # Code that builds its own client never meets the opener.
+        with (
+            guarded(),
+            httpx.Client(base_url=DEFAULT_ORIGIN, timeout=CALL_TIMEOUT) as client,
+        ):
+            with self.assertRaises(httpx.ConnectError):
+                client.post("/api/embed", json={})
             self.assert_refused_at_the_socket()
 
     def test_the_warm_up_client_is_refused(self):
@@ -139,6 +154,38 @@ class ARefusedCallFailsItsTestTest(SimpleTestCase):
                 except httpx.ConnectError:
                     pass  # what a caller that falls back does
         self.assertEqual(ollama_guard.take_refused(), [])
+
+    def test_each_layer_s_swallowed_refusal_fails_the_block_alike(self):
+        """The opener's refusal of an embedding and the socket's refusal of a
+        bare post are recorded the same way, and each fails the block that
+        swallowed it, naming the call. A host name can resolve to more than
+        one address, and the socket refuses each it tries."""
+        calls = {
+            "the opener": (
+                lambda: retrieval.embed_texts(
+                    ["a"], model="model", base_url=DEFAULT_ORIGIN
+                ),
+                re.escape(f"POST {DEFAULT_ORIGIN}/api/embed"),
+            ),
+            "the socket": (
+                lambda: httpx.post(
+                    f"{DEFAULT_ORIGIN}/api/embed", json={}, timeout=CALL_TIMEOUT
+                ),
+                rf"connect \(.*\b{DEFAULT_PORT}\b.*\)",
+            ),
+        }
+        for layer, (call, named) in calls.items():
+            with self.subTest(layer=layer):
+                with self.assertRaisesRegex(
+                    AssertionError,
+                    rf"reached for Ollama \d+ time\(s\) and was refused: .*{named}",
+                ):
+                    with guarded():
+                        try:
+                            call()
+                        except httpx.ConnectError:
+                            pass  # what a caller that falls back does
+                self.assertEqual(ollama_guard.take_refused(), [])
 
     def test_the_record_is_cleared_when_the_block_fails(self):
         with self.assertRaisesRegex(ValueError, "the test's own failure"), guarded():

@@ -10,14 +10,15 @@ rather than run it unguarded.
 Two layers, one record:
 
 - ``ollama_client.open_stream``, the client's one connection opener, is
-  refused outright. It is the seam a test patches back with the real opener
-  when it talks to a local stand-in such as
-  :class:`common.test_helpers.StallingOllama`.
+  refused outright: a streamed chat, a chat, and an embedding
+  (``gm.retrieval`` embeds through ``ollama_client.post_within``, #315). It
+  is the seam a test patches back with the real opener when it talks to a
+  local stand-in such as :class:`common.test_helpers.StallingOllama`.
 - Every socket connection to an Ollama origin's port is refused, whatever
-  opens it: ``list_models``' ``httpx.get``, ``httpx.post``, the
-  ``httpx.Client`` that ``gm.retrieval`` and ``gm.warmup`` build, the real
-  opener a test patched back, ``urllib``. A stand-in listens on a port the
-  operating system chose for it, so it is untouched.
+  opens it: ``list_models``' ``httpx.get``, ``httpx.post``, an
+  ``httpx.Client`` such as the one ``gm.warmup`` builds, the real opener a
+  test patched back, ``urllib``. A stand-in listens on a port the operating
+  system chose for it, so it is untouched.
 
 Each refusal is recorded as well as raised. Code that makes a model call
 often catches the error and falls back, which would let a test that reached
