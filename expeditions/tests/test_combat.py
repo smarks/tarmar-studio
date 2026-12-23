@@ -279,6 +279,19 @@ class LayOutTest(TableTestCase):
         self.assertEqual(hexes.arc_of(d.position, d.facing, a.position), ARC_FRONT)
         self.assertEqual(combat_math.figure_distance(a, d), 1)
 
+    def test_a_pair_no_hex_can_hold_is_a_fault_and_says_which_pair(self):
+        """No footprint the engine has makes it so; were one to, the row
+        would not show a number for a table that was never laid."""
+        a = seated(self.seat(member=self.kael), ATTACKER_ID)
+        d = seated(self.seat(figure=self.wolf), TARGET_ID)
+        with (
+            mock.patch.object(table, "_stands", return_value=False),
+            self.assertRaises(ValueError) as fault,
+        ):
+            table.lay_out(a, d, arc=ARC_SIDE, distance=1)
+        self.assertIn(a.name, str(fault.exception))
+        self.assertIn(d.name, str(fault.exception))
+
     def test_the_row_says_so_when_the_arc_was_not_laid_out(self):
         really = table._stands
         pairing = self.kael_at_the_wolf(arc=ARC_REAR)
@@ -611,13 +624,17 @@ class ExchangeTest(TableTestCase):
 
     def test_a_fighter_who_cannot_be_seated_is_said_to_be_so(self):
         person = self.a_person("guard")
-        pairing = self.pairing(self.seat(figure=person), self.seat(member=self.kael))
+        attacking = self.pairing(self.seat(figure=person), self.seat(member=self.kael))
+        attacked = self.pairing(self.seat(member=self.kael), self.seat(figure=person))
         Character.objects.filter(pk=person.character_id).update(is_deleted=True)
-        exchange = read_exchange(Pairing.objects.get(pk=pairing.pk))
-        self.assertEqual(
-            exchange.why_not,
-            words().refusals.not_seated.format(name=person.display_name),
-        )
+        for pairing in (attacking, attacked):
+            with self.subTest(attacker=pairing.attacker_id):
+                exchange = read_exchange(self.fresh(pairing))
+                self.assertEqual(
+                    exchange.why_not,
+                    words().refusals.not_seated.format(name=person.display_name),
+                )
+                self.assertIsNone(exchange.face)
 
 
 class CombatTableTest(TableTestCase):
@@ -970,6 +987,20 @@ class StanceAndTurnTest(TableTestCase):
             self.stance("member-0", DEFENDING)
         self.assertEqual(str(refused.exception), refusals.unknown_fighter)
         self.assertEqual(self.kinds(), kinds_before)
+
+    def test_one_who_cannot_be_seated_takes_no_stance(self):
+        unfinished = create_character(self.player, name="Half Made", fatigue_roll=None)
+        self.party.memberships.create(character=unfinished)
+        kinds_before = self.kinds()
+        with self.assertRaises(combat.ExpeditionRefusal) as refused:
+            self.stance(member_ref(unfinished.pk), DEFENDING)
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.not_seated.format(name="Half Made"),
+        )
+        self.assertEqual(self.kinds(), kinds_before)
+        # Refused, the change leaves nothing behind: not even their seat.
+        self.assertFalse(Seat.objects.filter(member=unfinished).exists())
 
     def test_the_next_turn_begins_every_figure_s_turn_the_engine_s_way(self):
         """Defend and Dodge are let go and a figure down stays down, which
