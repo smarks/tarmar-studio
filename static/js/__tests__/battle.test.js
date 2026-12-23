@@ -7673,6 +7673,9 @@ describe('aiming a spell (#365, #368)', () => {
         let scrolled;
         let targetsAt;
         let keeps;
+        /** Where CAST SPELL stands down the page, and how tall its spells are. */
+        let castAt;
+        let spellsTall;
 
         /**
          * The stage laid out with the open spell's row ``at`` pixels down the
@@ -7687,6 +7690,12 @@ describe('aiming a spell (#365, #368)', () => {
                 if (targetsAt && this.matches('.turn-craft-target-figure')) {
                     return box(targetsAt - scrolled, ROW);
                 }
+                if (castAt != null && this.matches('.turn-option-cast')) {
+                    return box(castAt - scrolled, ROW);
+                }
+                if (castAt != null && this.matches('.turn-cast-stage')) {
+                    return box(castAt + ROW - scrolled, spellsTall);
+                }
                 if (this.matches('.turn-spell-group')) { return box(at - scrolled, tall); }
                 if (this.matches('.turn-spell, .turn-spell-group *')) { return box(at - scrolled, ROW); }
                 return box(0, 0);
@@ -7697,6 +7706,8 @@ describe('aiming a spell (#365, #368)', () => {
         beforeEach(() => {
             scrolled = 0;
             targetsAt = null;
+            castAt = null;
+            spellsTall = 0;
             window.innerHeight = WINDOW;
             keeps = document.head.appendChild(document.createElement('style'));
             keeps.textContent = '.turn-footer { position: sticky; bottom: 0px; }';
@@ -7720,6 +7731,51 @@ describe('aiming a spell (#365, #368)', () => {
             const { panel } = laidOut(560, 180);
             openSpell(panel, 'Ball');
             expect(scrolled).toBe(560 + 180 + CLEARANCE - (WINDOW - FOOTER));
+        });
+
+        /**
+         * The menu with its spells shut and CAST SPELL ``at`` pixels down the
+         * page, the spells it opens ``tall`` (tarmar-studio #391).
+         */
+        function castLaidOut(at, tall) {
+            const mounted = laidOut(0, 0);
+            const cast = mounted.panel.querySelector('.turn-option-cast');
+            cast.click();
+            expect(mounted.panel.querySelector('.turn-cast-stage')).toBeNull();
+            castAt = at;
+            spellsTall = tall;
+            return { ...mounted, cast: () => mounted.panel.querySelector('.turn-option-cast') };
+        }
+
+        test('CAST SPELL pressed low comes clear of the footer with its spells (#391)', () => {
+            const { panel, cast } = castLaidOut(560, 300);
+            cast().click();
+            expect(panel.querySelector('.turn-cast-stage')).not.toBeNull();
+            expect(scrolled).toBe(560 + ROW + 300 + CLEARANCE - (WINDOW - FOOTER));
+        });
+
+        test('with more spells than there is room for, CAST SPELL comes to the top (#391)', () => {
+            const { cast } = castLaidOut(560, 900);
+            cast().click();
+            expect(scrolled).toBe(560);
+        });
+
+        test('CAST SPELL and its spells in sight already move nothing (#391)', () => {
+            const { cast } = castLaidOut(200, 300);
+            cast().click();
+            expect(scrolled).toBe(0);
+        });
+
+        test('CAST SPELL pressed to shut its spells leaves the page where it is (#391)', () => {
+            const { panel, cast } = castLaidOut(600, 300);
+            cast().click();
+            // The reader scrolls back up, leaving CAST SPELL half under the
+            // footer: a press that read the shut spells as open would bring
+            // it clear, 28 pixels on.
+            scrolled = 0;
+            cast().click();
+            expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+            expect(scrolled).toBe(0);
         });
 
         test('one in sight already moves nothing', () => {

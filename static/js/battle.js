@@ -4862,6 +4862,17 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
+         * CAST SPELL and the spells it opened beneath it, while they are
+         * open (tarmar-studio #391); null while they are shut.
+         * @returns {{control: HTMLElement, opened: HTMLElement}|null}
+         */
+        function castOpened() {
+            const control = panel.querySelector('.turn-option-cast[aria-expanded="true"]');
+            const stage = control && panel.querySelector(STAGE_SELECTOR);
+            return stage ? { control, opened: stage } : null;
+        }
+
+        /**
          * Scroll what is chosen on the menu into sight with what it opened,
          * above what keeps to the bottom edge there: its own button first,
          * where there is not the room for both. What is in sight stays put.
@@ -4921,8 +4932,10 @@ if (typeof module !== 'undefined' && module.exports) {
          * finger while a row above it closes, as far as there is room.
          * Pinned, the choices keep their own place (:func:`showOpenSpell`).
          * @param {function} choose
+         * @param {function(): ?{control: HTMLElement, opened: HTMLElement}}
+         *     [chosenAfter] - what the press chose, read once it is made
          */
-        function keepingTheChoice(choose) {
+        function keepingTheChoice(choose, chosenAfter = chosenOnMenu) {
             const pressed = () => elementByFocusKey(panel, pressedKey);
             const before = pressed();
             const was = before && before.getBoundingClientRect().top;
@@ -4932,10 +4945,14 @@ if (typeof module !== 'undefined' && module.exports) {
             if (before && held) {
                 scrollerOf(panel).scrollTop += held.getBoundingClientRect().top - was;
             }
-            const chosen = chosenOnMenu();
+            const chosen = chosenAfter();
+            if (!chosen) { return; }
             // With a spell closed again nothing is chosen but to cast one,
-            // and the reader is among the spells.
-            if (!chosen || chosen.control.matches('.turn-option-cast')) { return; }
+            // and the reader is among the spells. CAST SPELL pressed itself
+            // asks for :func:`castOpened` instead.
+            if (chosenAfter === chosenOnMenu && chosen.control.matches('.turn-option-cast')) {
+                return;
+            }
             showChosen(chosen, held && chosen.opened.contains(held) ? held : chosen.control);
         }
 
@@ -5527,10 +5544,14 @@ if (typeof module !== 'undefined' && module.exports) {
                         renderPanel();
                     });
                 },
+                // The spells come clear of the footer with CAST SPELL, as a
+                // spell pressed does with what it opened (#365, #391).
                 onCastOpen: () => {
-                    if (castOpen) { closeCastStage(); } else { castOpen = true; }
-                    drawArena();
-                    renderPanel();
+                    keepingTheChoice(() => {
+                        if (castOpen) { closeCastStage(); } else { castOpen = true; }
+                        drawArena();
+                        renderPanel();
+                    }, castOpened);
                 },
                 onCastClose: () => {
                     closeCastStage();
