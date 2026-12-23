@@ -166,6 +166,14 @@ class ControlWords:
 
 
 @dataclass(frozen=True)
+class LimitsWords:
+    """``battle.limits``'s refusals: a guest at the live cap or the rate."""
+
+    cap: str = sentence("cap")
+    rate: str = sentence("count")
+
+
+@dataclass(frozen=True)
 class BattleRefusalWords:
     """The whole file: one table per module, and the guests' notes."""
 
@@ -173,6 +181,7 @@ class BattleRefusalWords:
     views: ViewsWords
     guest_notes: GuestNotes
     control: ControlWords
+    limits: LimitsWords
 
 
 def load_refusal_words(path: Path) -> BattleRefusalWords:

@@ -106,7 +106,11 @@ from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
 from .engine import hexes
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
-from .limits import charge_guest_creation, guest_creation_blocker
+from .limits import (
+    charge_guest_creation,
+    guest_creation_blocker,
+    guest_restore_blocker,
+)
 from .log_lines import phases_newest_first, readable_log, turn_so_far
 from .magic_rules import magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
@@ -409,6 +413,22 @@ class BattleListView(
         )
         context["creation_blocker"] = (
             creation_block.sentence if creation_block is not None else None
+        )
+        # Which deleted battles a guest at the cap may not put back (#396),
+        # and why: the Restore buttons are disabled from the same answer the
+        # restore endpoint refuses on.
+        restore_block = (
+            guest_restore_blocker(actor.guest_key)
+            if actor.is_guest and context["show"] == self.SHOW_DELETED
+            else None
+        )
+        context["restore_blocked_ids"] = (
+            restore_block.battle_ids if restore_block is not None else frozenset()
+        )
+        context["restore_refusal"] = (
+            restore_block.refusal.sentence
+            if restore_block is not None and restore_block.battle_ids
+            else ""
         )
         return context
 
@@ -2574,6 +2594,18 @@ class BattleDetailView(
         context["my_figures_help"] = said.my_figures_help.format(ai=said.ai_owner)
         # Deleting a battle (#339, item 5): the same people who may run it.
         context["can_delete"] = context["can_control"]
+        # A guest at the cap may not put back a battle the cap would count
+        # (#396): the button is disabled and says why, as the endpoint refuses.
+        restore_block = (
+            guest_restore_blocker(actor.guest_key)
+            if battle.is_deleted and actor.is_guest
+            else None
+        )
+        context["restore_refusal"] = (
+            restore_block.refusal.sentence
+            if restore_block is not None and restore_block.refuses(battle)
+            else ""
+        )
         # A viewer with no role in a started battle is watching (#250): the
         # header says so, and no control affordance renders for them.
         context["is_spectator"] = (
@@ -2976,9 +3008,21 @@ def battle_restore(request, pk):
     wider than ``characters``' manager-only restore: a player who can hide
     their own battle and then cannot get it back has been handed a one-way
     door dressed as a tidy-up.
+
+    A guest at the live cap is refused a battle the cap would count again
+    (:func:`battle.limits.guest_restore_blocker`, issue #396), with the cap's
+    sentence and its wait as ``Retry-After``, as the create endpoint refuses.
     """
     actor = actor_of(request)
     battle = get_object_or_404(deletable_battles(actor), pk=pk, is_deleted=True)
+    if actor.is_guest:
+        # A guest at the cap may not bring back one more battle going
+        # (#396); a Game Master or a signed-in player has no cap.
+        block = guest_restore_blocker(actor.guest_key)
+        if block is not None and block.refuses(battle):
+            return too_many_requests_json(
+                block.refusal.sentence, block.refusal.wait_seconds
+            )
     battle.is_deleted = False
     battle.deleted_at = None
     battle.save(update_fields=["is_deleted", "deleted_at", "updated_at"])

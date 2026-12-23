@@ -66,9 +66,13 @@ so, and whoever runs it can put it back from here.
 <div class="battle-deleted-note" role="status">
     <p>This battle is deleted. It is off every list, and its log is kept.</p>
     {% if can_delete %}
+    {% if restore_refusal %}
+    <p class="battle-restore-limit" id="battle-restore-limit">{{ restore_refusal }}</p>
+    {% endif %}
     <form method="post" action="{% url 'battle:restore' battle.pk %}">
         {% csrf_token %}
-        <button type="submit" class="battle-button battle-button-outline">
+        <button type="submit" class="battle-button battle-button-outline"
+                {% if restore_refusal %}disabled aria-describedby="battle-restore-limit"{% endif %}>
             Restore this battle
         </button>
     </form>

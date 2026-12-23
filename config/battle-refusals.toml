@@ -175,3 +175,12 @@ keep = "Nothing here is saved to an account: the fighters this battle rolls exis
 
 [control]
 combatant_mode = "Choose who plays it: a person or the AI"
+
+[limits]
+# battle.limits: what bounds a guest's new battles (#305, #322, #396). Shown
+# over the battle list beside the disabled New battle and Restore buttons,
+# and as the refusal when a guest posts anyway.
+# {cap}: how many unfinished battles a guest may hold.
+cap = "You already have {cap} battles going as a guest. Finish one — or sign in, and your battles are kept under your account instead of counted against this limit."
+# {count}: how many new battles one connection may start in an hour.
+rate = "That is {count} new battles in an hour from this connection, which is as many as guests get. Try again later, or sign in."
