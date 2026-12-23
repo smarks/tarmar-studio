@@ -81,6 +81,10 @@ class TurnMenuWords:
     stand_up: str = sentence()
     under_one: str = sentence()
     about: str = sentence("damage")
+    armour_stops: str = sentence()
+    shield_stops: str = sentence()
+    protection_stops: str = sentence()
+    parrying_weapon_stops: str = sentence("weapon", required=("weapon",))
 
 
 @dataclass(frozen=True)
@@ -88,10 +92,12 @@ class TarmarMenuWords:
     """A Tarmar figure's turn menu's own words (#788, #56, #57, #90)."""
 
     odds: str = sentence("faces", "sides", "dice", "average")
-    odds_armoured: str = sentence("faces", "sides", "dice", "stops", "average")
+    odds_armoured: str = sentence(
+        "faces", "sides", "dice", "stops", "sources", "average", required=("sources",)
+    )
     odds_natural_only: str = sentence("faces", "sides", "dice", "average")
     odds_armoured_natural_only: str = sentence(
-        "faces", "sides", "dice", "stops", "average"
+        "faces", "sides", "dice", "stops", "sources", "average", required=("sources",)
     )
     clear_gait: str = sentence("gait")
     nearest_enemy: str = sentence()
@@ -188,10 +194,10 @@ class ClassicMenuWords:
     odds: str = sentence("needed", "dice", "chance")
     odds_damage: str = sentence("odds", "damage", "average", required=("odds",))
     odds_damage_armoured: str = sentence(
-        "odds", "damage", "stops", "average", required=("odds",)
+        "odds", "damage", "stops", "sources", "average", required=("odds", "sources")
     )
     odds_damage_armoured_special_only: str = sentence(
-        "odds", "damage", "stops", "average", required=("odds",)
+        "odds", "damage", "stops", "sources", "average", required=("odds", "sources")
     )
     charge_dice: str = sentence("damage", "extra", required=("damage",))
     charge_dice_armoured: str = sentence("damage", "extra", required=("damage",))

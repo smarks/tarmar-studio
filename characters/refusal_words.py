@@ -43,7 +43,10 @@ class ServicesWords:
     """``characters.services``'s refusals: why a player may not set a value
     the field table gives a Game Master (issue #748), or start a skill only a
     Game Master starts (tarmar-studio #208), and why the sheet rolls no
-    survival save (issue #839)."""
+    survival save (issue #839); and, moved out of the code with them
+    (tarmar-studio #256), why the Origin, a skill, a rename, the school or
+    the background is refused, the note a Game Master's start of a skill
+    leaves, and the history's note for a field no player may read."""
 
     in_play: str = sentence()
     field_attribute: str = sentence("dice", "points")
@@ -75,6 +78,15 @@ class ServicesWords:
     no_survival_save_due: str = sentence()
     survival_save_already_rolled: str = sentence()
     survival_save_on_the_board: str = sentence("name", required=("name",))
+    literacy_before_origin: str = sentence()
+    origin_fixed: str = sentence()
+    allocation_refused: str = sentence()
+    knowledge_field_refused: str = sentence()
+    game_master_started_skill_note: str = sentence()
+    rename_refused: str = sentence()
+    school_set_by_game_master: str = sentence()
+    background_already_rolled: str = sentence()
+    secret_history_note: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -130,6 +142,7 @@ class ImportServiceWords:
     )
     player_import_dropped: str = sentence("dropped", required=("dropped",))
     own_export_kept: str = sentence("kept", required=("kept",))
+    unrolled_wealth_buys_nothing: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -258,6 +271,7 @@ class CreatePageWords:
     )
     visibility_note_roll: str = sentence()
     visibility_note_point_buy: str = sentence()
+    name_required: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -366,6 +380,7 @@ class SkillChecksWords:
     stated_dice: str = sentence("dice", "total", required=("dice", "total"))
     named_by: str = sentence("attribute", required=("attribute",))
     modifier_set_by: str = sentence("modifier", required=("modifier",))
+    illiterate: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -580,6 +595,7 @@ class ModelsWords:
     rolled_fields_not_list: str = sentence()
     rolled_fields_unknown: str = sentence("allowed", "given", required=("given",))
     rolled_fields_repeated: str = sentence()
+    shield_beside_two_handed: str = sentence()
 
 
 @dataclass(frozen=True)

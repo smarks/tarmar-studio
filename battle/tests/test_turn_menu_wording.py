@@ -106,6 +106,12 @@ reads so too ("the Dagger, which leaves your hand", "the Broadsword, which you
 sling"), and the frozen words have the new ``free_attack_met``, which no board
 here reaches.
 
+For #361 the frozen words gained ``armour_stops``, ``shield_stops``,
+``protection_stops`` and ``parrying_weapon_stops``, and each armoured odds
+sentence names what stops the blow by ``{sources}`` where it wrote "armour".
+Nothing was recaptured: every captured blow is stopped by armour alone, so
+each line reads "less N armour" as it did, byte for byte.
+
 The frozen words hold the shared ``[common]`` table too (#164): the menu reads
 its ``or_word``, and with only the menu's own three tables frozen, a shipped
 or_word reworded leaked into "12 or 13".

@@ -16,7 +16,7 @@ from characters.models import Character
 from characters.refusal_words import game_master_call_note, refusal_words
 from characters.services import CharacterChangeError
 from characters.skill_checks import (
-    ILLITERATE_REASON,
+    illiterate_reason,
     injury_penalty,
     literacy_unsettled_reason,
     skill_check,
@@ -129,7 +129,7 @@ class IlliterateLiteracyCheckTest(BaseTestCase):
         self.assertIs(self.character.is_literate, False)
 
     def test_a_player_is_refused_and_told_why(self) -> None:
-        with self.assertRaisesMessage(CharacterChangeError, ILLITERATE_REASON):
+        with self.assertRaisesMessage(CharacterChangeError, illiterate_reason()):
             skill_check(self.character, "literacy")
 
     def test_a_game_master_may_still_call_for_it(self) -> None:
@@ -170,7 +170,7 @@ class IlliterateLiteracyCheckTest(BaseTestCase):
             {"skill": "Literacy"},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], ILLITERATE_REASON)
+        self.assertEqual(response.json()["error"], illiterate_reason())
 
     def test_the_sheets_option_says_it_is_a_game_masters_call(self) -> None:
         options = {

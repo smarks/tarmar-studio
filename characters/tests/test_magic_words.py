@@ -148,9 +148,6 @@ MODELS_WRITE = {
     "Character.Meta.indexes": ("-created_at",),
     "Character.Meta.ordering": ("-created_at",),
     "Character.PEOPLES": ("Human", "Human", "Kanu", "Kanu"),
-    "Character.SHIELD_BESIDE_TWO_HANDED": (
-        "Not in use: the weapon in hand takes both hands, so no shield counts",
-    ),
     "Character.__str__": (" (", ")"),
     "Character.apply_experience_run": (
         "+1 ",
@@ -308,10 +305,6 @@ SKILL_CHECKS_WRITE = {
         "): ",
         "passes",
         "fails",
-    ),
-    "ILLITERATE_REASON": (
-        "This character failed the literacy check, the check to be literate at all, and cannot read; only a ",
-        " can call for a Literacy check",
     ),
     "SkillCheck.line": (
         " ",

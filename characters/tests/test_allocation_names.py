@@ -34,7 +34,7 @@ class AllocationNamesTest(BaseTestCase):
                 response = self.allocate(name)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(
-                    response.json()["error"], services.ALLOCATION_REFUSED_REASON
+                    response.json()["error"], services.allocation_refused_reason()
                 )
         self.character.refresh_from_db()
         self.assertEqual(self.character.skills, {"sword": 2})
@@ -44,7 +44,7 @@ class AllocationNamesTest(BaseTestCase):
         response = self.allocate("Knowledge (History)")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
-            response.json()["error"], services.KNOWLEDGE_FIELD_REFUSED_REASON
+            response.json()["error"], services.knowledge_field_refused_reason()
         )
         self.assertEqual(self.allocate("Knowledge").status_code, 200)
 
@@ -80,7 +80,7 @@ class AllocationNamesTest(BaseTestCase):
         self.assertEqual(self.allocate("Brawling").status_code, 200)
         self.character.refresh_from_db()
         self.assertIn(
-            f"brawling {services.GAME_MASTER_STARTED_SKILL_NOTE}",
+            f"brawling {services.game_master_started_skill_note()}",
             self.character.history[-1]["new"],
         )
 
@@ -90,7 +90,7 @@ class AllocationNamesTest(BaseTestCase):
         self.assertEqual(self.allocate("Perception").status_code, 200)
         self.character.refresh_from_db()
         self.assertNotIn(
-            services.GAME_MASTER_STARTED_SKILL_NOTE, self.character.history[-1]["new"]
+            services.game_master_started_skill_note(), self.character.history[-1]["new"]
         )
 
 
@@ -116,5 +116,5 @@ class AllocationRefusalTest(BaseTestCase):
         self.assertFalse(is_glossary_skill("brawling"))
         self.assertEqual(
             services.allocation_refusal({}, "brawling"),
-            services.ALLOCATION_REFUSED_REASON,
+            services.allocation_refused_reason(),
         )

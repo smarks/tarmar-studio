@@ -205,7 +205,7 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
         )
 
         with self.assertRaisesMessage(
-            CharacterChangeError, services.ORIGIN_FIXED_REASON
+            CharacterChangeError, services.origin_fixed_reason()
         ):
             services.update_field(self.character.pk, "location", "City")
 
@@ -288,7 +288,7 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
         self.roll(VILLAGE_THRESHOLD + 1)
 
         with self.assertRaisesMessage(
-            CharacterChangeError, services.ORIGIN_FIXED_REASON
+            CharacterChangeError, services.origin_fixed_reason()
         ):
             services.set_background(self.character.pk, {"location": "City"})
 
@@ -347,7 +347,7 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
             services.can_change_origin(self.character, is_game_master=False)
         )
         with self.assertRaisesMessage(
-            CharacterChangeError, services.ORIGIN_FIXED_REASON
+            CharacterChangeError, services.origin_fixed_reason()
         ):
             services.update_field(self.character.pk, "location", "City")
 
@@ -555,7 +555,7 @@ class LiteracyEndpointsTest(BaseTestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], services.ORIGIN_FIXED_REASON)
+        self.assertEqual(response.json()["error"], services.origin_fixed_reason())
         self.character.refresh_from_db()
         self.assertEqual(self.character.location, "Village")
         page = self.page()
@@ -790,7 +790,7 @@ class LiteracyRulingTest(BaseTestCase):
         )
 
         with self.assertRaisesMessage(
-            CharacterChangeError, services.ORIGIN_FIXED_REASON
+            CharacterChangeError, services.origin_fixed_reason()
         ):
             services.update_field(self.character.pk, "location", "City")
 

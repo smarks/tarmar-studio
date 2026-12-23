@@ -53,14 +53,13 @@ from .weapon_skill import is_weapon_skill
 #: The Literacy skill's stored name.
 LITERACY_SKILL = "literacy"
 
-#: Why an illiterate character rolls no Literacy check (issue #863). The
-#: origin's literacy check decides whether a character can read at all
-#: (location.md: "This is the check to be literate at all, and is separate
-#: from the Literacy skill").
-ILLITERATE_REASON = (
-    "This character failed the literacy check, the check to be literate at "
-    f"all, and cannot read; only a {GAME_MASTER} can call for a Literacy check"
-)
+
+def illiterate_reason() -> str:
+    """Why an illiterate character rolls no Literacy check (issue #863). The
+    origin's literacy check decides whether a character can read at all
+    (location.md: "This is the check to be literate at all, and is separate
+    from the Literacy skill")."""
+    return refusal_words().skill_checks.illiterate
 
 
 def literacy_unsettled_reason() -> str:
@@ -85,7 +84,7 @@ def literacy_refusal(character: Character) -> str | None:
     """
     literate = character.is_literate
     if literate is False:
-        return ILLITERATE_REASON
+        return illiterate_reason()
     if literate is None:
         return literacy_unsettled_reason()
     return None

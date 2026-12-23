@@ -442,10 +442,6 @@ def _create_character_from_stats(
     )
 
 
-#: What the creation page says when a player leaves the name blank (#786).
-NAME_REQUIRED_MESSAGE = "Give your character a name."
-
-
 def _creation_name(
     submitted: Mapping[str, str], *, may_leave_blank: bool, account_name: str
 ) -> tuple[str | None, str | None]:
@@ -474,7 +470,8 @@ def _creation_name(
             # refuses; the fallback keeps what it accepts, so the character's
             # own export can be imported (issue #870).
             return name_within_rule(account_name, fallback=unnamed_character()), None
-        return None, NAME_REQUIRED_MESSAGE
+        # What the creation page says when a player leaves it blank (#786).
+        return None, refusal_words().create_page.name_required
     try:
         return str(Character.clean_field_value("name", typed)), None
     except ValidationError as refusal:
@@ -1081,7 +1078,7 @@ class CharacterEditView(
         context["origin_fixed"] = not services.can_change_origin(
             self.object, is_game_master=self.request.user.can_manage_users
         )
-        context["origin_fixed_reason"] = services.ORIGIN_FIXED_REASON
+        context["origin_fixed_reason"] = services.origin_fixed_reason()
         # A rolled Origin is fixed for a player outright (#970): the cell is
         # text with its own reason (services.can_set_field), so the literacy
         # note, which belongs to the select, is not rendered beside it.

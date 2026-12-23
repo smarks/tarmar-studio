@@ -30,9 +30,9 @@ from characters.models import Character
 from characters.refusal_words import unknown_starting_coin
 from characters.rules import character_rules
 from characters.services import (
-    BACKGROUND_ALREADY_ROLLED,
-    ORIGIN_FIXED_REASON,
     CharacterChangeError,
+    background_already_rolled,
+    origin_fixed_reason,
 )
 from common.test_helpers import BaseTestCase, create_character
 from gm.models import GMSession, SessionCharacter
@@ -341,7 +341,9 @@ class BackgroundRollTest(BaseTestCase):
         with d100(*RURAL_MODERATE_COMMONER):
             services.roll_background(character.pk)
 
-        with self.assertRaisesMessage(CharacterChangeError, BACKGROUND_ALREADY_ROLLED):
+        with self.assertRaisesMessage(
+            CharacterChangeError, background_already_rolled()
+        ):
             services.roll_background(character.pk)
 
     def test_a_player_rolls_only_what_is_not_recorded(self):
@@ -378,7 +380,7 @@ class BackgroundRollTest(BaseTestCase):
         self.assertEqual(character.location, "Village")
         self.assertFalse(character.location_recorded)
         self.assertTrue(character.provenance_recorded and character.wealth_recorded)
-        with self.assertRaisesMessage(CharacterChangeError, ORIGIN_FIXED_REASON):
+        with self.assertRaisesMessage(CharacterChangeError, origin_fixed_reason()):
             services.roll_background(character.pk)
 
     def test_a_game_master_rolls_it_all_again_and_the_history_keeps_it(self):
@@ -555,7 +557,7 @@ class LiteracyWaitsForTheOriginTest(BaseTestCase):
 
         self.assertFalse(services.can_roll_literacy(character, is_game_master=False))
         with self.assertRaisesMessage(
-            CharacterChangeError, services.LITERACY_BEFORE_ORIGIN_REASON
+            CharacterChangeError, services.literacy_before_origin_reason()
         ):
             services.roll_literacy(character.pk)
         self.login_as(self.player)

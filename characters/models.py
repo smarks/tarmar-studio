@@ -2454,11 +2454,6 @@ class Character(models.Model):
         use, or the one that would be with the weapon in hand out of the way."""
         return self._held_index("shield")
 
-    #: Why a carried shield is not the one in use, when the hand is the reason.
-    SHIELD_BESIDE_TWO_HANDED = (
-        "Not in use: the weapon in hand takes both hands, so no shield counts"
-    )
-
     @property
     def shield_idle_reason(self) -> str:
         """Why no carried shield counts, or "" (issue #804).
@@ -2467,7 +2462,7 @@ class Character(models.Model):
         refusal, so the shield's row says why its stops went away.
         """
         if self.weapon_in_hand_is_two_handed and self._carried_indices("shield"):
-            return self.SHIELD_BESIDE_TWO_HANDED
+            return refusal_words().models.shield_beside_two_handed
         return ""
 
     def _sum_armor_field(

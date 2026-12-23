@@ -74,7 +74,7 @@ print("SKILL_RULES " + json.dumps({
         "multiplier": rules.skill_cost.multiplier_for(ARCANE_SKILL_NAME),
     },
     "game_master_started": list(rules.game_master_started),
-    "game_master_started_note": services.GAME_MASTER_STARTED_SKILL_NOTE,
+    "game_master_started_note": services.game_master_started_skill_note(),
     "aging": {
         "starting_age": age.starting,
         "years_per_stage": age.years_per_stage,

@@ -81,6 +81,29 @@ survival_save_already_rolled = "The survival save for these wounds is already ro
 # Why the sheet rolls no save for a character on a live board, whose own turn
 # rolls it. {name}: the character's name.
 survival_save_on_the_board = "{name} is fighting on the board, which rolls the survival save each turn itself"
+# Why a player may not roll literacy before the Origin: the roll fixes the
+# Origin, so it is made against one rolled or chosen (the #754 review).
+literacy_before_origin = "The Origin is not rolled or chosen yet; roll or choose the Origin first, since the literacy check is made against it"
+# Why a player's Origin stops being editable (#741): the field's refusal and
+# the sheet's note beside the Origin both say it.
+origin_fixed = "The Origin is fixed once literacy is rolled or ruled; only a {game_master} can change it."
+# Why a player may not start a skill the rules do not name (#862).
+allocation_refused = "A free point goes into a skill the skills glossary names, or one the character already holds; only a {game_master} may start another skill"
+# Why a player may not start a Knowledge field (#862).
+knowledge_field_refused = "Only a {game_master} may focus Knowledge on a field; a player's free point goes into Knowledge itself"
+# What the history and the Games Master ledger record when a Game Master
+# starts a skill a player could not (#902), after the skill's name. Worded to
+# hold for every reason a player is refused one.
+game_master_started_skill_note = "started by the {game_master}: a skill only a {game_master} may start"
+# A player's rename that would move points to another skill (#768).
+rename_refused = "A rename may not move points to another skill. A player may name a Maker Skill's craft once, or move a Village origin's point between Street Smarts and Survival; only a {game_master} may focus Knowledge or move points between skills"
+# Why a player may not roll the school of magic a Game Master set (#18).
+school_set_by_game_master = "A {game_master} set this character's school of magic; only a {game_master} can roll it again"
+# Why a player's second background roll is refused (#754, #636, #749).
+background_already_rolled = "The background (origin, provenance and wealth) is already recorded; only a {game_master} can roll it again"
+# What the history records in place of a change to a field no player may
+# read, even there (#810).
+secret_history_note = "a {game_master}'s note"
 
 # The purse (issue #136): how it prints, the history lines a coin movement
 # writes, and why a purchase is refused. {coin} is an amount already printed
@@ -142,6 +165,9 @@ player_import_dropped = "Imported by a player, so this is a new, living characte
 # {kept}: each roll kept because the file is an export of the importer's own
 # character, joined as {dropped} is.
 own_export_kept = "Kept, since this file is an export of your own character, whose record holds it: {kept}."
+# Why a player's import brings in no catalog gear, in parentheses after each
+# item left out: the background arrives unrolled (the #744 review).
+unrolled_wealth_buys_nothing = "bought on the sheet once wealth is rolled"
 
 # The lines characters.services writes to a character's history (tarmar-studio
 # #249). The Fatigue roll: {dice} is the canon's dice for it; {value} a roll
@@ -305,6 +331,8 @@ score_guide = "Higher is better. A score from {average_low} to {average_high} is
 # character that form creates, and the other form asks for its own.
 visibility_note_roll = "This applies to the character you roll here. The points form below asks for its own answer."
 visibility_note_point_buy = "This applies to the character you build from points here. The roll above asks for its own answer."
+# What the page says when a player leaves the character's name blank (#786).
+name_required = "Give your character a name."
 
 # characters.magic's words (and the school and spell checks of
 # characters.models): learning a spell, choosing a school, granting mana and
@@ -479,6 +507,8 @@ named_by = "{attribute} named by a {game_master}"
 # What an attribute check's line says of the modifier a Game Master set on the
 # target: {modifier} is the modifier, signed (+2, -1). A player sets none.
 modifier_set_by = "{modifier} modifier set by a {game_master}"
+# Why an illiterate character rolls no Literacy check (#863).
+illiterate = "This character failed the literacy check, the check to be literate at all, and cannot read; only a {game_master} can call for a Literacy check"
 
 # What the character sheet says about its own records (issue #157).
 [sheet]
@@ -547,8 +577,9 @@ damage_dice_only = "{label} {roll} (dice only: the modifier counts once)"
 weapon_modifier = "weapon damage modifier: {modifier}"
 # {term}: [attack]'s strength_damage_term or finesse_damage_term.
 strength_bonus = "{term} damage bonus: {bonus}"
-# {raw_total}: the damage rolled; {applied}: the stops that applied.
-armour = "armour: {raw_total} - {applied} stops = {final}"
+# {raw_total}: the damage rolled; {applied}: the stops that applied, the
+# defender's armour and shield together, so the line names neither (#361).
+armour = "stops: {raw_total} - {applied} = {final}"
 
 # The sheet's Attack Resolution panel (issue #297): its heading, the form's
 # labels and the sentences around it.
@@ -625,7 +656,9 @@ damage_dice_label = "Damage dice"
 # {rolls} the dice rolled, {multiplier} how many times; the weapon's modifier
 # and the STR (or finesse) bonus, each with the word [attack] names it by.
 damage_dice_line = "[{rolls}] × {multiplier} roll(s) {weapon_modifier} {weapon_term} {strength_bonus} {strength_term} = {total}"
-armour_label = "Armour"
+# The defender's stops are typed as one figure, armour and shield together,
+# so the row names neither (#361).
+armour_label = "Stops"
 armour_line = "{applied} of {stops} stops applied"
 armour_hybrid_line = "{applied} of {stops} stops applied (hybrid bypass)"
 damage_through_label = "Damage through"
@@ -688,3 +721,6 @@ rolled_fields_not_list = "Rolled fields must be a list of field names."
 rolled_fields_unknown = "Rolled fields may name only {allowed}; {given} given."
 # The record names a field twice.
 rolled_fields_repeated = "Rolled fields must name each field once."
+# Why a carried shield is not the one in use, when the weapon in hand is the
+# reason (#804).
+shield_beside_two_handed = "Not in use: the weapon in hand takes both hands, so no shield counts"

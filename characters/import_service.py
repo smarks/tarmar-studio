@@ -147,7 +147,7 @@ PLAYER_FRESH_COIN_FIELDS: tuple[str, ...] = ("starting_coin", "money_earned")
 #: * :data:`GAME_MASTER_IMPORT_FIELDS` and :data:`PLAYER_FRESH_COIN_FIELDS`.
 #:
 #: Equipment is left out whatever the table says: nothing is bought before
-#: the wealth roll (:data:`UNROLLED_WEALTH_BUYS_NOTHING`).
+#: the wealth roll (the import words' ``unrolled_wealth_buys_nothing``).
 PLAYER_IMPORT_NEVER_KEPT: frozenset[str] = frozenset(
     {
         "skills",
@@ -771,19 +771,17 @@ def _saving[Result](save: Callable[[], Result]) -> Result:
         raise CharacterImportError(f"Import failed: {error.messages[0]}") from error
 
 
-#: Why a player's import brings in no gear (the coordinator's ruling on the
-#: #744 review): the background arrives unrolled, and gear bought before the
-#: wealth roll can leave the purse below zero once the roll sets the coin
-#: (an 80 gp sword, then Subsistence's 10 gp, read -70).
-UNROLLED_WEALTH_BUYS_NOTHING = "bought on the sheet once wealth is rolled"
-
-
 def _gear_left_out(equipment: Sequence[dict]) -> list[str]:
     """A line for each thing a player's file carries, none of it brought in.
 
     A custom item is a Game Master's to add (#752); a catalog item is the
-    player's to buy on the sheet, after the wealth roll.
+    player's to buy on the sheet, after the wealth roll: the background
+    arrives unrolled, and gear bought before the wealth roll can leave the
+    purse below zero once the roll sets the coin (an 80 gp sword, then
+    Subsistence's 10 gp, read -70; the coordinator's ruling on the #744
+    review).
     """
+    unrolled = refusal_words().import_service.unrolled_wealth_buys_nothing
     left_out = []
     for entry in equipment:
         item_id = str(entry.get("item_id", ""))
@@ -793,7 +791,7 @@ def _gear_left_out(equipment: Sequence[dict]) -> list[str]:
         if item is None:
             left_out.append(f"{called} (a custom item is a {GAME_MASTER}'s to add)")
         else:
-            left_out.append(f"{quantity} × {called} ({UNROLLED_WEALTH_BUYS_NOTHING})")
+            left_out.append(f"{quantity} × {called} ({unrolled})")
     return left_out
 
 
@@ -953,7 +951,7 @@ def game_master_kept_skills(skills: Mapping[str, int]) -> list[str]:
     A player never starts such a skill and a player's import drops it, so a
     record that holds one by import says who brought it in: the override is
     named, as a Game Master's start on the sheet is
-    (``services.GAME_MASTER_STARTED_SKILL_NOTE``).
+    (``services.game_master_started_skill_note``).
 
     Args:
         skills: The file's skills, as stored.

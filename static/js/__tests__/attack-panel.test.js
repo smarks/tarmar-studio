@@ -229,7 +229,7 @@ describe('rendering', () => {
         const rows = breakdown();
         // The weapon's modifier and the STR bonus are named terms (issue #293).
         expect(rows['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon +0 STR = 7');
-        expect(rows['Armour']).toBe('3 of 3 stops applied');
+        expect(rows['Stops']).toBe('3 of 3 stops applied');
         expect(rows['Damage through']).toBe('4');
         expect(rows['Reaches Body']).toBe('no');
     });
@@ -280,7 +280,7 @@ describe('rendering', () => {
         payload.damage.applied_stops = 1;
         await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
         await resolve();
-        expect(breakdown()['Armour']).toBe('1 of 3 stops applied (hybrid bypass)');
+        expect(breakdown()['Stops']).toBe('1 of 3 stops applied (hybrid bypass)');
     });
 
     test('renders the confirmation line on a confirmed severe critical', async () => {

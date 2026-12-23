@@ -639,7 +639,15 @@ class AttackDiceLogTest(AttackServiceTestBase):
         joined = "\n".join(result["dice_log"])
         self.assertIn("d20: 12", joined)
         self.assertIn(f"vs TN {result['target_number']['total']}", joined)
-        self.assertIn("armour:", joined)
+        damage = result["damage"]
+        self.assertIn(
+            refusal_words().attack_dice_log.armour.format(
+                raw_total=damage["raw_total"],
+                applied=damage["applied_stops"],
+                final=damage["final"],
+            ),
+            result["dice_log"],
+        )
 
     def test_the_log_records_the_confirmation_line(self):
         result = self.resolve(ScriptedRoller(d20s=[20, 17], damage=4))

@@ -139,7 +139,7 @@ class AllocationRuleTest(SimpleTestCase):
             self.assertIsNone(services.allocation_refusal({}, "rope"))
             self.assertEqual(
                 services.allocation_refusal({}, "arcane"),
-                services.ALLOCATION_REFUSED_REASON,
+                services.allocation_refused_reason(),
             )
 
     def test_a_canon_that_lists_none_refuses_none(self):
@@ -198,7 +198,7 @@ class SheetAllocationTest(BaseTestCase):
         self.character.refresh_from_db()
         self.assertEqual(self.character.skills, {"sword": 2, "arcane": 1})
         self.assertIn(
-            f"arcane {services.GAME_MASTER_STARTED_SKILL_NOTE}",
+            f"arcane {services.game_master_started_skill_note()}",
             self.character.history[-1]["new"],
         )
         self.assertEqual(self.character.history[-1]["by"], self.game_master.username)
@@ -215,7 +215,7 @@ class SheetAllocationTest(BaseTestCase):
         self.assertEqual(response.json()["points"], 2)
         self.assertEqual(format_skill_level(2, ARCANE_SKILL_NAME), "I")
         self.assertNotIn(
-            services.GAME_MASTER_STARTED_SKILL_NOTE, self.character.history[-1]["new"]
+            services.game_master_started_skill_note(), self.character.history[-1]["new"]
         )
 
     def test_a_game_master_with_no_free_point_grants_the_first(self):
@@ -227,7 +227,7 @@ class SheetAllocationTest(BaseTestCase):
         self.assertEqual(self.character.skills["arcane"], 1)
         note = self.character.history[-1]["new"]
         self.assertIn("1 past the points earned, granted by the Game Master", note)
-        self.assertIn(services.GAME_MASTER_STARTED_SKILL_NOTE, note)
+        self.assertIn(services.game_master_started_skill_note(), note)
 
 
 class TypeAheadTest(BaseTestCase):
@@ -270,7 +270,7 @@ class RenameTest(BaseTestCase):
             services.apply_skill_rename(
                 self.character, "perception", "arcane", is_game_master=False
             )
-        self.assertEqual(str(refused.exception), services.RENAME_REFUSED_REASON)
+        self.assertEqual(str(refused.exception), services.rename_refused_reason())
         self.assertEqual(self.character.skills, {"perception": 6})
 
     def test_the_sheets_rename_endpoint_refuses_it_too(self):
@@ -280,7 +280,7 @@ class RenameTest(BaseTestCase):
             {"old_name": "perception", "new_name": "Arcane"},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], services.RENAME_REFUSED_REASON)
+        self.assertEqual(response.json()["error"], services.rename_refused_reason())
         self.character.refresh_from_db()
         self.assertEqual(self.character.skills, {"perception": 6})
 

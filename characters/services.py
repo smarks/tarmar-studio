@@ -188,9 +188,9 @@ def _nobody() -> FieldRule:
 
 #: Fields whose value a player must never read, in the history either (#810).
 SECRET_FIELDS: frozenset[str] = frozenset({"is_dragonborn"})
-#: What the history records for a change to one of them.
+#: The history's field for a change to one of them; its note is the
+#: services words' ``secret_history_note``.
 SECRET_HISTORY_FIELD = "game_master_note"
-SECRET_HISTORY_NOTE = f"a {GAME_MASTER}'s note"
 
 
 def _attribute_reason() -> str:
@@ -1002,22 +1002,19 @@ def can_roll_literacy(character: Character, *, is_game_master: bool) -> bool:
     return character.location_recorded and not character.literacy_rolled
 
 
-#: Why a player may not roll literacy before the Origin (the coordinator's
-#: ruling on the #754 review): the roll fixes the Origin
-#: (:func:`can_change_origin`), so rolled against one nobody rolled or chose
-#: it would fix the model's default Village for good, with no skill granted.
-LITERACY_BEFORE_ORIGIN_REASON = (
-    "The Origin is not rolled or chosen yet; roll or choose the Origin first, "
-    "since the literacy check is made against it"
-)
+def literacy_before_origin_reason() -> str:
+    """Why a player may not roll literacy before the Origin (the coordinator's
+    ruling on the #754 review): the roll fixes the Origin
+    (:func:`can_change_origin`), so rolled against one nobody rolled or chose
+    it would fix the model's default Village for good, with no skill granted."""
+    return refusal_words().services.literacy_before_origin
 
 
-#: Why a player's Origin stops being editable (Spencer's ruling on #741). The
-#: field-update refusal says it, and the sheet's note beside the Origin says it.
-ORIGIN_FIXED_REASON = (
-    f"The Origin is fixed once literacy is rolled or ruled; only a {GAME_MASTER} "
-    "can change it."
-)
+def origin_fixed_reason() -> str:
+    """Why a player's Origin stops being editable (Spencer's ruling on #741).
+    The field-update refusal says it, and the sheet's note beside the Origin
+    says it."""
+    return refusal_words().services.origin_fixed
 
 
 def can_change_origin(character: Character, *, is_game_master: bool) -> bool:
@@ -1107,7 +1104,7 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
     Raises:
         CharacterChangeError: The origin is "Consult DM", which publishes no
             check; a player whose Origin nobody has rolled or chosen
-            (:data:`LITERACY_BEFORE_ORIGIN_REASON`); or a player asking for
+            (:func:`literacy_before_origin_reason`); or a player asking for
             dice already rolled.
     """
     if character.origin_defers_to_game_master:
@@ -1117,7 +1114,7 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
             "character can read"
         )
     if not is_game_master and not character.location_recorded:
-        raise CharacterChangeError(LITERACY_BEFORE_ORIGIN_REASON)
+        raise CharacterChangeError(literacy_before_origin_reason())
     check_first_roll(character.literacy_rolled, "The literacy roll is", is_game_master)
     # A Game Master's roll against an Origin nobody rolled or chose makes it
     # the Origin, as migration 0021 does for a check already rolled: the roll
@@ -1588,28 +1585,24 @@ def allocation_target(skills: Mapping[str, int] | None, skill: str) -> str:
     )
 
 
-#: Why a player may not start a skill the rules do not name (issue #862).
-ALLOCATION_REFUSED_REASON = (
-    "A free point goes into a skill the skills glossary names, or one the "
-    f"character already holds; only a {GAME_MASTER} may start another skill"
-)
-
-#: Why a player may not start a Knowledge field (issue #862), as a rename
-#: may not focus one (:data:`RENAME_REFUSED_REASON`).
-KNOWLEDGE_FIELD_REFUSED_REASON = (
-    f"Only a {GAME_MASTER} may focus Knowledge on a field; a player's free point "
-    "goes into Knowledge itself"
-)
+def allocation_refused_reason() -> str:
+    """Why a player may not start a skill the rules do not name (issue #862)."""
+    return refusal_words().services.allocation_refused
 
 
-#: What the history and the Games Master ledger record when a Game Master
-#: starts a skill a player could not (issue #902): the override is named, not
-#: silent. Worded to hold for every reason :func:`allocation_refusal` gives --
-#: a name the glossary does not know, a Knowledge field, and a skill the canon
-#: leaves to a Game Master to start (tarmar-studio #208) alike.
-GAME_MASTER_STARTED_SKILL_NOTE = (
-    f"started by the {GAME_MASTER}: a skill only a {GAME_MASTER} may start"
-)
+def knowledge_field_refused_reason() -> str:
+    """Why a player may not start a Knowledge field (issue #862), as a rename
+    may not focus one (:func:`rename_refused_reason`)."""
+    return refusal_words().services.knowledge_field_refused
+
+
+def game_master_started_skill_note() -> str:
+    """What the history and the Games Master ledger record when a Game Master
+    starts a skill a player could not (issue #902): the override is named,
+    not silent. Worded to hold for every reason :func:`allocation_refusal`
+    gives -- a name the glossary does not know, a Knowledge field, and a skill
+    the canon leaves to a Game Master to start (tarmar-studio #208) alike."""
+    return refusal_words().services.game_master_started_skill_note
 
 
 def allocation_refusal(skills: Mapping[str, int] | None, skill: str) -> str | None:
@@ -1642,9 +1635,9 @@ def allocation_refusal(skills: Mapping[str, int] | None, skill: str) -> str | No
         return refusal_words().services.game_master_started_skill.format(skill=target)
     under, chosen_part = split_specialised_skill(target)
     if chosen_part and under not in PLAYER_CHOSEN_PARTS:
-        return KNOWLEDGE_FIELD_REFUSED_REASON
+        return knowledge_field_refused_reason()
     if not is_glossary_skill(target):
-        return ALLOCATION_REFUSED_REASON
+        return allocation_refused_reason()
     return None
 
 
@@ -1752,7 +1745,7 @@ def apply_skill_points(
     if granted:
         note += f"; {granted} past the points earned, granted by the {GAME_MASTER}"
     if refusal is not None:
-        note += f"; {name} {GAME_MASTER_STARTED_SKILL_NOTE}"
+        note += f"; {name} {game_master_started_skill_note()}"
     return note, granted
 
 
@@ -1978,13 +1971,9 @@ def apply_xp_change(character: Character, new_xp: int) -> str:
     return note
 
 
-#: A player's rename that would move points to another rule (issue #768).
-RENAME_REFUSED_REASON = (
-    "A rename may not move points to another skill. A player may name a "
-    "Maker Skill's craft once, or move a Village origin's point between "
-    f"Street Smarts and Survival; only a {GAME_MASTER} may focus Knowledge or "
-    "move points between skills"
-)
+def rename_refused_reason() -> str:
+    """A player's rename that would move points to another rule (issue #768)."""
+    return refusal_words().services.rename_refused
 
 
 def _village_choice(character: Character, old_skill: str, new_skill: str) -> bool:
@@ -2081,7 +2070,7 @@ def apply_skill_rename(
                 f"{GAME_MASTER} can"
             )
         if not (origin_choice or _names_chosen_part(old_skill, new_skill)):
-            raise CharacterChangeError(RENAME_REFUSED_REASON)
+            raise CharacterChangeError(rename_refused_reason())
     points = skills.pop(old_skill)
     skills[new_skill] = points
     character.skills = skills
@@ -2602,7 +2591,7 @@ def change_field(
     if field_name == "location" and not can_change_origin(
         character, is_game_master=is_game_master
     ):
-        raise CharacterChangeError(ORIGIN_FIXED_REASON)
+        raise CharacterChangeError(origin_fixed_reason())
     if (
         field_name == "origin_ruling"
         and value
@@ -2637,8 +2626,9 @@ def change_field(
     if field_name in SECRET_FIELDS:
         # The history is the player's to read (Recent Changes): it records
         # that the Game Master wrote something, never what (#810).
-        change.note(SECRET_HISTORY_FIELD, "", SECRET_HISTORY_NOTE)
-        return [SECRET_HISTORY_NOTE]
+        secret_note = refusal_words().services.secret_history_note
+        change.note(SECRET_HISTORY_FIELD, "", secret_note)
+        return [secret_note]
     change.note(field_name, old, value)
     notes = [f"{field_name} set to {value}{beyond}"]
     if field_name == "location":
@@ -2761,11 +2751,9 @@ def apply_wealth_roll(character: Character, *, is_game_master: bool = False) -> 
     return f"rolled wealth: {log}"
 
 
-#: Why a player may not roll the school (issue #18): a Game Master set it.
-SCHOOL_SET_BY_GAME_MASTER_REASON = (
-    f"A {GAME_MASTER} set this character's school of magic; only a {GAME_MASTER} "
-    "can roll it again"
-)
+def school_set_by_game_master_reason() -> str:
+    """Why a player may not roll the school (issue #18): a Game Master set it."""
+    return refusal_words().services.school_set_by_game_master
 
 
 def can_roll_school(character: Character, *, is_game_master: bool) -> bool:
@@ -2809,7 +2797,7 @@ def apply_school_roll(character: Character, *, is_game_master: bool = False) -> 
         is_game_master,
     )
     if character.magic_school and not is_game_master:
-        raise CharacterChangeError(SCHOOL_SET_BY_GAME_MASTER_REASON)
+        raise CharacterChangeError(school_set_by_game_master_reason())
     roll = roll_d100()
     row = table.row_for(roll)
     log = f"School of magic: d100={roll} -> {row.label} ({', '.join(row.schools)})"
@@ -2844,7 +2832,7 @@ def apply_origin_roll(character: Character, *, is_game_master: bool = False) -> 
             roll or ruling (:func:`can_change_origin`), or already recorded.
     """
     if not can_change_origin(character, is_game_master=is_game_master):
-        raise CharacterChangeError(ORIGIN_FIXED_REASON)
+        raise CharacterChangeError(origin_fixed_reason())
     check_first_roll(character.location_recorded, "The origin is", is_game_master)
     old_origin = character.location
     was_recorded = character.location_recorded
@@ -2872,12 +2860,10 @@ def apply_origin_roll(character: Character, *, is_game_master: bool = False) -> 
     return "; ".join([f"rolled the origin: {log}", *(line for *_, line in followed)])
 
 
-#: Why a player's second background roll is refused (issue #754, the #636
-#: one-roll rule, and Spencer's rulings on #749).
-BACKGROUND_ALREADY_ROLLED = (
-    "The background (origin, provenance and wealth) is already recorded; only "
-    f"a {GAME_MASTER} can roll it again"
-)
+def background_already_rolled() -> str:
+    """Why a player's second background roll is refused (issue #754, the #636
+    one-roll rule, and Spencer's rulings on #749)."""
+    return refusal_words().services.background_already_rolled
 
 
 def apply_background_roll(
@@ -2910,7 +2896,7 @@ def apply_background_roll(
     roll_origin = roll_origin and not origin_fixed
     if not (roll_provenance or roll_origin or roll_wealth):
         raise CharacterChangeError(
-            ORIGIN_FIXED_REASON if origin_fixed else BACKGROUND_ALREADY_ROLLED
+            origin_fixed_reason() if origin_fixed else background_already_rolled()
         )
     notes = []
     if roll_provenance:

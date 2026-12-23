@@ -573,8 +573,8 @@ class PlayerActionsTest(ExecutorTestCase):
         )
 
         self.assertFalse(outcome.results[0].ran)
-        self.assertEqual(outcome.results[0].error, services.ORIGIN_FIXED_REASON)
-        self.assertIn(services.ORIGIN_FIXED_REASON, model.requests[1][-1]["content"])
+        self.assertEqual(outcome.results[0].error, services.origin_fixed_reason())
+        self.assertIn(services.origin_fixed_reason(), model.requests[1][-1]["content"])
         character.refresh_from_db()
         self.assertEqual((character.location, character.literacy_roll), ("Village", 9))
         self.assertFalse(character.is_literate)

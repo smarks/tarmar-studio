@@ -142,7 +142,8 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             attack["plain"],
             "turn_menu.with_odds turn_menu.attack Blue turn_menu.the_weapon "
             "Broadsword classic_menu.odds_damage_armoured turn_menu.about "
-            f"{round(forecast.expected_damage)} 2d6 classic_menu.odds 50 3d6 10 2",
+            f"{round(forecast.expected_damage)} 2d6 classic_menu.odds 50 3d6 10 "
+            "turn_menu.armour_stops 2",
         )
         self.assertEqual(attack["cost"], "")
 
@@ -161,7 +162,8 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
         self.assertRegex(
             attack["plain"],
             r" classic_menu\.odds_damage_armoured (turn_menu\.about \d+|"
-            r"turn_menu\.under_one) 2d6 classic_menu\.odds \d+ 3d6 \d+ 1$",
+            r"turn_menu\.under_one) 2d6 classic_menu\.odds \d+ 3d6 \d+ "
+            r"turn_menu\.parrying_weapon_stops Main-Gauche 1$",
         )
 
     def test_a_blow_only_a_double_or_triple_gets_through_says_so(self):
@@ -192,7 +194,8 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             "turn_menu.with_odds turn_menu.attack Blue turn_menu.the_weapon "
             "Dagger classic_menu.odds_damage_armoured_special_only "
             "turn_menu.under_one 1d6-1 classic_menu.odds "
-            f"{round(100 * forecast.hit_chance)} 3d6 {forecast.needed} 5",
+            f"{round(100 * forecast.hit_chance)} 3d6 {forecast.needed} "
+            "turn_menu.armour_stops 5",
         )
 
     def test_a_blow_whose_plain_hit_gets_through_names_no_special_roll(self):
@@ -210,7 +213,7 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             "turn_menu.with_odds turn_menu.attack Blue turn_menu.the_weapon "
             "Dagger classic_menu.odds_damage_armoured turn_menu.under_one "
             f"1d6-1 classic_menu.odds {round(100 * forecast.hit_chance)} 3d6 "
-            f"{forecast.needed} 4",
+            f"{forecast.needed} turn_menu.armour_stops 4",
         )
 
     def test_a_blow_nothing_gets_through_names_no_special_roll(self):
@@ -261,7 +264,7 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             r"^turn_menu\.with_odds turn_menu\.shoot Blue turn_menu\.the_weapon "
             r"Small bow classic_menu\.odds_damage_armoured "
             r"(turn_menu\.about \d+|turn_menu\.under_one) 1d6-1 classic_menu\.odds "
-            rf"\d+ 3d6 {needed} 2$",
+            rf"\d+ 3d6 {needed} turn_menu\.armour_stops 2$",
         )
         self.assertEqual(
             self.entry(entries, "ready_weapon")["plain"], "turn_menu.ready Dagger"
@@ -369,7 +372,7 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             r"^turn_menu\.with_odds classic_menu\.charge Blue 5 turn_menu\.the_weapon "
             r"Broadsword classic_menu\.odds_damage(_armoured)? "
             r"(turn_menu\.about \d+|turn_menu\.under_one) 2d6 classic_menu\.odds "
-            r"\d+ 3d6 13( \d+)?$",
+            r"\d+ 3d6 13( turn_menu\.armour_stops \d+)?$",
         )
 
     def test_a_pole_charge_in_a_straight_line_adds_its_die(self):
@@ -391,7 +394,7 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             self.charge_line([spear, blue], spear),
             r" classic_menu\.odds_damage_armoured turn_menu\.about \d+ "
             r"classic_menu\.charge_dice_armoured 1d6\+1 1d6 classic_menu\.odds \d+ "
-            r"3d6 \d+ 2$",
+            r"3d6 \d+ turn_menu\.armour_stops 2$",
         )
 
     def test_a_pole_weapon_s_charge_jabs_two_hexes_off(self):

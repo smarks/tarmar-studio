@@ -19,7 +19,7 @@ from django.test import SimpleTestCase
 from django.urls import reverse
 
 from characters.models import Character
-from characters.services import BACKGROUND_ALREADY_ROLLED
+from characters.services import background_already_rolled
 from common.test_helpers import BaseTestCase
 
 from . import roster
@@ -149,7 +149,7 @@ class PlayerChatBuiltBackgroundTest(ExecutorTestCase):
         )
 
         self.assertFalse(outcome.results[0].ran)
-        self.assertIn(BACKGROUND_ALREADY_ROLLED, outcome.results[0].error)
+        self.assertIn(background_already_rolled(), outcome.results[0].error)
         wren.refresh_from_db()
         self.assertEqual((wren.location, wren.wealth_level), ("Rural", "Moderate"))
 
