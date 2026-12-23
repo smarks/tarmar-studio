@@ -21,6 +21,8 @@ from common import css_contrast
 from common.css_contrast import (
     DECORATIVE_COMPONENTS,
     _blend,
+    _is_layer_rule,
+    _negated_states,
     audit_conditionals,
     audit_faded,
     audit_modified_descendants,
@@ -1826,10 +1828,12 @@ class TheInkFollowsTheComponentsDescendantRuleTest(SimpleTestCase):
         self.assertEqual(grounds, [("#222", "#eee")])
 
 
-class AStateInsideANegationIsALayerTest(SimpleTestCase):
+class ANegatedStateIsTheRestingLayerOfThatStateTest(SimpleTestCase):
     """``.btn:not(:hover)`` paints the button only while it is not hovered
-    (#163 review): read as the resting ground, it stood the hover's text on a
-    fill the hovered button never shows."""
+    (#163 review): it is the resting layer of the hover, and the hover's own
+    rule is the other layer. Read as a hover rule, it stood the hovered row's
+    text on a fill the hovered row never shows, and measured the resting row
+    on none (#430)."""
 
     SHEET = (
         "body{background:#fff;color:#000}\n"
@@ -1854,3 +1858,181 @@ class AStateInsideANegationIsALayerTest(SimpleTestCase):
             if pairing.selector == ".btn"
         }
         self.assertEqual(grounds, {("#222", "#111")})
+
+    def test_a_hover_without_a_ground_stands_on_the_plain_one_not_the_negated(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa}\n"
+            ".btn:not(:hover){background:#111;color:#eee}\n"
+            ".btn:hover{color:#333}\n"
+        )
+        grounds = {
+            (pairing.selector, pairing.foreground, pairing.background)
+            for audit in (audit_theme, audit_text_on_ground)
+            for pairing in audit(sheet, "", "tarmar")
+            if pairing.selector.startswith(".btn")
+        }
+        self.assertEqual(
+            grounds, {(".btn", "#eee", "#111"), (".btn:hover", "#333", "#fafafa")}
+        )
+
+    def test_a_hover_without_an_ink_shows_the_plain_ink_not_the_negated(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{color:#222}\n"
+            ".btn:not(:hover){color:#eee;background:#111}\n"
+            ".btn:hover{background:#fafafa}\n"
+        )
+        inks = {
+            pairing.foreground
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector == ".btn:hover"
+        }
+        self.assertEqual(inks, {"#222"})
+
+    def test_a_hover_is_not_faded_by_a_negated_fade(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa;color:#222}\n"
+            ".btn:not(:hover){opacity:0.5}\n"
+            ".btn:hover{background:#eee}\n"
+        )
+        opacities = {
+            pairing.selector: pairing.opacity
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector.startswith(".btn")
+        }
+        self.assertEqual(opacities, {".btn": 0.5, ".btn:hover": 1.0})
+
+
+class ADescendantOfANegatedStateTest(SimpleTestCase):
+    """``.row:not(:hover) .y`` is the text of a row at rest: measured on its
+    own ground, and kept off the hovered row's (#430)."""
+
+    SHEET = (
+        "body{background:#fff;color:#000}\n"
+        ".row:not(:hover) .y{background:#111;color:#eee}\n"
+        ".row:hover .y{color:#222}\n"
+    )
+
+    def pairings(self) -> set[tuple[str, str, str]]:
+        return {
+            (pairing.selector, pairing.foreground, pairing.background)
+            for audit in (audit_theme, audit_text_on_ground)
+            for pairing in audit(self.SHEET, "", "tarmar")
+            if pairing.selector != "body"
+        }
+
+    def test_the_row_at_rest_is_measured_on_its_ground(self):
+        self.assertIn((".row .y", "#eee", "#111"), self.pairings())
+
+    def test_the_hovered_row_stands_on_the_page_not_on_the_resting_fill(self):
+        self.assertIn((".row:hover .y", "#222", "#fff"), self.pairings())
+        self.assertEqual(len(self.pairings()), 2)
+
+
+class ANegatedStateHoldsForTheModifiersTextTest(SimpleTestCase):
+    """Text inside a modifier that is a state is read as an element in that
+    state: a hovered row's text takes neither the ink nor the fade of
+    ``.row:not(:hover) .y`` (#430 review)."""
+
+    def test_the_hovered_row_s_text_takes_no_resting_ink(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".y{color:#222}\n"
+            ".row{background:#fafafa}\n"
+            ".row:hover{background:#111}\n"
+            ".row:not(:hover) .y{color:#eee}\n"
+        )
+        hovered = [
+            pairing
+            for pairing in failures(sheet, "", "tarmar")
+            if pairing.selector == ".row:hover .y"
+        ]
+        # Read with the resting row's #eee, it passed on the hovered #111.
+        self.assertEqual(
+            [(pairing.background, pairing.foreground != "#eee") for pairing in hovered],
+            [("#111", True)],
+        )
+
+    def test_the_hovered_row_s_text_is_not_faded_by_the_resting_fade(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".y{color:#222}\n"
+            ".row{background:#fafafa}\n"
+            ".row:hover{background:#eee}\n"
+            ".row:not(:hover) .y{opacity:0.5}\n"
+        )
+        opacities = {
+            pairing.opacity
+            for pairing in audit_modified_descendants(sheet, "", "tarmar")
+            if pairing.selector == ".row:hover .y"
+        }
+        self.assertEqual(opacities, {1.0})
+
+
+class AFocusRingHasTheFocusTest(SimpleTestCase):
+    """``:focus-visible`` implies ``:focus``, so ``.btn:not(:focus)`` does not
+    paint the button showing its ring (#430 review)."""
+
+    def test_the_ring_stands_on_the_plain_ground_not_the_unfocused_fill(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa;color:#222}\n"
+            ".btn:not(:focus){background:#111;color:#eee}\n"
+            ".btn:focus-visible{color:#333}\n"
+        )
+        grounds = {
+            (pairing.foreground, pairing.background)
+            for audit in (audit_theme, audit_text_on_ground)
+            for pairing in audit(sheet, "", "tarmar")
+            if pairing.selector == ".btn:focus-visible"
+        }
+        self.assertEqual(grounds, {("#333", "#fafafa")})
+
+
+class ANegationInsideIsOrWhereIsRestingTooTest(SimpleTestCase):
+    """``:is(:not(:hover))`` is no more a hover than ``:not(:hover)`` is
+    (#430 review)."""
+
+    def test_it_is_read_as_resting_and_as_negating_the_hover(self):
+        for selector in (".btn:is(:not(:hover))", ".row:where(.a, :not(:hover)) .y"):
+            with self.subTest(selector=selector):
+                self.assertFalse(_is_layer_rule(selector))
+                self.assertEqual(_negated_states(selector), {":hover"})
+        self.assertTrue(_is_layer_rule(".btn:is(:hover)"))
+
+    def test_the_hover_stands_on_the_plain_ground(self):
+        for wrapper in (":is", ":where"):
+            with self.subTest(wrapper=wrapper):
+                sheet = (
+                    "body{background:#fff;color:#000}\n"
+                    ".btn{background:#fafafa;color:#222}\n"
+                    f".btn{wrapper}(:not(:hover)){{background:#111;color:#eee}}\n"
+                    ".btn:hover{color:#333}\n"
+                )
+                pairings = {
+                    (pairing.selector, pairing.foreground, pairing.background)
+                    for audit in (audit_theme, audit_text_on_ground)
+                    for pairing in audit(sheet, "", "tarmar")
+                    if pairing.selector.startswith(".btn")
+                }
+                self.assertIn((".btn:hover", "#333", "#fafafa"), pairings)
+                self.assertIn(
+                    (f".btn{wrapper}(:not(:hover))", "#eee", "#111"), pairings
+                )
+
+
+class AStateInAnyOtherBracketIsStillALayerTest(SimpleTestCase):
+    def test_is_hover_paints_the_hover(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa;color:#222}\n"
+            ".btn:is(:hover){background:#111;color:#eee}\n"
+        )
+        grounds = {
+            (pairing.selector, pairing.background)
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector.startswith(".btn")
+        }
+        self.assertEqual(grounds, {(".btn", "#fafafa"), (".btn:is(:hover)", "#111")})

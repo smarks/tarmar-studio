@@ -180,6 +180,15 @@ _STATE_PSEUDO = re.compile(
     r":(?:hover|focus-visible|focus-within|focus|active|visited|checked)\b"
 )
 
+# The functional pseudo-class whose argument an element must not match: a
+# state named in it is the resting layer of that state, not the state (#430).
+_NEGATION = ":not("
+
+# A state that puts an element in another too: a control showing its focus
+# ring has the focus, so ``.btn:not(:focus)`` does not apply to
+# ``.btn:focus-visible`` (#430 review).
+_IMPLIED_STATES = {":focus-visible": ":focus"}
+
 # Pseudo-elements. One of these is a box of its own rather than the component,
 # so a ground it paints belongs to it: filing `.tab.is-live::after`'s fill
 # under `.tab.is-live` says the tab's label stands on the little status dot,
@@ -439,16 +448,91 @@ def _stated_form(selector: str) -> str:
 def _is_layer_rule(selector: str) -> bool:
     """Whether a selector paints a state or a pseudo-element rather than the box.
 
-    A state inside a bracket counts too, on purpose: ``.btn:not(:hover)``
-    paints the button only while it is not hovered, so filed as the resting
-    ground it would stand ``.btn:hover``'s text on a fill the hovered button
-    never shows. Read as a layer, the hover keeps the ground it really has
-    (#163 review). A state named only in a negation is still read as that
-    state's ground for the component's descendants, which is #430.
+    A state named only in a negation is not one: ``.btn:not(:hover)`` paints
+    the button at rest, so it is read with the resting rules, and the rules
+    an element in that state follows leave it out (:func:`_negated_states`,
+    :meth:`PaintedColours.seen_in`). Read as a hover layer, it stood the
+    resting text on no ground of its own and the hovered row's on a fill the
+    hovered row never shows (#430). That holds for a negation inside
+    ``:is()`` or ``:where()`` too (#430 review); a state inside one of those
+    and no negation (``:is(:hover)``) still makes a layer.
+    """
+    stated = _outside_negations(_stated_form(selector))
+    return bool(_STATE_PSEUDO.search(stated) or _PSEUDO_ELEMENT.search(stated))
+
+
+def _negations(text: str) -> list[tuple[int, int]]:
+    """Where each outermost ``:not(...)`` sits in a selector, at any depth.
+
+    One inside ``:is()`` or ``:where()`` counts (#430 review); one inside
+    another negation is part of that one.
+
+    Returns:
+        ``(start, end)`` of each, its closing bracket included.
+    """
+    spans = []
+    search_from = 0
+    while (begin := text.find(_NEGATION, search_from)) != -1:
+        if begin and text[begin - 1] == "\\":
+            search_from = begin + 1
+            continue
+        depth = 0
+        end = len(text)
+        for index in range(begin + len(_NEGATION) - 1, len(text)):
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        spans.append((begin, end))
+        search_from = end
+    return spans
+
+
+def _outside_negations(text: str) -> str:
+    """A selector with every negation taken out (:func:`_negations`)."""
+    kept = []
+    start = 0
+    for begin, end in _negations(text):
+        kept.append(text[start:begin])
+        start = end
+    kept.append(text[start:])
+    return "".join(kept)
+
+
+def _named_states(selector: str) -> frozenset[str]:
+    """The states a selector's element is in, as ``:hover`` and the like.
+
+    A state in a negation is left out: ``.row:not(:hover) .y`` names none. A
+    state that implies another names both (:data:`_IMPLIED_STATES`).
+
+    The set is the whole selector's, not one compound's: ``.row:hover .y``
+    names ``:hover`` for ``.y`` as well, so a rule negating the hover on
+    ``.y`` alone is left out for it too. An approximation, kept because a
+    sheet that negates a state on one element and names it on another is
+    not one these sheets write.
+    """
+    states = set(_STATE_PSEUDO.findall(_outside_negations(_stated_form(selector))))
+    states.update(
+        _IMPLIED_STATES[state] for state in list(states) if state in _IMPLIED_STATES
+    )
+    return frozenset(states)
+
+
+def _negated_states(selector: str) -> frozenset[str]:
+    """The states a selector's negations name: ``:hover`` in ``.btn:not(:hover)``.
+
+    A rule that names one does not apply to an element in that state (#430),
+    wherever the negation sits, ``:is()`` and ``:where()`` included. Like
+    :func:`_named_states`, the set is the whole selector's.
     """
     without_theme = _THEME_PREFIX.sub("", selector)
-    return bool(
-        _STATE_PSEUDO.search(without_theme) or _PSEUDO_ELEMENT.search(without_theme)
+    return frozenset(
+        state
+        for begin, end in _negations(without_theme)
+        for state in _STATE_PSEUDO.findall(without_theme, begin, end)
     )
 
 
@@ -501,6 +585,12 @@ class PaintedColours:
             ``background: none`` or ``transparent``: they paint nothing, and
             a modifier of theirs does not borrow its component's ground.
         state_cleared: ``".x:hover"`` selectors that clear their ground.
+        sheets: The base and theme sheets these were read from, so the rules
+            an element in a state follows can be read from them too.
+        negated: Every state a rule's negation names (``:hover`` in
+            ``.btn:not(:hover)``), and so every state in which some resting
+            rule does not apply (#430).
+        left_out: The states whose negating rules these maps leave out.
     """
 
     resting_backgrounds: dict[str, str]
@@ -511,6 +601,27 @@ class PaintedColours:
     state_opacities: dict[str, float] = field(default_factory=dict)
     resting_cleared: set[str] = field(default_factory=set)
     state_cleared: set[str] = field(default_factory=set)
+    sheets: tuple[str, str] = ("", "")
+    negated: frozenset[str] = frozenset()
+    left_out: frozenset[str] = frozenset()
+
+    def seen_in(self, selector: str) -> PaintedColours:
+        """The rules as an element in the selector's states follows them.
+
+        The resting rules less those whose negation names one of its states:
+        a hovered ``.btn`` stands on neither the ground nor the ink of
+        ``.btn:not(:hover)`` (#430). Itself when no rule negates them.
+
+        Args:
+            selector: A selector, resting or stated.
+
+        Returns:
+            The colours painted for an element in those states.
+        """
+        states = _named_states(selector) & self.negated
+        if states <= self.left_out:
+            return self
+        return _painted(*self.sheets, left_out=states)
 
     @property
     def page_ground(self) -> str:
@@ -560,7 +671,7 @@ class PaintedColours:
         for candidate in _wider_forms(stated, keep_last=True):
             if candidate in self.state_foregrounds:
                 return self.state_foregrounds[candidate]
-        return self.ink_for(_base_form(stated))
+        return self.seen_in(stated).ink_for(_base_form(stated))
 
     def opacity_for(self, component: str) -> float:
         """The opacity a component at rest renders at, following its base rules.
@@ -593,7 +704,7 @@ class PaintedColours:
         for candidate in _wider_forms(stated, keep_last=True):
             if candidate in self.state_opacities:
                 return self.state_opacities[candidate]
-        return self.opacity_for(_base_form(stated))
+        return self.seen_in(stated).opacity_for(_base_form(stated))
 
     def own_ground(self, selector: str) -> str | None:
         """The ground a selector's element paints itself, or None.
@@ -624,12 +735,14 @@ class PaintedColours:
 
     def _ground_rules(self, selector: str):
         """Where a selector's ground may be set, most specific first."""
+        resting = self
         if _is_layer_rule(selector):
             for candidate in _wider_forms(selector, keep_last=True):
                 yield self.state_backgrounds, self.state_cleared, candidate
+            resting = self.seen_in(selector)
             selector = _base_form(selector)
         for candidate in _wider_forms(selector):
-            yield self.resting_backgrounds, self.resting_cleared, candidate
+            yield resting.resting_backgrounds, resting.resting_cleared, candidate
 
     def fade(
         self,
@@ -756,7 +869,9 @@ class PaintedColours:
 
 
 @functools.lru_cache(maxsize=64)
-def _painted(base_css: str, theme_css: str) -> PaintedColours:
+def _painted(
+    base_css: str, theme_css: str, left_out: frozenset[str] = frozenset()
+) -> PaintedColours:
     """Read every colour the sheets paint, resting rules apart from state rules.
 
     Remembered per pair of sheets: every audit reads the same sheets, and
@@ -767,13 +882,28 @@ def _painted(base_css: str, theme_css: str) -> PaintedColours:
     Args:
         base_css: The site-wide sheet.
         theme_css: The theme's override sheet, or "" for the default theme.
+        left_out: States whose negating rules are left out, for the rules an
+            element in those states follows (:meth:`PaintedColours.seen_in`).
 
     Returns:
         The four maps, later rules winning over earlier ones.
     """
     variables = {**_variables(base_css), **_variables(theme_css)}
-    painted = PaintedColours({}, {}, {}, {})
-    for selector, declarations in list(_rules(base_css)) + list(_rules(theme_css)):
+    rules = list(_rules(base_css)) + list(_rules(theme_css))
+    painted = PaintedColours(
+        {},
+        {},
+        {},
+        {},
+        sheets=(base_css, theme_css),
+        negated=frozenset().union(
+            *(_negated_states(selector) for selector, _ in rules)
+        ),
+        left_out=left_out,
+    )
+    for selector, declarations in rules:
+        if _negated_states(selector) & left_out:
+            continue
         stated = _is_layer_rule(selector)
         key = _stated_form(selector) if stated else _base_form(selector)
         backgrounds = (
@@ -1467,13 +1597,17 @@ def _descendant_pairing(
     ``.row.dropped .weight``); else it stands on what the modifier paints.
     """
     stated = _is_layer_rule(descendant)
-    own_ground = painted.own_ground(reported_as)
+    # Read as an element in the modifier's states is: a hovered row's text
+    # takes neither the ink nor the fade of ``.row:not(:hover) .y`` (#430
+    # review).
+    seen = painted.seen_in(reported_as)
+    own_ground = seen.own_ground(reported_as)
     return _pairing(
-        painted,
+        seen,
         theme_name,
         descendant,
-        painted.ink_in_state(descendant) if stated else painted.ink_for(descendant),
-        own_ground or painted.ground_under(descendant, modified_by),
+        seen.ink_in_state(descendant) if stated else seen.ink_for(descendant),
+        own_ground or seen.ground_under(descendant, modified_by),
         paints_ground=own_ground is not None,
         modified_by=modified_by,
         reported_as=reported_as,
