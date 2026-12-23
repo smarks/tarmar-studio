@@ -6,8 +6,14 @@ from pathlib import Path
 
 from django.template import Context, Template
 from django.test import SimpleTestCase
+from django.urls import reverse
+from django.utils.html import escape
+from django.utils.text import capfirst
 
 from battle.models import Battle
+from battle.services import create_battle
+from battle.wording import words
+from common.test_helpers import BaseTestCase
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,3 +48,38 @@ class BattleStatusLabelsTagTest(SimpleTestCase):
                 with self.subTest(label=label):
                     self.assertNotIn(f"'{label}'", script)
         self.assertNotIn("STATUS_LABELS", script)
+
+
+class TurnChipNamesWhatItCountsTest(BaseTestCase):
+    """The Turn chip counts finished turns, so while turn N waits for a
+    choice it reads N - 1; its label says so, in configured words (#362)."""
+
+    def setUp(self):
+        super().setUp()
+        self.game_master = self.create_dm()
+        self.login_as(self.game_master)
+        self.battle = create_battle(self.game_master, name="Count", count=2, seed=3)
+
+    def test_the_battle_page_chip_says_it_counts_turns_played(self):
+        page = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
+        self.assertContains(
+            page,
+            '<span class="battle-chip-label">'
+            f"{escape(words().control.turns_played)}</span>"
+            f'<strong id="battle-turn">{self.battle.turn_number}</strong>',
+            html=False,
+        )
+
+    def test_the_battle_list_column_says_so_too(self):
+        page = self.client.get(reverse("battle:list"))
+        label = escape(capfirst(words().control.turns_played))
+        self.assertContains(page, f"<th>{label}</th>")
+        self.assertContains(page, f'data-label="{label}"')
+
+    def test_the_game_master_panel_chip_takes_the_same_label(self):
+        text = (ROOT / "gm/templates/gm/_panel_battle.html").read_text()
+        self.assertIn(
+            '<span class="battle-chip-label">{% turns_played_label %}</span>'
+            '<strong id="battle-turn">',
+            text,
+        )

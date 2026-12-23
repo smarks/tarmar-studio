@@ -184,6 +184,238 @@ if (typeof module !== 'undefined' && module.exports) {
         return TEAM_TINTS[index % TEAM_TINTS.length];
     }
 
+    /*
+     * Where a figure's marks sit around its centre (#400, #362), in SVG
+     * units: the token, its name above, its state word across it, its pool
+     * bars below, and its facing wedge. Every mark but the words lies in one
+     * band, BLOCK_TOP to BLOCK_BOTTOM, narrower than the height between two
+     * rows of hexes; so figures whose bands do not share a row never touch,
+     * whatever their direction, and the words of figures that do are held to
+     * the room between them (labelRooms). renderArena draws from
+     * figureMarks, and the tests check figureMarks, so the rule is stated
+     * once.
+     */
+    const TOKEN_RADIUS = HEX_SIZE * 0.42;
+    /**
+     * The words' size, and the share of it a browser's box for them takes
+     * above and below the baseline: the system faces measure up to 0.98 and
+     * 0.23 of it, and Verdana 1.02 (#400).
+     */
+    const LABEL_FONT_SIZE = 3.2;
+    const FONT_ASCENT = 1.05;
+    const FONT_DESCENT = 0.25;
+    const NAME_BASELINE = -(TOKEN_RADIUS + 0.6);
+    const STATE_BASELINE = HEX_SIZE * 0.1;
+    const BAR_WIDTH = HEX_SIZE * 1.4;
+    const BAR_TOP = TOKEN_RADIUS + 0.3;
+    const BAR_HEIGHT = 0.8;
+    const BAR_STEP = 0.95;
+    /** The most bars a figure carries: a Tarmar figure's fatigue and body. */
+    const MOST_BARS = 2;
+    /**
+     * The wedge's tip and shoulders, from the centre, and its half-angle.
+     * A tip pointing up or down is drawn short enough to stay in the band.
+     */
+    const WEDGE_TIP = HEX_SIZE * 0.88;
+    const WEDGE_SHOULDER = HEX_SIZE * 0.55;
+    const WEDGE_SPREAD = 0.5;
+    const BLOCK_TOP = NAME_BASELINE - LABEL_FONT_SIZE * FONT_ASCENT;
+    const BLOCK_BOTTOM = BAR_TOP + (MOST_BARS - 1) * BAR_STEP + BAR_HEIGHT;
+    /** The space kept between one figure's words and the next figure. */
+    const LABEL_GAP = 1;
+    /**
+     * The widest letter, as a share of the words' size: a W in Verdana is
+     * about 1.0 of it. Where nothing is laid out to measure the words, each
+     * letter is reckoned this wide, so a guessed width is never too narrow
+     * (#400).
+     */
+    const WIDEST_LETTER = 1.0;
+
+    /**
+     * How wide each figure's words may be (#400): the horizontal distance
+     * to the nearest other figure whose band shares rows with its own, less
+     * LABEL_GAP, or Infinity when no figure does. Each of two such
+     * figures' words, centred, then keeps to its half of the space between
+     * them, clear of the other's words, token and bars.
+     * @param {Array<{id: string, x: number, y: number}>} centres
+     * @returns {Map<string, number>} room by id
+     */
+    function labelRooms(centres) {
+        const rooms = new Map();
+        centres.forEach((figure) => {
+            let room = Infinity;
+            centres.forEach((other) => {
+                // Two figures share a hex: one standing where another fell,
+                // or two living in a classic hand-to-hand, where the
+                // attacker takes the defender's hex (the engine's
+                // _link_hth). No room between them parts the two; their
+                // overlap is #454's.
+                if (other.x === figure.x && other.y === figure.y) { return; }
+                if (Math.abs(other.y - figure.y) >= BLOCK_BOTTOM - BLOCK_TOP) { return; }
+                room = Math.min(room, Math.abs(other.x - figure.x) - LABEL_GAP);
+            });
+            rooms.set(figure.id, room);
+        });
+        return rooms;
+    }
+
+    /**
+     * The words to draw in ``room``, and the width to squeeze them to: the
+     * whole text when it fits; else its first word, when the text has more
+     * than one and the first has a letter in it ("Brana" for "Brana
+     * Duskmere", never "3" for "3 Archer"); else the shorter of those
+     * squeezed to the room. The whole text stays the figure's title.
+     * @param {string} text
+     * @param {number} room
+     * @param {(text: string) => number} measure - drawn width of a text
+     * @returns {{text: string, squeezeTo: number|null}}
+     */
+    function fittedLabel(text, room, measure) {
+        if (measure(text) <= room) { return { text, squeezeTo: null }; }
+        const words = text.trim().split(/\s+/);
+        const first = words.length > 1 && /\p{L}/u.test(words[0]) ? words[0] : null;
+        if (first && measure(first) <= room) { return { text: first, squeezeTo: null }; }
+        return { text: first || text, squeezeTo: room };
+    }
+
+    /**
+     * Each of a figure's marks around (x, y) as figureMarks places them,
+     * with the words ``nameWidth`` and ``stateWidth`` wide (0: none) and
+     * the wedge facing ``angle``. Every mark carries its bounding box.
+     * @returns {{token: object, name: object|null, state: object|null,
+     *     bars: object[], wedge: object}}
+     */
+    function figureMarks(x, y, { nameWidth = 0, stateWidth = 0, bars = 0, angle = 0 } = {}) {
+        const words = (width, baseline) => (width ? {
+            x, y: y + baseline, width,
+            box: {
+                left: x - width / 2, right: x + width / 2,
+                top: y + baseline - LABEL_FONT_SIZE * FONT_ASCENT,
+                bottom: y + baseline + LABEL_FONT_SIZE * FONT_DESCENT,
+            },
+        } : null);
+        const point = (reach, turn) => ({
+            x: x + Math.cos(angle + turn) * reach,
+            y: y + Math.sin(angle + turn) * reach,
+        });
+        const upright = Math.sin(angle);
+        const bandEdge = upright > 0 ? BLOCK_BOTTOM : -BLOCK_TOP;
+        const tip = upright === 0
+            ? WEDGE_TIP
+            : Math.min(WEDGE_TIP, bandEdge / Math.abs(upright));
+        const wedgePoints = [
+            point(tip, 0),
+            point(WEDGE_SHOULDER, WEDGE_SPREAD),
+            point(WEDGE_SHOULDER, -WEDGE_SPREAD),
+        ];
+        return {
+            token: {
+                cx: x, cy: y, r: TOKEN_RADIUS,
+                box: {
+                    left: x - TOKEN_RADIUS, right: x + TOKEN_RADIUS,
+                    top: y - TOKEN_RADIUS, bottom: y + TOKEN_RADIUS,
+                },
+            },
+            name: words(nameWidth, NAME_BASELINE),
+            state: words(stateWidth, STATE_BASELINE),
+            bars: Array.from({ length: bars }, (_unused, index) => {
+                const top = y + BAR_TOP + index * BAR_STEP;
+                return {
+                    x: x - BAR_WIDTH / 2, y: top, width: BAR_WIDTH, height: BAR_HEIGHT,
+                    box: {
+                        left: x - BAR_WIDTH / 2, right: x + BAR_WIDTH / 2,
+                        top, bottom: top + BAR_HEIGHT,
+                    },
+                };
+            }),
+            wedge: {
+                points: wedgePoints,
+                box: {
+                    left: Math.min(...wedgePoints.map((corner) => corner.x)),
+                    right: Math.max(...wedgePoints.map((corner) => corner.x)),
+                    top: Math.min(...wedgePoints.map((corner) => corner.y)),
+                    bottom: Math.max(...wedgePoints.map((corner) => corner.y)),
+                },
+            },
+        };
+    }
+
+    /**
+     * The drawn width of an SVG text, in the arena's units. A browser
+     * measures it; where nothing is laid out (an arena in a hidden tab, such
+     * as the Game Master's Battle tab redrawn by a poll, measures 0, and
+     * Node's DOM has no layout at all) every letter is reckoned as wide as
+     * the widest, and ``guessed.any`` is set for the words to be fitted
+     * again once they can be measured.
+     * @param {SVGTextElement} node - the text, in the arena, to measure in
+     * @param {{any: boolean}} guessed - set when a width was reckoned
+     * @returns {(text: string) => number}
+     */
+    function textMeasure(node, guessed) {
+        return (text) => {
+            node.textContent = text;
+            const measured = typeof node.getComputedTextLength === 'function'
+                ? node.getComputedTextLength()
+                : 0;
+            if (measured || !text) { return measured; }
+            guessed.any = true;
+            return text.length * LABEL_FONT_SIZE * WIDEST_LETTER;
+        };
+    }
+
+    /**
+     * Draw ``text`` in the text ``node``, fitted to ``room`` (#400). Any
+     * squeeze an earlier fitting left is dropped before the words are
+     * measured: a browser measures a squeezed text at its squeezed width,
+     * so a refit would otherwise take the old squeeze for a fit.
+     * @returns {boolean} whether every width it took was measured
+     */
+    function fitLabel(node, text, room) {
+        node.removeAttribute('textLength');
+        node.removeAttribute('lengthAdjust');
+        const guessed = { any: false };
+        const fitted = fittedLabel(text, room, textMeasure(node, guessed));
+        node.textContent = fitted.text;
+        if (fitted.squeezeTo !== null) {
+            node.setAttribute('textLength', fitted.squeezeTo.toFixed(2));
+            node.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+        }
+        return !guessed.any;
+    }
+
+    /** Fit every label; whether every width was measured. */
+    function fitLabels(labels) {
+        return labels
+            .map(([node, text, room]) => fitLabel(node, text, room))
+            .every(Boolean);
+    }
+
+    /** Stop waiting to refit an arena's labels, as a redraw replaces them. */
+    function forgetRefit(svg) {
+        if (svg.labelRefit) {
+            svg.labelRefit.disconnect();
+            svg.labelRefit = null;
+        }
+    }
+
+    /**
+     * Fit the arena's labels, and where any width had to be reckoned (the
+     * arena is hidden), mark the arena to fit them again when it is shown:
+     * an IntersectionObserver hears it come into view, and the labels are
+     * fitted to what the browser then measures (#400).
+     * @param {SVGSVGElement} svg - the arena
+     * @param {Array<[SVGTextElement, string, number]>} labels
+     */
+    function fitLabelsWhenShown(svg, labels) {
+        forgetRefit(svg);
+        if (fitLabels(labels) || typeof root.IntersectionObserver !== 'function') { return; }
+        const refit = new root.IntersectionObserver(() => {
+            if (fitLabels(labels)) { forgetRefit(svg); }
+        });
+        svg.labelRefit = refit;
+        refit.observe(svg);
+    }
+
     /**
      * Render the hex arena from the server's view model: the cells it sent,
      * then one marker per living combatant — a facing wedge, a body circle,
@@ -209,6 +441,7 @@ if (typeof module !== 'undefined' && module.exports) {
      * what is chosen of it shows, and nothing of it can be pressed or focused.
      */
     function renderArena(svg, view, picker, showDead = false, aim = null, yours = null) {
+        forgetRefit(svg);
         svg.textContent = '';
         // A picture has no parts to a screen reader, so a board with
         // buttons on it is a group.
@@ -233,7 +466,13 @@ if (typeof module !== 'undefined' && module.exports) {
         const combatants = view.combatants || [];
         const dead = combatants.filter((combatant) => !combatant.alive);
         const living = combatants.filter((combatant) => combatant.alive);
-        (showDead ? dead : []).concat(living).forEach((combatant) => {
+        const drawn = (showDead ? dead : []).concat(living);
+        const rooms = labelRooms(drawn.map((combatant) => ({
+            id: String(combatant.combatant_id),
+            ...axialToPixel(combatant.q, combatant.r, orientation),
+        })));
+        const labels = [];
+        drawn.forEach((combatant) => {
             const isDown = isFallen(combatant);
             const { x, y } = axialToPixel(combatant.q, combatant.r, orientation);
             const figureId = String(combatant.combatant_id);
@@ -273,20 +512,19 @@ if (typeof module !== 'undefined' && module.exports) {
             const faced = axialToPixel(
                 combatant.q + stepQ, combatant.r + stepR, orientation
             );
-            const angle = Math.atan2(faced.y - y, faced.x - x);
-            const tipX = x + Math.cos(angle) * HEX_SIZE * 0.95;
-            const tipY = y + Math.sin(angle) * HEX_SIZE * 0.95;
-            const leftX = x + Math.cos(angle + 0.5) * HEX_SIZE * 0.55;
-            const leftY = y + Math.sin(angle + 0.5) * HEX_SIZE * 0.55;
-            const rightX = x + Math.cos(angle - 0.5) * HEX_SIZE * 0.55;
-            const rightY = y + Math.sin(angle - 0.5) * HEX_SIZE * 0.55;
+            const marks = figureMarks(x, y, {
+                bars: (combatant.pools || []).length,
+                angle: Math.atan2(faced.y - y, faced.x - x),
+            });
             group.appendChild(svgElement('polygon', {
                 class: 'facing-wedge',
-                points: `${tipX.toFixed(2)},${tipY.toFixed(2)} ${leftX.toFixed(2)},${leftY.toFixed(2)} ${rightX.toFixed(2)},${rightY.toFixed(2)}`,
+                points: marks.wedge.points
+                    .map((corner) => `${corner.x.toFixed(2)},${corner.y.toFixed(2)}`)
+                    .join(' '),
                 fill: cssToken('--colour-accent-gold'),
             }));
             group.appendChild(svgElement('circle', {
-                cx: x, cy: y, r: HEX_SIZE * 0.5,
+                cx: marks.token.cx, cy: marks.token.cy, r: marks.token.r,
                 fill: bodyColour,
                 stroke: '#222', 'stroke-width': '0.5',
             }));
@@ -305,38 +543,47 @@ if (typeof module !== 'undefined' && module.exports) {
                     cx: x, cy: y, r: HEX_SIZE * 0.17, fill: '#fff',
                 }));
             }
-            group.appendChild(Object.assign(svgElement('text', {
-                x, y: y - HEX_SIZE * 0.85,
+            // The whole name, whatever the board has room to print (#400).
+            const name = shortName(combatant.name);
+            group.appendChild(Object.assign(svgElement('title', {}), { textContent: name }));
+            const nameNode = svgElement('text', {
+                class: 'arena-name',
+                x, y: y + NAME_BASELINE,
                 'text-anchor': 'middle',
-                'font-size': '3.4',
+                'font-size': String(LABEL_FONT_SIZE),
                 fill: 'currentColor',
-            }), { textContent: shortName(combatant.name) }));
-            // One bar per pool, stacked under the name — two for a Tarmar
+            });
+            group.appendChild(nameNode);
+            labels.push([nameNode, name, rooms.get(figureId)]);
+            // One bar per pool, stacked under the token — two for a Tarmar
             // combatant (fatigue, body), one for a classic figure (ST).
             (combatant.pools || []).forEach((pool, index) => {
-                const width = HEX_SIZE * 1.4;
+                const bar = marks.bars[index];
                 group.appendChild(svgElement('rect', {
                     class: `pool-${pool.key}`,
-                    x: x - width / 2,
-                    y: y + HEX_SIZE * (0.5 + index * 0.12),
-                    width: (
-                        width * poolFraction(pool.current, pool.maximum)
-                    ).toFixed(2),
-                    height: 1.1,
+                    x: bar.x,
+                    y: bar.y,
+                    width: (bar.width * poolFraction(pool.current, pool.maximum)).toFixed(2),
+                    height: bar.height,
                     fill: POOL_COLOURS[pool.key] || DEFAULT_POOL_COLOUR,
                 }));
             });
             if (isDown) {
                 // The roster card's own word: the server's, for both rules.
-                group.appendChild(Object.assign(svgElement('text', {
+                const stateNode = svgElement('text', {
                     class: 'arena-state',
-                    x, y: y + HEX_SIZE * 0.12,
+                    x, y: y + STATE_BASELINE,
                     'text-anchor': 'middle',
-                    'font-size': '3.4',
-                }), { textContent: combatant.status }));
+                    'font-size': String(LABEL_FONT_SIZE),
+                });
+                group.appendChild(stateNode);
+                labels.push([stateNode, combatant.status, rooms.get(figureId)]);
             }
             svg.appendChild(group);
         });
+        // Fitted once they are in the arena, where a browser can measure
+        // them, and again when a hidden arena is shown.
+        fitLabelsWhenShown(svg, labels);
         renderGroundWeapons(svg, view, orientation);
         // What takes the press is drawn last, over the other's marks.
         const drawPicker = () => {
@@ -5794,6 +6041,11 @@ if (typeof module !== 'undefined' && module.exports) {
             arenaViewBox,
             poolFraction,
             shortName,
+            labelRooms,
+            fittedLabel,
+            figureMarks,
+            LABEL_FONT_SIZE,
+            WIDEST_LETTER,
             groundWeaponLabel,
             optionLetter,
             statusLabel,

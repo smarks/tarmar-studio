@@ -99,7 +99,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                 <span class="battle-chip-label">status</span><strong id="battle-status">{{ battle.get_status_display }}</strong>{% battle_status_labels %}
             </span>
             <span class="battle-chip">
-                <span class="battle-chip-label">turn</span><strong id="battle-turn">{{ battle.turn_number }}</strong>
+                <span class="battle-chip-label">{% turns_played_label %}</span><strong id="battle-turn">{{ battle.turn_number }}</strong>
             </span>
             {% comment %}
             Which rules this fight runs under (#339, item 7). The lobby named

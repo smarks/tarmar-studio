@@ -3,6 +3,7 @@
 {% load sign_in %}
 {% load local_time %}
 {% load wording %}
+{% load battle_status %}
 
 {% block title %}Battles{% endblock %}
 
@@ -159,7 +160,8 @@ button, and any drafts still on the DM's desk.
                 {# Which rules a battle runs under (#339, item 7). #}
                 <th>Rules</th>
                 <th>Players</th>
-                <th>Turn</th>
+                {% turns_played_label as turns_played %}
+                <th>{{ turns_played|capfirst }}</th>
                 <th>Created</th>
                 <th><span class="sr-only">Open</span></th>
             </tr>
@@ -183,7 +185,7 @@ button, and any drafts still on the DM's desk.
                     AI only
                     {% endif %}
                 </td>
-                <td data-label="Turn">{{ battle.turn_number }}</td>
+                <td data-label="{{ turns_played|capfirst }}">{{ battle.turn_number }}</td>
                 <td data-label="Created">{% local_time battle.created_at "Y-m-d H:i" %}</td>
                 <td class="cell-actions battle-row-actions">
                     {% comment %}

@@ -877,6 +877,7 @@ class ControlWords:
     played_by_hand: str = sentence("name", "decided_by")
     hands_to_ai: str = sentence("name", "ai")
     advance_turn: str = sentence()
+    turns_played: str = sentence()
     battle_over: str = sentence()
     stalemate: str = sentence()
     pools_changed: str = sentence()

@@ -1153,6 +1153,9 @@ automatic_seated_line = "Automatic — {ai} plays it for {holder}"
 # pressed: the fight is over or stalled, the records moved under it (#842),
 # or a figure's choice is awaited ({name}; a_player when the figure is gone).
 advance_turn = "Advance turn"
+# What the Turn chip and the battle list's column count (tarmar-studio #362):
+# the turns finished, so a turn that waits for a choice is one more than it.
+turns_played = "turns played"
 battle_over = "Battle over"
 stalemate = "Stalemate"
 pools_changed = "Pools changed on the records"

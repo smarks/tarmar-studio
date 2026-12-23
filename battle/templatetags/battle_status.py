@@ -9,6 +9,10 @@ a label changed. The page now hands it the model's labels:
 
 renders ``<script id="battle-status-labels" type="application/json">`` with
 ``{"lobby": "Lobby", "awaiting": "Awaiting players", ...}``.
+
+``{% turns_played_label %}`` names what the Turn chip counts (#362): the
+turns finished, which while a turn waits for a choice is one fewer than the
+turn the menu names.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from django.utils.html import json_script
 from django.utils.safestring import SafeString
 
 from battle.models import Battle
+from battle.wording import words
 
 register = template.Library()
 
@@ -28,3 +33,9 @@ STATUS_LABELS_ELEMENT_ID = "battle-status-labels"
 def battle_status_labels() -> SafeString:
     """The model's status labels as a JSON script element battle.js reads."""
     return json_script(dict(Battle.STATUS_CHOICES), STATUS_LABELS_ELEMENT_ID)
+
+
+@register.simple_tag
+def turns_played_label() -> str:
+    """The configured name of what ``battle.turn_number`` counts (#362)."""
+    return words().control.turns_played

@@ -46,7 +46,7 @@ data-popout-empty is what the disabled control says instead.
                     <span class="battle-chip-label">status</span><strong id="battle-status">{{ panel_battle.get_status_display }}</strong>{% battle_status_labels %}
                 </span>
                 <span class="battle-chip">
-                    <span class="battle-chip-label">turn</span><strong id="battle-turn">{{ panel_battle.turn_number }}</strong>
+                    <span class="battle-chip-label">{% turns_played_label %}</span><strong id="battle-turn">{{ panel_battle.turn_number }}</strong>
                 </span>
             </p>
         </header>
