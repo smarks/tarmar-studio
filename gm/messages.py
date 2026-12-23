@@ -15,6 +15,7 @@ It also holds the one message nobody types: the hidden note filed when a
 session changes mode (issue #372).
 """
 
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -22,6 +23,16 @@ from common.roles import AI_GAME_MASTER
 
 from .engine import MODE_AIDE, MODE_PLAY
 from .retrieval import INTERRUPTED_KIND, MODE_KIND
+from .rules_pages import RulesPage, RulesSelection, select_rules_pages
+
+logger = logging.getLogger(__name__)
+
+#: What a ``/rules`` message asks of the model when pages were left out for
+#: room (issue #374): to send the reader to them, not to guess.
+POINT_AT_LEFT_OUT_PAGES = (
+    "If the answer may be on one of those pages, say which page to read "
+    "instead of answering from memory."
+)
 
 # What each mode is called where the model reads it. Fixed strings so the
 # note is byte-identical every time the same switch is made.
@@ -179,21 +190,68 @@ def resumes_interrupted_turn(history: list, user_message: str) -> bool:
     return False
 
 
-def build_rules_lookup_message(query: str, rules_text: str) -> dict[str, str]:
-    """Build a user message that injects full rules text for precise lookup.
+def build_rules_lookup_message(query: str, selection: RulesSelection) -> dict[str, str]:
+    """Build the user message a ``/rules`` question is sent as.
+
+    With the whole tree, the message it has always been. With pages left out
+    for room (issue #374), it says so, names each of them, and tells the
+    model to point at them rather than answer as if it had read them.
 
     Args:
         query: What the player asked.
-        rules_text: The whole rules tree, from ``gm.engine.load_rules_from_dir``.
+        selection: The pages to send and the ones left out, from
+            :func:`gm.rules_pages.select_rules_pages`.
     """
+    pages = "\n\n".join(page.block for page in selection.sent)
+    if not selection.left_out:
+        lead = f"Here are the full rules for reference:\n\n{pages}"
+    else:
+        left_out = ", ".join(page.path for page in selection.left_out)
+        lead = (
+            "The whole rules tree does not fit in one turn, so here are the "
+            f"rules pages that bear most on the question:\n\n{pages}\n\n"
+            f"Left out for room, so not in front of you: {left_out}. "
+            f"{POINT_AT_LEFT_OUT_PAGES}"
+        )
     return {
         "role": "user",
         "content": (
-            f"I need a precise rules lookup. Here are the full "
-            f"rules for reference:\n\n{rules_text}\n\n"
-            f"Based on these rules: {query}"
+            f"I need a precise rules lookup. {lead}\n\nBased on these rules: {query}"
         ),
     }
+
+
+def rules_lookup_message(
+    query: str, pages: Sequence[RulesPage], *, room_tokens: int
+) -> dict[str, str]:
+    """The ``/rules`` message for ``query``, with the pages that fit.
+
+    The pages are chosen by :func:`gm.rules_pages.select_rules_pages` to fit
+    ``room_tokens``.
+
+    Args:
+        query: What the player asked.
+        pages: The rules tree, from :func:`gm.rules_pages.load_rules_pages`.
+        room_tokens: The most the message may cost. The web GM, whose history
+            is folded, gives :func:`gm.rules_pages.rules_room`, which depends
+            on the window alone, so the session's length never changes the
+            pages; the offline CLI gives
+            :func:`gm.rules_pages.unfolded_rules_room`.
+    """
+    selection = select_rules_pages(
+        pages,
+        query,
+        room_tokens=room_tokens,
+        message_for=build_rules_lookup_message,
+    )
+    if selection.left_out:
+        logger.info(
+            "/rules sent %d of %d rules pages; left out for room: %s",
+            len(selection.sent),
+            len(pages),
+            ", ".join(page.path for page in selection.left_out),
+        )
+    return build_rules_lookup_message(query, selection)
 
 
 def build_state_request_message() -> dict[str, str]:

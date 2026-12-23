@@ -723,11 +723,12 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # --- Ollama / Rules ---
 OLLAMA_BASE_URL = ollama_client.base_url_from_environ()
-# The GM (gm.services.load_rules) reads every markdown file under this dir into
-# its system prompt. Default to the canonical player ruleset, which is the
-# single source of truth and fits the model's context window. The full dm-rules
-# tree (incl. the large world gazetteer) would overflow the window, so it is
-# not loaded by default; set RULES_DIR to widen or narrow the scope.
+# The pages the GM's /rules command is sent with (gm.services.load_rules), as
+# many as fit the room the fold leaves, the ones that bear on the question
+# first (gm.rules_pages, tarmar-studio #374). Default to the canonical player
+# ruleset, which is the single source of truth; the dm-rules tree is the Game
+# Master's, so it is not loaded by default. Set RULES_DIR to widen or narrow
+# the scope.
 RULES_DIR = Path(os.environ.get("RULES_DIR", str(PUBLIC_RULES_DIR)))
 
 # --- GM model ---

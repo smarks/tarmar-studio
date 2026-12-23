@@ -19,18 +19,28 @@ from django.apps import apps as django_apps
 from common.test_helpers import BaseTestCase
 from gm.messages import (
     build_roll_message,
-    build_rules_lookup_message,
     build_state_request_message,
     stored_roll_message,
 )
 from gm.models import GMSession, name_from_history
 from gm.retrieval import HIDDEN_KINDS, estimate_message_tokens
+from gm.rules_pages import RulesPage
 from gm.testing import gm_replies
 
 STREAM_URL = "/tarmar/gm/stream/"
 
 #: A rules tree small enough to read in a failure, large enough to find.
-RULES_TEXT = "--- characters/attributes.md ---\nRULES-TREE-MARKER " + "x" * 4000
+RULES_PAGES = [
+    RulesPage(path="characters/attributes.md", text="RULES-TREE-MARKER " + "x" * 4000)
+]
+#: A rules prompt as the server wrote and stored it before #758, with the
+#: whole tree in it: the words of the migration that finds them.
+STORED_RULES_PROMPT = (
+    "I need a precise rules lookup. Here are the full rules for reference:"
+    "\n\n--- characters/attributes.md ---\nRULES-TREE-MARKER "
+    + "x" * 4000
+    + "\n\nBased on these rules: How far can I move?"
+)
 
 
 def post_turn(client, body: dict) -> int | None:
@@ -51,7 +61,7 @@ def tokens(messages: list[dict[str, str]]) -> int:
     return sum(estimate_message_tokens(message) for message in messages)
 
 
-@patch("gm.views.load_rules", return_value=RULES_TEXT)
+@patch("gm.views.load_rules", return_value=RULES_PAGES)
 @patch("gm.turn_engine.model.ollama_client.stream_chat")
 class CommandPromptIsNotHistoryTest(BaseTestCase):
     def setUp(self):
@@ -283,9 +293,8 @@ class StoredCommandPromptMigrationTest(BaseTestCase):
         )
 
     def test_a_stored_rules_prompt_becomes_the_command(self):
-        rules = build_rules_lookup_message("How far can I move?", RULES_TEXT)
         session = self.saved_before_758(
-            rules,
+            {"role": "user", "content": STORED_RULES_PROMPT},
             {"role": "assistant", "content": "Ten hexes."},
             build_state_request_message(),
             {"role": "assistant", "content": "Wren is well."},

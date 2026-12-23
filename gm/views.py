@@ -112,8 +112,8 @@ from .retrieval import (
     is_reader_only,
     is_roll_message,
 )
+from .rules_pages import rules_room
 from .services import (
-    build_rules_lookup_message,
     build_state_request_message,
     default_mode_for_user,
     fold_needed,
@@ -128,6 +128,7 @@ from .services import (
     messages_for_model,
     mode_for_user,
     roll_dice,
+    rules_lookup_message,
     save_fold,
     write_fold,
     write_session_recap,
@@ -1273,17 +1274,21 @@ def gm_stream(request: HttpRequest) -> StreamingHttpResponse | JsonResponse:
         # typed and hand the model the prompt the server writes for it, for this
         # turn only. Stored, the rules prompt was the player's message after a
         # reload and went to the model again on every later turn -- the whole
-        # rules tree, about 20,000 tokens a turn (issue #758).
+        # rules tree, about 20,000 tokens a turn then (issue #758).
         if command == "state":
             history.append({"role": "user", "content": "/state"})
             command_prompt = build_state_request_message()["content"]
         elif command == "rules" and user_message:
-            rules_text = load_rules()
-            if rules_text:
+            rules_pages = load_rules()
+            if rules_pages:
                 history.append({"role": "user", "content": f"/rules {user_message}"})
-                command_prompt = build_rules_lookup_message(user_message, rules_text)[
-                    "content"
-                ]
+                # The pages that fit the room the fold always leaves, so the
+                # answer never depends on the session's length (issue #374).
+                command_prompt = rules_lookup_message(
+                    user_message,
+                    rules_pages,
+                    room_tokens=rules_room(settings.GM_NUM_CTX),
+                )["content"]
             else:
                 return _rejected_turn(recorder, refusal_words().views.rules_not_found)
         elif command == "roll":

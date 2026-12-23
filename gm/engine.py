@@ -3304,27 +3304,3 @@ def roll_dice_record(expression: str, *, purpose: str) -> RollRecord:
             caller reports that to the player rather than inventing a number.
     """
     return roll_expression_record(expression, purpose=purpose)
-
-
-def load_rules_from_dir(rules_dir: Path) -> str | None:
-    """Load all markdown files under `rules_dir` into a single string.
-
-    Shared by the web GM (gm/services.py, via settings.RULES_DIR) and the
-    offline CLI (cli/gm.py, via DEFAULT_RULES_DIR) so there is one
-    implementation of "how rules get loaded from disk". Returns None if the
-    directory is missing or contains no markdown files.
-    """
-    if not rules_dir.exists():
-        return None
-
-    rules_files = sorted(rules_dir.rglob("*.md"))
-    if not rules_files:
-        return None
-
-    parts: list[str] = []
-    for path in rules_files:
-        relative = path.relative_to(rules_dir)
-        content = path.read_text(encoding="utf-8")
-        parts.append(f"--- {relative} ---\n{content}")
-
-    return "\n\n".join(parts)

@@ -1611,7 +1611,7 @@ each gait's prose), and the plan format's illustrative values.
 
 ### Canon retrieval (rules lookup, issues #605 and #333)
 
-Two distinct things share the name "rules":
+Three distinct things share the name "rules":
 
 - **`gm/rules_lookup.py`** answers a *rules number* from code, not from memory:
   `RULES = {"survival": ..., "survival_targets": ..., "combat": ...}`, every
@@ -1642,6 +1642,17 @@ Two distinct things share the name "rules":
   leaves out every chunk of a secret page before ranking, so only a Game
   Master's session is grounded in the deep secrets (#223). Every other page,
   DM-only ones included, stays open to a player's Games Master.
+- **`gm/rules_pages.py`** is what the `/rules` command sends: pages of the
+  public rules tree (`settings.RULES_DIR`), never the canon or the index. The
+  tree is sent whole when it fits; otherwise the pages that bear most on the
+  question, ranked by Okapi BM25 over their words with no model call, as many
+  as fit `rules_room(num_ctx)`, the room the fold always leaves less the
+  narrate call's own words. That room depends on the window alone, so a
+  question gets the same pages on a session's first turn and its hundredth,
+  and the message names every page it leaves out (tarmar-studio #374). The
+  offline CLI folds nothing and keeps each `/rules` message in its history, so
+  its pages fit `unfolded_rules_room(num_ctx, history)`: what the window still
+  leaves beside the session, never more than `rules_room`.
 
 ### The session fold
 

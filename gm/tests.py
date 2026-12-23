@@ -27,12 +27,13 @@ from common.test_helpers import (
 from reference.paths import CANON_NAME, TARMAR_CANON_NAME
 
 from .engine import GM_ONLY_HEADING
+from .messages import build_rules_lookup_message
 from .models import GMSession
 from .open_choices import open_choices
 from .refusal_words import refusal_words
+from .rules_pages import RulesPage, RulesSelection
 from .services import (
     build_roll_message,
-    build_rules_lookup_message,
     build_state_request_message,
     get_system_message,
     load_rules,
@@ -228,9 +229,7 @@ class GMServiceTest(TestCase):
         from gm.engine import system_prompt
 
         self.assertFalse((REPO_ROOT / "cli" / "Modelfile").exists())
-        self.assertIs(
-            build_system_message("unused rules text")["content"], system_prompt()
-        )
+        self.assertIs(build_system_message()["content"], system_prompt())
 
     def test_system_prompt_crit_multipliers_match_code(self):
         """The prompt's crit sentence must state the code's roll counts (#105).
@@ -444,7 +443,10 @@ class GMServiceTest(TestCase):
 
     def test_build_rules_lookup_message(self):
         """Rules lookup message contains query and rules text."""
-        msg = build_rules_lookup_message("How does combat work?", "Rules here")
+        page = RulesPage(path="combat.md", text="Rules here")
+        msg = build_rules_lookup_message(
+            "How does combat work?", RulesSelection(sent=(page,), left_out=())
+        )
         self.assertEqual(msg["role"], "user")
         self.assertIn("How does combat work?", msg["content"])
         self.assertIn("Rules here", msg["content"])
