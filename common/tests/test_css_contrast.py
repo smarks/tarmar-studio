@@ -1632,3 +1632,94 @@ class TheInkFollowsTheComponentsDescendantRuleTest(SimpleTestCase):
             if pairing.selector == ".row:hover.x .y"
         ]
         self.assertEqual(pairing.foreground, "#222")
+
+    def test_an_ancestor_with_a_bracketed_argument_widens_whole(self):
+        """A functional pseudo-class or an attribute is one simple selector,
+        spaces, commas and nested brackets inside it kept: ``.row:is(.a .b).x
+        .y`` widens to ``.row:is(.a .b) .y``. ``split()`` cut it at the inner
+        space and the list's comma, and the simple-selector pattern at the
+        first ``)`` and at an escaped colon, so no wider form met a rule and
+        the text took ``body``'s ink (#163)."""
+        for ancestor in (
+            ".row:is(.a .b)",
+            ".row:where(.a .b)",
+            ".row:is(.a, .b)",
+            ".row:is(:not(.a))",
+            '.row[title="a b"]',
+            ".row\\:wide",
+        ):
+            with self.subTest(ancestor=ancestor):
+                sheet = (
+                    "body{background:#fff;color:#000}\n"
+                    ".row .y{color:#999}\n"
+                    f"{ancestor} .y{{color:#222}}\n"
+                    f"{ancestor}.x .y{{background:#fff}}\n"
+                )
+                inks = [
+                    pairing.foreground
+                    for pairing in audit_theme(sheet, "", "tarmar")
+                    if pairing.selector == f"{ancestor}.x .y"
+                ]
+                self.assertEqual(inks, ["#222"])
+
+    def test_a_not_is_dropped_whole_with_whatever_it_holds(self):
+        """``:not(...)`` is dropped from the component's name with its whole
+        argument, nested brackets and all: ``[^)]*`` stopped at the first
+        ``)`` and named ``.row:not(:is(.a .b)) .y`` as ``.row) .y`` (#163)."""
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".row .y{color:#222}\n"
+            ".row:not(:is(.a .b)) .y{background:#eee}\n"
+        )
+        grounds = [
+            (pairing.foreground, pairing.background)
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector == ".row .y"
+        ]
+        self.assertEqual(grounds, [("#222", "#eee")])
+
+    def test_an_escaped_colon_is_part_of_the_class_before_a_state(self):
+        """``.a\\::hover`` is the class ``a:`` hovered: the pseudo read over the
+        raw text started at the escaped colon and swallowed the real ``:hover``,
+        so the hover took ``body``'s ink (#163 review)."""
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".a\\: .b{color:#222}\n"
+            ".a\\::hover .b{background:#eee}\n"
+        )
+        grounds = [
+            (pairing.foreground, pairing.background)
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector == ".a\\::hover .b"
+        ]
+        self.assertEqual(grounds, [("#222", "#eee")])
+
+
+class AStateInsideANegationIsALayerTest(SimpleTestCase):
+    """``.btn:not(:hover)`` paints the button only while it is not hovered
+    (#163 review): read as the resting ground, it stood the hover's text on a
+    fill the hovered button never shows."""
+
+    SHEET = (
+        "body{background:#fff;color:#000}\n"
+        ".btn{color:#222}\n"
+        ".btn:not(:hover){background:#111}\n"
+        ".btn:hover{color:#333}\n"
+    )
+
+    def test_the_hover_stands_on_the_page_not_on_the_unhovered_fill(self):
+        grounds = {
+            (pairing.foreground, pairing.background)
+            for audit in (audit_theme, audit_text_on_ground)
+            for pairing in audit(self.SHEET, "", "tarmar")
+            if pairing.selector == ".btn:hover"
+        }
+        self.assertEqual(grounds, {("#333", "#fff")})
+
+    def test_the_button_at_rest_stands_on_its_fill(self):
+        grounds = {
+            (pairing.foreground, pairing.background)
+            for pairing in audit_theme(self.SHEET, "", "tarmar")
+            if pairing.selector == ".btn"
+        }
+        self.assertEqual(grounds, {("#222", "#111")})
