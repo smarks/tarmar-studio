@@ -19,7 +19,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
-const { asPlayed, waitingOnAnyone } = require('./battle-turn');
+const { asPlayed, waitingOnAnyone, seedLongFight } = require('./battle-turn');
 const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 const {
     A_PIXEL, measurePinned, scrollToFoot, placeOf, expectKept, expectInSight,
@@ -37,42 +37,9 @@ const BOX_BELOW = 80;
 /** A scroll too small to take the log's first heading off the screen. */
 const A_NUDGE = 4;
 
-/**
- * A fight the AI plays throughout, with ``turns`` turns behind it and more to
- * come: the first seed that lasts that long under the loaded canon. It stands
- * in the Battle tab of a new Game Master session.
- * @param {number} turns
- * @returns {{battle: number, session: number}}
- */
-function seedLongFight(turns) {
-    return readDjangoJson(`
-import json
-from django.contrib.auth import get_user_model
-from battle.models import Battle
-from battle.services import advance_turn, create_battle
-from gm.models import GMSession
-owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
-over = (Battle.STATUS_FINISHED, Battle.STATUS_STALEMATE)
-for seed in range(1, 60):
-    battle = create_battle(owner, name=${JSON.stringify(uniqueName('E2E Log order'))}, count=2, seed=seed)
-    # Two turns further than asked, on a copy of the fight, so that the page
-    # under test can be brought two more.
-    trial = create_battle(owner, name="trial", count=2, seed=seed)
-    for _turn in range(${turns} + 2):
-        trial, _events = advance_turn(trial.pk)
-        if trial.status in over:
-            break
-    lasts = trial.status not in over
-    trial.delete()
-    if lasts:
-        break
-    battle.delete()
-assert lasts, "no seed's fight lasts long enough"
-for _turn in range(${turns}):
-    battle, _events = advance_turn(battle.pk)
-session = GMSession.objects.create(user=owner, name="Log order", battle=battle)
-print("seeded " + json.dumps({"battle": battle.pk, "session": session.pk}))
-`, 'seeded');
+/** A fight the AI plays throughout, a turn past the window behind it. */
+function seedLogOrderFight() {
+    return seedLongFight(PAST_THE_WINDOW, uniqueName('E2E Log order'));
 }
 
 /** Hand the battle's first figure to a person, so each turn waits on them. */
@@ -220,7 +187,7 @@ test.describe('The battle log, newest first', () => {
             test(`${where}, for ${who}: in order on load and live, the reader left in place`,
                 async ({ page }) => {
                     test.setTimeout(90000);
-                    const { battle } = seedLongFight(PAST_THE_WINDOW);
+                    const { battle } = seedLogOrderFight();
                     await loginAs(page, signIn);
                     await page.setViewportSize(size);
                     await measurePinned(page);
@@ -240,7 +207,7 @@ test.describe('The battle log, newest first', () => {
         test(`at ${size.width}x${size.height}, a reader is held once the newest heading is behind the pinned block`,
             async ({ adminPage: page }) => {
                 test.setTimeout(90000);
-                const { battle } = seedLongFight(PAST_THE_WINDOW);
+                const { battle } = seedLogOrderFight();
                 await measurePinned(page);
                 await page.setViewportSize(size);
                 await page.goto(`/tarmar/battles/${battle}/`);
@@ -260,7 +227,7 @@ test.describe('The battle log, newest first', () => {
         test(`at ${size.width}x${size.height}, the menu's arrival leaves the line being read in sight`,
             async ({ adminPage: page }) => {
                 test.setTimeout(90000);
-                const { battle } = seedLongFight(PAST_THE_WINDOW);
+                const { battle } = seedLogOrderFight();
                 playOneByHand(battle);
                 await measurePinned(page);
                 await page.setViewportSize(size);
@@ -290,7 +257,7 @@ test.describe('The battle log, newest first', () => {
                 async ({ adminPage: page }) => {
                     test.setTimeout(90000);
                     await wearFont(page.context(), font);
-                    const { battle } = seedLongFight(PAST_THE_WINDOW);
+                    const { battle } = seedLogOrderFight();
                     playOneByHand(battle);
                     await measurePinned(page);
                     await page.setViewportSize(size);
@@ -340,7 +307,7 @@ test.describe('The battle log, newest first', () => {
     test('in the Game Master page\'s Battle tab, at its own height', async ({ adminPage }) => {
         test.setTimeout(90000);
         await measurePinned(adminPage);
-        const { battle, session } = seedLongFight(PAST_THE_WINDOW);
+        const { battle, session } = seedLogOrderFight();
         await adminPage.goto(`/tarmar/gm/?session=${session}`);
         await adminPage.click('#gm-panel-tab-battle');
         const log = adminPage.locator('#gm-battle #battle-log');

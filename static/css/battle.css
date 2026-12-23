@@ -546,11 +546,6 @@
     background: var(--colour-surface-warm);
 }
 
-#battle-log:focus-visible {
-    outline: 2px solid var(--colour-accent-gold-strong);
-    outline-offset: 2px;
-}
-
 .turn-group + .turn-group {
     margin-top: 1rem;
     padding-top: 0.75rem;

@@ -406,14 +406,18 @@ input[type="password"], select {
    computed style at every stop reported no outline and no shadow at all.
    The border tint stays because it reads well with a mouse; the outline is
    what a keyboard user needs, and :focus-visible keeps it off a click.
-   battle.css:119 already wrote this idiom; it is the sitewide one now. */
+   battle.css:119 already wrote this idiom; it is the sitewide one now.
+   A box that scrolls with nothing in it a keyboard can stop on takes the
+   focus itself, as .scroll-region, or the keys that scroll it never reach it
+   (tarmar-studio #380); it shows the same ring. */
 input:focus, select:focus, textarea:focus {
     border-color: var(--colour-ink);
 }
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
-[role="separator"]:focus-visible {
+[role="separator"]:focus-visible,
+.scroll-region:focus-visible {
     outline: 2px solid var(--colour-accent-gold-strong);
     outline-offset: 2px;
 }

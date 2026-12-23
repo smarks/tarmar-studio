@@ -133,8 +133,11 @@ class BattleDetailTest(BaseTestCase):
         response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
         html = response.content.decode()
         (log,) = re.findall(r'<div id="battle-log"[^>]*>', html)
-        self.assertIn('class="scoring-hidden"', log)
-        # It scrolls, so a keyboard can reach it, and it has a name.
+        (classes,) = re.findall(r'class="([^"]*)"', log)
+        self.assertIn("scoring-hidden", classes.split())
+        # It scrolls, so a keyboard can reach it, with the sitewide focus ring
+        # (#380), and it has a name.
+        self.assertIn("scroll-region", classes.split())
         self.assertIn('tabindex="0"', log)
         self.assertIn('aria-labelledby="battle-log-heading"', log)
         self.assertIn('id="battle-log-heading"', html)

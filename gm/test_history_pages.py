@@ -127,6 +127,19 @@ class ChatPageTest(BaseTestCase):
         # What reads the conversation still reads all of it.
         self.assertEqual(len(response.context["history"]), TURNS * 2)
 
+    def test_the_conversation_takes_the_focus_to_be_scrolled(self):
+        """A long session scrolls in its own box, and a reply of plain text
+        holds nothing a keyboard can stop on, so the box takes the focus
+        itself, named, with the sitewide ring (tarmar-studio #380)."""
+        page = self.chat().content.decode()
+
+        (box,) = re.findall(r'<div [^>]*id="messages"[^>]*>', page)
+        (classes,) = re.findall(r'class="([^"]*)"', box)
+        self.assertIn("scroll-region", classes.split())
+        self.assertIn('tabindex="0"', box)
+        self.assertIn('role="region"', box)
+        self.assertRegex(box, r'aria-label="[^"]+"')
+
     def test_a_short_session_has_no_control(self):
         self.session.history = played(3)
         self.session.save()
