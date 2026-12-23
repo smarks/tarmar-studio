@@ -41,7 +41,7 @@ _MEDIA_QUERY = re.compile(
 
 #: A script a template holds inline, from its opening tag to its closing one.
 _INLINE_SCRIPT = re.compile(
-    r"<script\b[^>]*>(?P<body>.*?)</script\s*>", re.IGNORECASE | re.DOTALL
+    r"<script\b[^>]*>(?P<body>.*?)</script\b[^>]*>", re.IGNORECASE | re.DOTALL
 )
 
 
