@@ -64,6 +64,13 @@ def _wire_stream(mock_stream: MagicMock, resp: MagicMock) -> None:
 KEPT_SECONDS = 600
 
 
+# Where a stood-still clock starts in the tests that compare a time left
+# exactly. A real monotonic reading will not do: from one of about 510 s,
+# stop_at - now came out 2.000000000000057 rather than 2 (issue #483),
+# where every sum of whole and half seconds from 1000 is exact.
+FIXED_CLOCK_START = 1000.0
+
+
 class StreamChatTest(TestCase):
     @patch("common.services.ollama_client.open_stream")
     def test_yields_content_and_skips_blank_and_contentless_lines(self, mock_stream):
@@ -740,7 +747,7 @@ class StreamDeadlineBeforeTheResponseTest(TestCase):
         # the call was given: a real one let a loaded machine spend part of
         # it before the client read it (the sweep of issue #155).
         _wire_stream(mock_stream, _fake_stream_response([]))
-        now = time.monotonic()
+        now = FIXED_CLOCK_START
         with patch(
             "common.services.ollama_client.time",
             Mock(wraps=time, monotonic=lambda: now),
@@ -1414,7 +1421,7 @@ class RunnerFailedTest(TestCase):
     ):
         # The client's clock stands still but for the 1.5 s the failed
         # request took, so the time left is exact.
-        clock = [time.monotonic()]
+        clock = [FIXED_CLOCK_START]
         stop_at = clock[0] + 2
 
         answers = [
@@ -1445,7 +1452,7 @@ class RunnerFailedTest(TestCase):
 
     @patch("common.services.ollama_client.open_stream")
     def test_a_deadline_gone_by_the_failure_sends_nothing_more(self, mock_stream):
-        clock = [time.monotonic()]
+        clock = [FIXED_CLOCK_START]
         stop_at = clock[0] + 2
 
         def fail_past_the_deadline(*_args, **_kwargs):
