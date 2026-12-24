@@ -2,7 +2,7 @@
 {% load static autosave_page %}
 {% load character_fields %}
 {% load character_help %}
-{% load dice_display %}
+{% load dice_display signed_numbers %}
 {% load gm_play %}
 {% load local_time %}
 {% load wording %}
@@ -24,8 +24,8 @@ muster, persistent at the top of the sheet. The setup's state lives on its
 server-side draft, so nothing done here can lose it.
 {% endcomment %}
 <p class="setup-return">
-    <a href="{{ next_url }}" class="button" id="setup-return-link">&larr; Back to the battle setup</a>
-    <span class="setup-return-note">The setup you left is saved and waiting.</span>
+    <a href="{{ next_url }}" class="button" id="setup-return-link">{{ character_pages_words.back_to_battle_setup }}</a>
+    <span class="setup-return-note">{{ character_pages_words.setup_saved }}</span>
 </p>
 {% endif %}
 {# The character's name is this page's heading — an h1 like every other page's title, editable in place. #}
@@ -69,14 +69,14 @@ and autosaves on change like every other control on this sheet
 badge in place).
 {% endcomment %}
 <p class="visibility-control">
-    <span id="visibility-badge" class="status-badge {% if character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{% if character.is_public %}Public{% else %}Private{% endif %}</span>
+    {% include "characters/_visibility_badge.html" with badge_id="visibility-badge" %}
     {% if can_edit %}
     <label class="visibility-toggle">
         <input type="checkbox" id="visibility-toggle" data-holds-saved-value{% if character.is_public %} checked{% endif %}>
-        Public &mdash; any registered user can view this character
+        {{ character_pages_words.public_choice }}
     </label>
     {% else %}
-    <span class="visibility-note">You are viewing {{ character.user.username }}&rsquo;s character. Only the owner and {% role_name "human" "informal_plural" %} can edit it.</span>
+    {% role_name "human" "informal_plural" as dms %}<span class="visibility-note">{% filled character_pages_words.viewing_someone_elses owner=character.user.username dms=dms %}</span>
     {% endif %}
 </p>
 
@@ -203,7 +203,7 @@ runs.
 
     <div id="derived-attributes" class="stats-section">
         <h2>Derived Attributes</h2>
-        <table>
+        <table class="scroll-cue">
             <tr>
                 {% include "characters/_help_th.html" with label="Fatigue" key="fatigue" %}
                 <td><span class="derived-value" id="fatigue">{{ character.fatigue|default_if_none:"—" }}</span></td>
@@ -465,11 +465,11 @@ runs.
                         </div>
                         <div class="workbench-preview-row">
                             <dt>Survival</dt>
-                            <dd id="workbench-survival-preview">{{ survival_dice }} + best attribute modifier (target varies by track)</dd>
+                            <dd id="workbench-survival-preview">{% filled character_pages_words.survival_target_varies dice=survival_dice %}</dd>
                         </div>
                         <div class="workbench-preview-row">
                             <dt>Aging</dt>
-                            <dd id="workbench-aging-preview">{% if next_aging_change_age %}{% for attr, penalty in next_aging_change_penalties.items %}{{ attr|upper|slice:":3" }} {{ penalty }}{% if not forloop.last %}, {% endif %}{% endfor %} at age {{ next_aging_change_age }}{% elif past_aging_horizon %}{{ aging_escalation_note }}{% else %}No further aging before age {{ aging_preview_horizon_age }}{% endif %}</dd>
+                            <dd id="workbench-aging-preview">{% if next_aging_change_age %}{% for attr, penalty in next_aging_change_penalties.items %}{{ attr|upper|slice:":3" }} {{ penalty|signed }}{% if not forloop.last %}, {% endif %}{% endfor %} at age {{ next_aging_change_age }}{% elif past_aging_horizon %}{{ aging_escalation_note }}{% else %}No further aging before age {{ aging_preview_horizon_age }}{% endif %}</dd>
                         </div>
                     </dl>
                     <p class="workbench-note">{{ survival_naturals_note }}</p>
@@ -576,7 +576,7 @@ runs.
         </p>
         {% endif %}
         {% if known_spells %}
-        <table class="known-spells" id="known-spells">
+        <table class="known-spells scroll-cue" id="known-spells">
             <tr><th>Spell</th><th>School</th><th>Level (mana)</th><th>Roll</th><th>Mastery</th></tr>
             {% for spell in known_spells %}
             <tr class="known-spell" data-spell="{{ spell.key }}">
@@ -682,7 +682,7 @@ runs.
             </div>
             <div class="combat-stat-card">
                 {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.armor_dex_penalty_title key="armor_dex_penalty" %}
-                <div class="value {% if character.armor_dex_penalty < 0 %}negative{% endif %}" id="armor-dex-penalty">{{ character.armor_dex_penalty }}</div>
+                <div class="value {% if character.armor_dex_penalty < 0 %}negative{% endif %}" id="armor-dex-penalty">{{ character.armor_dex_penalty|signed }}</div>
                 <div class="detail">{{ combat_tile_words.armor_dex_penalty_detail }}</div>
             </div>
             <div class="combat-stat-card">
@@ -693,7 +693,7 @@ runs.
             </div>
             <div class="combat-stat-card">
                 {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.dodge_title key="dodge_modifier" %}
-                <div class="value {% if character.dodge_modifier > 0 %}positive{% endif %}" id="dodge-modifier">{% if character.dodge_modifier is None %}—{% else %}+{{ character.dodge_modifier }}{% endif %}</div>
+                <div class="value {% if character.dodge_modifier > 0 %}positive{% endif %}" id="dodge-modifier">{% if character.dodge_modifier is None %}—{% else %}{{ character.dodge_modifier|signed }}{% endif %}</div>
                 <div class="detail">{{ combat_tile_words.dodge_detail }}</div>
             </div>
             <div class="combat-stat-card">
@@ -733,7 +733,7 @@ runs.
             {# What a load weighs on a character is priced against their STR, so an unrecorded STR leaves the level unknown (issue #630). #}
             <span class="level-badge {{ character.encumbrance_badge_classes }}" id="encumbrance-level">{{ character.encumbrance_label|default_if_none:"—" }}</span>
             {% if character.movement_penalty != 0 %}
-            <span class="penalty" id="movement-penalty">{{ character.movement_penalty }} movement</span>
+            <span class="penalty" id="movement-penalty">{{ character.movement_penalty|signed }} movement</span>
             {% else %}
             <span class="penalty" id="movement-penalty" style="display: none;"></span>
             {% endif %}
@@ -797,7 +797,7 @@ runs.
             <!-- Items rendered by JavaScript -->
             {% endfor %}
             {% else %}
-            <p class="no-equipment">No equipment. Add items from the catalog below.</p>
+            <p class="no-equipment">{{ character_pages_words.no_equipment }}</p>
             {% endif %}
         </div>
 
@@ -811,7 +811,7 @@ runs.
                 {% endfor %}
             </select>
             <select id="equipment-item" aria-label="Equipment item" disabled>
-                <option value="">Select item...</option>
+                <option value="">{{ character_pages_words.select_item }}</option>
             </select>
             <label class="in-pack-checkbox">
                 <input type="checkbox" id="add-in-pack">
@@ -864,7 +864,7 @@ runs.
                the record's to say (issue #753), the same resolver the battle
                board seats a fighter with. The breakdown names it.{% endcomment %}
             <div class="attack-field">
-                <label for="attack-armour-tier">{{ attack_panel_words.armour_tier_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
+                <label for="attack-armour-tier">{{ attack_panel_words.armour_tier_label }} <span class="gm-supplied">{{ attack_panel_words.supplied_by }}</span></label>
                 <select id="attack-armour-tier">
                     {% for tier in attack_armour_tiers %}
                     <option value="{{ tier }}">{{ tier }}</option>
@@ -872,11 +872,11 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-stops">{{ attack_panel_words.stops_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
+                <label for="attack-stops">{{ attack_panel_words.stops_label }} <span class="gm-supplied">{{ attack_panel_words.supplied_by }}</span></label>
                 <input type="number" id="attack-stops" value="0" min="0" max="{{ number_limits.armor_stops }}">
             </div>
             <div class="attack-field">
-                <label for="attack-shield">{{ attack_panel_words.shield_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
+                <label for="attack-shield">{{ attack_panel_words.shield_label }} <span class="gm-supplied">{{ attack_panel_words.supplied_by }}</span></label>
                 <select id="attack-shield">
                     <option value="">{{ attack_panel_words.no_shield }}</option>
                     {% for shield in attack_shields %}
@@ -885,7 +885,7 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-dodge">{{ attack_panel_words.dodge_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
+                <label for="attack-dodge">{{ attack_panel_words.dodge_label }} <span class="gm-supplied">{{ attack_panel_words.supplied_by }}</span></label>
                 <input type="number" id="attack-dodge" value="{{ number_limits.defender_dodge_minimum }}" min="{{ number_limits.defender_dodge_minimum }}" max="{{ number_limits.defender_dodge_maximum }}">
             </div>
             <div class="attack-field">
@@ -912,9 +912,9 @@ runs.
         above rather than offered and then refused, and named here so a player
         holding one is told why instead of hunting for it.
         {% endcomment %}
-        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.not_listed_reason %}</p>
+        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {{ attack_panel_words.not_listed_reason }}</p>
         {# A weapon used mounted only, until a Game Master readies it (#372). #}
-        <p class="attack-footnote" id="attack-mounted-only"{% if not attack_mounted_only_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-mounted-only-names">{% for name in attack_mounted_only_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.mounted_only_reason %}</p>
+        <p class="attack-footnote" id="attack-mounted-only"{% if not attack_mounted_only_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-mounted-only-names">{% for name in attack_mounted_only_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {{ attack_panel_words.mounted_only_reason }}</p>
 
         <!-- Server-rendered combat log, newest first. This is the state-driven
              half: the result above is this page's copy of the last response,
@@ -995,7 +995,7 @@ runs.
     #792).{% endcomment %}
     <div id="recent-changes" class="stats-section history-section"{% if not recent_history %} hidden{% endif %}>
         <h2>Recent Changes</h2>
-        <table class="history-table">
+        <table class="history-table scroll-cue">
             <thead>
                 <tr>
                     <th>When</th>

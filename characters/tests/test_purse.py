@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
+from django.conf import settings
 from django.test import SimpleTestCase
 from django.urls import reverse
 from django.utils.html import escape
@@ -29,6 +30,7 @@ from common.test_helpers import (
     create_character,
     says,
     tracked_text_files,
+    written_wording,
 )
 
 
@@ -450,7 +452,9 @@ class UnknownStartingCoinIsConfiguredTest(SimpleTestCase):
 
     def test_no_code_builds_the_phrase_itself(self):
         copies = role_built_copies(
-            refusal_words().purse.consult_gm,
+            written_wording(settings.CHARACTERS_REFUSAL_WORDS_FILE)["purse"][
+                "undecided_coin"
+            ],
             tracked_text_files("*.py", "*.html", "*.js"),
         )
         self.assertEqual(copies, [], "\n".join(copies))

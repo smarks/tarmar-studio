@@ -4,8 +4,9 @@
  * The menu is longer than a phone there, the button that takes the choice
  * keeps to the window's bottom edge, and what an aimed spell would do grows
  * beside it. So a spell pressed low on the screen must come clear of that,
- * with what it opened, and "Back to…" must lead to the choice it names and
- * not to the top of the menu.
+ * with what it opened, as must CAST SPELL with its spells (#391), and
+ * "Back to…" must lead to the choice it names and not to the top of the
+ * menu.
  *
  * Only a browser lays the page out, so each claim here is read from where
  * things stand in the window.
@@ -59,6 +60,33 @@ async function edgesShow(control) {
 }
 
 const ALL_OF_IT = { top: true, bottom: true };
+
+/**
+ * Whether CAST SPELL and the spells it opened fit above the footer of what
+ * scrolls them, and whether CAST SPELL stands at that scroller's top, to a
+ * whole pixel (tarmar-studio #391).
+ * @param {import('@playwright/test').Locator} cast
+ * @returns {Promise<{fits: boolean, atTheTop: boolean}>}
+ */
+async function castAndSpells(cast) {
+    await settled(cast.page());
+    return cast.evaluate((node) => {
+        const scrolls = (element) => /(auto|scroll)/.test(getComputedStyle(element).overflowY)
+            && element.scrollHeight > element.clientHeight;
+        let scroller = node.parentElement;
+        while (scroller && !scrolls(scroller)) { scroller = scroller.parentElement; }
+        const top = scroller && scroller !== document.documentElement
+            ? scroller.getBoundingClientRect().top : 0;
+        const footer = document.querySelector('#turn-panel .turn-footer');
+        const foot = footer ? footer.getBoundingClientRect().top : window.innerHeight;
+        const cast = node.getBoundingClientRect();
+        const stage = document.querySelector('.turn-cast-stage').getBoundingClientRect();
+        return {
+            fits: stage.bottom - cast.top <= foot - top,
+            atTheTop: Math.abs(cast.top - top) <= 1,
+        };
+    });
+}
 
 /**
  * Press ``control`` where it stands, as a finger does: nothing is scrolled
@@ -184,6 +212,33 @@ for (const font of FONTS) {
 
         for (const size of PHONES) {
             const at = `at ${size.width}x${size.height}`;
+            test(`CAST SPELL pressed low on the screen shows the spells it opened, ${at} (#391)`, async ({ adminPage, browser }) => {
+                test.setTimeout(120000);
+                const { page, panel } = await openToAim(adminPage, browser, size, font);
+                const cast = panel.locator('.turn-option-cast');
+                // Shut, as the menu first comes.
+                await cast.click();
+                await expect(cast).toHaveAttribute('aria-expanded', 'false');
+                await bringToTheFoot(page, cast);
+                await pressWhereItIs(page, cast);
+                await expect(cast).toHaveAttribute('aria-expanded', 'true');
+                // CAST SPELL clear of the footer, and as much of its spells as
+                // there is room for: all of them, the last clear of the
+                // footer too, or, with more than the room holds, CAST SPELL
+                // at the top of what scrolls. (The first spell alone is in
+                // sight at some sizes before any scroll, so it proves
+                // nothing.)
+                expect(await edgesShow(cast)).toEqual(ALL_OF_IT);
+                const { fits, atTheTop } = await castAndSpells(cast);
+                if (fits) {
+                    const lastSpell = panel.locator('.turn-cast-stage .turn-spell').last();
+                    expect(await edgesShow(lastSpell)).toEqual(ALL_OF_IT);
+                } else {
+                    expect(atTheTop).toBe(true);
+                }
+                await page.context().close();
+            });
+
             test(`a pressed spell shows with what it opened, ${at}`, async ({ adminPage, browser }) => {
                 test.setTimeout(120000);
                 const { page, ball } = await openToAim(adminPage, browser, size, font);

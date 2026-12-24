@@ -69,6 +69,17 @@ describe('setupSaveBody', () => {
         const { setupSaveBody } = loadSetupModule();
         expect(setupSaveBody('plays-0', 'ai')).toEqual({ field: 'plays', index: 0, value: 'ai' });
     });
+
+    test('a roster line\'s menu carries the roster version its page was drawn at (#349)', () => {
+        document.body.innerHTML = `
+            <div data-field="plays-0" data-entry-field="plays" data-entry-index="0"
+                 data-entry-version-field="roster_version" data-entry-version="4"></div>
+        `;
+        const { setupSaveBody } = loadSetupModule();
+        expect(setupSaveBody('plays-0', 'ai')).toEqual(
+            { field: 'plays', index: 0, value: 'ai', roster_version: 4 }
+        );
+    });
 });
 
 describe('initBattleSetup', () => {
@@ -88,7 +99,8 @@ describe('initBattleSetup', () => {
             <label data-field="auto_start">
                 <input class="autosave" type="checkbox">
             </label>
-            <div data-field="plays-3" data-entry-field="plays" data-entry-index="3">
+            <div data-field="plays-3" data-entry-field="plays" data-entry-index="3"
+                 data-entry-version-field="roster_version" data-entry-version="2">
                 <select class="autosave" name="plays">
                     <option value="ai" selected>The AI</option>
                     <option value="runner">You</option>
@@ -138,7 +150,9 @@ describe('initBattleSetup', () => {
         expect(fetch).toHaveBeenCalledWith(
             '/tarmar/battles/setup/7/update/',
             expect.objectContaining({
-                body: JSON.stringify({ field: 'plays', index: 3, value: 'runner' }),
+                body: JSON.stringify(
+                    { field: 'plays', index: 3, value: 'runner', roster_version: 2 }
+                ),
             })
         );
     });

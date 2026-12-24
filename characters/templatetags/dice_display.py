@@ -6,6 +6,7 @@ from characters.skill_rules import AGING_ATTRIBUTES
 from characters.skills import survival_dice_expression
 from characters.skills import track_label as track_label_for
 from common.rolling import dice_total_range
+from common.signed_numbers import signed_term
 
 register = template.Library()
 
@@ -19,28 +20,6 @@ NATURAL_ROLL_NAMES: dict[str, tuple[str, str]] = {
     "2d6": ("snake eyes", "boxcars"),
     "3d6": ("triple ones", "triple sixes"),
 }
-
-
-def format_modifier(modifier: int) -> str:
-    """Render a roll modifier with its own sign: ``+ 2``, ``- 2``, ``+ 0``.
-
-    A malus is a subtraction, so it reads as one. Printing every modifier as
-    ``+ {value}`` turned a penalty into the nonsense "+ -2" (issue #222).
-    """
-    sign = "-" if modifier < 0 else "+"
-    return f"{sign} {abs(modifier)}"
-
-
-@register.filter
-def signed(value: int) -> str:
-    """A modifier as the sheet's stat tiles show it: ``+2``, ``+0``, ``-3``.
-
-    character_edit.html wrote ``{% if x >= 0 %}+{% endif %}{{ x }}`` out for
-    each of its five signed readouts (#338 item 22). api.js's formatSigned is
-    this filter's twin for the values character-edit.js repaints, so a tile
-    reads the same before and after a live update.
-    """
-    return f"+{value}" if value >= 0 else str(value)
 
 
 @register.filter
@@ -66,7 +45,7 @@ def survival_roll(check: dict) -> str:
     expression = survival_dice_expression(check)
     dice = ", ".join(str(face) for face in check["dice"])
     formatted = (
-        f"{expression} [{dice}] {format_modifier(check['modifier'])} "
+        f"{expression} [{dice}] {signed_term(check['modifier'])} "
         f"= {check['total']} vs {check['target']}"
     )
     # The automatic death total kills and the automatic survival total always

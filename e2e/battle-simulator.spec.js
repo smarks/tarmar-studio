@@ -14,7 +14,7 @@ const { readDjangoShell } = require('./django');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { battleWord } = require('./rulings');
 const { dieCameUp, neededOrMore, rollLines } = require('./roll-lines');
-const { battleIdFromUrl } = require('./battle-turn');
+const { battleIdFromUrl, renameElsewhereAndAwaitPoll } = require('./battle-turn');
 
 test.describe('Battle simulator', () => {
     test('create, advance two turns, see rolls and decisions, survive reload', async ({ adminPage }) => {
@@ -264,27 +264,22 @@ test.describe('Battle simulator', () => {
         await editor.fill('Torin Bl');
         await card.evaluate((node) => { node.dataset.beforePoll = 'yes'; });
 
-        // Meanwhile another seat renames that figure, and the log moves on:
-        // the next poll has something new and redraws the roster.
-        readDjangoShell(`
-from battle.services import rename_combatant, set_combatant_control_mode
-rename_combatant(${battleId}, ${combatantId}, 'Shell Renamed')
-set_combatant_control_mode(${battleId}, ${combatantId}, 'manual')
-print('DONE')
-`);
+        // Meanwhile it is renamed elsewhere, and the log moves on: the next
+        // poll has something new and redraws the roster.
+        await renameElsewhereAndAwaitPoll(adminPage, battleId, combatantId, 'Renamed Elsewhere');
         await expect(adminPage.locator('#battle-roster [data-before-poll]')).toHaveCount(0);
 
         // The edit goes on in the redrawn card, focused, with what was typed,
         // and says what the figure was renamed to meanwhile.
         await expect(editor).toHaveValue('Torin Bl');
         await expect(editor).toBeFocused();
-        await expect(adminPage.locator('.rename-changed-note')).toHaveText('Renamed meanwhile to "Shell Renamed".');
+        await expect(adminPage.locator('.rename-changed-note')).toHaveText('Renamed meanwhile to "Renamed Elsewhere".');
         // The redraw's removal blurred the old field; nothing was saved by it.
         const midway = readDjangoShell(`
 from battle.models import BattleCombatant
 print('NAME', BattleCombatant.objects.get(pk=${combatantId}).display_name)
 `);
-        expect(midway).toContain('NAME Shell Renamed');
+        expect(midway).toContain('NAME Renamed Elsewhere');
 
         await adminPage.keyboard.type('ackbriar');
         await untilAnswered(adminPage, POSTS.battleRename, () => adminPage.keyboard.press('Enter'));

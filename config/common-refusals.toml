@@ -36,6 +36,9 @@ numeric_character_id = "A numeric character_id is required"
 # A JSON endpoint whose body cannot be parsed (malformed, not UTF-8, nested too
 # deep) or is not a JSON object (issues #767, #212).
 invalid_json = "Invalid JSON"
+# An update naming a field the endpoint does not change: the sheet's and the
+# profile's (tarmar-studio #246).
+invalid_field = "Invalid field"
 
 [gate]
 # The 429 page an address meets at the passphrase gate once it has spent its
@@ -44,8 +47,7 @@ invalid_json = "Invalid JSON"
 lockout_headline = "The door has stopped answering."
 lockout_message = "Too many wrong passphrases from this address."
 # The door itself, on the host that carries the picture (issue #312): the lines
-# under the site's name on its card, saying what the site is. It may name a
-# role as {game_master}, {dm} or {ai_game_master}.
+# under the site's name on its card, saying what the site is.
 about = "The website for Tarmar, a D&D homebrew fantasy role-playing game. It keeps players' characters in order and helps the {game_master} speed play along."
 # Where a visitor who cannot get in may write, and the line that tells them.
 # The line shows under the hint and never before it: from the wrong guess

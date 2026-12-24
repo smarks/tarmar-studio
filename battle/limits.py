@@ -13,10 +13,13 @@ things:
 - **A live cap**, per guest session: how many unfinished battles one
   visitor may have going at once. This is the one that stops the slow
   accumulation a rate limit permits, and it is what the issue asks for by
-  name. It counts only *unfinished* battles from the last
+  name. It counts only *unfinished*, undeleted battles from the last
   ``GUEST_LIVE_WINDOW_HOURS``, so it drains on its own: a guest who
-  abandons three battles is not shut out of the arena forever, and one who
-  finishes their battles is never blocked at all.
+  abandons three battles is not shut out of the arena forever, one who
+  finishes their battles is never blocked at all, and one who deletes a
+  battle has its place back at once (issue #396). Restoring a deleted
+  battle that would count again is refused while the guest is at the cap
+  (:func:`guest_restore_blocker`), so delete-and-restore is no way round it.
 
 Both are asked as one question — :func:`guest_creation_blocker` — which
 returns the sentence to show the visitor and how long until the limit lets
@@ -33,12 +36,14 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from common.helpers import client_ip
 from common.rate_limit import charge, current_count, seconds_to_wait
 
 from .models import Battle, BattleDraft
+from .refusal_words import refusal_words
 
 #: How many battles one IP may start per window, and how long the window is.
 GUEST_BATTLES_PER_WINDOW = 5
@@ -88,8 +93,32 @@ def _live_window_start(now: datetime) -> datetime:
     return now - timedelta(hours=GUEST_LIVE_WINDOW_HOURS)
 
 
+def _battles_the_cap_would_count(guest_key: str, now: datetime) -> QuerySet[Battle]:
+    """This guest's battles that count against the cap if they are undeleted.
+
+    The one statement of which battles the cap counts, deleted or not: the
+    count and the ``Retry-After`` read it with deleted battles left out, and
+    a restore asks whether the battle being put back is among them.
+
+    Args:
+        guest_key: The guest session's key, not empty.
+        now: The moment the count is taken at.
+
+    Returns:
+        The battles, deleted ones included.
+    """
+    return Battle.objects.filter(
+        guest_key=guest_key,
+        status__in=LIVE_STATUSES,
+        created_at__gt=_live_window_start(now),
+    )
+
+
 def _live_battles_opened(guest_key: str, now: datetime) -> list[datetime]:
     """When each battle counted against this guest's live cap was opened.
+
+    A deleted battle is not counted (issue #396): it is off every list, so a
+    count that held it said "3 battles going" over a list showing fewer.
 
     Args:
         guest_key: The guest session's key; empty for no guest session.
@@ -101,9 +130,11 @@ def _live_battles_opened(guest_key: str, now: datetime) -> list[datetime]:
     if not guest_key:
         return []
     since = _live_window_start(now)
-    battles = Battle.objects.filter(
-        guest_key=guest_key, status__in=LIVE_STATUSES, created_at__gt=since
-    ).values_list("created_at", flat=True)
+    battles = (
+        _battles_the_cap_would_count(guest_key, now)
+        .filter(is_deleted=False)
+        .values_list("created_at", flat=True)
+    )
     drafts = BattleDraft.objects.filter(
         guest_key=guest_key, created_by__isnull=True, created_at__gt=since
     ).values_list("created_at", flat=True)
@@ -147,17 +178,57 @@ def guest_creation_blocker(request, guest_key: str) -> CreationBlock | None:
     return max(blocks, key=lambda block: block.wait_seconds, default=None)
 
 
-def _cap_block(guest_key: str) -> CreationBlock | None:
-    """The live cap's refusal, or ``None`` while the guest is under it."""
+@dataclass(frozen=True)
+class RestoreBlock:
+    """Which deleted battles a guest may not put back now, and why."""
+
+    #: The cap's refusal: its sentence and its wait.
+    refusal: CreationBlock
+    #: The deleted battles the cap would count once restored.
+    battle_ids: frozenset[int]
+
+    def refuses(self, battle: Battle) -> bool:
+        """Whether restoring ``battle`` is refused."""
+        return battle.pk in self.battle_ids
+
+
+def guest_restore_blocker(guest_key: str) -> RestoreBlock | None:
+    """The deleted battles this guest may not restore right now, or ``None``.
+
+    A battle the cap would count comes back as one more battle going, so
+    while the guest is at the cap it is refused, with the cap's own sentence
+    and wait. Any other deleted battle (finished, or older than the live
+    window) comes back freely: it never counted. The rate does not apply; a
+    restore opens nothing new. Read-only.
+
+    Args:
+        guest_key: The guest session's key; empty for no guest session.
+
+    Returns:
+        The refusal and the battles it covers, or ``None`` while the guest
+        is under the cap.
+    """
+    if not guest_key:
+        return None
     now = timezone.now()
+    refusal = _cap_block(guest_key, now)
+    if refusal is None:
+        return None
+    battle_ids = (
+        _battles_the_cap_would_count(guest_key, now)
+        .filter(is_deleted=True)
+        .values_list("pk", flat=True)
+    )
+    return RestoreBlock(refusal=refusal, battle_ids=frozenset(battle_ids))
+
+
+def _cap_block(guest_key: str, now: datetime | None = None) -> CreationBlock | None:
+    """The live cap's refusal, or ``None`` while the guest is under it."""
+    now = now or timezone.now()
     opened = _live_battles_opened(guest_key, now)
     if len(opened) >= GUEST_LIVE_BATTLE_CAP:
         return CreationBlock(
-            sentence=(
-                f"You already have {GUEST_LIVE_BATTLE_CAP} battles going as a "
-                "guest. Finish one — or sign in, and your battles are kept "
-                "under your account instead of counted against this limit."
-            ),
+            sentence=refusal_words().limits.cap.format(cap=GUEST_LIVE_BATTLE_CAP),
             wait_seconds=_seconds_until_under_the_cap(opened, now),
         )
     return None
@@ -168,11 +239,7 @@ def _rate_block(request) -> CreationBlock | None:
     rate_key = _rate_key(request)
     if current_count(rate_key) >= GUEST_BATTLES_PER_WINDOW:
         return CreationBlock(
-            sentence=(
-                f"That is {GUEST_BATTLES_PER_WINDOW} new battles in an hour "
-                "from this connection, which is as many as guests get. Try "
-                "again later, or sign in."
-            ),
+            sentence=refusal_words().limits.rate.format(count=GUEST_BATTLES_PER_WINDOW),
             wait_seconds=seconds_to_wait(rate_key),
         )
     return None

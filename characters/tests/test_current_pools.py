@@ -81,13 +81,13 @@ class CurrentPoolsModelTest(BaseTestCase):
         condition = self.condition_at(-30, -45)
         self.assertEqual(condition.survival_save_penalty, -5)
         self.assertEqual(
-            condition.state, "unconscious; survival save each turn (3d6 ≤ CON 15 -5)"
+            condition.state, "unconscious; survival save each turn (3d6 ≤ CON 15 − 5)"
         )
         # The state names the engine's dice (issue #168).
         with patch("characters.models.SURVIVAL_SAVE_DICE", "2d6"):
             self.assertEqual(
                 condition.state,
-                "unconscious; survival save each turn (2d6 ≤ CON 15 -5)",
+                "unconscious; survival save each turn (2d6 ≤ CON 15 − 5)",
             )
 
     def test_the_dead_read_dead_whatever_their_pools(self):

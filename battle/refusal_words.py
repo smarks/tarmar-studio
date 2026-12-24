@@ -37,6 +37,8 @@ class ServicesWords:
     team_needs_name: str = sentence()
     no_such_team: str = sentence()
     no_such_muster_entry: str = sentence()
+    roster_changed: str = sentence()
+    roster_changed_reload: str = sentence()
     not_a_player_choice: str = sentence()
     not_yours_to_seat: str = sentence()
     no_such_party: str = sentence()
@@ -87,9 +89,14 @@ class ServicesWords:
     owner_already_plays: str = sentence("owner", "name")
     battle_over: str = sentence()
     out_of_the_fight: str = sentence("name", required=("name",))
+    left_the_board: str = sentence("name", required=("name",))
     ai_never_surrenders: str = sentence("name", required=("name",))
     push_comes_first: str = sentence("pusher", "name", required=("pusher",))
     no_owner_to_stand_in_for: str = sentence()
+    take_up_owner_only: str = sentence("name", required=("name",))
+    game_master_chose_player: str = sentence("name", required=("name",))
+    taken_over_give_back: str = sentence("name", required=("name",))
+    own_fight_figure: str = sentence("name", required=("name",))
     no_input_pending: str = sentence()
     stale_choice: str = sentence(
         "chosen_name", "chosen_turn", "awaited_name", "awaited_turn"
@@ -166,6 +173,14 @@ class ControlWords:
 
 
 @dataclass(frozen=True)
+class LimitsWords:
+    """``battle.limits``'s refusals: a guest at the live cap or the rate."""
+
+    cap: str = sentence("cap")
+    rate: str = sentence("count")
+
+
+@dataclass(frozen=True)
 class BattleRefusalWords:
     """The whole file: one table per module, and the guests' notes."""
 
@@ -173,6 +188,7 @@ class BattleRefusalWords:
     views: ViewsWords
     guest_notes: GuestNotes
     control: ControlWords
+    limits: LimitsWords
 
 
 def load_refusal_words(path: Path) -> BattleRefusalWords:

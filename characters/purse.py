@@ -25,8 +25,6 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
-from common.roles import with_role_names
-
 from .constants import MAX_COIN_REASON_LENGTH, too_long
 from .equipment import get_item
 from .models import Character
@@ -113,8 +111,8 @@ def move_coin(character: Character, amount: Decimal, *, reason: str) -> str:
         unknown = (
             ""
             if character.starting_coin_known
-            else with_role_names(
-                words.starting_coin_unknown, consult_gm=unknown_starting_coin()
+            else words.starting_coin_unknown.format(
+                undecided_coin=unknown_starting_coin()
             )
         )
         raise PurseError(

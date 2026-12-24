@@ -10,6 +10,7 @@ from characters.refusal_words import game_master_call_note
 from characters.services import CharacterChangeError
 from characters.skill_checks import AttributeCheck, attribute_check
 from characters.skill_rules import skill_rules
+from common.signed_numbers import signed
 from common.test_helpers import BaseTestCase, FacesRoller, create_character
 
 
@@ -54,7 +55,7 @@ class AttributeCheckTest(BaseTestCase):
                 self.assertEqual(check.injury_penalty, penalty)
                 self.assertEqual(check.target, 12 + penalty)
                 self.assertFalse(check.passed)
-                self.assertIn(f"(CON 12 {penalty:+d} injured): fails", check.line)
+                self.assertIn(f"(CON 12 −{-penalty} injured): fails", check.line)
 
     def test_a_player_may_not_state_the_dice(self) -> None:
         with self.assertRaisesMessage(CharacterChangeError, "Only a Game Master"):
@@ -132,7 +133,7 @@ class AGameMastersModifierTest(BaseTestCase):
         self.assertEqual(
             check.line,
             "constitution check, 3d6: [3, 3, 3] = 9 > 7 "
-            "(CON 12 -5 modifier set by a Game Master): fails",
+            "(CON 12 −5 modifier set by a Game Master): fails",
         )
 
     def test_a_positive_modifier_raises_the_target(self) -> None:
@@ -147,7 +148,7 @@ class AGameMastersModifierTest(BaseTestCase):
         check = self.check(4, 4, 1, modifier=-2, is_game_master=True)
         self.assertEqual((check.injury_penalty, check.target), (-2, 8))
         self.assertIn(
-            "= 9 > 8 (CON 12 -2 injured -2 modifier set by a Game Master): fails",
+            "= 9 > 8 (CON 12 −2 injured −2 modifier set by a Game Master): fails",
             check.line,
         )
 
@@ -177,7 +178,8 @@ class AGameMastersModifierTest(BaseTestCase):
                 self.subTest(modifier=past),
                 self.assertRaisesMessage(
                     CharacterChangeError,
-                    f"modifier must be a whole number from -{limit} to {limit}",
+                    f"modifier must be a whole number from {signed(-limit)} to "
+                    f"{signed(limit)}",
                 ),
             ):
                 self.check(4, 4, 4, modifier=past, is_game_master=True)

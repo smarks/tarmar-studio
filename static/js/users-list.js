@@ -4,7 +4,9 @@
  * This lived in an inline <script> in users_list.html, where Jest could not
  * reach it. Each button carries data-user-id, data-username and
  * data-delete-url (rendered by {% url %}); the endpoint answers JSON with
- * success or an error.
+ * success or an error. The data-delete-failed around the table is what a
+ * delete that did not go through says when the server gave no reason, in the
+ * configured words (tarmar-studio #246).
  *
  * csrfToken/postWithCsrf/uiNotify/uiConfirm come from api.js, which base.html
  * loads in <head>. Node/Jest has no shared script scope, so require it there.
@@ -17,6 +19,7 @@ if (typeof module !== 'undefined' && module.exports) {
 async function deleteUser(button, doc) {
     const page = doc || document;
     const { userId, username, deleteUrl } = button.dataset;
+    const { deleteFailed } = button.closest('[data-delete-failed]').dataset;
     if (!await uiConfirm('Delete user "' + username + '"?', { danger: true, confirmLabel: 'Delete' })) {
         return;
     }
@@ -27,10 +30,10 @@ async function deleteUser(button, doc) {
             const row = page.querySelector('tr[data-user-id="' + userId + '"]');
             if (row) row.remove();
         } else {
-            uiNotify(data.error || 'Failed to delete user');
+            uiNotify(data.error || deleteFailed);
         }
     } catch (error) {
-        uiNotify('Failed to delete user');
+        uiNotify(deleteFailed);
     }
 }
 

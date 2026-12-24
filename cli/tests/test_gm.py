@@ -32,14 +32,115 @@ from gm.engine import (
     section_dm_authority,
     system_prompt,
 )
+from gm.messages import rules_lookup_message
 from gm.model_config import GMModelConfig
 from gm.retrieval import (
     CANON_CONTEXT_PREAMBLE,
     CANON_KIND,
     RETRIEVAL_DONE,
+    SESSION_NOTICE_KIND,
     QueryRetrieval,
     build_index,
 )
+from gm.rules_pages import rules_room, unfolded_rules_room
+from gm.summary import history_tokens, usable_budget
+
+
+class RulesTurnMessageTest(TestCase):
+    """The CLI's ``/rules`` pages fit beside a history nothing folds (#374)."""
+
+    QUESTION = "How does grappling work?"
+
+    def setUp(self):
+        self.pages = cli_gm.load_rules()
+        self.num_ctx = cli_gm.GM_CONFIG.num_ctx
+
+    def test_a_short_session_gets_the_pages_the_web_would_send(self):
+        history = [{"role": "system", "content": "You are the GM."}]
+
+        message = cli_gm.rules_turn_message(self.QUESTION, self.pages, history)
+
+        self.assertEqual(
+            message,
+            rules_lookup_message(
+                self.QUESTION, self.pages, room_tokens=rules_room(self.num_ctx)
+            ),
+        )
+
+    def long_turns(self, turns: int) -> list[dict[str, str]]:
+        """``turns`` turns that together leave about half :func:`rules_room`
+        of the window free, at about four characters a token."""
+        filled = usable_budget(self.num_ctx) - rules_room(self.num_ctx) // 2
+        words = "The road goes on. "
+        each = words * (filled * 4 // (turns * len(words)))
+        return [
+            {"role": role, "content": each}
+            for role in ("user", "assistant") * (turns // 2)
+        ]
+
+    def test_a_long_session_gets_fewer_pages_and_the_turn_fits_the_window(self):
+        usable = usable_budget(self.num_ctx)
+        history = [{"role": "system", "content": "You are the GM."}]
+        history += self.long_turns(20)
+        short = cli_gm.rules_turn_message(self.QUESTION, self.pages, history[:1])
+
+        message = cli_gm.rules_turn_message(self.QUESTION, self.pages, history)
+
+        self.assertLess(len(message["content"]), len(short["content"]))
+        self.assertLessEqual(history_tokens([*history, message]), usable)
+
+    def test_what_never_goes_to_the_model_takes_no_room(self):
+        """The room is measured on the history as it goes on the wire: an
+        entry for the reader alone, which the model never sees, leaves the
+        pages as they were."""
+        system = {"role": "system", "content": "You are the GM."}
+        notice = {
+            "role": "assistant",
+            "kind": SESSION_NOTICE_KIND,
+            "content": "".join(turn["content"] for turn in self.long_turns(2)),
+        }
+        stored = [system, notice]
+        self.assertLess(
+            unfolded_rules_room(self.num_ctx, stored), rules_room(self.num_ctx)
+        )
+
+        message = cli_gm.rules_turn_message(self.QUESTION, self.pages, stored)
+
+        self.assertEqual(
+            message, cli_gm.rules_turn_message(self.QUESTION, self.pages, [system])
+        )
+
+    def test_the_command_sends_the_pages_that_fit_beside_the_session(self):
+        """``/rules`` typed at the prompt, late in a long session: the message
+        sent is the one fitted to that session, not the web's fixed room."""
+        sent: list[list[dict[str, str]]] = []
+
+        def answer(history, query=None):
+            sent.append([dict(message) for message in history])
+            return "Noted."
+
+        long_turn = self.long_turns(2)[0]["content"] * 2
+        with (
+            patch("cli.gm.ollama_client.list_models", return_value=[cli_gm.MODEL]),
+            patch(
+                "cli.gm.Prompt.ask",
+                side_effect=[long_turn, f"/rules {self.QUESTION}", EOFError],
+            ),
+            patch("cli.gm.stream_response", side_effect=answer),
+        ):
+            cli_gm.main()
+
+        before, (rules_message,) = sent[-1][:-1], sent[-1][-1:]
+        self.assertEqual(
+            rules_message,
+            cli_gm.rules_turn_message(self.QUESTION, self.pages, before),
+        )
+        self.assertNotEqual(
+            rules_message,
+            rules_lookup_message(
+                self.QUESTION, self.pages, room_tokens=rules_room(self.num_ctx)
+            ),
+        )
 
 
 class RulesDirTest(TestCase):
@@ -64,14 +165,16 @@ class RulesDirTest(TestCase):
     def test_load_rules_loads_nonempty_content(self):
         """load_rules() reads real markdown files from the fixed directory
         instead of hitting the missing-directory sys.exit(1) path."""
-        rules_text = cli_gm.load_rules()
-        self.assertIsInstance(rules_text, str)
-        self.assertGreater(len(rules_text), 0)
-        # Loader tags each file's content with a `--- <relative path> ---`
-        # header (see gm.engine.load_rules_from_dir) -- confirms real files
-        # were read, not just an empty join.
-        self.assertIn("---", rules_text)
-        self.assertIn(".md", rules_text)
+        rules_pages = cli_gm.load_rules()
+        self.assertGreater(len(rules_pages), 0)
+        # Each page is a real markdown file of the tree, read whole (see
+        # gm.rules_pages.load_rules_pages), not an empty stand-in.
+        for page in rules_pages:
+            self.assertTrue(page.path.endswith(".md"))
+            self.assertEqual(
+                page.text, (cli_gm.RULES_DIR / page.path).read_text(encoding="utf-8")
+            )
+        self.assertTrue(any(page.text.strip() for page in rules_pages))
 
 
 class MainEntrypointTest(TestCase):
@@ -102,7 +205,7 @@ class ModelConfigTest(TestCase):
 
     def test_system_message_is_the_engine_prompt(self):
         self.assertEqual(
-            cli_gm.build_system_message("ignored"),
+            cli_gm.build_system_message(),
             {"role": "system", "content": system_prompt()},
         )
 
@@ -119,7 +222,7 @@ class ModelConfigTest(TestCase):
             patch.object(cli_gm, "RUNNING_MODE", MODE_AIDE),
         ):
             self.assertEqual(
-                cli_gm.build_system_message("ignored")["content"], dm_system_prompt()
+                cli_gm.build_system_message()["content"], dm_system_prompt()
             )
 
     def test_the_mode_variable_lets_a_game_master_play(self):
@@ -129,7 +232,7 @@ class ModelConfigTest(TestCase):
             patch.object(cli_gm, "RUNNING_MODE", MODE_PLAY),
         ):
             self.assertEqual(
-                cli_gm.build_system_message("ignored")["content"],
+                cli_gm.build_system_message()["content"],
                 dm_play_system_prompt(),
             )
 
@@ -139,7 +242,7 @@ class ModelConfigTest(TestCase):
             patch.object(cli_gm, "RUNNING_AS_GAME_MASTER", False),
             patch.object(cli_gm, "RUNNING_MODE", MODE_AIDE),
         ):
-            sent = cli_gm.build_system_message("ignored")["content"]
+            sent = cli_gm.build_system_message()["content"]
         self.assertEqual(sent, aide_system_prompt())
         self.assertNotIn(section_dm_authority(), sent)
 
@@ -365,7 +468,7 @@ class RetrievalTest(TestCase):
             patch.object(cli_gm, "SAVES_DIR", saves_dir),
             patch("cli.gm.console.print") as mock_print,
         ):
-            cli_gm.save_session("cache-test", history, "rules")
+            cli_gm.save_session("cache-test", history)
             loaded = cli_gm.load_session("cache-test")
             cli_gm.list_saves()
         self.assertEqual(loaded, history, "/load restores the excerpt blocks")
@@ -382,7 +485,7 @@ class RetrievalTest(TestCase):
             patch.object(cli_gm, "SAVES_DIR", saves_dir),
             patch("cli.gm.console.print"),
         ):
-            saved = cli_gm.save_session("instant-test", [], "rules")
+            saved = cli_gm.save_session("instant-test", [])
         after = datetime.now().astimezone()
 
         saved_at = json.loads(saved.read_text(encoding="utf-8"))["saved_at"]

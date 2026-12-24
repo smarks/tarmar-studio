@@ -21,7 +21,6 @@ from pathlib import Path
 
 from django.conf import settings
 
-from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
@@ -55,6 +54,7 @@ class RequestsWords:
 
     numeric_character_id: str = sentence()
     invalid_json: str = sentence()
+    invalid_field: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -70,9 +70,7 @@ class GateWords:
 
     lockout_headline: str = sentence()
     lockout_message: str = sentence()
-    #: May name a role (``{game_master}``, ``{dm}``, ``{ai_game_master}``),
-    #: filled with its configured name where the door draws it.
-    about: str = sentence(*ROLE_PLACEHOLDERS)
+    about: str = sentence()
     help_address: str = sentence()
     help_line: str = sentence("address", required=("address",))
 

@@ -225,7 +225,7 @@ session picker takes (issues #431, #864).{% endcomment %}
             <button type="button" class="gm-panel-tab-button" id="gm-panel-tab-characters" data-panel-tab="characters" aria-controls="gm-panel-characters" aria-pressed="false">Characters</button>
             <button type="button" class="gm-panel-tab-button" id="gm-panel-tab-campaign" data-panel-tab="campaign" aria-controls="gm-panel-campaign" aria-pressed="false">Campaign</button>
             <button type="button" class="gm-panel-tab-button" id="gm-panel-tab-map" data-panel-tab="map" aria-controls="gm-panel-map" aria-pressed="false">Map</button>
-            <button type="button" class="gm-panel-tab-button{% if battle_live %} is-live{% endif %}" id="gm-panel-tab-battle" data-panel-tab="battle" aria-controls="gm-panel-battle" aria-pressed="false"{% if battle_live %} title="A fight is under way"{% endif %}>Battle</button>
+            <button type="button" class="gm-panel-tab-button{% if battle_live %} is-live{% endif %}" id="gm-panel-tab-battle" data-panel-tab="battle" aria-controls="gm-panel-battle" aria-pressed="false"{% if battle_live %} title="{{ battle_tab_live }}"{% endif %}>Battle</button>
         </div>
         {% include "gm/_panel_characters.html" %}
         {% include "gm/_panel_campaign.html" %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static wording %}
 
 {% block title %}Register{% endblock %}
 
@@ -61,7 +61,7 @@
 </form>
 
 <div class="links">
-    Already have an account? <a href="{{ login_link }}" id="login-link">Login</a>
+    {% link login_link account_words.links.log_in "login-link" as log_in %}{% filled_with_links account_words.links.already_have_an_account log_in=log_in %}
 </div>
 {% endblock %}
 

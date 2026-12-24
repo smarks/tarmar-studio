@@ -5,15 +5,20 @@ _arena_advance.html's #battle-stale-slot on load, and returned as stale_html
 by an advance the server refused, which battle.js puts in the same slot, so
 the page carries one copy of this markup. battle.js repaints it only when
 data-record (views.advance_control's stale_record) changes, never because
-the CSRF token in a fresh render differs (#134).
+the CSRF token in a fresh render differs (#134). The take overwrites the
+board's pools and clears the turn's choices, so it asks first (#406), with
+notify.js's data-confirm question; in the Games Master chat's Battle tab,
+gm-panel-battle.js asks the same question before it posts.
 {% endcomment %}
 <p class="battle-stale-pools" id="battle-stale-pools" role="status" data-record="{{ advance.stale_record }}">{{ advance.stale }}.</p>
 {% if advance.resnapshot_url %}
-<form method="post" action="{{ advance.resnapshot_url }}" class="battle-resnapshot-form">
+<form method="post" action="{{ advance.resnapshot_url }}" class="battle-resnapshot-form"
+      data-confirm="{{ advance.resnapshot_confirm }}"
+      data-confirm-label="{{ advance.resnapshot_confirm_button }}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <button type="submit" id="resnapshot-pools" class="battle-button battle-button-outline">
-        Take the pools from the records
+        {{ advance.resnapshot_button }}
     </button>
 </form>
 {% endif %}

@@ -39,8 +39,9 @@ marked, which both profiles' pages read.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 
 from hexarena.hex import Hex
 from tarmar_engine import actions, combat_math, hexes, movement, weapons
@@ -49,11 +50,13 @@ from tarmar_engine.classic import policy as classic_policy
 from tarmar_engine.classic.ai import BlowKind
 from tarmar_engine.classic.combat import AttackForecast
 from tarmar_engine.classic.data import DIE_FACES as CLASSIC_DIE_FACES
-from tarmar_engine.classic.data import THREE_DICE, DamageDice
+from tarmar_engine.classic.data import MAIN_GAUCHE, THREE_DICE, DamageDice
+from tarmar_engine.classic.facing import FRONT, REAR
 from tarmar_engine.classic.figure import Figure
 from tarmar_engine.classic.options import MOVEMENT_ONLY_OPTIONS
 from tarmar_engine.classic.options import Option as ClassicOption
 from tarmar_engine.classic.options import spec as classic_spec
+from tarmar_engine.classic.ruleset import main_gauche_parry
 from tarmar_engine.classic.state import BARE_HANDS_CHOICE, GameState
 from tarmar_engine.magic import SpellEffectKind
 from tarmar_engine.movement import RUN_FATIGUE_COST, SPRINT_FATIGUE_COST
@@ -62,26 +65,31 @@ from tarmar_engine.policy import (
     Candidate,
     Forecast,
     casting_drops_the_weapon,
+    score_text,
 )
 from tarmar_engine.resolution import DIE_FACES
 from tarmar_engine.spells import SPELLS, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
 from common.prose_list import listed_in_words
+from common.rolling import dice_expression
 from common.signed_numbers import signed
 
 from . import magic_bounds, mounted_only, profiles, workings
 from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
-from .spell_aim import cast_aimed_where
+from .spell_aim import cast_aimed_where, hex_key, shifted_to
 from .wording import (
     ClassicMenuWords,
     TarmarMenuWords,
     TrueMagicWords,
     TurnMenuWords,
+    listed,
     words,
 )
+
+logger = logging.getLogger(__name__)
 
 #: A menu entry's keys the page reads beyond the engine's own: the hexes an
 #: option may place the figure at (#819, #866) and each one's bearing from
@@ -97,7 +105,21 @@ DESTINATION_BEARINGS_KEY = "destination_bearings"
 MOUNTED_ONLY_KEY = "mounted_only"
 #: The key, on a decision's cast aimed at a hex, for where that was (#365).
 AIMED_AT_KEY = "aimed_at"
+#: The pending menu's key on an option that Shifts first, for how it reads
+#: from each hex it may Shift to (#382), by ``spell_aim.hex_key``.
+SHIFT_READINGS_KEY = "shift_readings"
+#: A described option's line and cost, in its payload and in a Shift's
+#: reading of it; and the engine's names for its score as printed and its
+#: rationale (``Candidate.to_payload``), which a reading carries too.
+PLAIN_KEY = "plain"
+COST_KEY = "cost"
+SCORE_TEXT_KEY = "score_text"
+RATIONALE_KEY = "rationale"
 RULES_LETTER_KEY = "rules_letter"
+
+#: ATTEMPT HTH, whose grapple the engine makes only after the Shift chosen
+#: with it (action-options.md's o).
+ATTEMPT_HTH_OPTION = "o"
 
 #: The key of whom an option strikes, added as the menu is served.
 STRIKES_KEY = "strikes"
@@ -170,7 +192,79 @@ LONE_WINNING_FACE = 1
 CLASSIC_PLAIN_HIT = 1
 
 
-def _odds(forecast: Forecast | None) -> str:
+#: What stops some of a blow, each source by the words that name it, and how
+#: much it stops: a list, not a mapping, so two sources configured in the same
+#: words are both kept.
+StopShares = list[tuple[str, int]]
+
+
+def tarmar_stop_shares(defender: CombatantState) -> StopShares:
+    """What each source stops of a blow at ``defender``, by the words that
+    name it, every source that stops nothing left out (issue #361).
+
+    The engine counts the figure's stops whole, the shield's share with them
+    while the shield protects it (``combat_math.stops_counted``); its armour
+    stops the rest, ``stops`` less the shield's share, whether or not the
+    shield counts. The shares add up to ``stops_counted`` (a test holds the
+    two together), before a Heavy weapon halves the whole.
+    """
+    shared = _shared()
+    shield = defender.shield_stops if combat_math.shield_protects(defender) else 0
+    shares = [
+        (shared.armour_stops, defender.stops - defender.shield_stops),
+        (shared.shield_stops, shield),
+    ]
+    return [(source, share) for source, share in shares if share]
+
+
+def classic_stop_shares(target: Figure, forecast: AttackForecast) -> StopShares:
+    """What each source stops of a classic blow, by the words that name it,
+    every source that stops nothing left out (issue #361).
+
+    The engine's own parts of ``Ruleset.blow_stops``: the armour; a shield,
+    ready in front or slung behind (``Figure.hits_stopped``, less the armour);
+    a protection spell; and a ready Main-Gauche's parry. The shares add up to
+    the forecast's ``armour_stops`` (a test holds the two together).
+    """
+    shared = _shared()
+    zone = forecast.zone
+    covered = target.hits_stopped(from_front=zone == FRONT, from_rear=zone == REAR)
+    shares = [
+        (shared.armour_stops, target.armor.stops),
+        (shared.shield_stops, covered - target.armor.stops),
+        (shared.protection_stops, target.spell_protection),
+        (
+            shared.parrying_weapon_stops.format(weapon=MAIN_GAUCHE.name),
+            main_gauche_parry(target, forecast.weapon, zone),
+        ),
+    ]
+    return [(source, share) for source, share in shares if share]
+
+
+def _with_stops(
+    sentence: str, shares: StopShares, counted: int, **fills: object
+) -> str:
+    """An armoured odds sentence, its ``{sources}`` what stops the blow:
+    "armour", "shield", "armour and shield".
+
+    The shares must add up to what the engine counts (``counted``). When
+    they do not, the engine counts stops this does not know of: the line is
+    printed without its sources, so a live board keeps serving, and the
+    error is logged, which a test that builds menus over whole battles turns
+    into a failure (issue #361).
+    """
+    if shares and sum(share for _source, share in shares) == counted:
+        return sentence.format(
+            sources=listed([source for source, _share in shares]), **fills
+        )
+    logger.error(
+        "What stops a blow does not add up to the engine's %d: %r", counted, shares
+    )
+    # The placeholder's own spacing goes with it.
+    return " ".join(sentence.format(sources="", **fills).split())
+
+
+def _odds(forecast: Forecast | None, defender: CombatantState | None) -> str:
     """ "2 in 20 to hit, 1d6-1 less 1 armour (about 2 a hit)", from a forecast.
 
     Read off the engine's own forecast (``Candidate.forecast``,
@@ -179,7 +273,10 @@ def _odds(forecast: Forecast | None) -> str:
     for an option with no d20 forecast (DEFEND, DISENGAGE, a grapple, a
     charge that falls short). A blow whose average is all a natural 20's
     says so: "1 in 20 to hit, 1d6 less 6 armour (about 2 a hit, only on a
-    natural 20)" (:func:`_only_a_natural_twenty_hurts`, issue #307).
+    natural 20)" (:func:`_only_a_natural_twenty_hurts`, issue #307). What
+    stops the blow is named, the armour, the shield or both, from
+    ``defender``, the figure the forecast strikes (:func:`tarmar_stop_shares`,
+    issue #361): "1d6 less 1 shield".
     """
     if forecast is None or forecast.winning_faces is None:
         return ""
@@ -197,7 +294,17 @@ def _odds(forecast: Forecast | None) -> str:
     sentence = (
         tarmar.odds_armoured_natural_only if natural_only else tarmar.odds_armoured
     )
-    return sentence.format(stops=forecast.armour_stops, **figures)
+    # A blow that loses stops yet strikes nobody has no sources to name, and
+    # is printed and logged as one whose sources do not add up.
+    return _with_stops(
+        sentence,
+        [] if defender is None else tarmar_stop_shares(defender),
+        forecast.armour_stops
+        if defender is None
+        else combat_math.stops_counted(defender),
+        stops=forecast.armour_stops,
+        **figures,
+    )
 
 
 def _only_a_natural_twenty_hurts(forecast: Forecast) -> bool:
@@ -319,9 +426,38 @@ def _offered_hexes(
     """Every hex the engine would take for this option aimed at this target,
     from its own rule (``tarmar_engine.movement``), in a fixed order. The
     target is named whatever the option: the engine decides which must end
-    beside it (#369)."""
+    beside it (#369).
+
+    An ATTEMPT HTH keeps only the hexes its grapple may then be made from
+    (#382): the engine asks "Entering Hand-to-Hand" of the grapple once the
+    Shift is made, and from a hex that admits none (no longer at the
+    enemy's rear, say) the Shift is made and the grapple refused. The menu
+    reads the same rule (``combat_math.hth_entry_reason``) of the Shift's hex
+    on the board as it stands at the choice. That is not a promise of entry:
+    before the grapple is made in phase 5, another figure closing in too, or
+    the target's own Shift, can still change it.
+    """
     target_id = target.combatant_id if target is not None else None
-    return tuple(sorted(movement.legal_destinations(state, actor, letter, target_id)))
+    cells = movement.legal_destinations(state, actor, letter, target_id)
+    if actions.base_option(letter) == ATTEMPT_HTH_OPTION and target is not None:
+        cells = frozenset(
+            cell for cell in cells if _grapple_admitted_from(state, actor, cell, target)
+        )
+    return tuple(sorted(cells))
+
+
+def _grapple_admitted_from(
+    state: BattleState,
+    actor: CombatantState,
+    cell: tuple[int, int],
+    target: CombatantState,
+) -> bool:
+    """Whether a grapple of ``target`` may be made after a Shift to ``cell``."""
+    board, moved = shifted_to(state, actor, cell, target.combatant_id)
+    return (
+        combat_math.hth_entry_reason(board, moved, board.by_id(target.combatant_id))
+        is not None
+    )
 
 
 def _step_inside_line(
@@ -422,8 +558,10 @@ def _joined_odds(sentence: str, odds: str) -> str:
     return _shared().with_odds.format(line=sentence, odds=odds) if odds else sentence
 
 
-def _with_odds(sentence: str, forecast: Forecast | None) -> str:
-    return _joined_odds(sentence, _odds(forecast))
+def _with_odds(
+    sentence: str, forecast: Forecast | None, defender: CombatantState | None
+) -> str:
+    return _joined_odds(sentence, _odds(forecast, defender))
 
 
 def _ends_from(move: str, distance: int, aimed: str) -> str:
@@ -931,6 +1069,7 @@ def _plain_line(
                 weapon=weapon,
             ),
             forecast,
+            target,
         )
         cost = _lost_if_closed(state, actor)
     elif option == actions.CHARGE_HTH_OPTION:
@@ -946,6 +1085,7 @@ def _plain_line(
                 bonus=signed(hexes.HTH_TO_HIT_BONUS),
             ),
             forecast,
+            target,
         )
         cost = _dropped_to_close(state, actor)
     elif option == "c":
@@ -973,7 +1113,9 @@ def _plain_line(
         choice = mounted_only.taken_up(state, actor, option)
         plain = _ready_line(choice.name if choice else None)
     elif option == "f":
-        plain = _with_odds(shared.shoot.format(aimed=aimed, weapon=weapon), forecast)
+        plain = _with_odds(
+            shared.shoot.format(aimed=aimed, weapon=weapon), forecast, target
+        )
         if actor.weapon.is_thrown and not actor.weapon.is_missile:
             cost = tarmar.leaves_hand.format(weapon=actor.weapon.name)
     elif option in ("g", "p"):
@@ -1039,13 +1181,13 @@ def _plain_line(
             plain = tarmar.range_zero.format(
                 line=plain, penalty=signed(hexes.RANGE_ZERO_TO_HIT)
             )
-        plain = _with_odds(plain, forecast)
+        plain = _with_odds(plain, forecast, target)
         cost = _lost_if_closed(state, actor)
     elif option == "k":
         plain = _defend_line(actor)
     elif option == "l":
         plain = _with_odds(
-            shared.last_shot.format(aimed=aimed, weapon=weapon), forecast
+            shared.last_shot.format(aimed=aimed, weapon=weapon), forecast, target
         )
     elif option == "m":
         choice = mounted_only.taken_up(state, actor, option)
@@ -1057,7 +1199,7 @@ def _plain_line(
         stuck = _no_step_away(state, actor, option)
         if stuck:
             plain = tarmar.step_away_stuck.format(line=plain, stuck=stuck)
-    elif option == "o":
+    elif option == ATTEMPT_HTH_OPTION:
         plain = tarmar.grapple.format(aimed=aimed)
         cost = _dropped_to_close(state, actor)
     elif option == "q":
@@ -1075,6 +1217,7 @@ def _plain_line(
                 bonus=signed(hexes.HTH_TO_HIT_BONUS),
             ),
             forecast,
+            target,
         )
         cost = _dropped_to_close(state, actor)
     elif option == "u":
@@ -1115,6 +1258,60 @@ def _plain_line(
     if past:
         cost = tarmar.cost_past_ruling.format(cost=cost, past=past) if cost else past
     return plain, cost
+
+
+@dataclass(frozen=True)
+class ShiftReading:
+    """How an option that Shifts first reads from one hex it may Shift to
+    (tarmar-studio #382): what the page shows of it once that hex is picked.
+
+    The menu describes its options where the figure stands, but the Shift
+    comes first, and from the hex it goes to the figure may strike another
+    side of its enemy, or have other enemies facing it.
+
+    Attributes:
+        plain: The option's sentence read from there.
+        cost: What it costs from there, or "" when nothing.
+        score_text: The AI's score of it from there, as the engine prints it.
+        rationale: The AI's working of that score.
+    """
+
+    plain: str
+    cost: str
+    score_text: str
+    rationale: str
+
+    def to_payload(self) -> dict:
+        """The reading under the keys the option's own payload uses for the
+        same things, so the page may read either alike."""
+        return {
+            PLAIN_KEY: self.plain,
+            COST_KEY: self.cost,
+            SCORE_TEXT_KEY: self.score_text,
+            RATIONALE_KEY: self.rationale,
+        }
+
+
+def shift_reading(
+    board: BattleState, figure: CombatantState, option: Candidate
+) -> ShiftReading:
+    """How ``option`` reads with its figure in the hex of its Shift.
+
+    Args:
+        board: The board after the Shift (``spell_aim.after_the_shift``).
+        figure: The figure on it.
+        option: The engine's same option on that board, priced there.
+    """
+    target = (
+        board.by_id(int(option.target_id)) if option.target_id is not None else None
+    )
+    plain, cost = _plain_line(board, figure, option, target)
+    return ShiftReading(
+        plain=plain,
+        cost=cost,
+        score_text=score_text(option.score),
+        rationale=option.rationale,
+    )
 
 
 @dataclass
@@ -1159,6 +1356,12 @@ class DescribedCandidate(Candidate):
             log says it (:func:`battle.spell_aim.aimed_where`), or "": the
             decision keeps the hex, and not where its caster then stood or
             who was in it.
+        shift_readings: For an option that Shifts first, how it reads from
+            each hex of ``destinations`` it may Shift to (#382), as
+            ``(hex, reading)`` pairs, without a hex the engine would offer no
+            such option from (so empty when it offers none from any); ``None``
+            for an option the readings were not taken of, which the page
+            reads as one that takes no Shift.
     """
 
     ai_choice: bool = False
@@ -1171,13 +1374,14 @@ class DescribedCandidate(Candidate):
     borrowed: int = 0
     mounted_only_weapon: str = ""
     aimed_at: str = ""
+    shift_readings: tuple[tuple[tuple[int, int], ShiftReading], ...] | None = None
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
         payload["ai_choice"] = self.ai_choice
         if self.described:
-            payload["plain"] = self.plain
-            payload["cost"] = self.cost
+            payload[PLAIN_KEY] = self.plain
+            payload[COST_KEY] = self.cost
             payload["target_name"] = self.target_name
         if self.borrowed:
             payload["borrowed"] = self.borrowed
@@ -1193,11 +1397,18 @@ class DescribedCandidate(Candidate):
         it by. Only an option that takes one carries the keys, and the
         decision the log records does not: the hex chosen is on its
         ``chosen``, and the board's every legal hex would swell each manual
-        decision by hundreds of entries."""
+        decision by hundreds of entries. An option that Shifts first carries
+        how it reads from each of its hexes (#382) the same way, an empty
+        reading when no hex has one, so the page can tell it Shifts first."""
         payload = self.to_payload()
         if self.destinations:
             payload[DESTINATIONS_KEY] = [list(cell) for cell in self.destinations]
             payload[DESTINATION_BEARINGS_KEY] = list(self.destination_bearings)
+        if self.shift_readings is not None:
+            payload[SHIFT_READINGS_KEY] = {
+                hex_key(cell): reading.to_payload()
+                for cell, reading in self.shift_readings
+            }
         if self.mounted_only_weapon:
             payload[MOUNTED_ONLY_KEY] = self.mounted_only_weapon
         return payload
@@ -1364,7 +1575,10 @@ def _base_fields(candidate: Candidate) -> dict:
     itself, so a field the engine adds (``forecast``, tarmar-engine #22) is
     carried rather than silently dropped from the menu.
     """
-    return {field.name: getattr(candidate, field.name) for field in fields(Candidate)}
+    return {
+        declared.name: getattr(candidate, declared.name)
+        for declared in fields(Candidate)
+    }
 
 
 def describe(
@@ -1444,6 +1658,9 @@ class _ClassicBlow:
         only_a_special_roll_hurts: Whether every point of that forecast's
             average comes from a roll that doubles or triples the damage
             (:func:`_only_a_special_roll_hurts`); False with no forecast.
+        stop_shares: What each source stops of that blow, from the foe as
+            the rehearsal strikes it (:func:`classic_stop_shares`); empty
+            with no forecast.
     """
 
     path: list[Hex]
@@ -1451,6 +1668,7 @@ class _ClassicBlow:
     grapples: bool
     forecast: AttackForecast | None
     only_a_special_roll_hurts: bool = False
+    stop_shares: StopShares = field(default_factory=list)
 
 
 def _classic_rehearsed_blow(
@@ -1527,6 +1745,9 @@ def _classic_rehearsed_blow(
         struck,
         grapples,
         forecast,
+        stop_shares=(
+            [] if forecast is None else classic_stop_shares(blow.target, forecast)
+        ),
         only_a_special_roll_hurts=forecast is not None
         and _only_a_special_roll_hurts(rehearsal, blow.target, forecast),
     )
@@ -1534,13 +1755,12 @@ def _classic_rehearsed_blow(
 
 def _classic_roll(dice_count: int) -> str:
     """ "3d6": a classic roll of ``dice_count`` plain dice."""
-    return f"{dice_count}d{CLASSIC_DIE_FACES}"
+    return dice_expression(dice_count, CLASSIC_DIE_FACES)
 
 
 def _classic_dice(damage: DamageDice) -> str:
     """ "2d6", "1d6+2", "1d6-1": a classic damage expression in the page's words."""
-    modifier = f"{damage.modifier:+d}" if damage.modifier else ""
-    return f"{_classic_roll(damage.count)}{modifier}"
+    return dice_expression(damage.count, CLASSIC_DIE_FACES, damage.modifier)
 
 
 def _classic_forecast(
@@ -1595,7 +1815,10 @@ def _only_a_special_roll_hurts(
 
 
 def _classic_strike(
-    forecast: AttackForecast | None, *, only_a_special_roll_hurts: bool = False
+    forecast: AttackForecast | None,
+    stop_shares: StopShares,
+    *,
+    only_a_special_roll_hurts: bool = False,
 ) -> str:
     """ "10 or less on 3d6 to hit (about 50%), 2d6 less 2 armour (about 5 a
     hit)", or "" with no forecast.
@@ -1607,7 +1830,9 @@ def _classic_strike(
     dice; the stops of armour, shield, protection and a ready main-gauche's
     parry (#131); and what a hit takes off on average. With
     ``only_a_special_roll_hurts`` the line says that average comes only from
-    a roll that doubles or triples the damage (issue #307).
+    a roll that doubles or triples the damage (issue #307). What stops the
+    blow is named from ``stop_shares`` (:func:`classic_stop_shares`, issue
+    #361): "2d6 less 3 armour and shield".
     """
     if forecast is None:
         return ""
@@ -1637,8 +1862,14 @@ def _classic_strike(
             if only_a_special_roll_hurts
             else classic.odds_damage_armoured
         )
-        return sentence.format(
-            odds=odds, damage=damage, stops=forecast.armour_stops, average=average
+        return _with_stops(
+            sentence,
+            stop_shares,
+            forecast.armour_stops,
+            odds=odds,
+            damage=damage,
+            stops=forecast.armour_stops,
+            average=average,
         )
     return classic.odds_damage.format(odds=odds, damage=damage, average=average)
 
@@ -1881,6 +2112,7 @@ def _classic_strike_line(
         return classic.hth_attack.format(aimed=struck.name, grapple=grapple)
     odds = _classic_strike(
         rehearsed.forecast,
+        rehearsed.stop_shares,
         only_a_special_roll_hurts=rehearsed.only_a_special_roll_hurts,
     )
     if charging and struck is not None and struck is not target:

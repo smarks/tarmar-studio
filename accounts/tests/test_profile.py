@@ -5,7 +5,7 @@ most of its imports inline inside test methods.
 """
 
 from accounts.models import User
-from accounts.views import EMAIL_FIELD_REFUSAL
+from accounts.wording import pages_words
 from common.test_helpers import BaseTestCase, FakeWallClock, limiter_clock
 
 
@@ -174,7 +174,9 @@ class ProfileAutoSaveTest(BaseTestCase):
             {"field": "email", "value": "not-an-email"},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], EMAIL_FIELD_REFUSAL)
+        self.assertEqual(
+            response.json()["error"], pages_words().email_change.field_refusal
+        )
 
     def test_autosave_rejects_invalid_discord(self):
         """Profile validators run on the AJAX edit path (Discord regex)."""

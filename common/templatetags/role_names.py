@@ -10,20 +10,16 @@ names the roles as a full page does:
     {% role_name "human" "formal" as name %}  for a tag argument
 
 ``role_names_script`` writes the ``role-names`` block base.html hands to
-api.js's ``roleName``, and the ``role-placeholders`` block its
-``filledWithRoleNames`` fills a configured sentence's ``{game_master}``,
-``{dm}`` and ``{ai_game_master}`` from, as
-:func:`common.roles.with_role_names` does on the server.
+api.js's ``roleName``. A configured sentence needs no block for its roles:
+they were filled as its file loaded (:func:`common.wording.load_wording`).
 """
 
 from __future__ import annotations
 
 from django import template
 from django.conf import settings
-from django.utils.html import format_html, json_script
+from django.utils.html import json_script
 from django.utils.safestring import SafeString
-
-from common.role_names import role_placeholders
 
 register = template.Library()
 
@@ -46,15 +42,5 @@ def role_name(role: str, form: str) -> str:
 
 @register.simple_tag
 def role_names_script() -> SafeString:
-    """The page's ``role-names`` and ``role-placeholders`` JSON blocks.
-
-    ``role-names`` holds both roles' names in every form; ``role-placeholders``
-    holds each role placeholder with the name it stands for
-    (:func:`common.role_names.role_placeholders`), so a script fills a
-    sentence's roles with the server's own mapping, written once.
-    """
-    return format_html(
-        "{}\n    {}",
-        json_script(settings.ROLE_NAMES.as_json(), "role-names"),
-        json_script(role_placeholders(settings.ROLE_NAMES), "role-placeholders"),
-    )
+    """The page's ``role-names`` JSON block: both roles' names in every form."""
+    return json_script(settings.ROLE_NAMES.as_json(), "role-names")

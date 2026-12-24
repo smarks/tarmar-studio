@@ -350,23 +350,29 @@
         }
     }
 
+    /** The minus a negative modifier is written with: U+2212, as the rules pages write it. */
+    const MINUS_SIGN = '\u2212';
+
     /**
      * A modifier with its sign, the way the character sheet's tiles show one:
-     * `+2`, `+0`, `-3`.
+     * `+2`, `+0`, `−3`.
      *
      * character-edit.js's formatMod wrote zero as a bare `0`, while the page
      * the server rendered and attack-panel.js wrote `+0`, so a tile changed
      * from `+0` to `0` the first time equipment repainted it (#338 item 22).
-     * This is the one browser-side definition; the template uses the matching
-     * |signed filter. A missing value reads as zero.
+     * This is the one browser-side definition, the twin of
+     * common.signed_numbers.signed and its |signed template filter (#342):
+     * the rules pages' plus before zero, and their typographic minus
+     * (MINUS_SIGN) before a negative number. A missing value reads as zero.
      *
      * @param {number|null|undefined} value
      * @returns {string}
      */
     function formatSigned(value) {
         const number = value === undefined || value === null ? 0 : value;
-        return number >= 0 ? `+${number}` : String(number);
+        return number < 0 ? `${MINUS_SIGN}${-number}` : `+${number}`;
     }
+
 
     /**
      * In-page notice, falling back to native alert() in the Node test
@@ -521,28 +527,6 @@
      */
     function filledWords(sentence, values) {
         return filledPieces(sentence, values).map(String).join('');
-    }
-
-    /**
-     * A configured sentence with its role names and its other {names} filled,
-     * as the server's common.roles.with_role_names fills it (#247 review):
-     * {game_master}, {dm} and {ai_game_master} take the names in the
-     * role-placeholders block base.html writes, and a value given under a
-     * role's name is refused, as it is there, since a role's name comes from
-     * the configuration, never from the caller.
-     * @param {string} sentence - e.g. "Reported for the {dm} to adjudicate"
-     * @param {Object<string, *>} [values] - each other name's value
-     * @returns {string}
-     */
-    function filledWithRoleNames(sentence, values = {}) {
-        const block = document.getElementById('role-placeholders');
-        if (!block) { throw new Error('The page has no role-placeholders block (base.html writes it)'); }
-        const roles = JSON.parse(block.textContent);
-        const clash = Object.keys(values).find((name) => Object.hasOwn(roles, name));
-        if (clash !== undefined) {
-            throw new TypeError(`{${clash}} is a role's name, filled from the configuration, not by the caller`);
-        }
-        return filledWords(sentence, { ...roles, ...values });
     }
 
     /**
@@ -799,7 +783,6 @@
     root.uiPrompt = uiPrompt;
     root.paintNameChrome = paintNameChrome;
     root.filledWords = filledWords;
-    root.filledWithRoleNames = filledWithRoleNames;
     root.appendFilledWords = appendFilledWords;
     root.pageNavigation = pageNavigation;
     root.startPagePoll = startPagePoll;
@@ -823,7 +806,7 @@
         module.exports = {
             csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
             requestHeld, holdRequest, paintHeldControl, setRenderedDisabled, submitButtonsOf,
-            uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, filledWithRoleNames, appendFilledWords,
+            uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, appendFilledWords,
             showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
             startPagePoll, stopPagePoll, pollRunning, reloadFromPoll, stopPagePolls,
             EarlierSaveNotKept, whyNotSent, registerPageSaveQueue, answerSaysKept,

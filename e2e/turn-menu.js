@@ -17,26 +17,19 @@ const { escaped } = require('./fixtures');
 const { rulingWords } = require('./rulings');
 const { fieldName, sentencePieces } = require('./sentences');
 
-/** The menu's tables once read, for every later call in this process. */
-let readWords = null;
-
 /**
  * The menu's tables: the words both profiles use, a Tarmar figure's own, a
  * classic figure's own, the turn panel's own around them (#94), and the cast
- * stage's rows (#145). Read through the Django shell on the first call
- * only: the settings load the words once at startup, so they cannot change
- * under a running suite.
+ * stage's rows (#145), out of the rulings' words, which are read once a
+ * worker (e2e/rulings.js rulingWords).
  * @returns {{shared: Object<string, string>, tarmar: Object<string, string>, classic: Object<string, string>, panel: Object<string, string>, stage: Object<string, string>}}
  */
 function menuWords() {
-    if (readWords === null) {
-        const {
-            turn_menu: shared, tarmar_menu: tarmar, classic_menu: classic, turn_panel: panel,
-            cast_stage: stage,
-        } = rulingWords();
-        readWords = { shared, tarmar, classic, panel, stage };
-    }
-    return readWords;
+    const {
+        turn_menu: shared, tarmar_menu: tarmar, classic_menu: classic, turn_panel: panel,
+        cast_stage: stage,
+    } = rulingWords();
+    return { shared, tarmar, classic, panel, stage };
 }
 
 /**

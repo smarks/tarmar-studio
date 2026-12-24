@@ -52,6 +52,15 @@ def load_run() -> ModuleType:
 # which names it once.
 CTRL_C_STATUS = load_run().CTRL_C_STATUS
 
+
+def test_dev_serves_with_the_project_s_queued_development_server() -> None:
+    """``./run dev`` is what Playwright's web server runs (issue #479)."""
+    manage, command = load_run().COMMANDS["dev"][1:3]
+    assert manage == "manage.py"
+    commands = RUN_SCRIPT.parent / "common" / "management" / "commands"
+    assert (commands / f"{command}.py").is_file()
+
+
 LOAD_RUN = (
     "import importlib.machinery, importlib.util, json, os, signal, sys\n"
     f"loader = importlib.machinery.SourceFileLoader('run_wrapper', {str(RUN_SCRIPT)!r})\n"

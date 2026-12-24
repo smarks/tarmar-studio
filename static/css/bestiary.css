@@ -34,9 +34,19 @@
     font-size: 0.85rem;
 }
 
+/* A flex item is never narrower than its content unless told: the form and
+   its labels held the name box's own width, wider than a phone with large
+   text (issue #377). They take the toolbar's width, and the box with them. */
+.bestiary-toolbar form,
+.bestiary-toolbar label {
+    min-width: 0;
+}
+
 .beast-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    /* Never wider than the grid: a 320px least column ran past a phone's
+       page, which is narrower than that once its padding is taken (#377). */
+    grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
     gap: 1rem;
 }
 
@@ -140,7 +150,7 @@
 
 .generate-options {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(16.25rem, 100%), 1fr));
     gap: 1rem;
 }
 
@@ -172,7 +182,7 @@
     font-size: 0.85rem;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     .generate-options .button,
     .bestiary-toolbar .button {
         width: 100%;
@@ -213,6 +223,13 @@
     margin: 0;
 }
 
+/* The name and its line beside the plate take what room the card leaves;
+   a name too long for it breaks (base.css) rather than pushing the card
+   past a phone with large text (issue #377). */
+.beast-card-head > div {
+    min-width: 0;
+}
+
 .beast-card-head .beast-meta {
     margin-bottom: 0;
 }
@@ -228,7 +245,7 @@
     margin: 0;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     .beast-plate-detail {
         width: 72px;
         height: 72px;

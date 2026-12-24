@@ -29,12 +29,11 @@ from characters.refusal_words import (
 from characters.rules import character_rules
 from characters.skill_rules import skill_rules
 from characters.templatetags.character_help import help_for
-from characters.templatetags.dice_display import signed
 from characters.tests.fixed_refusals import FIXED_REFUSALS, with_fixed_refusals
 from common.number_words import number_in_words
-from common.role_names import ROLE_PLACEHOLDERS
-from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
+from common.roles import GAME_MASTER
 from common.rolling import parse_dice_specification
+from common.signed_numbers import signed
 from common.test_helpers import BaseTestCase
 
 CREATE_URL = "/tarmar/characters/create/"
@@ -682,8 +681,7 @@ class HelpIsConfiguredWordsTest(TestCase):
             with self.subTest(entry=word_field.name):
                 self.assertEqual(
                     word_field.metadata["placeholders"],
-                    frozenset(ROLE_PLACEHOLDERS)
-                    | WRITTEN_ENTRY_DICE.get(word_field.name, frozenset()),
+                    WRITTEN_ENTRY_DICE.get(word_field.name, frozenset()),
                 )
 
     @with_fixed_refusals
@@ -695,15 +693,10 @@ class HelpIsConfiguredWordsTest(TestCase):
             written = _written_help(words)
         # The fixed words carry their {names} in sorted order (fixed_sentence),
         # so each entry is written out here, not filled by the code under test.
-        roles = f"{AI_GAME_MASTER} {DM} {GAME_MASTER}"
         for key, expected in (
-            ("injury_thresholds", f"help_text.injury_thresholds_help {roles} 2d6"),
-            ("survival_save", f"help_text.survival_save_help {roles} 2d6"),
-            (
-                "free_spell_points",
-                f"help_text.free_spell_points_help {AI_GAME_MASTER} 4d6 {DM} "
-                f"{GAME_MASTER}",
-            ),
+            ("injury_thresholds", "help_text.injury_thresholds_help 2d6"),
+            ("survival_save", "help_text.survival_save_help 2d6"),
+            ("free_spell_points", "help_text.free_spell_points_help 4d6"),
         ):
             with self.subTest(entry=key):
                 self.assertEqual(written[key], expected)
@@ -723,14 +716,11 @@ class HelpIsConfiguredWordsTest(TestCase):
                 self.assertIn(rolled, written[key])
                 self.assertNotIn("3d6", written[key])
 
-    @with_fixed_refusals
-    def test_a_written_entry_is_filled_with_the_roles(self):
-        """An entry's role placeholders become the configured role names."""
+    def test_a_written_entry_is_the_sentence_with_its_roles_filled(self):
+        """An entry's role placeholders were filled as the file loaded (#321),
+        so the help prints the loaded sentence as it is."""
         written = help_text()["appearance"]
-        self.assertEqual(
-            written,
-            f"help_text.appearance_help {AI_GAME_MASTER} {DM} {GAME_MASTER}",
-        )
+        self.assertEqual(written, refusal_words().help_text.appearance_help)
         self.assertNotIn("{", written)
 
     @with_fixed_refusals

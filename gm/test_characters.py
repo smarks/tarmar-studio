@@ -450,6 +450,14 @@ class GMChatPagePanelTest(BaseTestCase):
                 # The Battle tab's error-page messages (#94).
                 "fightTimeoutMessage",
                 "fightErrorPageMessage",
+                # What the Battle tab says while a ruling is out (#405),
+                # while a fight is, once its board is set, and its mark
+                # while one is on (the #405 review).
+                "rulingSending",
+                "settingTheBoard",
+                "askingWhoYouFace",
+                "boardSet",
+                "tabLive",
                 # The Battle tab is drawn again in place (issue #89).
                 "battlePanelUrlTemplate",
             },
@@ -461,6 +469,25 @@ class GMChatPagePanelTest(BaseTestCase):
         self.assertEqual(config["attachUrl"], ATTACH_URL)
         self.assertEqual(config["detachUrl"], DETACH_URL)
         self.assertIsNone(config["sessionId"])
+        # The Battle tab's words are the configured ones, the role named.
+        said = refusal_words().fight
+        self.assertEqual(
+            [
+                config["rulingSending"],
+                config["settingTheBoard"],
+                config["askingWhoYouFace"],
+                config["boardSet"],
+                config["tabLive"],
+            ],
+            [
+                said.ruling_sending,
+                said.setting_the_board,
+                said.asking_who_you_face,
+                said.board_set,
+                said.tab_live,
+            ],
+        )
+        self.assertNotIn("{", config["askingWhoYouFace"])
         config = self._panel_config(
             self.client.get(f"/tarmar/gm/?session={self.session.pk}")
         )

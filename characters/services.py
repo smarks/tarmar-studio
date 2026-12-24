@@ -39,7 +39,8 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from accounts.models import User
 from battle.magic_rules import magic_schools
 from battle.wording import words as battle_words
-from common.roles import AI_GAME_MASTER, GAME_MASTER, with_role_names
+from common.roles import AI_GAME_MASTER, GAME_MASTER
+from common.signed_numbers import signed, signed_term
 
 from .constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
@@ -188,9 +189,9 @@ def _nobody() -> FieldRule:
 
 #: Fields whose value a player must never read, in the history either (#810).
 SECRET_FIELDS: frozenset[str] = frozenset({"is_dragonborn"})
-#: What the history records for a change to one of them.
+#: The history's field for a change to one of them; its note is the
+#: services words' ``secret_history_note``.
 SECRET_HISTORY_FIELD = "game_master_note"
-SECRET_HISTORY_NOTE = f"a {GAME_MASTER}'s note"
 
 
 def _attribute_reason() -> str:
@@ -885,7 +886,9 @@ def apply_attribute(
     """Set one attribute, held to the rules for its author."""
     beyond = check_attribute(name, value, is_game_master)
     setattr(character, name, value)
-    return f"{name} set to {value}{beyond}"
+    return refusal_words().services.set_to.format(
+        field=name, value=value, beyond=beyond
+    )
 
 
 def apply_recorded_attributes(
@@ -959,11 +962,15 @@ def apply_fatigue_roll(character: Character, value: int | None = None) -> str:
     """
     fatigue_roll = character_rules().fatigue_roll
     if value is not None:
-        refusal = fatigue_roll.refusal("The Fatigue roll", value)
+        refusal = fatigue_roll.refusal(
+            refusal_words().services.fatigue_roll_name, value
+        )
         if refusal is not None:
             raise CharacterChangeError(refusal)
         character.fatigue_roll = value
-        return f"Fatigue roll ({fatigue_roll.dice}) set to {value}"
+        return refusal_words().history.fatigue_roll_set.format(
+            dice=fatigue_roll.dice, value=value
+        )
     rolls, total = roll_expression(fatigue_roll.dice)
     character.fatigue_roll = total
     # The dice log keeps the dice the server rolled, as creation's Fatigue
@@ -977,7 +984,9 @@ def apply_fatigue_roll(character: Character, value: int | None = None) -> str:
     # The word between the faces is the configured one, as in every list the
     # battle page prints (``common.and_word``, issue #213).
     faces = f" {battle_words().common.and_word} ".join(str(face) for face in rolls)
-    return f"Fatigue roll ({fatigue_roll.dice}) rolled {faces} = {total}"
+    return refusal_words().history.fatigue_roll_rolled.format(
+        dice=fatigue_roll.dice, faces=faces, total=total
+    )
 
 
 def can_roll_literacy(character: Character, *, is_game_master: bool) -> bool:
@@ -998,22 +1007,19 @@ def can_roll_literacy(character: Character, *, is_game_master: bool) -> bool:
     return character.location_recorded and not character.literacy_rolled
 
 
-#: Why a player may not roll literacy before the Origin (the coordinator's
-#: ruling on the #754 review): the roll fixes the Origin
-#: (:func:`can_change_origin`), so rolled against one nobody rolled or chose
-#: it would fix the model's default Village for good, with no skill granted.
-LITERACY_BEFORE_ORIGIN_REASON = (
-    "The Origin is not rolled or chosen yet; roll or choose the Origin first, "
-    "since the literacy check is made against it"
-)
+def literacy_before_origin_reason() -> str:
+    """Why a player may not roll literacy before the Origin (the coordinator's
+    ruling on the #754 review): the roll fixes the Origin
+    (:func:`can_change_origin`), so rolled against one nobody rolled or chose
+    it would fix the model's default Village for good, with no skill granted."""
+    return refusal_words().services.literacy_before_origin
 
 
-#: Why a player's Origin stops being editable (Spencer's ruling on #741). The
-#: field-update refusal says it, and the sheet's note beside the Origin says it.
-ORIGIN_FIXED_REASON = (
-    f"The Origin is fixed once literacy is rolled or ruled; only a {GAME_MASTER} "
-    "can change it."
-)
+def origin_fixed_reason() -> str:
+    """Why a player's Origin stops being editable (Spencer's ruling on #741).
+    The field-update refusal says it, and the sheet's note beside the Origin
+    says it."""
+    return refusal_words().services.origin_fixed
 
 
 def can_change_origin(character: Character, *, is_game_master: bool) -> bool:
@@ -1103,7 +1109,7 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
     Raises:
         CharacterChangeError: The origin is "Consult DM", which publishes no
             check; a player whose Origin nobody has rolled or chosen
-            (:data:`LITERACY_BEFORE_ORIGIN_REASON`); or a player asking for
+            (:func:`literacy_before_origin_reason`); or a player asking for
             dice already rolled.
     """
     if character.origin_defers_to_game_master:
@@ -1113,7 +1119,7 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
             "character can read"
         )
     if not is_game_master and not character.location_recorded:
-        raise CharacterChangeError(LITERACY_BEFORE_ORIGIN_REASON)
+        raise CharacterChangeError(literacy_before_origin_reason())
     check_first_roll(character.literacy_rolled, "The literacy roll is", is_game_master)
     # A Game Master's roll against an Origin nobody rolled or chose makes it
     # the Origin, as migration 0021 does for a check already rolled: the roll
@@ -1584,28 +1590,24 @@ def allocation_target(skills: Mapping[str, int] | None, skill: str) -> str:
     )
 
 
-#: Why a player may not start a skill the rules do not name (issue #862).
-ALLOCATION_REFUSED_REASON = (
-    "A free point goes into a skill the skills glossary names, or one the "
-    f"character already holds; only a {GAME_MASTER} may start another skill"
-)
-
-#: Why a player may not start a Knowledge field (issue #862), as a rename
-#: may not focus one (:data:`RENAME_REFUSED_REASON`).
-KNOWLEDGE_FIELD_REFUSED_REASON = (
-    f"Only a {GAME_MASTER} may focus Knowledge on a field; a player's free point "
-    "goes into Knowledge itself"
-)
+def allocation_refused_reason() -> str:
+    """Why a player may not start a skill the rules do not name (issue #862)."""
+    return refusal_words().services.allocation_refused
 
 
-#: What the history and the Games Master ledger record when a Game Master
-#: starts a skill a player could not (issue #902): the override is named, not
-#: silent. Worded to hold for every reason :func:`allocation_refusal` gives --
-#: a name the glossary does not know, a Knowledge field, and a skill the canon
-#: leaves to a Game Master to start (tarmar-studio #208) alike.
-GAME_MASTER_STARTED_SKILL_NOTE = (
-    f"started by the {GAME_MASTER}: a skill only a {GAME_MASTER} may start"
-)
+def knowledge_field_refused_reason() -> str:
+    """Why a player may not start a Knowledge field (issue #862), as a rename
+    may not focus one (:func:`rename_refused_reason`)."""
+    return refusal_words().services.knowledge_field_refused
+
+
+def game_master_started_skill_note() -> str:
+    """What the history and the Games Master ledger record when a Game Master
+    starts a skill a player could not (issue #902): the override is named,
+    not silent. Worded to hold for every reason :func:`allocation_refusal`
+    gives -- a name the glossary does not know, a Knowledge field, and a skill
+    the canon leaves to a Game Master to start (tarmar-studio #208) alike."""
+    return refusal_words().services.game_master_started_skill_note
 
 
 def allocation_refusal(skills: Mapping[str, int] | None, skill: str) -> str | None:
@@ -1638,9 +1640,9 @@ def allocation_refusal(skills: Mapping[str, int] | None, skill: str) -> str | No
         return refusal_words().services.game_master_started_skill.format(skill=target)
     under, chosen_part = split_specialised_skill(target)
     if chosen_part and under not in PLAYER_CHOSEN_PARTS:
-        return KNOWLEDGE_FIELD_REFUSED_REASON
+        return knowledge_field_refused_reason()
     if not is_glossary_skill(target):
-        return ALLOCATION_REFUSED_REASON
+        return allocation_refused_reason()
     return None
 
 
@@ -1748,14 +1750,14 @@ def apply_skill_points(
     if granted:
         note += f"; {granted} past the points earned, granted by the {GAME_MASTER}"
     if refusal is not None:
-        note += f"; {name} {GAME_MASTER_STARTED_SKILL_NOTE}"
+        note += f"; {name} {game_master_started_skill_note()}"
     return note, granted
 
 
 def in_play_reason() -> str:
     """Why a player may not add prior experience to a character in play
     (#803), in the configured words (``[services] in_play``)."""
-    return with_role_names(refusal_words().services.in_play)
+    return refusal_words().services.in_play
 
 
 def character_in_play(character: Character) -> bool:
@@ -1854,11 +1856,15 @@ def apply_experience_years(
         )
     if years < 1 or years > MAX_EXPERIENCE_YEARS_PER_RUN:
         raise CharacterChangeError(
-            f"Years must be between 1 and {MAX_EXPERIENCE_YEARS_PER_RUN}"
+            refusal_words().experience.years_out_of_range.format(
+                maximum=MAX_EXPERIENCE_YEARS_PER_RUN
+            )
         )
     chosen = get_random_track() if track in ("", RANDOM_TRACK_KEY) else track
     if chosen not in track_keys():
-        raise CharacterChangeError(f"Unknown track: {track}")
+        raise CharacterChangeError(
+            refusal_words().experience.unknown_track.format(track=track)
+        )
     in_play = character_in_play(character)
     if in_play and not is_game_master:
         raise CharacterChangeError(in_play_reason())
@@ -1889,9 +1895,9 @@ def apply_experience_years(
     outcome = "" if run_result["alive"] else f", and died: {character.death_cause}"
     note = (
         f"played {played} of {years} year(s) on the {chosen.replace('_', ' ')} "
-        f"track (+{run_result['xp_awarded']} XP, "
-        f"+{run_result['money_earned']} coin, "
-        f"+{run_result['free_points_awarded']} free skill point(s)){outcome}"
+        f"track ({signed(run_result['xp_awarded'])} XP, "
+        f"{signed(run_result['money_earned'])} coin, "
+        f"{signed(run_result['free_points_awarded'])} free skill point(s)){outcome}"
     )
     if in_play:
         note += (
@@ -1945,7 +1951,7 @@ def apply_xp_change(character: Character, new_xp: int) -> str:
         granted = pay_owed_skill_points(character, earned)
         character.free_skill_points += granted
         note = (
-            f"+{granted} free skill point(s) earned by the XP "
+            f"{signed(granted)} free skill point(s) earned by the XP "
             f"({character.free_skill_points} free)"
         )
         if owed_before != character.skill_points_owed:
@@ -1963,7 +1969,7 @@ def apply_xp_change(character: Character, new_xp: int) -> str:
     character.free_skill_points -= taken
     character.skill_points_owed += lost - taken
     note = (
-        f"-{taken} free skill point(s) the lower XP no longer earns "
+        f"{signed(-taken)} free skill point(s) the lower XP no longer earns "
         f"({character.free_skill_points} free)"
     )
     if taken < lost:
@@ -1974,13 +1980,9 @@ def apply_xp_change(character: Character, new_xp: int) -> str:
     return note
 
 
-#: A player's rename that would move points to another rule (issue #768).
-RENAME_REFUSED_REASON = (
-    "A rename may not move points to another skill. A player may name a "
-    "Maker Skill's craft once, or move a Village origin's point between "
-    f"Street Smarts and Survival; only a {GAME_MASTER} may focus Knowledge or "
-    "move points between skills"
-)
+def rename_refused_reason() -> str:
+    """A player's rename that would move points to another rule (issue #768)."""
+    return refusal_words().services.rename_refused
 
 
 def _village_choice(character: Character, old_skill: str, new_skill: str) -> bool:
@@ -2077,7 +2079,7 @@ def apply_skill_rename(
                 f"{GAME_MASTER} can"
             )
         if not (origin_choice or _names_chosen_part(old_skill, new_skill)):
-            raise CharacterChangeError(RENAME_REFUSED_REASON)
+            raise CharacterChangeError(rename_refused_reason())
     points = skills.pop(old_skill)
     skills[new_skill] = points
     character.skills = skills
@@ -2255,9 +2257,7 @@ def _custom_combat_numbers(item: dict[str, Any] | None) -> str:
     if item.get("category") == "weapons":
         return f" (damage {item.get('damage')})"
     if item.get("category") in ("armor", "shield"):
-        return (
-            f" ({item.get('stops')} Stops, DEX {int(item.get('dex_penalty') or 0):+d})"
-        )
+        return f" ({item.get('stops')} Stops, DEX {signed(int(item.get('dex_penalty') or 0))})"
     return ""
 
 
@@ -2598,7 +2598,7 @@ def change_field(
     if field_name == "location" and not can_change_origin(
         character, is_game_master=is_game_master
     ):
-        raise CharacterChangeError(ORIGIN_FIXED_REASON)
+        raise CharacterChangeError(origin_fixed_reason())
     if (
         field_name == "origin_ruling"
         and value
@@ -2633,10 +2633,15 @@ def change_field(
     if field_name in SECRET_FIELDS:
         # The history is the player's to read (Recent Changes): it records
         # that the Game Master wrote something, never what (#810).
-        change.note(SECRET_HISTORY_FIELD, "", SECRET_HISTORY_NOTE)
-        return [SECRET_HISTORY_NOTE]
+        secret_note = refusal_words().services.secret_history_note
+        change.note(SECRET_HISTORY_FIELD, "", secret_note)
+        return [secret_note]
     change.note(field_name, old, value)
-    notes = [f"{field_name} set to {value}{beyond}"]
+    notes = [
+        refusal_words().services.set_to.format(
+            field=field_name, value=value, beyond=beyond
+        )
+    ]
     if field_name == "location":
         # Chosen is on the record as much as rolled (location.md: "Roll
         # percentile dice or choose").
@@ -2757,11 +2762,9 @@ def apply_wealth_roll(character: Character, *, is_game_master: bool = False) -> 
     return f"rolled wealth: {log}"
 
 
-#: Why a player may not roll the school (issue #18): a Game Master set it.
-SCHOOL_SET_BY_GAME_MASTER_REASON = (
-    f"A {GAME_MASTER} set this character's school of magic; only a {GAME_MASTER} "
-    "can roll it again"
-)
+def school_set_by_game_master_reason() -> str:
+    """Why a player may not roll the school (issue #18): a Game Master set it."""
+    return refusal_words().services.school_set_by_game_master
 
 
 def can_roll_school(character: Character, *, is_game_master: bool) -> bool:
@@ -2805,7 +2808,7 @@ def apply_school_roll(character: Character, *, is_game_master: bool = False) -> 
         is_game_master,
     )
     if character.magic_school and not is_game_master:
-        raise CharacterChangeError(SCHOOL_SET_BY_GAME_MASTER_REASON)
+        raise CharacterChangeError(school_set_by_game_master_reason())
     roll = roll_d100()
     row = table.row_for(roll)
     log = f"School of magic: d100={roll} -> {row.label} ({', '.join(row.schools)})"
@@ -2840,7 +2843,7 @@ def apply_origin_roll(character: Character, *, is_game_master: bool = False) -> 
             roll or ruling (:func:`can_change_origin`), or already recorded.
     """
     if not can_change_origin(character, is_game_master=is_game_master):
-        raise CharacterChangeError(ORIGIN_FIXED_REASON)
+        raise CharacterChangeError(origin_fixed_reason())
     check_first_roll(character.location_recorded, "The origin is", is_game_master)
     old_origin = character.location
     was_recorded = character.location_recorded
@@ -2868,12 +2871,10 @@ def apply_origin_roll(character: Character, *, is_game_master: bool = False) -> 
     return "; ".join([f"rolled the origin: {log}", *(line for *_, line in followed)])
 
 
-#: Why a player's second background roll is refused (issue #754, the #636
-#: one-roll rule, and Spencer's rulings on #749).
-BACKGROUND_ALREADY_ROLLED = (
-    "The background (origin, provenance and wealth) is already recorded; only "
-    f"a {GAME_MASTER} can roll it again"
-)
+def background_already_rolled() -> str:
+    """Why a player's second background roll is refused (issue #754, the #636
+    one-roll rule, and Spencer's rulings on #749)."""
+    return refusal_words().services.background_already_rolled
 
 
 def apply_background_roll(
@@ -2906,7 +2907,7 @@ def apply_background_roll(
     roll_origin = roll_origin and not origin_fixed
     if not (roll_provenance or roll_origin or roll_wealth):
         raise CharacterChangeError(
-            ORIGIN_FIXED_REASON if origin_fixed else BACKGROUND_ALREADY_ROLLED
+            origin_fixed_reason() if origin_fixed else background_already_rolled()
         )
     notes = []
     if roll_provenance:
@@ -2931,14 +2932,12 @@ def apply_starting_coin_roll(
             not give (Rich, "Consult DM"), which a Game Master types instead.
     """
     if not is_game_master:
-        raise CharacterChangeError(
-            "The starting coin is rolled once with the wealth; only a "
-            f"{GAME_MASTER} can have it rolled again"
-        )
+        raise CharacterChangeError(refusal_words().services.starting_coin_rolled_once)
     if not wealth_gives_coin(character.wealth_level):
         raise CharacterChangeError(
-            f"The wealth table gives {character.wealth_level} no coin to roll "
-            f"({unknown_starting_coin()}); type the {GAME_MASTER}'s figure instead"
+            refusal_words().services.starting_coin_not_in_table.format(
+                wealth=character.wealth_level, undecided_coin=unknown_starting_coin()
+            )
         )
     coin, detail = starting_coin_for_wealth(character.wealth_level)
     character.starting_coin = coin
@@ -3398,19 +3397,17 @@ def rule_literacy(
 
 def no_survival_save_due() -> str:
     """Why there is no survival save to roll (issue #839)."""
-    return with_role_names(refusal_words().services.no_survival_save_due)
+    return refusal_words().services.no_survival_save_due
 
 
 def survival_save_already_rolled() -> str:
     """Why a player rolls no second save against the same wounds (#839 review)."""
-    return with_role_names(refusal_words().services.survival_save_already_rolled)
+    return refusal_words().services.survival_save_already_rolled
 
 
 def survival_save_on_the_board(name: str) -> str:
     """Why the sheet rolls no save for ``name``, on a live board's turn."""
-    return with_role_names(
-        refusal_words().services.survival_save_on_the_board, name=name
-    )
+    return refusal_words().services.survival_save_on_the_board.format(name=name)
 
 
 #: The history field a survival save is kept under.
@@ -3449,9 +3446,11 @@ def seated_in_a_live_fight(character: Character) -> bool:
     """Whether a live record-writing fight has this character on its board.
 
     Read through the reverse relation, so this module needs no import of the
-    battle app. A lobby has no board yet; a character its owner withdrew from
-    the fight's session has left the board (#871 review), and so has one that
-    surrendered (#411).
+    battle app. A lobby has no board yet. A figure on the board is the one
+    rule (tarmar-studio #414): a row is not one, so a character that
+    surrendered (#411), or was withdrawn and then attached to the session
+    again, is not fighting. One its owner withdrew is not held by the session
+    either (#871 review).
     """
     live = character.battle_combatants.filter(
         battle__writes_to_records=True, battle__is_deleted=False
@@ -3460,7 +3459,7 @@ def seated_in_a_live_fight(character: Character) -> bool:
         battle__gm_sessions__characters=character
     )
     seats = live.filter(held).select_related("battle")
-    return any(not seat.has_surrendered() for seat in seats)
+    return any(seat.is_on_the_board() for seat in seats)
 
 
 def survival_save_refusal(character: Character, *, is_game_master: bool) -> str | None:
@@ -3537,7 +3536,7 @@ def apply_survival_save(
     target = condition.survival_save_target + penalty
     total, log = roll_dice_logged(SURVIVAL_SAVE_DICE, roller)
     against = f"CON {condition.survival_save_target}" + (
-        f" {penalty}" if penalty else ""
+        f" {signed_term(penalty)}" if penalty else ""
     )
     survived = total <= target
     line = f"survival save, {log} {'≤' if survived else '>'} {target} ({against}): " + (

@@ -10,15 +10,7 @@
 {% endblock %}
 
 {% block content %}
-<nav class="sidebar">
-    <form action="{% url 'reference:search' %}" method="get" class="search-form">
-        <input type="search" name="q" placeholder="Search..." value="{{ query|default:'' }}">
-        <button type="submit">Go</button>
-    </form>
-    <ul>
-        {% include "reference/_nav_items.html" with items=nav %}
-    </ul>
-</nav>
+{% include "reference/_sidebar.html" %}
 <article class="content">
     <h1>Search Results</h1>
     {% if message %}

@@ -7,9 +7,11 @@ rules refuse them wherever a whole character is needed.
 """
 
 import json
+import re
 
 from battle.services import claimable_characters, seatable_characters
 from characters.models import NEEDS_ATTRIBUTES, NEEDS_FATIGUE_ROLL, Character
+from characters.refusal_words import refusal_words
 from common.test_helpers import BaseTestCase, create_character
 from parties.models import addable_characters
 
@@ -283,7 +285,14 @@ class IncompleteCharactersAreShownTest(BaseTestCase):
         self.character.refresh_from_db()
         self.assertEqual(data["fatigue_roll"], self.character.fatigue_roll)
         self.assertIn(self.character.fatigue_roll, range(2, 13))
-        self.assertIn("Fatigue roll (2d6) rolled", data["note"])
+        # The configured line, whatever order it puts its names in, with the
+        # faces, which the test cannot know, matched as any run of text.
+        cut = "\u0000"
+        rolled = refusal_words().history.fatigue_roll_rolled.format(
+            dice="2d6", faces=cut, total=self.character.fatigue_roll
+        )
+        pattern = ".+".join(re.escape(part) for part in rolled.split(cut))
+        self.assertIsNotNone(re.fullmatch(pattern, data["note"]), data["note"])
         self.assertNotIn(NEEDS_FATIGUE_ROLL, self.character.missing_parts)
 
     def test_a_player_gets_one_roll_and_the_control_then_goes(self):

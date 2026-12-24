@@ -34,7 +34,7 @@ from django.utils.text import capfirst
 from battle import control, profiles, services
 from battle.access import Actor, decides_for
 from battle.engine.state import BattleState
-from battle.models import Battle, BattleEvent
+from battle.models import Battle, BattleDraft, BattleEvent
 from battle.persistence import dump_state
 from battle.refusal_words import refusal_words
 from battle.services import (
@@ -53,7 +53,7 @@ from battle.services import (
 from battle.tests.fixed_refusals import with_fixed_refusals
 from battle.tests.played_by_hand import create_battle_played_by_hand
 from battle.tests.push_answers import past_pushes
-from battle.views import advance_control
+from battle.views import ROSTER_VERSION_FIELD, advance_control
 from battle.wording import words
 from common.guest import GUEST_KEY_SESSION_FIELD
 from common.test_helpers import BaseTestCase, says
@@ -1149,7 +1149,13 @@ class GuestRunsAManualBattleTest(BaseTestCase):
             )
         response = self.client.post(
             reverse("battle:setup-entry-player", args=[draft_pk]),
-            {"index": "1", control.PLAYS_KEY: control.PLAYS_RUNNER},
+            {
+                "index": "1",
+                ROSTER_VERSION_FIELD: str(
+                    BattleDraft.objects.get(pk=draft_pk).roster_version
+                ),
+                control.PLAYS_KEY: control.PLAYS_RUNNER,
+            },
         )
         self.assertEqual(response.status_code, 302)
         response = self.client.post(

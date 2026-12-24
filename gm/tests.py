@@ -18,6 +18,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 from common.roles import GAME_MASTER
 from common.services import ollama_client
+from common.signed_numbers import signed
 from common.test_helpers import (
     CANON_EXPECTATIONS,
     BaseTestCase,
@@ -27,12 +28,13 @@ from common.test_helpers import (
 from reference.paths import CANON_NAME, TARMAR_CANON_NAME
 
 from .engine import GM_ONLY_HEADING
+from .messages import build_rules_lookup_message
 from .models import GMSession
 from .open_choices import open_choices
 from .refusal_words import refusal_words
+from .rules_pages import RulesPage, RulesSelection
 from .services import (
     build_roll_message,
-    build_rules_lookup_message,
     build_state_request_message,
     get_system_message,
     load_rules,
@@ -45,7 +47,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _expected_fumble_bands(table):
-    """The text each ``FUMBLE_TABLE`` band should appear as in either prompt.
+    """The text each fumble band (``combat.fumble_table()``) should appear as.
 
     Spelled out here rather than imported from ``gm.engine`` on purpose: a
     guard that calls the renderer it is guarding proves nothing. (It used to
@@ -175,7 +177,7 @@ class GMServiceTest(TestCase):
         for value in (3, 4, 5, 6, 7):
             mod = calculate_attribute_modifier(value)
             self.assertIn(f"{value}=−{abs(mod)}", system_prompt())  # unicode minus
-        self.assertIn("8-13=0", system_prompt())
+        self.assertIn("8-13=+0", system_prompt())  # zero signed too (#342)
         for value in (14, 15, 16, 17, 18):
             mod = calculate_attribute_modifier(value)
             self.assertIn(f"{value}=+{mod}", system_prompt())
@@ -204,13 +206,13 @@ class GMServiceTest(TestCase):
 
         It used to abbreviate the subtable to "off-balance, or drop/break
         weapon" — ranges and effects dropped — so the model could not roll on
-        it. The bands are rendered from ``combat.FUMBLE_TABLE``; this locks
+        it. The bands are rendered from ``combat.fumble_table()``; this locks
         the range, the label and the effect of each one.
         """
-        from characters.combat import FUMBLE_TABLE
+        from characters.combat import fumble_table
         from gm.engine import system_prompt
 
-        for band in _expected_fumble_bands(FUMBLE_TABLE):
+        for band in _expected_fumble_bands(fumble_table()):
             with self.subTest(band=band):
                 self.assertIn(band, system_prompt())
         self.assertIn("roll 1d6", system_prompt())
@@ -228,9 +230,7 @@ class GMServiceTest(TestCase):
         from gm.engine import system_prompt
 
         self.assertFalse((REPO_ROOT / "cli" / "Modelfile").exists())
-        self.assertIs(
-            build_system_message("unused rules text")["content"], system_prompt()
-        )
+        self.assertIs(build_system_message()["content"], system_prompt())
 
     def test_system_prompt_crit_multipliers_match_code(self):
         """The prompt's crit sentence must state the code's roll counts (#105).
@@ -444,7 +444,10 @@ class GMServiceTest(TestCase):
 
     def test_build_rules_lookup_message(self):
         """Rules lookup message contains query and rules text."""
-        msg = build_rules_lookup_message("How does combat work?", "Rules here")
+        page = RulesPage(path="combat.md", text="Rules here")
+        msg = build_rules_lookup_message(
+            "How does combat work?", RulesSelection(sent=(page,), left_out=())
+        )
         self.assertEqual(msg["role"], "user")
         self.assertIn("How does combat work?", msg["content"])
         self.assertIn("Rules here", msg["content"])
@@ -2373,6 +2376,8 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
         page = _rules_page("characters/attributes.md")
         table = page.split("| Attribute | Modifier |")[1].split("\n\n")[0]
         # "| 3         | −5       |" ... "| 8-13      | 0        |" ...
+        # The table writes zero bare; the prompt signs every modifier,
+        # zero too, as the site does (#342), so a row is read as its number.
         rows = [
             [cell.strip() for cell in line.strip("|").split("|")]
             for line in table.strip().splitlines()[1:]
@@ -2383,7 +2388,7 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
                 self.assertRegex(
                     self.prompt,
                     rf"(?:Modifiers: |, ){re.escape(label)}(?: or less| or more)?="
-                    rf"{re.escape(modifier)}[,.]",
+                    rf"{re.escape(signed(int(modifier.replace('−', '-'))))}[,.]",
                 )
         # attributes.md (sheet rules, #893): "a score below 3 takes −5 and a
         # score above 18 takes +5, the modifier of the nearest row".

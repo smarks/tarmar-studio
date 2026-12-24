@@ -61,6 +61,7 @@ from battle.services import (
     create_battle,
     rename_combatant,
 )
+from battle.wording import listed
 from bestiary.generation import (
     DIFFICULTY_BANDS,
     catalog_queryset,
@@ -883,8 +884,8 @@ def opening_line(
             (#841), what the player asked for (``""`` when nothing), so the
             player sees their request was turned into the foes named.
     """
-    party_names = ", ".join(character.name for character in party)
-    foe_names = ", ".join(_foe_summary(foe) for foe in foes)
+    party_names = listed([character.name for character in party])
+    foe_names = listed([_foe_summary(foe) for foe in foes])
     chosen = ""
     if requested is not None:
         asked = f'You asked for "{requested.strip()}"; ' if requested.strip() else ""

@@ -8,7 +8,7 @@ const { E2E_MAIL_DIRECTORY, FILE_EMAIL_BACKEND } = require('./e2e/mail');
 const port = process.env.E2E_PORT || '8000';
 const origin = `http://127.0.0.1:${port}`;
 // Never 11434: the suite must not reach a real Ollama (issue #515).
-const fakeOllamaPort = String(Number(port) + 1000);
+const { fakeOllamaPort, fakeOllamaOrigin } = require('./e2e/fake-ollama-port');
 // Never reuse a server this run did not start. A port another worktree's
 // gate or suite holds would be tested in its place (issue #966). And a dev
 // server started by hand calls whatever Ollama its environment or .env names,
@@ -56,11 +56,13 @@ module.exports = defineConfig({
     // a real model. Offset from the app's port so parallel worktrees differ.
     {
       command: `node e2e/fake-ollama.js ${fakeOllamaPort}`,
-      url: `http://127.0.0.1:${fakeOllamaPort}/api/version`,
+      url: `${fakeOllamaOrigin}/api/version`,
       reuseExistingServer,
       timeout: 10000,
     },
     {
+      // runserver with a queue long enough that a loaded machine's burst of
+      // connections waits instead of being refused (issue #479).
       command: `./run dev 127.0.0.1:${port}`,
       url: origin,
       reuseExistingServer,
@@ -70,7 +72,7 @@ module.exports = defineConfig({
       // request's dice (e2e/dice.js, issue #959); settings.py refuses it
       // unless DEBUG is on, which `./run dev` sets.
       env: {
-        OLLAMA_BASE_URL: `http://127.0.0.1:${fakeOllamaPort}`,
+        OLLAMA_BASE_URL: fakeOllamaOrigin,
         EMAIL_BACKEND: FILE_EMAIL_BACKEND,
         EMAIL_FILE_PATH: E2E_MAIL_DIRECTORY,
         E2E_DICE_SEEDING: 'true',

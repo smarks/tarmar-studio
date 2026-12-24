@@ -1,7 +1,13 @@
 # The names of the two roles at a Tarmar table (issue #198), declared here and
 # nowhere else. Every page, script and sentence the site writes in code reads
-# them from this file; the wording files beside it are configuration too and
-# spell the names out, so a rename here is followed by a search of config/.
+# them from this file. The wording files beside it never spell a name: a
+# sentence there names a role by a placeholder, {game_master} (the person
+# running the table), {game_masters} (more than one), {dm} (the same,
+# informally) or {ai_game_master} (the AI), and the site fills each with the
+# name below as it reads the file (tarmar-studio #321). So a rename here
+# reaches every sentence, with nothing else to change, but for one thing: a
+# role's name that the canon's own data spells (an origin's label) is not
+# renamed by this file, and the canon guards fail until the canon is edited.
 #
 # Spencer's decision of 2026-12-02: the person running the table is the
 # Game Master, informally the DM. The AI is always the same name with the

@@ -26,8 +26,16 @@ and they are re-exported from there.)
 Everything else — the matrix, modifiers (the shared STR/DEX ladder
 ``attribute_bonus`` that ``dex_modifier``, ``dodge_modifier`` and
 ``weapon_damage_bonus`` read, tarmar-rules#4), ``skill_bonus`` and the same-class
-transfer, ``resolve_attack`` with the §7 naturals, :data:`FUMBLE_TABLE` and
-:func:`fumble_result`, and every constant — is imported from the package.
+transfer, ``resolve_attack`` with the §7 naturals, the fumble table's bands,
+and every other constant — is imported from the package.
+
+The one exception is off-balance's cost. The engine charges it
+(``tarmar_engine.combat_math.OFF_BALANCE_PENALTY``, an amount taken off the
+next action), and tarmar_rules carries the same number again, negated, and
+spelled out a third time in its fumble table's effect text. The studio reads
+only the engine's number: :func:`fumble_table` and :func:`fumble_result`
+write the off-balance effect with it, keeping only the package's words
+(#266).
 The drift-guard tests (``test_combat.py``,
 ``test_rules_consistency.CritFumbleRuleTest``) now guard the package through
 this module.
@@ -36,12 +44,14 @@ Resolution is roll-over: ``d20 + to-hit bonus >= Target Number`` is a hit. A
 natural 20 always hits (and crits); a natural 1 always misses (and fumbles).
 """
 
+import re
 from pathlib import Path
 
 # The §8 Hybrid decomposition helpers were duplicated here and in
 # tarmar_engine.resolution until #240 milestone 2 folded them onto one
 # source; damage_after_armour is tarmar_rules' own, re-exported through the
 # same seam. All three are in __all__.
+from tarmar_engine.combat_math import OFF_BALANCE_PENALTY
 from tarmar_engine.resolution import (
     applied_armour_stops,
     damage_after_armour,
@@ -53,6 +63,7 @@ from tarmar_rules import (
     DIE_FACES,
     FINESSE_CLASSES,
     FUMBLE_DIE_SIDES,
+    FUMBLE_OFF_BALANCE,
     FUMBLE_TABLE,
     HEAVY_CLASSES,
     MATRIX,
@@ -62,6 +73,7 @@ from tarmar_rules import (
     attribute_bonus,
     dex_modifier,
     dodge_modifier,
+    fumble_table_lookup,
     hit_probability,
     resolve_attack,
     same_class_skill_bonus,
@@ -70,8 +82,9 @@ from tarmar_rules import (
     target_number,
     weapon_damage_bonus,
 )
-from tarmar_rules import fumble_table_lookup as fumble_result
 from tarmar_rules import weapon_skill_bonus as _package_weapon_skill_bonus
+
+from common.signed_numbers import signed
 
 from .dice import FUMBLE_DIE
 from .equipment import get_weapon_class, is_unusual_weapon
@@ -90,9 +103,10 @@ __all__ = [
     "FINESSE_CLASSES",
     "FUMBLE_DIE",
     "FUMBLE_DIE_SIDES",
-    "FUMBLE_TABLE",
+    "FUMBLE_OFF_BALANCE",
     "HEAVY_CLASSES",
     "MATRIX",
+    "OFF_BALANCE_PENALTY",
     "SAME_CLASS_LEVEL_DIVISOR",
     "SEVERE_CRIT_DAMAGE_ROLLS",
     "SKILL_BONUS_PER_LEVEL",
@@ -101,7 +115,9 @@ __all__ = [
     "damage_after_armour",
     "dex_modifier",
     "dodge_modifier",
+    "FumbleBand",
     "fumble_result",
+    "fumble_table",
     "hit_probability",
     "hybrid_bypass_applies",
     "resolve_attack",
@@ -114,6 +130,61 @@ __all__ = [
     "weapon_damage_bonus",
     "weapon_skill_bonus",
 ]
+
+
+#: One band of the §7 fumble table: the highest d6 face it covers, its key,
+#: its label, and its effect ("" when the label says it all).
+FumbleBand = tuple[int, str, str, str]
+
+
+#: The package's off-balance effect: its own copy of the penalty, signed, then
+#: the rules page's words for what it costs.
+_PACKAGE_OFF_BALANCE_EFFECT = re.compile(r"[−+-]\d+ (?P<words>.+)")
+
+
+def _effect_of(key: str, package_effect: str) -> str:
+    """A fumble band's effect: the package's, except that off-balance's says
+    the engine's penalty.
+
+    The penalty is :data:`OFF_BALANCE_PENALTY`, the amount the engine takes
+    off the fumbler's next action, so it is written negated, before the
+    package's words for it; the number the package spells out beside them is
+    dropped (#266).
+
+    Raises:
+        ValueError: The package's off-balance effect no longer starts with its
+            penalty, so there is no number to replace.
+    """
+    if key != FUMBLE_OFF_BALANCE:
+        return package_effect
+    read = _PACKAGE_OFF_BALANCE_EFFECT.fullmatch(package_effect)
+    if read is None:
+        raise ValueError(
+            f"tarmar_rules' off-balance effect {package_effect!r} no longer "
+            "starts with its penalty"
+        )
+    return f"{signed(-OFF_BALANCE_PENALTY)} {read['words']}"
+
+
+def fumble_table() -> tuple[FumbleBand, ...]:
+    """The §7 fumble table, bands in order, off-balance's effect built from
+    :data:`OFF_BALANCE_PENALTY` rather than read from the package's text."""
+    return tuple(
+        (threshold, key, label, _effect_of(key, effect))
+        for threshold, key, label, effect in FUMBLE_TABLE
+    )
+
+
+def fumble_result(die_roll: int) -> dict[str, int | str]:
+    """The fumble table's row for a d6 ``die_roll``, as ``{"die", "key",
+    "label", "effect"}``, off-balance's effect built as :func:`fumble_table`
+    builds it.
+
+    Raises:
+        ValueError: ``die_roll`` is not a face of the fumble die.
+    """
+    row = fumble_table_lookup(die_roll)
+    return {**row, "effect": _effect_of(str(row["key"]), str(row["effect"]))}
 
 
 def validate_catalog_classes(catalog: EquipmentCatalog, path: Path) -> None:

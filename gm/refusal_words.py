@@ -175,6 +175,11 @@ class FightWords:
     attach_living_character: str = sentence()
     field_full: str = sentence("most")
     no_foes: str = sentence()
+    ruling_sending: str = sentence()
+    setting_the_board: str = sentence()
+    asking_who_you_face: str = sentence()
+    board_set: str = sentence("battle", required=("battle",))
+    tab_live: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -242,6 +247,16 @@ class TurnStatusWords:
 
 
 @dataclass(frozen=True)
+class LedgerWords:
+    """``gm.ledger``'s words (tarmar-studio #249): what a draft's Fatigue
+    and Body still wait for, shown as the Characters pane's tooltip."""
+
+    all_attributes: str = sentence()
+    fatigue_roll: str = sentence("dice", required=("dice",))
+    needs_first: str = sentence("missing", required=("missing",))
+
+
+@dataclass(frozen=True)
 class GmRefusalWords:
     """The whole file: one table per module."""
 
@@ -259,6 +274,7 @@ class GmRefusalWords:
     attach: AttachWords
     transcript: TranscriptWords
     turn_status: TurnStatusWords
+    ledger: LedgerWords
 
 
 def load_refusal_words(path: Path) -> GmRefusalWords:

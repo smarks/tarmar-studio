@@ -18,7 +18,7 @@ Takes:
 The class names gm-draft-background and gm-draft-wealth are older than this
 partial and kept as they were, since the specs find those lines by them.
 {% endcomment %}
-{% load gm_play character_fields %}
+{% load gm_play character_fields signed_numbers %}
 <article class="gm-sheet{% if ledger %} gm-draft{% endif %}{% if not sheet.is_alive %} gm-sheet-dead{% endif %}"{% if ledger and first %} id="gm-draft-ledger"{% endif %} data-character-id="{{ sheet.pk }}"{% if not ledger %}
          data-popout-item data-popout-url="{% url 'characters:edit' sheet.pk %}" data-popout-label="{{ sheet.name }}"{% endif %}>
     <header class="gm-sheet-header">
@@ -35,7 +35,7 @@ partial and kept as they were, since the specs find those lines by them.
     <table class="gm-sheet-attributes">
         <tr>{% for line in sheet.attributes %}<th>{{ line.label }}</th>{% endfor %}</tr>
         {% comment %}Three states (issue #374): decided, rolled but not yet aged or modified, and not rolled at all. A rolled attribute shows its score even while the rest are open.{% endcomment %}
-        <tr>{% for line in sheet.attributes %}<td>{% if line.modifier is not None %}<span class="gm-sheet-value">{{ line.effective }}</span>{% if line.effective != line.base %}<span class="gm-sheet-base" title="Before aging">({{ line.base }})</span>{% endif %}<span class="gm-sheet-modifier">{% if line.modifier >= 0 %}+{% endif %}{{ line.modifier }}</span>{% elif line.is_set %}<span class="gm-sheet-value">{{ line.base }}</span><span class="gm-sheet-modifier gm-draft-unset" title="Aging and the modifier are computed once all six attributes are rolled">&mdash;</span>{% else %}<span class="gm-sheet-value gm-draft-unset" title="Not rolled yet">&mdash;</span>{% endif %}</td>{% endfor %}</tr>
+        <tr>{% for line in sheet.attributes %}<td>{% if line.modifier is not None %}<span class="gm-sheet-value">{{ line.effective }}</span>{% if line.effective != line.base %}<span class="gm-sheet-base" title="Before aging">({{ line.base }})</span>{% endif %}<span class="gm-sheet-modifier">{{ line.modifier|signed }}</span>{% elif line.is_set %}<span class="gm-sheet-value">{{ line.base }}</span><span class="gm-sheet-modifier gm-draft-unset" title="Aging and the modifier are computed once all six attributes are rolled">&mdash;</span>{% else %}<span class="gm-sheet-value gm-draft-unset" title="Not rolled yet">&mdash;</span>{% endif %}</td>{% endfor %}</tr>
     </table>
 
     {% if sheet.condition %}<p class="gm-sheet-condition">{{ sheet.condition|capfirst }}</p>{% endif %}
@@ -45,8 +45,8 @@ partial and kept as they were, since the specs find those lines by them.
         <div><dt>Fatigue</dt><dd class="gm-sheet-fatigue">{{ sheet.current_fatigue }}/{{ sheet.fatigue }}</dd></div>
         <div><dt>Body</dt><dd class="gm-sheet-body">{{ sheet.current_body }}/{{ sheet.body }}</dd></div>
         {% else %}
-        <div><dt>Fatigue</dt><dd class="gm-sheet-fatigue"><span class="gm-draft-unset" title="Needs {{ ledger.pools_pending }} first">&mdash;</span></dd></div>
-        <div><dt>Body</dt><dd class="gm-sheet-body"><span class="gm-draft-unset" title="Needs {{ ledger.pools_pending }} first">&mdash;</span></dd></div>
+        <div><dt>Fatigue</dt><dd class="gm-sheet-fatigue"><span class="gm-draft-unset" title="{{ ledger.pools_needed }}">&mdash;</span></dd></div>
+        <div><dt>Body</dt><dd class="gm-sheet-body"><span class="gm-draft-unset" title="{{ ledger.pools_needed }}">&mdash;</span></dd></div>
         {% endif %}
         <div><dt>Mana</dt><dd class="gm-sheet-mana">{{ sheet.current_mana }}/{{ sheet.mana }}{{ sheet.mana_owed }}</dd></div>
         <div><dt>Physical</dt><dd class="gm-sheet-physical">{% if sheet.physical is not None %}{{ sheet.physical }}{% else %}<span class="gm-draft-unset" title="Needs STR, DEX and CON first">&mdash;</span>{% endif %}</dd></div>
@@ -91,7 +91,7 @@ partial and kept as they were, since the specs find those lines by them.
         <div><dt>Background</dt><dd class="gm-draft-background">{{ sheet.provenance_class }} &mdash; {{ sheet.provenance_detail }}{% if not sheet.provenance_recorded %} (not rolled){% endif %}, {{ sheet.location }}{% if not sheet.location_recorded %} (not rolled){% endif %}</dd></div>
         {# Right after Background, as on the sheet (review of #848). #}
         <div><dt>Literacy</dt><dd{% if ledger and first %} id="gm-draft-literacy"{% endif %}>{{ sheet.literacy }}</dd></div>
-        <div><dt>Wealth</dt><dd class="gm-draft-wealth">{{ sheet.wealth_level }}, {% if sheet.starting_coin is None %}{% unknown_starting_coin %} for{% else %}{{ sheet.starting_coin }}{% endif %} coin{% if not sheet.wealth_recorded %} (not rolled){% endif %}{% if sheet.money_earned %} + {{ sheet.money_earned }} earned{% endif %}</dd></div>
+        <div><dt>Wealth</dt><dd class="gm-draft-wealth">{{ sheet.wealth_level }}, {% starting_coin_summary sheet.starting_coin %}{% if not sheet.wealth_recorded %} (not rolled){% endif %}{% if sheet.money_earned %} + {{ sheet.money_earned }} earned{% endif %}</dd></div>
         <div><dt>Purse</dt><dd class="gm-sheet-purse">{{ sheet.purse }}</dd></div>
         {% if sheet.spells %}<div><dt>Spells</dt><dd class="gm-sheet-spells">{{ sheet.spells|join:", " }}</dd></div>{% endif %}
         <div><dt>XP</dt><dd>{{ sheet.total_xp }} (level {{ sheet.level }})</dd></div>

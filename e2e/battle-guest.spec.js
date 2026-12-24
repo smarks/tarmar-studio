@@ -15,7 +15,15 @@
 
 const { refusal } = require('./refusals');
 const { battleWord } = require('./rulings');
-const { test, expect, advanceTurn, chooseLinePlayer, linePlayers } = require('./fixtures');
+const {
+    test,
+    expect,
+    advanceTurn,
+    battleRowOnList,
+    chooseLinePlayer,
+    createBattleViaSetup,
+    linePlayers,
+} = require('./fixtures');
 const { awaited, expectWaitingOnViewer } = require('./battle-turn');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
@@ -166,6 +174,51 @@ test.describe('Guest arena', () => {
         await page.click('.seat-claim button:has-text("Join with a generated fighter")');
         await page.waitForURL(/\/tarmar\/battles\/\d+\/$/);
         await expect(page.locator('.lobby-ready-chip')).toHaveCount(1);
+
+        await stopCoverage(page, testInfo.title);
+        await context.close();
+    });
+
+    test('a deleted battle frees its place, and restoring it waits for one (#396)', async ({ browser }, testInfo) => {
+        test.setTimeout(180000);
+        const { context, page } = await openAsGuest(browser, testInfo);
+        const limit = page.locator('.guest-standing-limit');
+        const newBattle = page.locator('.battle-list-masthead button[type="submit"]');
+        const names = [1, 2, 3].map(
+            (number) => uniqueName(`${E2E_GUEST_BATTLE_PREFIX}Cap ${number}`)
+        );
+        // The cap's own sentence, as configured, for a guest with three.
+        const capSentence = refusal('battle', 'limits', 'cap', { cap: names.length });
+        for (const name of names) {
+            await createBattleViaSetup(page, { name, fighters: 2 });
+        }
+
+        // At the cap, the list says so over a list of three.
+        await page.goto('/tarmar/battles/');
+        await expect(limit).toHaveText(capSentence);
+        await expect(newBattle).toBeDisabled();
+
+        // Deleting one gives its place back at once: no sentence, and New
+        // battle is offered again.
+        const row = await battleRowOnList(page, names[0]);
+        await row.getByRole('button', { name: 'Delete' }).click();
+        await page.locator('.notice-confirm button:has-text("Delete")').click();
+        await expect(page.locator('tr', { hasText: names[0] })).toHaveCount(0);
+        await expect(limit).toHaveCount(0);
+        await expect(newBattle).toBeEnabled();
+
+        // Filling the place again, the deleted battle may not come back:
+        // its Restore is disabled, and the sentence it points at says why.
+        await createBattleViaSetup(page, {
+            name: uniqueName(`${E2E_GUEST_BATTLE_PREFIX}Cap 4`),
+            fighters: 2,
+        });
+        const deletedRow = await battleRowOnList(page, names[0], '/tarmar/battles/?show=deleted');
+        const restore = deletedRow.getByRole('button', { name: 'Restore' });
+        await expect(restore).toBeDisabled();
+        const reason = page.locator(`#${await restore.getAttribute('aria-describedby')}`);
+        await expect(reason).toBeVisible();
+        await expect(reason).toHaveText(capSentence);
 
         await stopCoverage(page, testInfo.title);
         await context.close();

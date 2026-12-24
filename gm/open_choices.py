@@ -11,7 +11,8 @@ already say so. settings.py reads it once at startup into
 * the chat page (``static/js/chat.js``, through the page's ``chat_config``)
   still offers the choices as buttons when only such lines follow them;
 * the behaviour check (``scripts/gm_behaviour_check.closing_choices``) counts
-  a list as the reply's close on the same terms.
+  a list as the reply's close on the same terms, through the server's own
+  reading of a closing list (issue #357).
 """
 
 from __future__ import annotations

@@ -66,9 +66,13 @@ so, and whoever runs it can put it back from here.
 <div class="battle-deleted-note" role="status">
     <p>This battle is deleted. It is off every list, and its log is kept.</p>
     {% if can_delete %}
+    {% if restore_refusal %}
+    <p class="battle-restore-limit" id="battle-restore-limit">{{ restore_refusal }}</p>
+    {% endif %}
     <form method="post" action="{% url 'battle:restore' battle.pk %}">
         {% csrf_token %}
-        <button type="submit" class="battle-button battle-button-outline">
+        <button type="submit" class="battle-button battle-button-outline"
+                {% if restore_refusal %}disabled aria-describedby="battle-restore-limit"{% endif %}>
             Restore this battle
         </button>
     </form>
@@ -95,7 +99,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                 <span class="battle-chip-label">status</span><strong id="battle-status">{{ battle.get_status_display }}</strong>{% battle_status_labels %}
             </span>
             <span class="battle-chip">
-                <span class="battle-chip-label">turn</span><strong id="battle-turn">{{ battle.turn_number }}</strong>
+                <span class="battle-chip-label">{% turns_played_label %}</span><strong id="battle-turn">{{ battle.turn_number }}</strong>
             </span>
             {% comment %}
             Which rules this fight runs under (#339, item 7). The lobby named
@@ -335,8 +339,8 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
             both, and a lobby the DM cannot unstick — a player claims a seat,
             leaves, and nobody can start the battle — was the cost of the
             template asking only ``seat.is_you``. The verb changes with who
-            is being asked, and a DM freeing somebody else's seat is asked
-            first, because the player loses the figure they brought. Both
+            is being asked, and either way the form asks first, because the
+            player loses the figure they brought (#406 for giving it up). Both
             are a lobby seat's: a maker sitting in their own character from
             the setup (#252) has no seat to ready or give up.
             {% endcomment %}
@@ -358,7 +362,9 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                     {% endif %}
                 </form>
                 <form method="post"
-                      action="{% url 'battle:seat-release' battle.pk seat.combatant_id %}">
+                      action="{% url 'battle:seat-release' battle.pk seat.combatant_id %}"
+                      data-confirm="{% filled lobby_words.give_up_confirm name=seat.display_name %}"
+                      data-confirm-label="{{ lobby_words.give_up_confirm_button }}">
                     {% csrf_token %}
                     <button type="submit" class="battle-button battle-button-quiet">
                         {{ lobby_words.give_up_place }}

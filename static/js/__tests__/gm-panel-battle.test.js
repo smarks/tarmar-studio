@@ -23,6 +23,13 @@ function setUpDom({ sessionId = null, withForm = true, withBattle = false } = {}
         // tests prove which one is said and what fills it, not its wording.
         fightTimeoutMessage: 'GM_FIGHT_GATEWAY_TIMEOUT_MESSAGE',
         fightErrorPageMessage: 'GM_FIGHT_ERROR_PAGE_MESSAGE {status}',
+        rulingSending: 'RULING_SENDING',
+        // What the tab says while a fight is on its way and once it is set,
+        // and its mark while one is on (the #405 review), under fixed words.
+        settingTheBoard: 'SETTING_THE_BOARD',
+        askingWhoYouFace: 'ASKING_WHO_YOU_FACE',
+        boardSet: 'BOARD_SET {battle}',
+        tabLive: 'TAB_LIVE',
     });
     document.body.innerHTML = `
         <script id="gm-panel-config" type="application/json">${config}<\/script>
@@ -34,7 +41,8 @@ function setUpDom({ sessionId = null, withForm = true, withBattle = false } = {}
                 <form id="gm-fight-form" data-fight-url="/tarmar/gm/fight/">
                     <input type="text" id="gm-fight-foes">
                     <button type="submit" id="gm-fight-start">Fight</button>
-                </form>` : ''}
+                </form>
+                <p id="gm-fight-under-way" hidden>FIGHT_UNDER_WAY</p>` : ''}
                 <p id="gm-panel-battle-status" role="status" hidden></p>
                 <p id="gm-panel-battle-error" role="alert" hidden></p>
                 ${withBattle ? '<div id="gm-battle" data-battle-id="4"></div>' : ''}
@@ -61,8 +69,9 @@ function renderedTab({ live = true } = {}) {
                  data-popout-url="/tarmar/battles/4/" hidden>
             <form id="gm-fight-form" data-fight-url="/tarmar/gm/fight/" data-live="${live}">
                 <input type="text" id="gm-fight-foes"${live ? ' disabled' : ''}>
-                <button type="submit" id="gm-fight-start"${live ? ' disabled' : ''}>Fight</button>
+                <button type="submit" id="gm-fight-start"${live ? ' disabled aria-describedby="gm-fight-under-way"' : ''}>Fight</button>
             </form>
+            <p id="gm-fight-under-way"${live ? '' : ' hidden'}>FIGHT_UNDER_WAY</p>
             <p id="gm-panel-battle-status" role="status" hidden></p>
             <p id="gm-panel-battle-error" role="alert" hidden></p>
             <div id="gm-battle" data-battle-id="4">
@@ -131,7 +140,7 @@ describe('startFight', () => {
         const done = panelBattle.startFight('two gray wolves');
         expect(window.gmPanel.activate).toHaveBeenCalledWith('battle');
         expect(window.gmPanel.setOpen).toHaveBeenCalledWith(true);
-        expect(document.getElementById('gm-panel-battle-status').textContent).toBe('Setting the board…');
+        expect(document.getElementById('gm-panel-battle-status').textContent).toBe('SETTING_THE_BOARD');
         expect(document.getElementById('gm-fight-start').disabled).toBe(true);
         expect(document.getElementById('gm-fight-button').disabled).toBe(true);
         expect(await done).toBe(true);
@@ -162,7 +171,7 @@ describe('startFight', () => {
         loadTab();
         global.fetch.mockReturnValue(jsonResponse({ ok: true, session_id: 12, battle_id: 4, battle_name: 'x' }));
         const done = panelBattle.startFight('   ');
-        expect(document.getElementById('gm-panel-battle-status').textContent).toBe(`Asking the ${TEST_ROLE_NAMES.ai.formal} who you face…`);
+        expect(document.getElementById('gm-panel-battle-status').textContent).toBe('ASKING_WHO_YOU_FACE');
         await done;
         expect(JSON.parse(global.fetch.mock.calls[0][1].body).foes).toBe('');
     });
@@ -309,7 +318,7 @@ describe('the verdict when the fight ends', () => {
     }
 
     const PARTY = 'Aldwin: unconscious; Fatigue 0/12, Body 3/10.';
-    const VERDICT = `The fight is over: The foes stand victorious — Gray Wolf left on the field.\n${PARTY}`;
+    const VERDICT = `The fight is over: The foes are victorious — Gray Wolf left on the field.\n${PARTY}`;
 
     test('shows the party in the tab, and the verdict once in the chat', async () => {
         setUpVerdictDom();
@@ -445,13 +454,15 @@ describe('the Fight form repaints from the board (issue #868)', () => {
         setUpDom({ sessionId: 12, withBattle: true });
         const input = document.getElementById('gm-fight-foes');
         const button = document.getElementById('gm-fight-start');
+        const underWay = document.getElementById('gm-fight-under-way');
         input.disabled = true;
         button.disabled = true;
-        button.title = 'A fight is already under way';
+        button.setAttribute('aria-describedby', 'gm-fight-under-way');
+        underWay.hidden = false;
         const tab = document.getElementById('gm-panel-tab-battle');
         tab.classList.add('is-live');
-        tab.title = 'A fight is under way';
-        return { input, button, tab };
+        tab.title = 'TAB_LIVE';
+        return { input, button, tab, underWay };
     }
 
     function applied(detail) {
@@ -459,25 +470,42 @@ describe('the Fight form repaints from the board (issue #868)', () => {
     }
 
     test('a fight that ends opens the form without a reload', () => {
-        const { input, button, tab } = disabledForm();
+        const { input, button, tab, underWay } = disabledForm();
         loadTab();
         applied({ status: 'finished', live: false });
         expect(input.disabled).toBe(false);
         expect(button.disabled).toBe(false);
-        expect(button.hasAttribute('title')).toBe(false);
+        // Nothing greys it, so nothing says why (#405).
+        expect(underWay.hidden).toBe(true);
+        expect(button.hasAttribute('aria-describedby')).toBe(false);
         expect(tab.classList.contains('is-live')).toBe(false);
         expect(tab.hasAttribute('title')).toBe(false);
     });
 
     test('a fight still on keeps it shut, and says why', () => {
-        const { input, button, tab } = disabledForm();
+        const { input, button, tab, underWay } = disabledForm();
         loadTab();
         applied({ status: 'paused', live: true });
         expect(input.disabled).toBe(true);
         expect(button.disabled).toBe(true);
-        expect(button.title).toBe('A fight is already under way');
+        // Why is said beside it, in words a phone shows (#405), not a tooltip.
+        expect(underWay.hidden).toBe(false);
+        expect(button.getAttribute('aria-describedby')).toBe('gm-fight-under-way');
+        expect(button.hasAttribute('title')).toBe(false);
         expect(tab.classList.contains('is-live')).toBe(true);
-        expect(tab.title).toBe('A fight is under way');
+        expect(tab.title).toBe('TAB_LIVE');
+    });
+
+    test('a fight that starts shuts the form and says why beside it (#405)', () => {
+        setUpDom({ sessionId: 12, withBattle: true });
+        loadTab();
+        const button = document.getElementById('gm-fight-start');
+        const underWay = document.getElementById('gm-fight-under-way');
+        expect(underWay.hidden).toBe(true);
+        applied({ status: 'paused', live: true });
+        expect(button.disabled).toBe(true);
+        expect(underWay.hidden).toBe(false);
+        expect(button.getAttribute('aria-describedby')).toBe('gm-fight-under-way');
     });
 
     test('a response without live leaves the form as it is', () => {
@@ -665,11 +693,17 @@ describe('the tab drawn again in place (#89)', () => {
         // A board response says the fight is not on: the form stays held.
         document.dispatchEvent(new CustomEvent('battle-applied', { detail: { live: false } }));
         expect(fightControls().every((control) => control.disabled)).toBe(true);
-        // A restart elsewhere draws the tab again: the fresh form is held.
+        // A restart elsewhere draws the tab again: the fresh form is held,
+        // and still says why, in the status line each control is described
+        // by (the #405 review).
         const before = document.getElementById('gm-fight-start');
         await redrawFromElsewhere();
         expect(document.getElementById('gm-fight-start')).not.toBe(before);
         expect(fightControls().every((control) => control.disabled)).toBe(true);
+        const status = document.getElementById('gm-panel-battle-status');
+        expect([status.hidden, status.textContent]).toEqual([false, 'SETTING_THE_BOARD']);
+        expect(fightControls().map((control) => control.getAttribute('aria-describedby')))
+            .toEqual(Array(3).fill('gm-panel-battle-status'));
         // A second press, from the command bar or /fight, sends nothing.
         expect(await panelBattle.startFight('')).toBe(false);
         expect(sentTo(FIGHT_URL)).toBe(1);
@@ -678,7 +712,78 @@ describe('the tab drawn again in place (#89)', () => {
         fight.answer({ ok: false, error: 'Attach a character first' });
         expect(await started).toBe(false);
         expect(fightControls().every((control) => !control.disabled)).toBe(true);
+        expect(fightControls().some((control) => control.hasAttribute('aria-describedby')))
+            .toBe(false);
         expect(sentTo(FIGHT_URL)).toBe(1);
+    });
+
+    test.each([
+        ['declined, nothing is posted', 0, 0],
+        ['confirmed, it is posted once', 1, 1],
+    ])('a form that asks first asks before the tab posts it: %s (#406)', async (_, answer, posts) => {
+        setUpSession({ withBoard: true });
+        global.fetch.mockImplementation((url) => (url === RULING_URL
+            ? jsonResponse({ status: 'paused', turn: 1 })
+            : htmlResponse(renderedTab())));
+        const form = section.querySelector('.agreement-battle-form');
+        form.dataset.confirm = 'Overwrite the pools?';
+        form.dataset.confirmLabel = 'Take them';
+        form.submit = jest.fn();
+
+        form.requestSubmit(document.getElementById('agree'));
+        await flushPromises();
+        const question = document.querySelector('.notice-confirm');
+        expect(question.querySelector('.notice-text').textContent).toBe('Overwrite the pools?');
+        expect(sentTo(RULING_URL)).toBe(0);
+
+        question.querySelectorAll('.confirm-actions button')[answer].click();
+        await flushPromises();
+        await flushPromises();
+        expect(sentTo(RULING_URL)).toBe(posts);
+        // Asked once, by the tab: the page's own hook never posts it natively.
+        expect(document.querySelectorAll('.notice-confirm')).toHaveLength(0);
+        expect(form.submit).not.toHaveBeenCalled();
+    });
+
+    test('the board set, the status says so in the configured words while it loads (the #405 review)', async () => {
+        setUpSession({ withBoard: true });
+        panelBattle.paintFightForm(false);
+        let drawBoard;
+        const board = new Promise((resolve) => { drawBoard = resolve; });
+        global.fetch.mockImplementation((url) => (url === FIGHT_URL
+            ? jsonResponse({ ok: true, session_id: 12, battle_id: 4, battle_name: 'Quest: fight' })
+            : board));
+
+        const started = panelBattle.startFight('two gray wolves');
+        await flushPromises();
+        await flushPromises();
+        const status = document.getElementById('gm-panel-battle-status');
+        expect([status.hidden, status.textContent]).toEqual([false, 'BOARD_SET Quest: fight']);
+
+        drawBoard(htmlResponse(renderedTab({ live: true })));
+        expect(await started).toBe(true);
+    });
+
+    test('a redraw with a fight on the board keeps both reasons on the held Fight button (the #405 review)', async () => {
+        setUpSession({ withBoard: true });
+        panelBattle.paintFightForm(false);
+        const fight = pending();
+        global.fetch.mockImplementation((url) => (url === FIGHT_URL
+            ? fight.promise
+            : htmlResponse(renderedTab({ live: true }))));
+
+        const started = panelBattle.startFight('two gray wolves');
+        // The tab is drawn again from a board whose fight is on, while this
+        // request is still out: the button is greyed for both reasons.
+        await redrawFromElsewhere();
+        const describedBy = () => document.getElementById('gm-fight-start')
+            .getAttribute('aria-describedby').split(' ').sort();
+        expect(describedBy()).toEqual(['gm-fight-under-way', 'gm-panel-battle-status']);
+
+        // Answered, the request's reason goes and the board's stays.
+        fight.answer({ ok: false, error: 'Attach a character first' });
+        expect(await started).toBe(false);
+        expect(describedBy()).toEqual(['gm-fight-under-way']);
     });
 
     test('a ruling on its way keeps its button held through a redraw (#142)', async () => {
@@ -691,12 +796,22 @@ describe('the tab drawn again in place (#89)', () => {
         section.querySelector('.agreement-battle-form').requestSubmit(document.getElementById('agree'));
         await flushPromises();
         expect(document.getElementById('agree').disabled).toBe(true);
+        // The greyed button says why, in the status line it is described by
+        // (tarmar-studio #405).
+        const status = document.getElementById('gm-panel-battle-status');
+        expect([status.hidden, status.textContent]).toEqual([false, 'RULING_SENDING']);
+        expect(document.getElementById('agree').getAttribute('aria-describedby'))
+            .toBe('gm-panel-battle-status');
 
         const before = document.getElementById('agree');
         await redrawFromElsewhere();
         const fresh = document.getElementById('agree');
         expect(fresh).not.toBe(before);
         expect(fresh.disabled).toBe(true);
+        // A fresh draw of the tab still says so.
+        const freshStatus = document.getElementById('gm-panel-battle-status');
+        expect([freshStatus.hidden, freshStatus.textContent]).toEqual([false, 'RULING_SENDING']);
+        expect(fresh.getAttribute('aria-describedby')).toBe('gm-panel-battle-status');
         // The fresh form, submitted all the same, sends nothing.
         fresh.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flushPromises();
@@ -708,6 +823,8 @@ describe('the tab drawn again in place (#89)', () => {
         await flushPromises();
         await flushPromises();
         expect(document.getElementById('agree').disabled).toBe(false);
+        expect(document.getElementById('agree').hasAttribute('aria-describedby')).toBe(false);
+        expect(document.getElementById('gm-panel-battle-status').hidden).toBe(true);
         expect(sentTo(RULING_URL)).toBe(1);
     });
 

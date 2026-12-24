@@ -41,6 +41,12 @@ from django.utils.html import escape, format_html
 from django.utils.safestring import SafeString
 
 from common.message_templates import MessageTemplateError, require_bare_fields
+from common.role_names import (
+    ROLE_PLACEHOLDERS,
+    RoleNames,
+    role_names,
+    role_placeholders,
+)
 
 #: The field metadata key naming the placeholders a sentence may use.
 PLACEHOLDERS = "placeholders"
@@ -62,6 +68,23 @@ SENTENCE_TABLE = "sentence_table"
 PHRASE_TABLE = "phrase_table"
 
 
+def _declared(placeholders: tuple[str, ...]) -> frozenset[str]:
+    """``placeholders`` as a field declares them, none named like a role.
+
+    Raises:
+        ValueError: One shares a role placeholder's name. The loader fills
+            every role placeholder itself (#321), so a caller's value under
+            that name would be overwritten without a word.
+    """
+    clash = sorted(frozenset(placeholders) & frozenset(ROLE_PLACEHOLDERS))
+    if clash:
+        raise ValueError(
+            f"{clash} are role placeholders, which the loader fills; "
+            "declare the sentence's own names only"
+        )
+    return frozenset(placeholders)
+
+
 def sentence(*placeholders: str, required: tuple[str, ...] = ()) -> Any:
     """A wording field whose sentence may use ``placeholders``.
 
@@ -72,10 +95,13 @@ def sentence(*placeholders: str, required: tuple[str, ...] = ()) -> Any:
 
     Returns:
         A dataclass field carrying both sets in its metadata.
+
+    Raises:
+        ValueError: A placeholder is named like a role (:func:`_declared`).
     """
     return field(
         metadata={
-            PLACEHOLDERS: frozenset(placeholders),
+            PLACEHOLDERS: _declared(placeholders),
             REQUIRED: frozenset(required),
         }
     )
@@ -96,10 +122,13 @@ def sentences(*placeholders: str, required: tuple[str, ...] = ()) -> Any:
 
     Returns:
         A dataclass field carrying both sets, marked as a table.
+
+    Raises:
+        ValueError: A placeholder is named like a role (:func:`_declared`).
     """
     return field(
         metadata={
-            PLACEHOLDERS: frozenset(placeholders),
+            PLACEHOLDERS: _declared(placeholders),
             REQUIRED: frozenset(required),
             SENTENCE_TABLE: True,
         }
@@ -145,12 +174,40 @@ def _check_keys(where: str, held: Iterable[str], known: Iterable[str]) -> None:
         )
 
 
-def _table(where: str, raw: Any, words_type: type) -> Any:
-    """One table of a file as its dataclass, or ``ImproperlyConfigured``."""
+def _with_roles(value: str, roles: dict[str, str], formatted: bool) -> str:
+    """``value`` with each role placeholder filled and its other ``{names}``
+    left for the code that fills them (tarmar-studio #321).
+
+    A role name holds no brace (``common.role_names`` refuses one), so what
+    goes in is printed as it stands.
+
+    Args:
+        value: A checked sentence, every field of it a bare name.
+        roles: Each role placeholder with the name it stands for.
+        formatted: Whether code formats the sentence (its field allows
+            placeholders), so a literal brace stays doubled for that.
+
+    Returns:
+        The sentence as the code reads it.
+    """
+    parts: list[str] = []
+    for literal, field_name, _spec, _conversion in string.Formatter().parse(value):
+        parts.append(
+            literal.replace("{", "{{").replace("}", "}}") if formatted else literal
+        )
+        if field_name is not None:
+            parts.append(roles.get(field_name, f"{{{field_name}}}"))
+    return "".join(parts)
+
+
+def _table(where: str, raw: Any, words_type: type, roles: dict[str, str]) -> Any:
+    """One table of a file as its dataclass, its role placeholders filled
+    with ``roles``, or ``ImproperlyConfigured``."""
     if not isinstance(raw, dict):
         raise ImproperlyConfigured(f"{where} is missing or is not a table")
     known = {word_field.name: word_field for word_field in fields(words_type)}
     _check_keys(where, raw, known)
+    filled = dict(raw)
     for key, word_field in known.items():
         value = raw[key]
         if PHRASE_TABLE in word_field.metadata:
@@ -162,21 +219,28 @@ def _table(where: str, raw: Any, words_type: type) -> Any:
             for entry, phrases in value.items():
                 _check_phrases(where, f"{key}.{entry}", phrases)
             continue
+        formatted = bool(word_field.metadata[PLACEHOLDERS])
         if not word_field.metadata.get(SENTENCE_TABLE):
             _check_sentence(where, key, value, word_field)
+            filled[key] = _with_roles(value, roles, formatted)
             continue
         if not isinstance(value, dict) or not value:
             raise ImproperlyConfigured(f"{where} {key} is not a table of sentences")
         for entry, text in value.items():
             _check_sentence(where, f"{key}.{entry}", text, word_field)
-    return words_type(**raw)
+        filled[key] = {
+            entry: _with_roles(text, roles, formatted) for entry, text in value.items()
+        }
+    return words_type(**filled)
 
 
 def _check_sentence(where: str, key: str, value: Any, word_field: Field) -> None:
     """Refuse ``value`` unless it is a sentence ``word_field`` allows."""
     if not isinstance(value, str) or not value.strip():
         raise ImproperlyConfigured(f"{where} {key} is not a sentence")
-    allowed = word_field.metadata[PLACEHOLDERS]
+    declared = word_field.metadata[PLACEHOLDERS]
+    # Any sentence may name a role: the loader fills those itself (#321).
+    allowed = declared | frozenset(ROLE_PLACEHOLDERS)
     # A trial fill with every name the sentence may use catches what a
     # player would otherwise meet: a name it may not use, a stray or
     # unbalanced brace, a positional {} or a nested {name:{spec}}.
@@ -202,9 +266,9 @@ def _check_sentence(where: str, key: str, value: Any, word_field: Field) -> None
         raise ImproperlyConfigured(
             f"{where} {key} must use {dropped}: each carries another sentence"
         )
-    # A sentence with no placeholders is sent as it is, never formatted, so
-    # a doubled brace would reach the reader doubled.
-    if not allowed and ("{{" in value or "}}" in value):
+    # A sentence with no placeholders of its own is sent as it is, never
+    # formatted, so a doubled brace would reach the reader doubled.
+    if not declared and ("{{" in value or "}}" in value):
         raise ImproperlyConfigured(
             f"{where} {key} takes no placeholders, so it cannot write a "
             f"doubled brace; write a single brace"
@@ -212,15 +276,28 @@ def _check_sentence(where: str, key: str, value: Any, word_field: Field) -> None
 
 
 def load_wording[Wording](
-    path: Path, wording_type: type[Wording], setting: str
+    path: Path,
+    wording_type: type[Wording],
+    setting: str,
+    names: RoleNames | None = None,
 ) -> Wording:
-    """A wording file's sentences, read from ``path`` and checked.
+    """A wording file's sentences, read from ``path``, checked, and with their
+    role names filled.
+
+    Any sentence may name a role by a placeholder of
+    :data:`common.role_names.ROLE_PLACEHOLDERS` (``{game_master}``,
+    ``{game_masters}``, ``{dm}``, ``{ai_game_master}``), and none spells one
+    (tarmar-studio #321): the loader fills each with the configured name, so a
+    rename in ``config/role-names.toml`` reaches every sentence, and leaves
+    every other ``{name}`` for the code that fills it. settings.py checks the
+    role names before it loads any wording file.
 
     Args:
         path: The TOML file.
         wording_type: The dataclass describing the file, one field per table.
         setting: The setting that names the file, quoted in every refusal so
             whoever reads the startup error knows which file to open.
+        names: The role names to fill; the configured ones when omitted.
 
     Returns:
         The words, one dataclass per table.
@@ -241,9 +318,10 @@ def load_wording[Wording](
     unknown = sorted(set(raw) - set(tables))
     if unknown:
         raise ImproperlyConfigured(f"{setting} {path}: unknown tables {unknown}")
+    roles = role_placeholders(role_names() if names is None else names)
     return wording_type(
         **{
-            name: _table(f"{setting} {path} [{name}]", raw.get(name), words_type)
+            name: _table(f"{setting} {path} [{name}]", raw.get(name), words_type, roles)
             for name, words_type in tables.items()
         }
     )
@@ -284,13 +362,15 @@ _LINK_ADDRESS = re.compile(r"/(?![/\\])|https?://|mailto:", re.IGNORECASE)
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
 
 
-def link_markup(address: str, text: str) -> SafeString:
+def link_markup(address: str, text: str, element_id: str = "") -> SafeString:
     """A link, for a place :func:`fill_with_markup` fills.
 
     Args:
         address: What the link opens, written into ``href`` escaped: a path
             of this site, an ``http(s)`` address or a ``mailto:``.
         text: What the link says, escaped.
+        element_id: The link's ``id``, escaped, when a page's script or
+            test finds it by one; none when empty.
 
     Returns:
         The ``<a>`` element, safe to print as it is.
@@ -305,6 +385,8 @@ def link_markup(address: str, text: str) -> SafeString:
             f"link_markup links to a path of this site, an http(s) address "
             f"or a mailto:, not {address!r}"
         )
+    if element_id:
+        return format_html('<a href="{}" id="{}">{}</a>', address, element_id, text)
     return format_html('<a href="{}">{}</a>', address, text)
 
 
@@ -315,31 +397,19 @@ def fill_with_markup(sentence: str, **markup: str) -> SafeString:
     naming where to write (issue #312), the home page's line about the menu.
     The sentence is escaped before anything goes in, so whatever the file
     says reaches the page as text and only what the caller built is markup.
-    A role the sentence names (``{game_master}``, ``{dm}``,
-    ``{ai_game_master}``) is filled with the configured role name, as
-    :func:`common.roles.with_role_names` fills it, so a caller passes only the
-    sentence's other names.
+    A role the sentence names was filled as the file loaded
+    (:func:`load_wording`), so a caller passes only the sentence's other
+    names.
 
     Args:
         sentence: The configured sentence, with its ``{names}``.
-        **markup: What stands for each other name: a ``SafeString`` is printed
-            as it is, and plain text is escaped.
+        **markup: What stands for each name: a ``SafeString`` is printed as it
+            is, and plain text is escaped.
 
     Returns:
         The filled sentence, safe to print as it is.
-
-    Raises:
-        TypeError: A name in ``markup`` shares a role placeholder's name; a
-            sentence's role names come from the configuration, never from its
-            caller.
     """
-    # Imported here, not with the module: settings.py imports this module
-    # (through the apps' wording loaders) before it checks the role names
-    # file, and common.roles reads that file as it loads, so a bad file would
-    # stop the server with its own error instead of ImproperlyConfigured.
-    from common.roles import ROLE_PLACEHOLDER_VALUES  # noqa: PLC0415
-
-    return format_html(str(escape(sentence)), **ROLE_PLACEHOLDER_VALUES, **markup)
+    return format_html(str(escape(sentence)), **markup)
 
 
 def counted(one: str, many: str, count: int) -> str:

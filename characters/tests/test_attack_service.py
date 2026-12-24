@@ -639,7 +639,15 @@ class AttackDiceLogTest(AttackServiceTestBase):
         joined = "\n".join(result["dice_log"])
         self.assertIn("d20: 12", joined)
         self.assertIn(f"vs TN {result['target_number']['total']}", joined)
-        self.assertIn("armour:", joined)
+        damage = result["damage"]
+        self.assertIn(
+            refusal_words().attack_dice_log.armour.format(
+                raw_total=damage["raw_total"],
+                applied=damage["applied_stops"],
+                final=damage["final"],
+            ),
+            result["dice_log"],
+        )
 
     def test_the_log_records_the_confirmation_line(self):
         result = self.resolve(ScriptedRoller(d20s=[20, 17], damage=4))
@@ -726,7 +734,14 @@ class AttackWordsAreConfiguredTest(AttackServiceTestBase):
             with self.subTest(params=params):
                 with self.assertRaises(attack.AttackValidationError) as caught:
                     self.resolve(FacesRoller(d20s=[17]), **params)
-                self.assertTrue(str(caught.exception).startswith("attack."))
+                # The attack's own table, or [common]'s sentence for a number
+                # that is not a whole one, which the sheet's mechanics share
+                # (tarmar-studio #246 review).
+                self.assertTrue(
+                    str(caught.exception).startswith(
+                        ("attack.", "common.invalid_number ")
+                    )
+                )
         with self.assertRaises(attack.AttackValidationError) as caught:
             self.resolve(FacesRoller(d20s=[17]), defender_stops=999)
         # The defender's fields go by the panel's labels.

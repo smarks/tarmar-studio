@@ -36,7 +36,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, createBattleViaSetup, postAsGameMaster,
-    postAllAsGameMaster, characterIdFromUrl, seedCharacterFromExport, seedCharactersFromExport,
+    postAllAsGameMaster, characterIdFromUrl, seedCharactersFromExport, seedCharactersFromExportAndRead,
     submitPassphrase,
     untilAnswered, untilLoadedAfter,
     POSTS,
@@ -149,8 +149,46 @@ function mechanicsCharacter(name) {
     };
 }
 
-async function importCharacter(page, name) {
-    await seedCharacterFromExport(page, TEST_USER, mechanicsCharacter(name));
+/**
+ * Seed a mechanicsCharacter for ``account`` for each of ``seeds``, in one
+ * Django shell, and return each one's id and name by its key. A spec's
+ * ``beforeAll`` calls it, so no test boots Django to seed its own character
+ * inside its time budget: a shell's boot is a second on a quiet machine and
+ * five to nine under load, and a test that seeded its own spent its 30 s on
+ * it (issue #462). Each test has a character of its own, which no other test
+ * reads or changes.
+ * @param {{username: string}} account
+ * @param {Object<string, {prefix: string, prepare?: string}>} seeds - by key:
+ *     the name's prefix (``uniqueName``), and Python statements run on the
+ *     stored ``character`` in the same shell, for a state no export carries
+ * @returns {Object<string, {characterId: number, name: string}>}
+ */
+function seedMechanicsCharacters(account, seeds) {
+    const entries = Object.entries(seeds).map(([key, seed]) => [key, { ...seed, name: uniqueName(seed.prefix) }]);
+    const prepared = entries.filter(([, seed]) => seed.prepare);
+    const prelude = prepared.map(([, seed], index) => `
+def prepare_${index}(character):
+${seed.prepare.trim().split('\n').map((line) => `    ${line}`).join('\n')}
+`).join('') + `
+PREPARE = {${prepared.map(([, seed], index) => `${JSON.stringify(seed.name)}: prepare_${index}`).join(', ')}}
+`;
+    const seeded = seedCharactersFromExportAndRead(
+        account,
+        entries.map(([, seed]) => mechanicsCharacter(seed.name)),
+        { prelude, readFrom: 'PREPARE[character.name](character) if character.name in PREPARE else None' },
+    );
+    return Object.fromEntries(entries.map(([key, seed], index) => [
+        key, { characterId: seeded[index].characterId, name: seed.name },
+    ]));
+}
+
+/**
+ * Land on the edit page of character ``characterId``.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} characterId
+ */
+async function openCharacter(page, characterId) {
+    await page.goto(`/tarmar/characters/${characterId}/`);
 }
 
 /**
@@ -242,9 +280,45 @@ async function setPurse(page, browser, target) {
 }
 
 test.describe('Sheet mechanics', () => {
+    // Each test's own character, by the test's key: the player's in one
+    // shell, the Game Master's in another, outside any test's time budget
+    // (issue #462). #208 seeds its two in its own test, since the same shell
+    // closes the accounts' rate windows just before it posts.
+    let own;
+    test.beforeAll(() => {
+        own = {
+            ...seedMechanicsCharacters(TEST_USER, {
+                tier: { prefix: 'Tier' },
+                sneak: { prefix: 'Sneak' },
+                // A log already at the server's cap
+                // (characters.models.MAX_DICE_LOG_LINES).
+                longlog: {
+                    prefix: 'Longlog',
+                    prepare: `
+from characters.models import MAX_DICE_LOG_LINES
+character.dice_log = chr(10).join(["earlier roll"] * MAX_DICE_LOG_LINES)
+character.save(update_fields=["dice_log"])`,
+                },
+                buyer: { prefix: 'Buyer' },
+                ownCaster: { prefix: 'Own Caster' },
+                storyCaster: { prefix: 'Story Caster' },
+                ladderClimber: { prefix: 'Ladder Climber' },
+            }),
+            ...seedMechanicsCharacters(TEST_ADMIN, {
+                natural: { prefix: 'Natural' },
+                // Not known to read: a literacy roll over INT, with the skill.
+                unread: {
+                    prefix: 'Unread',
+                    prepare: `
+Character.objects.filter(pk=character.pk).update(intelligence=10, skills={'literacy': 3}, literacy_roll=18, literacy_rolled=True)`,
+                },
+            }),
+        };
+    });
+
     test('#753: the Weapon skill is tied once and priced by the record', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Tier'));
+        await openCharacter(page, own.tier.characterId);
 
         await expect(page.locator('#attack-skill')).toHaveCount(0);
         await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
@@ -266,7 +340,7 @@ test.describe('Sheet mechanics', () => {
 
     test('#756: a skill check rolls on the server and is kept in the history', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Sneak'));
+        await openCharacter(page, own.sneak.characterId);
 
         await page.locator('#skill-check-skill').selectOption('stealth');
         // The difficulty is the Game Master's to set; a player is not offered
@@ -295,16 +369,9 @@ test.describe('Sheet mechanics', () => {
 
     test('#157: a check that trims a full dice log says earlier rolls were dropped', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Longlog'));
-        const characterId = characterIdFromUrl(page);
-        // A log already at the server's cap (characters.models.MAX_DICE_LOG_LINES).
-        runDjangoShell(
-            'from characters.models import Character, MAX_DICE_LOG_LINES; '
-            + `character = Character.objects.get(pk=${characterId}); `
-            + 'character.dice_log = chr(10).join(["earlier roll"] * MAX_DICE_LOG_LINES); '
-            + 'character.save(update_fields=["dice_log"])'
-        );
-        await page.reload();
+        // Seeded with a log already at the server's cap.
+        const { characterId } = own.longlog;
+        await openCharacter(page, characterId);
         const dropped = page.locator('#dice-log-dropped');
         await expect(page.locator('#dice-log')).toBeVisible();
         await expect(dropped).toBeHidden();
@@ -327,266 +394,342 @@ test.describe('Sheet mechanics', () => {
         await expect(dropped).toHaveText(note);
     });
 
-    test('#70: the check rolls the canon\'s dice and its natural success succeeds', async ({ page }) => {
-        // Read from the loaded canon, so this holds under either canon: the
-        // dice, the natural success, a skill the canon governs, and a seed
-        // whose pinned dice make the natural.
-        const { skill_check: check } = loadedSkillRules();
-        const [skill] = check.governed_skills;
-        await loginAs(page, TEST_ADMIN);
-        await seedCharacterFromExport(page, TEST_ADMIN, mechanicsCharacter(uniqueName('Natural')));
-
-        await pinDice(page, '**/skill-check/', check.natural_success_seed);
-        await page.locator('#skill-check-skill').selectOption(skill);
-        // A difficulty no total reaches: only the natural makes it a success.
-        await page.locator('#skill-check-difficulty').fill(String(check.max_difficulty));
-        await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
-        const result = page.locator('#skill-check-result');
-        await expect(result).toContainText(`${skill}: ${check.dice} [`);
-        await expect(result).toContainText(`= ${check.natural_success} `);
-        await expect(result).toContainText(
-            `vs ${check.max_difficulty}: success (natural ${check.natural_success})`
-        );
-        const total = Number((await result.textContent()).match(/= (-?\d+) vs /)[1]);
-        expect(total, 'the total must fall short of the difficulty').toBeLessThan(check.max_difficulty);
-        await page.reload();
-        await expect(page.locator('#recent-changes')).toContainText(`${skill} check: ${check.dice}`);
-    });
-
-    test("#85: a Game Master's Literacy check for one not known to read ends with the server's call note", async ({ page }) => {
-        // The note is the server's configured words, sent with the check's
-        // answer; the sheet's script holds no copy of them.
-        await loginAs(page, TEST_ADMIN);
-        const characterId = await seedCharacterFromExport(
-            page, TEST_ADMIN, mechanicsCharacter(uniqueName('Unread'))
-        );
-        runDjangoShell(
-            'from characters.models import Character; '
-            + `Character.objects.filter(pk=${characterId}).update(intelligence=10, `
-            + "skills={'literacy': 3}, literacy_roll=18, literacy_rolled=True)"
-        );
-        await page.reload();
-        await page.locator('#skill-check-skill').selectOption('literacy');
-        await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
-        const result = page.locator('#skill-check-result');
-        await expect(result).toBeVisible();
-        const note = gameMasterCallNote('not known to read');
-        expect(note).toContain(refusal('characters', 'common', 'a_game_masters_call'));
-        await expect(result).toContainText(note.trim());
-        expect((await result.textContent()).endsWith(note), 'the line ends with the note').toBe(true);
-    });
-
-    test('#757: catalog gear is bought from the purse', async ({ page, browser }) => {
-        // The prices are the loaded catalog's (#75): enough for a broadsword
-        // and a chainmail with a tenth of the chainmail's price left over, so
-        // a second chainmail is refused.
-        const sword = item('broadsword').cost;
-        const mail = item('chainmail').cost;
-        const leftOver = Math.round(mail * 10) / 100;
-        const purse = sword + mail + leftOver;
-        await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Buyer'));
-        await setPurse(page, browser, purse);
-
-        await page.locator('#equipment-category').selectOption('weapons');
-        await page.locator('#equipment-item').selectOption('broadsword');
-        const swordBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
-        await expectAnsweredPurse(page, swordBought, purse - sword);
-
-        // With the chainmail's price and a tenth over it is bought, and then
-        // nothing that costs more than that tenth is.
-        await page.locator('#equipment-category').selectOption('armor');
-        await page.locator('#equipment-item').selectOption('chainmail');
-        const mailBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
-        await expectAnsweredPurse(page, mailBought, leftOver);
-        await page.locator('#equipment-category').selectOption('armor');
-        await page.locator('#equipment-item').selectOption('chainmail');
-        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click(), { expectStatus: 400 });
-        await expect(page.locator('.notice .notice-text').first()).toContainText(
-            refusalFixedParts('characters', 'purse', 'not_enough')[0]
-        );
-
-        // Removing an item returns nothing (the #757 review ruling).
-        const swordRow = page.locator('.equipment-row', { hasText: 'Broadsword' });
-        await swordRow.locator('.remove-btn').click();
-        await untilAnswered(page, POSTS.equipmentRemove, () => page.locator('.notice-confirm button:has-text("Remove")').click());
-        await expect(page.locator('.equipment-row', { hasText: 'Broadsword' })).toHaveCount(0);
-        await page.reload();
-        await expectStoredPurse(page, leftOver);
-    });
-
-    test('#774/#755/#18: a spell of the rolled school is learned, on the sheet and seated in battle', async ({ page, browser }) => {
-        const name = uniqueName('Own Caster');
-        await loginAs(page, TEST_USER);
-        await importCharacter(page, name);
-
-        // The player cannot grant mana; a Game Master can.
-        await expect(page.locator('#mana-pool')).toHaveText('0');
-        await expect(page.locator('.grant-mana')).toHaveCount(0);
-        const granted = await postAsGameMaster(
-            browser, `/tarmar/characters/${characterIdFromUrl(page)}/grant-mana/`, { amount: 6 }
-        );
-        expect(granted.status).toBe(200);
-        await page.reload();
-        await expect(page.locator('#mana-pool')).toHaveText('6');
-        await expect(page.locator('#no-spells')).toBeVisible();
-
-        // #18: the school roll and choice. Under a canon whose schools block
-        // is null nothing gates a spell by school, so those steps are skipped,
-        // with the reason recorded, and the first spell on offer is learned.
-        const row = schoolRowForPercentile(SEEDED_SCHOOL_FACE);
-        let spell;
-        if (row === null) {
-            test.info().annotations.push({ type: 'skipped steps', description: NULL_SCHOOLS_REASON });
-            await expect(page.locator('#roll-magic-school-btn')).toHaveCount(0);
-            spell = await page.locator('#learn-spell-select option').first().getAttribute('value');
-        } else {
-            spell = await rollAndChooseSchool(page, row);
-        }
-
-        await page.locator('#learn-spell-select').selectOption(spell);
-        await untilLoadedAfter(page, POSTS.learnSpell, () => page.locator('#learn-spell-btn').click());
-        await expect(page.locator(`.known-spell[data-spell="${spell}"]`)).toBeVisible();
-        await expect(page.locator('#free-points')).toHaveText('1');
-
-        await createBattleViaSetup(page, {
-            name: uniqueName('E2E Own Caster'),
-            fighters: 1,
-            seed: 5,
-            characterNames: [name],
+    test.describe('#70 Natural success', () => {
+        /**
+         * The loaded canon's skill check, read before the test: its timeout is
+         * for the check, not for the shell reading the canon, which a worker
+         * started afresh pays for again (issue #462, as #319).
+         */
+        let check;
+        test.beforeAll(() => {
+            ({ skill_check: check } = loadedSkillRules());
         });
-        const card = page.locator('.combatant-card', { hasText: name });
-        await card.locator('.combatant-detail summary').click();
-        const panel = card.locator('.combatant-detail');
-        await expect(panel).toContainText(spell);
-        await expect(panel).toContainText('6 / 6');
+
+        test('#70: the check rolls the canon\'s dice and its natural success succeeds', async ({ page }) => {
+            // Read from the loaded canon, so this holds under either canon: the
+            // dice, the natural success, a skill the canon governs, and a seed
+            // whose pinned dice make the natural.
+            const [skill] = check.governed_skills;
+            await loginAs(page, TEST_ADMIN);
+            await openCharacter(page, own.natural.characterId);
+
+            await pinDice(page, '**/skill-check/', check.natural_success_seed);
+            await page.locator('#skill-check-skill').selectOption(skill);
+            // A difficulty no total reaches: only the natural makes it a success.
+            await page.locator('#skill-check-difficulty').fill(String(check.max_difficulty));
+            await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
+            const result = page.locator('#skill-check-result');
+            await expect(result).toContainText(`${skill}: ${check.dice} [`);
+            await expect(result).toContainText(`= ${check.natural_success} `);
+            await expect(result).toContainText(
+                `vs ${check.max_difficulty}: success (natural ${check.natural_success})`
+            );
+            const total = Number((await result.textContent()).match(/= (-?\d+) vs /)[1]);
+            expect(total, 'the total must fall short of the difficulty').toBeLessThan(check.max_difficulty);
+            await page.reload();
+            await expect(page.locator('#recent-changes')).toContainText(`${skill} check: ${check.dice}`);
+        });
     });
 
-    test('#18: a spell is cast in the story from the sheet, by a player and a Game Master', async ({ page, browser }) => {
-        const name = uniqueName('Story Caster');
-        await loginAs(page, TEST_USER);
-        await importCharacter(page, name);
-        const characterId = characterIdFromUrl(page);
-        // The spells that can be cast: a Counter is learned and never cast
-        // (tarmar-studio#208), so the sheet lists it for nobody.
-        const catalog = catalogSpells();
-        const spells = catalog.filter((spell) => !spell.neverCast);
-        expect(spells.length).toBeLessThan(catalog.length);
-        // A spell that need not hit for the player, one off the record for the
-        // Game Master; the server's catalog names both.
-        const known = spells.find((spell) => !spell.targeted).key;
-        const offRecord = spells.find((spell) => spell.key !== known).key;
-        for (const [path, body] of [
-            ['grant-mana', { amount: 6 }],
-            ['learn-spell', { spell: known }],
-        ]) {
-            const granted = await postAsGameMaster(browser, `/tarmar/characters/${characterId}/${path}/`, body);
+    test.describe('#85 Call note', () => {
+        /**
+         * The server's call note and the words it holds, read before the test:
+         * its timeout is for the check, not for the shells reading the
+         * configured words, which a worker started afresh pays for again (issue #462, as #319).
+         */
+        let note;
+        let gameMastersCall;
+        test.beforeAll(() => {
+            note = gameMasterCallNote('not known to read');
+            gameMastersCall = refusal('characters', 'common', 'a_game_masters_call');
+        });
+
+        test("#85: a Game Master's Literacy check for one not known to read ends with the server's call note", async ({ page }) => {
+            // The note is the server's configured words, sent with the check's
+            // answer; the sheet's script holds no copy of them.
+            await loginAs(page, TEST_ADMIN);
+            // Seeded not known to read (INT 10, a literacy roll of 18).
+            await openCharacter(page, own.unread.characterId);
+            await page.locator('#skill-check-skill').selectOption('literacy');
+            await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
+            const result = page.locator('#skill-check-result');
+            await expect(result).toBeVisible();
+            expect(note).toContain(gameMastersCall);
+            await expect(result).toContainText(note.trim());
+            expect((await result.textContent()).endsWith(note), 'the line ends with the note').toBe(true);
+        });
+    });
+
+    test.describe('#757 Purse', () => {
+        /**
+         * The loaded catalog's prices and the refusal the test expects, read
+         * before the test: its timeout is for the purchases, not for the shells
+         * reading the catalog and the configured words, which a worker started
+         * afresh pays for again (issue #462, as #319).
+         */
+        let sword;
+        let mail;
+        let notEnough;
+        test.beforeAll(() => {
+            sword = item('broadsword').cost;
+            mail = item('chainmail').cost;
+            [notEnough] = refusalFixedParts('characters', 'purse', 'not_enough');
+        });
+
+        test('#757: catalog gear is bought from the purse', async ({ page, browser }) => {
+            // The prices are the loaded catalog's (#75): enough for a broadsword
+            // and a chainmail with a tenth of the chainmail's price left over, so
+            // a second chainmail is refused.
+            const leftOver = Math.round(mail * 10) / 100;
+            const purse = sword + mail + leftOver;
+            await loginAs(page, TEST_USER);
+            await openCharacter(page, own.buyer.characterId);
+            await setPurse(page, browser, purse);
+
+            await page.locator('#equipment-category').selectOption('weapons');
+            await page.locator('#equipment-item').selectOption('broadsword');
+            const swordBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+            await expectAnsweredPurse(page, swordBought, purse - sword);
+
+            // With the chainmail's price and a tenth over it is bought, and then
+            // nothing that costs more than that tenth is.
+            await page.locator('#equipment-category').selectOption('armor');
+            await page.locator('#equipment-item').selectOption('chainmail');
+            const mailBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+            await expectAnsweredPurse(page, mailBought, leftOver);
+            await page.locator('#equipment-category').selectOption('armor');
+            await page.locator('#equipment-item').selectOption('chainmail');
+            await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click(), { expectStatus: 400 });
+            await expect(page.locator('.notice .notice-text').first()).toContainText(notEnough);
+
+            // Removing an item returns nothing (the #757 review ruling).
+            const swordRow = page.locator('.equipment-row', { hasText: 'Broadsword' });
+            await swordRow.locator('.remove-btn').click();
+            await untilAnswered(page, POSTS.equipmentRemove, () => page.locator('.notice-confirm button:has-text("Remove")').click());
+            await expect(page.locator('.equipment-row', { hasText: 'Broadsword' })).toHaveCount(0);
+            await page.reload();
+            await expectStoredPurse(page, leftOver);
+        });
+    });
+
+    test.describe('#774 School and spell', () => {
+        /**
+         * The school row the pinned roll lands on, read before the test: its
+         * timeout is for the school and the spell, not for the shell reading
+         * the canon, which a worker started afresh pays for again (issue #462, as #319).
+         */
+        let row;
+        test.beforeAll(() => {
+            row = schoolRowForPercentile(SEEDED_SCHOOL_FACE);
+        });
+
+        test('#774/#755/#18: a spell of the rolled school is learned, on the sheet and seated in battle', async ({ page, browser }) => {
+            const { name, characterId } = own.ownCaster;
+            await loginAs(page, TEST_USER);
+            await openCharacter(page, characterId);
+
+            // The player cannot grant mana; a Game Master can.
+            await expect(page.locator('#mana-pool')).toHaveText('0');
+            await expect(page.locator('.grant-mana')).toHaveCount(0);
+            const granted = await postAsGameMaster(
+                browser, `/tarmar/characters/${characterIdFromUrl(page)}/grant-mana/`, { amount: 6 }
+            );
             expect(granted.status).toBe(200);
-        }
-        await page.reload();
+            await page.reload();
+            await expect(page.locator('#mana-pool')).toHaveText('6');
+            await expect(page.locator('#no-spells')).toBeVisible();
 
-        // The player: only the spell they know, and no total of their own.
-        await expect(page.locator('#cast-spell-select option')).toHaveCount(1);
-        await expect(page.locator('#cast-spell-select option')).toHaveAttribute('value', known);
-        await expect(page.locator('#cast-spell input[name="total"]')).toHaveCount(0);
-        await pinDice(page, '**/cast-spell/', STORY_CAST_SEED);
-        await untilAnswered(page, POSTS.castSpell, () => page.locator('#cast-spell-btn').click());
-        const result = page.locator('#cast-spell-result');
-        await expect(result).toBeVisible();
-        const playerCast = lastStoryCast(characterId);
-        expect(playerCast.line).toContain(SEEDED_CAST_DICE);
-        await expect(result).toHaveText(playerCast.line);
-        // The Mana it spent is on the page without a reload, in the Magic
-        // section and the injury readout alike.
-        await expect(page.locator('#mana-current')).toHaveText(String(playerCast.current_mana));
-        await expect(page.locator('#current-mana')).toHaveText(String(playerCast.current_mana));
-        await expect(page.locator('#recent-changes-rows')).toContainText(playerCast.line);
+            // #18: the school roll and choice. Under a canon whose schools block
+            // is null nothing gates a spell by school, so those steps are skipped,
+            // with the reason recorded, and the first spell on offer is learned.
+            let spell;
+            if (row === null) {
+                test.info().annotations.push({ type: 'skipped steps', description: NULL_SCHOOLS_REASON });
+                await expect(page.locator('#roll-magic-school-btn')).toHaveCount(0);
+                spell = await page.locator('#learn-spell-select option').first().getAttribute('value');
+            } else {
+                spell = await rollAndChooseSchool(page, row);
+            }
 
-        // A Game Master: any spell, with a total rolled at his table.
-        const context = await browser.newContext();
-        try {
-            const gameMaster = await context.newPage();
-            await startCoverage(gameMaster);
-            await submitPassphrase(gameMaster);
-            await loginAs(gameMaster, TEST_ADMIN);
-            await gameMaster.goto(`/tarmar/characters/${characterId}/`);
-            await expect(gameMaster.locator('#cast-spell-select option')).toHaveCount(spells.length);
-            const neverCast = catalog.find((spell) => spell.neverCast).key;
-            await expect(gameMaster.locator(`#cast-spell-select option[value="${neverCast}"]`)).toHaveCount(0);
-            await gameMaster.locator('#cast-spell-select').selectOption(offRecord);
-            await gameMaster.locator('#cast-spell-total').fill('10');
-            await untilAnswered(gameMaster, POSTS.castSpell, () => gameMaster.locator('#cast-spell-btn').click());
-            const gameMasterResult = gameMaster.locator('#cast-spell-result');
-            await expect(gameMasterResult).toBeVisible();
-            const gameMasterCast = lastStoryCast(characterId);
-            expect(gameMasterCast.line).not.toBe(playerCast.line);
-            await expect(gameMasterResult).toHaveText(gameMasterCast.line);
-            await expect(gameMaster.locator('#mana-current')).toHaveText(String(gameMasterCast.current_mana));
-            // The stated total was for that cast only.
-            await expect(gameMaster.locator('#cast-spell-total')).toHaveValue('');
-        } finally {
-            await context.close();
-        }
+            await page.locator('#learn-spell-select').selectOption(spell);
+            await untilLoadedAfter(page, POSTS.learnSpell, () => page.locator('#learn-spell-btn').click());
+            await expect(page.locator(`.known-spell[data-spell="${spell}"]`)).toBeVisible();
+            await expect(page.locator('#free-points')).toHaveText('1');
+
+            await createBattleViaSetup(page, {
+                name: uniqueName('E2E Own Caster'),
+                fighters: 1,
+                seed: 5,
+                characterNames: [name],
+            });
+            const card = page.locator('.combatant-card', { hasText: name });
+            await card.locator('.combatant-detail summary').click();
+            const panel = card.locator('.combatant-detail');
+            await expect(panel).toContainText(spell);
+            await expect(panel).toContainText('6 / 6');
+        });
     });
 
-    test('#191: a player climbs an element tier by tier, a rung skipped is refused, and a Game Master teaches past it', async ({ page, browser }) => {
-        const ladder = elementalLadder();
-        test.skip(
-            ladder.schoolTable && !ladder.tableNamesSchool,
-            "the loaded canon's school table names no Elemental school, so no player learns its spells"
-        );
-        const name = uniqueName('Ladder Climber');
-        await loginAs(page, TEST_USER);
-        await importCharacter(page, name);
-        const characterId = characterIdFromUrl(page);
-        if (ladder.schoolTable) {
-            // A Game Master sets the school, as the roll-and-choose test walks
-            // a player through it; the ladder is what this test is about.
-            await setSchoolAsGameMaster(page, browser, characterId, ladder.school);
-        }
-        const [tierOne, tierTwo] = ladder.rungs;
-
-        // Every element's first tier is offered, and no rung above one.
-        for (const key of ladder.tierOnes) {
-            await expect(page.locator(`#learn-spell-select option[value="${key}"]`)).toHaveCount(1);
-        }
-        await expect(page.locator(`#learn-spell-select option[value="${tierTwo.key}"]`)).toHaveCount(0);
-
-        // The refusal is the server's: a hand-built POST for the rung above is
-        // refused in the configured words, and spends nothing.
-        const refused = await learnSpellByHand(page, characterId, tierTwo.key);
-        expect(refused.status).toBe(400);
-        expect(refused.body.error).toBe(
-            refusal('characters', 'magic', 'lower_rung_first', { spell: tierTwo.name, rung_below: tierTwo.below })
-        );
-        await page.reload();
-        await expect(page.locator('#free-points')).toHaveText('2');
-
-        // The first tier learned, the second is offered and learned in turn.
-        for (const [rung, freeAfter] of [[tierOne, '1'], [tierTwo, '0']]) {
-            await page.locator('#learn-spell-select').selectOption(rung.key);
-            await untilLoadedAfter(page, POSTS.learnSpell, () => page.locator('#learn-spell-btn').click());
-            await expect(page.locator(`.known-spell[data-spell="${rung.key}"]`)).toBeVisible();
-            await expect(page.locator('#free-points')).toHaveText(freeAfter);
-        }
-
-        // A Game Master teaches another element's second tier with its first
-        // not held: allowed, no point spent, and the history line names the
-        // rung he taught past, in the server's words.
-        const pastTheRung = ladder.secondRungs[1];
-        const taught = await postAsGameMaster(
-            browser, `/tarmar/characters/${characterId}/learn-spell/`, { spell: pastTheRung.key }
-        );
-        expect(taught.status).toBe(200);
-        await page.reload();
-        await expect(page.locator(`.known-spell[data-spell="${pastTheRung.key}"]`)).toBeVisible();
-        await expect(page.locator('#free-points')).toHaveText('0');
-        const note = refusal('characters', 'magic', 'game_master_past_the_rung', { rung_below: pastTheRung.below });
-        // One point is level I (characters.skills.format_skill_level).
-        const taughtLine = refusal('characters', 'magic', 'learn_line', {
-            spell: pastTheRung.name, held: 0, points: 1, mastery: 'I',
+    test.describe('#18 Story casting', () => {
+        /**
+         * The spells that can be cast, read before the test: a Counter is
+         * learned and never cast (tarmar-studio#208), so the sheet lists it for
+         * nobody. Its timeout is for the two casts, not for the shell reading
+         * the canon, which a worker started afresh pays for again (issue #462,
+         * as #319).
+         */
+        let catalog;
+        test.beforeAll(() => {
+            catalog = catalogSpells();
         });
-        await expect(page.locator('#recent-changes-rows')).toContainText(`${taughtLine} (${note})`);
+
+        test('#18: a spell is cast in the story from the sheet, by a player and a Game Master', async ({ page, browser }) => {
+            const { characterId } = own.storyCaster;
+            await loginAs(page, TEST_USER);
+            await openCharacter(page, characterId);
+            const spells = catalog.filter((spell) => !spell.neverCast);
+            expect(spells.length).toBeLessThan(catalog.length);
+            // A spell that need not hit for the player, one off the record for the
+            // Game Master; the server's catalog names both.
+            const known = spells.find((spell) => !spell.targeted).key;
+            const offRecord = spells.find((spell) => spell.key !== known).key;
+            // Both in one Game Master sign-in (issue #462, as #319): a context
+            // apiece, each recorded and written out as it closes, spent the
+            // test's timeout under load.
+            const granted = await postAllAsGameMaster(browser, [
+                { path: `/tarmar/characters/${characterId}/grant-mana/`, body: { amount: 6 } },
+                { path: `/tarmar/characters/${characterId}/learn-spell/`, body: { spell: known } },
+            ]);
+            expect(granted.map((answer) => answer.status)).toEqual([200, 200]);
+            await page.reload();
+
+            // The player: only the spell they know, and no total of their own.
+            await expect(page.locator('#cast-spell-select option')).toHaveCount(1);
+            await expect(page.locator('#cast-spell-select option')).toHaveAttribute('value', known);
+            await expect(page.locator('#cast-spell input[name="total"]')).toHaveCount(0);
+            await pinDice(page, '**/cast-spell/', STORY_CAST_SEED);
+            await untilAnswered(page, POSTS.castSpell, () => page.locator('#cast-spell-btn').click());
+            const result = page.locator('#cast-spell-result');
+            await expect(result).toBeVisible();
+            const playerCast = lastStoryCast(characterId);
+            expect(playerCast.line).toContain(SEEDED_CAST_DICE);
+            await expect(result).toHaveText(playerCast.line);
+            // The Mana it spent is on the page without a reload, in the Magic
+            // section and the injury readout alike.
+            await expect(page.locator('#mana-current')).toHaveText(String(playerCast.current_mana));
+            await expect(page.locator('#current-mana')).toHaveText(String(playerCast.current_mana));
+            await expect(page.locator('#recent-changes-rows')).toContainText(playerCast.line);
+
+            // A Game Master: any spell, with a total rolled at his table.
+            const context = await browser.newContext();
+            try {
+                const gameMaster = await context.newPage();
+                await startCoverage(gameMaster);
+                await submitPassphrase(gameMaster);
+                await loginAs(gameMaster, TEST_ADMIN);
+                await gameMaster.goto(`/tarmar/characters/${characterId}/`);
+                await expect(gameMaster.locator('#cast-spell-select option')).toHaveCount(spells.length);
+                const neverCast = catalog.find((spell) => spell.neverCast).key;
+                await expect(gameMaster.locator(`#cast-spell-select option[value="${neverCast}"]`)).toHaveCount(0);
+                await gameMaster.locator('#cast-spell-select').selectOption(offRecord);
+                await gameMaster.locator('#cast-spell-total').fill('10');
+                await untilAnswered(gameMaster, POSTS.castSpell, () => gameMaster.locator('#cast-spell-btn').click());
+                const gameMasterResult = gameMaster.locator('#cast-spell-result');
+                await expect(gameMasterResult).toBeVisible();
+                const gameMasterCast = lastStoryCast(characterId);
+                expect(gameMasterCast.line).not.toBe(playerCast.line);
+                await expect(gameMasterResult).toHaveText(gameMasterCast.line);
+                await expect(gameMaster.locator('#mana-current')).toHaveText(String(gameMasterCast.current_mana));
+                // The stated total was for that cast only.
+                await expect(gameMaster.locator('#cast-spell-total')).toHaveValue('');
+            } finally {
+                await context.close();
+            }
+        });
+    });
+
+    test.describe('#191 Element ladder', () => {
+        /**
+         * The loaded canon's Elemental ladder and the refusals the test
+         * expects, read before the test: its timeout is for the ladder, not for
+         * the shells reading the canon and the configured words, which a worker
+         * started afresh pays for again (issue #462, as #319).
+         */
+        let ladder;
+        let climbs;
+        let refusals;
+        test.beforeAll(() => {
+            ladder = elementalLadder();
+            climbs = !ladder.schoolTable || ladder.tableNamesSchool;
+            if (!climbs) { return; }
+            const [, tierTwo] = ladder.rungs;
+            const pastTheRung = ladder.secondRungs[1];
+            refusals = {
+                lowerRungFirst: refusal('characters', 'magic', 'lower_rung_first', {
+                    spell: tierTwo.name, rung_below: tierTwo.below,
+                }),
+                pastTheRung: refusal('characters', 'magic', 'game_master_past_the_rung', {
+                    rung_below: pastTheRung.below,
+                }),
+                // One point is level I (characters.skills.format_skill_level).
+                taughtLine: refusal('characters', 'magic', 'learn_line', {
+                    spell: pastTheRung.name, held: 0, points: 1, mastery: 'I',
+                }),
+            };
+        });
+
+        test('#191: a player climbs an element tier by tier, a rung skipped is refused, and a Game Master teaches past it', async ({ page, browser }) => {
+            test.skip(
+                !climbs,
+                "the loaded canon's school table names no Elemental school, so no player learns its spells"
+            );
+            const { characterId } = own.ladderClimber;
+            await loginAs(page, TEST_USER);
+            await openCharacter(page, characterId);
+            if (ladder.schoolTable) {
+                // A Game Master sets the school, as the roll-and-choose test walks
+                // a player through it; the ladder is what this test is about.
+                await setSchoolAsGameMaster(page, browser, characterId, ladder.school);
+            }
+            const [tierOne, tierTwo] = ladder.rungs;
+
+            // Every element's first tier is offered, and no rung above one.
+            for (const key of ladder.tierOnes) {
+                await expect(page.locator(`#learn-spell-select option[value="${key}"]`)).toHaveCount(1);
+            }
+            await expect(page.locator(`#learn-spell-select option[value="${tierTwo.key}"]`)).toHaveCount(0);
+
+            // The refusal is the server's: a hand-built POST for the rung above is
+            // refused in the configured words, and spends nothing.
+            const refused = await learnSpellByHand(page, characterId, tierTwo.key);
+            expect(refused.status).toBe(400);
+            expect(refused.body.error).toBe(refusals.lowerRungFirst);
+            await page.reload();
+            await expect(page.locator('#free-points')).toHaveText('2');
+
+            // The first tier learned, the second is offered and learned in turn.
+            for (const [rung, freeAfter] of [[tierOne, '1'], [tierTwo, '0']]) {
+                await page.locator('#learn-spell-select').selectOption(rung.key);
+                await untilLoadedAfter(page, POSTS.learnSpell, () => page.locator('#learn-spell-btn').click());
+                await expect(page.locator(`.known-spell[data-spell="${rung.key}"]`)).toBeVisible();
+                await expect(page.locator('#free-points')).toHaveText(freeAfter);
+            }
+
+            // A Game Master teaches another element's second tier with its first
+            // not held: allowed, no point spent, and the history line names the
+            // rung he taught past, in the server's words.
+            const pastTheRung = ladder.secondRungs[1];
+            const taught = await postAsGameMaster(
+                browser, `/tarmar/characters/${characterId}/learn-spell/`, { spell: pastTheRung.key }
+            );
+            expect(taught.status).toBe(200);
+            await page.reload();
+            await expect(page.locator(`.known-spell[data-spell="${pastTheRung.key}"]`)).toBeVisible();
+            await expect(page.locator('#free-points')).toHaveText('0');
+            await expect(page.locator('#recent-changes-rows')).toContainText(
+                `${refusals.taughtLine} (${refusals.pastTheRung})`
+            );
+        });
     });
 
     test.describe('#208 Counter ladder', () => {

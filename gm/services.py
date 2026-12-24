@@ -24,7 +24,6 @@ from .character_schema import EXTRACTION_TEMPERATURE
 # (shared with the CLI).
 from .engine import (
     default_mode_for,
-    load_rules_from_dir,
     normalise_mode,
     roll_dice,
     system_prompt_for,
@@ -34,12 +33,13 @@ from .engine import (
 # so gm/views.py's import path is unchanged.
 from .messages import (
     build_roll_message,
-    build_rules_lookup_message,
     build_state_request_message,
+    rules_lookup_message,
 )
 from .model_config import GMModelConfig
 from .models import GMSession
 from .retrieval import ChatMessage, canon_entry_for_turn, model_messages
+from .rules_pages import RulesPage, load_rules_pages
 from .turn_engine import events as turn_events
 from .turn_engine.events import EventSink, TurnEvent
 from .turn_engine.state import state_block_tokens
@@ -47,8 +47,8 @@ from .turn_engine.state import state_block_tokens
 __all__ = [
     "roll_dice",
     "build_roll_message",
-    "build_rules_lookup_message",
     "build_state_request_message",
+    "rules_lookup_message",
     "get_system_message",
     "default_mode_for_user",
     "mode_for_user",
@@ -206,9 +206,9 @@ def get_system_message(
     }
 
 
-def load_rules() -> str | None:
-    """Load all markdown files from the rules directory into a single string."""
-    return load_rules_from_dir(Path(settings.RULES_DIR))
+def load_rules() -> list[RulesPage] | None:
+    """Every markdown page under ``settings.RULES_DIR``; ``None`` for none."""
+    return load_rules_pages(Path(settings.RULES_DIR))
 
 
 def _degraded_notice(what: str) -> str:

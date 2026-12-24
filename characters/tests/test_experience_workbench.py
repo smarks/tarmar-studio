@@ -13,6 +13,7 @@ still include legacy fixed-term entries, because those are in players' logs
 and must keep rendering.
 """
 
+from common.signed_numbers import MINUS_SIGN
 from common.test_helpers import BaseTestCase, create_character
 
 
@@ -120,12 +121,18 @@ class WorkbenchCardTest(BaseTestCase):
         # Age 36 is the first age carrying a non-zero entry: strength -1,
         # dexterity -1 (intelligence/wisdom/constitution are 0 and dropped).
         html = self._html(age=34)
-        self.assertIn('id="workbench-aging-preview">STR -1, DEX -1 at age 36<', html)
+        self.assertIn(
+            f'id="workbench-aging-preview">STR {MINUS_SIGN}1, DEX {MINUS_SIGN}1 at age 36<',
+            html,
+        )
 
     def test_the_aging_preview_looks_past_the_next_year_to_the_real_hit(self):
         """A young character is told when aging starts, not just "none"."""
         html = self._html(age=16)
-        self.assertIn('id="workbench-aging-preview">STR -1, DEX -1 at age 36<', html)
+        self.assertIn(
+            f'id="workbench-aging-preview">STR {MINUS_SIGN}1, DEX {MINUS_SIGN}1 at age 36<',
+            html,
+        )
 
     def test_past_the_horizon_the_preview_shows_the_escalation_note(self):
         from characters.views.characters import aging_preview_horizon_age

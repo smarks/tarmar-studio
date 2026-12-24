@@ -7,11 +7,11 @@ so the page says it in a sentence, built here from what is stored, never read
 back out of the log's own sentences.
 
 Who won is the board's state, the one the roster is drawn from: whoever is
-still standing. What put a figure down is the log's. The Tarmar engine writes
-a fall straight after the event that brought it on, and a death straight after
-the failed save or the drain that killed, so the event before each is its
-cause: damage names its attack or casting roll, which the attack's or the
-cast's own line names too. Where the log does not say (a classic battle's log
+still conscious, standing or lying (tarmar-studio #390). What put a figure
+down is the log's. The Tarmar engine writes a fall straight after the event
+that brought it on, and a death straight after the failed save or the drain
+that killed, so the event before each is its cause: damage names its attack
+or casting roll, which the attack's or the cast's own line names too. Where the log does not say (a classic battle's log
 is text alone, a figure came down by a Game Master's hand), the sentence gives
 the figure's state and no cause.
 
@@ -101,11 +101,11 @@ def result_of(battle: Battle) -> BattleResult | None:
         return None
     record = _Record(battle, figures)
     return BattleResult(
-        headline=_headline(battle, list(filter(viewmodel.is_standing, figures))),
+        headline=_headline(battle, list(filter(viewmodel.is_conscious, figures))),
         fallen=tuple(
             _fallen_line(figure, record)
             for figure in figures
-            if not viewmodel.is_standing(figure)
+            if not viewmodel.is_conscious(figure)
         )
         + tuple(surrender_lines(battle)),
     )
@@ -135,23 +135,25 @@ def _gone(battle: Battle) -> list[BattleCombatant]:
     return [rows[pk] for pk in order if pk in rows]
 
 
-def _headline(battle: Battle, standing: list[dict]) -> str:
-    """Who won, from the figures still standing."""
+def _headline(battle: Battle, conscious: list[dict]) -> str:
+    """Who won, from the figures still conscious, standing or lying."""
     said = words().battle_result
-    names = listed([figure["name"] for figure in standing])
+    names = listed([figure["name"] for figure in conscious])
     if battle.status == Battle.STATUS_STALEMATE:
         return said.stalemate.format(turns=battle.turns_without_progress, names=names)
-    if not standing:
+    if not conscious:
         return said.draw
-    if len(standing) == 1 and not standing[0]["team"]:
+    if len(conscious) == 1 and not conscious[0]["team"]:
         return said.winner.format(name=names)
-    return said.winning_team.format(team=standing[0]["team"], names=names)
+    return said.winning_team.format(team=conscious[0]["team"], names=names)
 
 
 def _fallen_line(figure: dict, record: _Record) -> str:
     """One fallen figure's sentence: its state, and its cause where known."""
     said = words().battle_result
-    state = viewmodel.state_word(figure["alive"], figure["conscious"])
+    state = viewmodel.state_word(
+        figure["alive"], figure["conscious"], figure[viewmodel.POSTURE_KEY]
+    )
     cause = record.cause_of(figure)
     if cause is None:
         return said.fallen.format(name=figure["name"], state=state)

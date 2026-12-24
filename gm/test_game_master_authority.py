@@ -234,9 +234,9 @@ class AuthorityFromTheAccountTest(BaseTestCase):
         says why the rest were not done.
         """
         cases = (
-            ("brawling", services.ALLOCATION_REFUSED_REASON),
-            ("sword", services.ALLOCATION_REFUSED_REASON),
-            ("Knowledge (History)", services.KNOWLEDGE_FIELD_REFUSED_REASON),
+            ("brawling", services.allocation_refused_reason()),
+            ("sword", services.allocation_refused_reason()),
+            ("Knowledge (History)", services.knowledge_field_refused_reason()),
         )
         session, outcome = self._play(
             self.create_user(),
@@ -272,7 +272,7 @@ class AuthorityFromTheAccountTest(BaseTestCase):
 
         self.assertTrue(all(result.ran for result in outcome.results))
         self.assertNotIn(
-            services.GAME_MASTER_STARTED_SKILL_NOTE, outcome.results[0].note
+            services.game_master_started_skill_note(), outcome.results[0].note
         )
         values = character_values(session)
         self.assertEqual(values["skills"], {"broadsword": 1, "perception": 1})
@@ -297,7 +297,7 @@ class AuthorityFromTheAccountTest(BaseTestCase):
         # One wording for either reason a player is refused (review of #902):
         # it must not call a Knowledge field a skill the glossary lacks.
         self.assertEqual(
-            services.GAME_MASTER_STARTED_SKILL_NOTE,
+            services.game_master_started_skill_note(),
             "started by the Game Master: a skill only a Game Master may start",
         )
         for result, stored in (
@@ -307,11 +307,11 @@ class AuthorityFromTheAccountTest(BaseTestCase):
             with self.subTest(stored=stored):
                 self.assertTrue(result.ran, result.error)
                 self.assertIn(
-                    f"{stored} {services.GAME_MASTER_STARTED_SKILL_NOTE}",
+                    f"{stored} {services.game_master_started_skill_note()}",
                     result.note,
                 )
         self.assertTrue(glossary.ran, glossary.error)
-        self.assertNotIn(services.GAME_MASTER_STARTED_SKILL_NOTE, glossary.note)
+        self.assertNotIn(services.game_master_started_skill_note(), glossary.note)
         self.assertEqual(
             character_values(session)["skills"],
             {"brawling": 1, "knowledge (history)": 1, "broadsword": 1},
@@ -351,7 +351,7 @@ class AuthorityFromTheAccountTest(BaseTestCase):
 
         (result,) = outcome.results
         self.assertTrue(result.ran, result.error)
-        self.assertNotIn(services.GAME_MASTER_STARTED_SKILL_NOTE, result.note)
+        self.assertNotIn(services.game_master_started_skill_note(), result.note)
         values = character_values(session)
         self.assertEqual(values["skills"], {"arcane": 3})
         self.assertEqual(values["free_skill_points"], 1)
@@ -365,7 +365,7 @@ class AuthorityFromTheAccountTest(BaseTestCase):
 
         (result,) = outcome.results
         self.assertTrue(result.ran, result.error)
-        started = f"arcane {services.GAME_MASTER_STARTED_SKILL_NOTE}"
+        started = f"arcane {services.game_master_started_skill_note()}"
         self.assertIn(started, result.note)
         self.assertIsNotNone(result.procedure)
         self.assertTrue(

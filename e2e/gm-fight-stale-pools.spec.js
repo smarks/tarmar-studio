@@ -16,6 +16,20 @@ const { uniqueStamp } = require('./unique-name');
 const { expectWaitingOnViewer } = require('./battle-turn');
 const { readDjangoShell } = require('./django');
 
+/**
+ * Press "Take the pools from the records" and say yes to the question it
+ * asks first: the take overwrites the board's pools (#406).
+ * @param {import('@playwright/test').Page} page
+ */
+async function takeThePools(page) {
+    await page.click('#resnapshot-pools');
+    const question = page.locator('.notice-confirm');
+    await expect(question).toContainText(battleWord('control', 'resnapshot_confirm'));
+    await question.getByRole('button', {
+        name: battleWord('control', 'resnapshot_confirm_button'), exact: true,
+    }).click();
+}
+
 /** Heal a character on the record, as a Game Master's sheet would. */
 function heal(characterId) {
     readDjangoShell(`
@@ -131,7 +145,16 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await page.reload();
         await expect(notice).toBeVisible();
 
+        // The take asks first, and a no leaves the board as it was (#406).
         await page.click('#resnapshot-pools');
+        const question = page.locator('.notice-confirm');
+        await expect(question).toContainText(battleWord('control', 'resnapshot_confirm'));
+        await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await expect(question).toHaveCount(0);
+        await expect(notice).toBeVisible();
+        await expect(page.locator('#advance-turn')).toBeDisabled();
+
+        await takeThePools(page);
         await page.waitForURL(new RegExp(`/tarmar/battles/${battleId}/$`));
         await expect(page.locator('#battle-stale-pools')).toHaveCount(0);
         await expect(page.locator('#advance-turn')).toBeEnabled();
@@ -154,7 +177,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
             refusal('battle', 'services', 'stale_pools', { names: name })
         );
         await expect(page.locator('#advance-turn')).toBeDisabled();
-        await page.click('#resnapshot-pools');
+        await takeThePools(page);
         await page.waitForURL(new RegExp(`/tarmar/battles/${battleId}/$`));
         await expect(page.locator('#battle-stale-pools')).toHaveCount(0);
         await expect(page.locator('#advance-turn')).toBeEnabled();
@@ -183,9 +206,14 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await expect(page.locator('#advance-turn')).toBeDisabled();
         await expect(page.locator('#advance-turn')).toHaveText(battleWord('control', 'pools_changed'));
         // Rendered as a refusal, not reported as a failed request: a page
-        // that only the poll repaints says "Sending the action failed".
+        // that only the poll repaints says the sending failed, in the
+        // configured notice (the #405 review), whatever the detail.
+        const cut = '\u0000';
+        const sendingFailed = battleWord('turn_panel', 'action_failed', {
+            action: battleWord('turn_panel', 'sending_action'), detail: cut,
+        }).split(cut)[0];
         await expect(page.locator('#notice-region .notice-text', {
-            hasText: 'Sending the action failed',
+            hasText: sendingFailed,
         })).toHaveCount(0);
     });
 
@@ -199,7 +227,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await page.goto(`/tarmar/battles/${battleId}/`);
         await expect(page.locator('#battle-stale-pools')).toBeVisible();
 
-        await page.click('#resnapshot-pools');
+        await takeThePools(page);
         await page.waitForURL(new RegExp(`/tarmar/battles/${battleId}/$`));
 
         const log = page.locator('#battle-log');

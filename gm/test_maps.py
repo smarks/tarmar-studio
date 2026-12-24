@@ -451,9 +451,9 @@ class MapRegistryTest(SimpleTestCase):
             }
             for input_label, text in crafted.items():
                 with self.subTest(input=input_label, pattern=pattern_label):
-                    started = time.perf_counter()
+                    started = time.process_time()
                     apply_pattern(text)
-                    self.assertLess(time.perf_counter() - started, 1.0)
+                    self.assertLess(time.process_time() - started, 1.0)
 
     def _make_gazetteer(self, pages: dict[str, str]) -> tuple[Path, Path]:
         """A throwaway gazetteer ``vale/`` holding ``pages``, and its hub path."""

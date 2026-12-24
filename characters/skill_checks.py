@@ -23,7 +23,7 @@ aged scores everywhere except the creation-time checks.
 
 from dataclasses import dataclass
 
-from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 
 from .constants import CHARACTER_ATTRIBUTE_FIELDS
 from .dice import (
@@ -53,27 +53,23 @@ from .weapon_skill import is_weapon_skill
 #: The Literacy skill's stored name.
 LITERACY_SKILL = "literacy"
 
-#: Why an illiterate character rolls no Literacy check (issue #863). The
-#: origin's literacy check decides whether a character can read at all
-#: (location.md: "This is the check to be literate at all, and is separate
-#: from the Literacy skill").
-ILLITERATE_REASON = (
-    "This character failed the literacy check, the check to be literate at "
-    f"all, and cannot read; only a {GAME_MASTER} can call for a Literacy check"
-)
+
+def illiterate_reason() -> str:
+    """Why an illiterate character rolls no Literacy check (issue #863). The
+    origin's literacy check decides whether a character can read at all
+    (location.md: "This is the check to be literate at all, and is separate
+    from the Literacy skill")."""
+    return refusal_words().skill_checks.illiterate
 
 
 def literacy_unsettled_reason() -> str:
     """Why a character whose literacy nobody has settled rolls none either (the
     #863 review): nothing yet says they can read. Names the canon's origins
     left to the Game Master's ruling, when it has any (#128)."""
+    said = refusal_words().skill_checks
     origins = game_master_origins_in_words(character_rules())
-    ruled = f" (or, at {origins}, ruled)" if origins else ""
-    return (
-        f"This character's literacy check has not been rolled{ruled}, so nothing "
-        f"says they can read; only a {GAME_MASTER} can call for a Literacy check "
-        "until it is"
-    )
+    ruled = said.literacy_ruled_at.format(origins=origins) if origins else ""
+    return said.literacy_unsettled.format(ruled=ruled)
 
 
 def literacy_refusal(character: Character) -> str | None:
@@ -85,7 +81,7 @@ def literacy_refusal(character: Character) -> str | None:
     """
     literate = character.is_literate
     if literate is False:
-        return ILLITERATE_REASON
+        return illiterate_reason()
     if literate is None:
         return literacy_unsettled_reason()
     return None
@@ -245,12 +241,12 @@ class SkillCheck:
         )
         attribute = self.attribute[:3].upper()
         text = (
-            f"{self.skill} check: {dice} {self.attribute_modifier:+d} {attribute} "
-            f"{self.level:+d} level"
-            + (f" {self.focus_bonus:+d} focus" if self.focus_bonus else "")
+            f"{self.skill} check: {dice} {signed(self.attribute_modifier)} {attribute} "
+            f"{signed(self.level)} level"
+            + (f" {signed(self.focus_bonus)} focus" if self.focus_bonus else "")
         )
         if self.injury_penalty:
-            text += f" {self.injury_penalty:+d} injured"
+            text += f" {signed(self.injury_penalty)} injured"
         text += f" = {self.total}"
         if self.substituted:
             named_by = refusal_words().skill_checks.named_by.format(attribute=attribute)
@@ -360,30 +356,24 @@ def skill_check(
     rules = skill_rules().skill_check
     in_glossary = skill_name in rules.governing_attributes
     governing = governing_attribute(skill_name)
+    said = refusal_words().skill_checks
     if skill_name not in skills and not in_glossary:
-        raise CharacterChangeError(f"Unknown skill: {skill_name}")
+        raise CharacterChangeError(said.unknown_skill.format(skill=skill_name))
     if in_glossary and governing is None:
-        raise CharacterChangeError(
-            "Luck is not rolled as a check: once per session per level, after "
-            "seeing a roll, add its level to that roll"
-        )
+        raise CharacterChangeError(said.luck_is_not_a_check)
     if not is_game_master and (
         attribute is not None or stated_total is not None or difficulty is not None
     ):
-        raise CharacterChangeError(
-            f"Only a {GAME_MASTER} can set the difficulty, name the attribute or "
-            "state the dice"
-        )
+        raise CharacterChangeError(said.game_master_sets_the_check)
     if attribute is not None and attribute not in CHARACTER_ATTRIBUTE_FIELDS:
-        raise CharacterChangeError(f"Unknown attribute: {attribute}")
+        raise CharacterChangeError(said.unknown_attribute.format(attribute=attribute))
     used = attribute or governing
     if used is None:
-        raise CharacterChangeError(
-            f"No rule names the attribute {skill_name} rides on; a {GAME_MASTER} "
-            "names one for the check"
-        )
+        raise CharacterChangeError(said.no_governing_attribute.format(skill=skill_name))
     if difficulty is not None and not 0 <= difficulty <= MAX_DIFFICULTY:
-        raise CharacterChangeError(f"Difficulty must be between 0 and {MAX_DIFFICULTY}")
+        raise CharacterChangeError(
+            said.difficulty_out_of_range.format(maximum=MAX_DIFFICULTY)
+        )
     score = effective_score(character, used)
     if score is None:
         raise CharacterChangeError(attribute_not_recorded(used))
@@ -515,11 +505,11 @@ class AttributeCheck:
         """The history line: the dice, the target, what it is read against."""
         against = (
             f"{self.attribute[:3].upper()} {self.attribute_score}"
-            + (f" {self.injury_penalty:+d} injured" if self.injury_penalty else "")
+            + (f" {signed(self.injury_penalty)} injured" if self.injury_penalty else "")
             + (
                 " "
                 + refusal_words().skill_checks.modifier_set_by.format(
-                    modifier=f"{self.modifier:+d}"
+                    modifier=signed(self.modifier)
                 )
                 if self.modifier
                 else ""
@@ -586,17 +576,18 @@ def attribute_check(
         if not is_game_master or not character.is_alive:
             raise CharacterChangeError(unconscious)
         overridden.append("unconscious")
+    said = refusal_words().skill_checks
     if attribute not in CHARACTER_ATTRIBUTE_FIELDS:
-        raise CharacterChangeError(f"Unknown attribute: {attribute}")
+        raise CharacterChangeError(said.unknown_attribute.format(attribute=attribute))
     if not is_game_master and (stated_total is not None or modifier):
-        raise CharacterChangeError(
-            f"Only a {GAME_MASTER} can set a modifier or state the dice"
-        )
+        raise CharacterChangeError(said.game_master_sets_the_modifier)
     rules = skill_rules().attribute_check
     limit = rules.game_master_modifier_limit
     if not -limit <= modifier <= limit:
         raise CharacterChangeError(
-            f"modifier must be a whole number from -{limit} to {limit}"
+            said.modifier_out_of_range.format(
+                lowest=signed(-limit), highest=signed(limit)
+            )
         )
     score = effective_score(character, attribute)
     if score is None:

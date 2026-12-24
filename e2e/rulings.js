@@ -8,31 +8,26 @@
  * is e2e/gate-hint.spec.js's.
  */
 
-const { readDjangoJson } = require('./django');
+const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const { filledSentence, fixedParts, sentenceIn } = require('./sentences');
 
 /** The module whose ``words()`` the rulings' words are loaded through. */
 const RULING_WORDS_MODULE = 'battle.wording';
 
-/** The rulings' words once read, for every later call in this process. */
-let readRulingWords = null;
-
 /**
  * Every table of the rulings' words: ``{common, hth_agreement, magic_bounds}``.
- * Read through the Django shell on the first call only: the settings load
- * the words once at startup, so they cannot change under a running suite,
- * and a shell per read cost seconds apiece on a loaded machine (#156).
+ * Read through the Django shell on a worker's first call only
+ * (readDjangoJsonOnce): the settings load the words once at startup, so they
+ * cannot change under a running suite, and a shell per read cost seconds
+ * apiece on a loaded machine (#156).
  * @returns {Object<string, Object<string, string>>}
  */
 function rulingWords() {
-    if (readRulingWords === null) {
-        readRulingWords = readDjangoJson(`
+    return readDjangoJsonOnce(`
 import dataclasses, json
 from ${RULING_WORDS_MODULE} import words
 print('RULING_WORDS', json.dumps(dataclasses.asdict(words())))
 `, 'RULING_WORDS');
-    }
-    return readRulingWords;
 }
 
 /**
@@ -78,16 +73,47 @@ print('BOUNDS_LOG_LINE', json.dumps(change_message(bounds=${JSON.stringify(bound
 }
 
 /**
+ * What battle.magic_bounds declares, read in one shell on a worker's first
+ * call only (#447, readDjangoJsonOnce): the bounds the loaded canon offers,
+ * the keys of the two a spec picks between, the endpoint's field names, and
+ * the words for going past each liftable bound alone. All of it is fixed when the server starts, and
+ * a spec that read each through a shell of its own spent its timeout on them
+ * on a loaded machine, as #156 and #319 found for other reads.
+ * @returns {{offered: string[], keys: Object<string, string>,
+ *     fields: {combatant: string, bounds: string, lifted: string},
+ *     pastAlone: Object<string, {menu: string, log: string}>}}
+ */
+function magicBoundsFacts() {
+    return readDjangoJsonOnce(`
+import json
+from django.utils.text import capfirst
+from battle import magic_bounds
+keys = {name: getattr(magic_bounds, name) for name in ("CHANNEL", "PUSH_CAP")}
+offered = list(magic_bounds.offered_bounds())
+past_alone = {}
+for bound in {*offered, *keys.values()}:
+    past = magic_bounds.past_by_ruling([bound])
+    past_alone[bound] = {"menu": past, "log": capfirst(past)}
+print('MAGIC_BOUNDS_FACTS', json.dumps({
+    "offered": offered,
+    "keys": keys,
+    "fields": {
+        "combatant": magic_bounds.COMBATANT_FIELD,
+        "bounds": magic_bounds.BOUNDS_FIELD,
+        "lifted": magic_bounds.LIFTED_FIELD,
+    },
+    "pastAlone": past_alone,
+}))
+`, 'MAGIC_BOUNDS_FACTS');
+}
+
+/**
  * The bounds the loaded canon imposes, which a Game Master may lift, in the
  * order the page offers them (battle.magic_bounds.offered_bounds).
  * @returns {string[]}
  */
 function offeredBounds() {
-    return readDjangoJson(`
-import json
-from battle.magic_bounds import offered_bounds
-print('OFFERED_BOUNDS', json.dumps(list(offered_bounds())))
-`, 'OFFERED_BOUNDS');
+    return magicBoundsFacts().offered;
 }
 
 /**
@@ -96,12 +122,7 @@ print('OFFERED_BOUNDS', json.dumps(list(offered_bounds())))
  * @returns {Object<string, string>}
  */
 function boundKeys() {
-    return readDjangoJson(`
-import json
-from battle import magic_bounds
-names = ("CHANNEL", "PUSH_CAP")
-print('BOUND_KEYS', json.dumps({name: getattr(magic_bounds, name) for name in names}))
-`, 'BOUND_KEYS');
+    return magicBoundsFacts().keys;
 }
 
 /**
@@ -110,25 +131,22 @@ print('BOUND_KEYS', json.dumps({name: getattr(magic_bounds, name) for name in na
  * @returns {{combatant: string, bounds: string, lifted: string}}
  */
 function magicBoundsFields() {
-    return readDjangoJson(`
-import json
-from battle import magic_bounds
-fields = {
-    "combatant": magic_bounds.COMBATANT_FIELD,
-    "bounds": magic_bounds.BOUNDS_FIELD,
-    "lifted": magic_bounds.LIFTED_FIELD,
-}
-print('BOUND_FIELDS', json.dumps(fields))
-`, 'BOUND_FIELDS');
+    return magicBoundsFacts().fields;
 }
 
 /**
  * The words for going past these lifted bounds, as the menu's cost line
- * carries them and as the battle log prints them beneath the line.
+ * carries them and as the battle log prints them beneath the line. One bound
+ * alone is read with the rest of magicBoundsFacts; several are put together
+ * by the server in a shell of their own.
  * @param {string[]} bounds
  * @returns {{menu: string, log: string}}
  */
 function pastByRuling(bounds) {
+    const alone = magicBoundsFacts().pastAlone;
+    if (bounds.length === 1 && Object.hasOwn(alone, bounds[0])) {
+        return alone[bounds[0]];
+    }
     return readDjangoJson(`
 import json
 from django.utils.text import capfirst
@@ -211,5 +229,5 @@ module.exports = {
     ownManualLine,
     battleLineParts,
     RULING_WORDS_MODULE, rulingWords, battleWord, hthWholeBattleLogLine, magicBoundsLogLine, offeredBounds, boundKeys,
-    magicBoundsFields, pastByRuling, magicBoundsHelp,
+    magicBoundsFacts, magicBoundsFields, pastByRuling, magicBoundsHelp,
 };

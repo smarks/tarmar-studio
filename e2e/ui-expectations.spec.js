@@ -164,7 +164,10 @@ test.describe('Battles are reachable and manageable (#339)', () => {
 
         // Item 4: the DM is offered the release the services layer has
         // always allowed, and it asks first — the player loses their figure.
-        await adminPage.goto(battleUrl);
+        // The DM's lobby reloads itself on the claim; going to it again raced
+        // that reload (#452), so wait for the page's own.
+        await expect(adminPage.locator(`button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))})`))
+            .toBeVisible({ timeout: 15000 });
         await adminPage.click(`button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))})`);
         const question = adminPage.locator('.notice-confirm');
         await expect(question).toContainText('loses the figure they brought');
@@ -172,6 +175,75 @@ test.describe('Battles are reachable and manageable (#339)', () => {
 
         await expect(adminPage.locator('.lobby-seat.is-open')).toHaveCount(1);
         await expect(adminPage.locator('.lobby-seats')).toContainText('Waiting for a player');
+    });
+
+    test('a player giving up a place is asked first, as the DM freeing it is (#406)', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        await createBattleViaSetup(adminPage, {
+            name: uniqueName('E2E Give Up'), fighters: 1, seed: 55, playerSeats: 1,
+        });
+        const battleUrl = adminPage.url();
+
+        const { context, page } = await playerContextOf(browser);
+        await page.goto(battleUrl);
+        await page.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
+        await page.selectOption('select[name="archetype"]', 'archer');
+        await page.click('button:has-text("Join with a generated fighter")');
+        const mine = page.locator('.lobby-seat.is-you');
+        await expect(mine).toBeVisible();
+        const giveUp = page.getByRole('button', {
+            name: battleWord('lobby', 'give_up_place'), exact: true,
+        });
+
+        // The question names the figure they would lose; a no keeps the place.
+        await giveUp.click();
+        const question = page.locator('.notice-confirm');
+        for (const part of battleLineParts('lobby', 'give_up_confirm')) {
+            await expect(question).toContainText(part);
+        }
+        await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await expect(question).toHaveCount(0);
+        await page.reload();
+        await expect(mine).toBeVisible();
+
+        // A yes gives it up, and the place opens again.
+        await giveUp.click();
+        await question.getByRole('button', {
+            name: battleWord('lobby', 'give_up_confirm_button'), exact: true,
+        }).click();
+        await expect(page.locator('.lobby-seat.is-you')).toHaveCount(0);
+        await expect(page.locator('.lobby-seat.is-open')).toHaveCount(1);
+        await context.close();
+    });
+
+    test('disbanding a team asks first, and a yes keeps its entries (#406)', async ({ adminPage }) => {
+        await adminPage.goto('/tarmar/battles/');
+        await adminPage.click('.battle-list-masthead button[type="submit"]');
+        await adminPage.waitForURL(/\/tarmar\/battles\/setup\/\d+\/$/);
+        const setupUrl = adminPage.url();
+        const team = uniqueName('E2E Red');
+        await adminPage.fill('#setup-team-name', team);
+        await adminPage.click('.setup-team-form button[type="submit"]');
+        await adminPage.waitForURL(setupUrl);
+        const section = adminPage.locator('.muster-team', { hasText: team });
+        await expect(section).toHaveCount(1);
+        const disband = section.getByRole('button', {
+            name: battleWord('battle_setup', 'disband_button'), exact: true,
+        });
+
+        await disband.click();
+        const question = adminPage.locator('.notice-confirm');
+        await expect(question).toContainText(battleWord('battle_setup', 'disband_team', { team }));
+        await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await adminPage.reload();
+        await expect(section).toHaveCount(1);
+
+        await disband.click();
+        await question.getByRole('button', {
+            name: battleWord('battle_setup', 'disband_button'), exact: true,
+        }).click();
+        await adminPage.waitForURL(setupUrl);
+        await expect(adminPage.locator('.muster-team', { hasText: team })).toHaveCount(0);
     });
 
     test('a battle is deleted, listed under Deleted, and restored', async ({ adminPage }) => {

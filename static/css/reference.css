@@ -1,27 +1,10 @@
 /* Reference article page, everything not shared with the search page.
-   Loaded after reference-shared.css. Two rules moved past that shared run
-   (issue #93); neither can flip a winner:
-     - `main.reference-page` is the page's own class (issue #338 item 24);
-       no shared selector names it, so none matches the same element.
-     - `.sidebar a.active` declares only font-weight. The one shared rule
-       that can match the same element, `.sidebar .children a`, declares
-       only color, and `.sidebar a` is lower specificity. */
-
-main.reference-page {
-    display: flex;
-    gap: 2rem;
-}
-/* The site-wide trail (issue #189) is a row of its own above the two
-   columns, not a third column beside them — as a plain flex child it stole
-   width from the content and pushed the wide tables into a sideways scroll. */
-main.reference-page {
-    flex-wrap: wrap;
-}
-main.reference-page > .breadcrumb {
-    flex: 1 0 100%;
-    margin-bottom: 0;
-}
-
+   Loaded after reference-shared.css. One rule moved past that shared run
+   (issue #93), and it cannot flip a winner: `.sidebar a.active` declares
+   only font-weight. The one shared rule that can match the same element,
+   `.sidebar .children a`, declares only color, and `.sidebar a` is lower
+   specificity. The page's two columns, and how they fold on a narrow
+   window, are the shared sheet's since issue #253. */
 
 .sidebar a.active {
     font-weight: 600;
@@ -113,58 +96,7 @@ main.reference-page > .breadcrumb {
 .content tr:nth-child(even) {
     background: var(--colour-surface-section);
 }
-/* Collapsible table of contents — shown as a toggle on small screens only.
-   It collapses at 1000px rather than at a phone width so the widest rules
-   tables get the full viewport instead of sharing it with the sidebar. */
-.toc-toggle {
-    display: none;
-}
-@media (max-width: 1000px) {
-    main.reference-page {
-        flex-direction: column;
-        gap: 1rem;
-    }
-    .sidebar {
-        min-width: 0;
-        width: 100%;
-        border-right: none;
-        border-bottom: 1px solid var(--colour-hairline);
-        padding-right: 0;
-        padding-bottom: 0.5rem;
-    }
-    .toc-toggle {
-        display: block;
-        width: 100%;
-        text-align: left;
-        padding: 0.6rem 0.75rem;
-        margin-top: 0.5rem;
-        background: var(--colour-surface-muted);
-        border: 1px solid var(--colour-border-soft);
-        border-radius: 4px;
-        font-size: 0.95rem;
-        color: var(--colour-ink);
-        cursor: pointer;
-    }
-    .toc-toggle::after {
-        content: "▾";
-        float: right;
-    }
-    .toc-toggle[aria-expanded="true"]::after {
-        content: "▴";
-    }
-    .sidebar > ul {
-        display: none;
-        margin-top: 0.5rem;
-    }
-    .sidebar > ul.open {
-        display: block;
-    }
-    .sidebar a {
-        padding: 0.4rem 0;
-    }
-    .sidebar .children {
-        margin-left: 0.75rem;
-    }
+@media (max-width: 62.5em) {
     /* Below the sidebar breakpoint the widest grids are still wider than the
        screen, because a table never shrinks past the sum of its columns'
        longest words and `overflow-wrap: break-word` (above) deliberately does
@@ -181,7 +113,7 @@ main.reference-page > .breadcrumb {
    bordered block and every cell shows its own column name — taken from the
    data-label the view writes out of the header row. The whole table is still
    there; it just reads top to bottom instead of left to right. */
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     .content table {
         display: block;
         border: none;
@@ -239,5 +171,20 @@ main.reference-page > .breadcrumb {
         margin-left: calc(-1 * (var(--label-width) + var(--label-gap)));
         font-weight: 500;
         color: var(--colour-ink-secondary);
+    }
+}
+/* Where the label beside the value would leave the value too little room
+   (a phone with large text: the label's column alone was wider than the
+   cell, issue #377), the label stands above it. At the default text size
+   that is only a window 320px wide or less. */
+@media (max-width: 20em) {
+    .content td[data-label] {
+        padding-left: 0.7rem;
+    }
+    .content td[data-label]::before {
+        float: none;
+        display: block;
+        width: auto;
+        margin-left: 0;
     }
 }

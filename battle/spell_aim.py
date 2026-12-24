@@ -22,13 +22,13 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from tarmar_engine import burst, hexes, movement, policy
+from tarmar_engine import actions, burst, hexes, movement, policy
 from tarmar_engine.policy import Candidate
 from tarmar_engine.spells import BurstRules, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
 from . import profiles
-from .wording import SpellAimWords, listed, words
+from .wording import SpellAimWords, listed, named_in, words
 
 
 def _words() -> SpellAimWords:
@@ -70,6 +70,60 @@ def cast_from(
     ):
         return state, actor
     return standing_in(state, actor, cell)
+
+
+def after_the_shift(
+    state: BattleState, actor: CombatantState, option: Candidate
+) -> tuple[BattleState, CombatantState]:
+    """The board an engaged option chosen with a Shift is carried out on,
+    and its figure on it (tarmar-studio #382).
+
+    A cast is :func:`cast_from`'s. Any other option that Shifts first
+    (``movement.SHIFT_OPTIONS``) has its figure in the Shift's hex, turned
+    to face the figure it names as the engine turns it after the Shift
+    (``TurnRunner.shift_to``, by ``movement.turn_towards``): which side of an
+    enemy it strikes from, and which enemies then have it in front, turn on
+    both.
+
+    Args:
+        state: The board as the choice is made.
+        actor: The figure choosing.
+        option: The option, with the hex of its Shift as its ``destination``.
+
+    Returns:
+        A board and figure as :func:`standing_in` gives them; ``state`` and
+        ``actor`` themselves for an option that takes no Shift, for one with
+        none chosen, and for one the engine would refuse on this board.
+    """
+    base = actions.base_option(option.letter)
+    if base in actions.CAST_OPTIONS:
+        return cast_from(state, actor, option)
+    cell = option.destination
+    if (
+        base not in movement.SHIFT_OPTIONS
+        or cell is None
+        or movement.move_refusal(state, actor, option.letter, cell) is not None
+    ):
+        return state, actor
+    return shifted_to(state, actor, cell, option.target_id)
+
+
+def shifted_to(
+    state: BattleState,
+    actor: CombatantState,
+    cell: hexes.Hex,
+    target_id: int | str | None,
+) -> tuple[BattleState, CombatantState]:
+    """The board with ``actor`` Shifted to ``cell``, as :func:`standing_in`
+    gives it, turned to face the figure ``target_id`` names if it is up, as
+    the engine turns a figure after its Shift (``TurnRunner.shift_to``, by
+    ``movement.turn_towards``)."""
+    board, moved = standing_in(state, actor, cell)
+    if target_id is not None:
+        target = board.by_id(int(target_id))
+        if target.active:
+            movement.turn_towards(board, moved, target.position)
+    return board, moved
 
 
 @dataclass(frozen=True)
@@ -202,7 +256,7 @@ def _who_is_in(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> st
     lying = [figure.name for figure in there if not figure.active or figure.prone]
     return listed(
         [
-            (one if len(names) == 1 else several).format(names=listed(names))
+            named_in(names, one, several)
             for names, one, several in (
                 (standing, said.stands, said.stand),
                 (lying, said.lies, said.lie),

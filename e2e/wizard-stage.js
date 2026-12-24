@@ -31,17 +31,30 @@ const PUSH_TURNS_SEED = 1;
 /** The claim's seed: the generated wizard's attributes, INT 17 among them. */
 const WIZARD_SEED = 17;
 /**
- * Set the started battle's seed, which every later turn's dice follow; the
- * figures are already made.
+ * The Django shell script that sets the started battle's seed, which every
+ * later turn's dice follow; the figures are already made. A spec with more
+ * to write before the turn runs it in the same shell as the rest (#447),
+ * since each shell costs seconds on a loaded machine.
+ *
+ * @param {number} battleId
+ * @param {number} seed
+ * @returns {string}
+ */
+function pinTheTurnsScript(battleId, seed) {
+    return `
+from battle.models import Battle
+Battle.objects.filter(pk=${battleId}).update(seed=${seed})
+`;
+}
+
+/**
+ * Set the started battle's seed (pinTheTurnsScript), in a shell of its own.
  *
  * @param {number} battleId
  * @param {number} seed
  */
 function pinTheTurns(battleId, seed) {
-    runDjangoShell(`
-from battle.models import Battle
-Battle.objects.filter(pk=${battleId}).update(seed=${seed})
-`);
+    runDjangoShell(pinTheTurnsScript(battleId, seed));
 }
 
 /**
@@ -165,5 +178,6 @@ function stageSpell(page, name, { trueCast = false } = {}) {
 }
 
 module.exports = {
-    stageSpell, BATTLE_SEED, PUSH_TURNS_SEED, WIZARD_SEED, pinTheTurns, claimAWizard, openTheWizardsStage,
+    stageSpell, BATTLE_SEED, PUSH_TURNS_SEED, WIZARD_SEED, pinTheTurns, pinTheTurnsScript, claimAWizard,
+    openTheWizardsStage,
 };

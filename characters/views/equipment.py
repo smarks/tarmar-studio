@@ -21,6 +21,7 @@ from common.helpers import (
     _require_field,
     whole_number,
 )
+from common.signed_numbers import signed
 
 from .. import services
 from ..constants import (
@@ -58,6 +59,7 @@ from ..purse import (
     hold_purchase_to_wealth,
     purchase_before_wealth_note,
 )
+from ..refusal_words import refusal_words
 from .access import ChangeRefused, answer_change, edit_right_first, may_edit
 from .characters import (
     _log_character_event,
@@ -186,7 +188,7 @@ def _stamp_item_modifiers(request, item: dict, named: list[str]) -> str | None:
     if not named:
         return None
     item["modifiers_set_by"] = request.user.username
-    values = ", ".join(f"{field} {int(item.get(field, 0)):+d}" for field in named)
+    values = ", ".join(f"{field} {signed(int(item.get(field, 0)))}" for field in named)
     name = get_item(item.get("item_id", "")) or {}
     called = name.get("name") or item.get("name") or item.get("item_id", "item")
     return f"MODIFIERS {called}: {values}"
@@ -334,7 +336,9 @@ def equipment_update(request, pk):
     if err:
         return err
 
-    requested_index, err = _require_field(data, "index", "Item index required")
+    requested_index, err = _require_field(
+        data, "index", refusal_words().equipment.index_required
+    )
     if err:
         return err
 
@@ -374,20 +378,24 @@ def equipment_update(request, pk):
             and character.pack_dropped
             and not is_game_master
         ):
-            raise ChangeRefused(
-                _json_error("It is in the dropped pack: pick the pack up first")
-            )
+            raise ChangeRefused(_json_error(refusal_words().equipment.in_dropped_pack))
 
         # Update quantity if provided
         if "quantity" in data:
             try:
                 quantity = whole_number(data["quantity"])
                 if quantity < 1:
-                    raise ChangeRefused(_json_error("Quantity must be at least 1"))
+                    raise ChangeRefused(
+                        _json_error(refusal_words().equipment.quantity_at_least_one)
+                    )
                 if quantity > MAX_EQUIPMENT_QUANTITY:
-                    raise ChangeRefused(_json_error("Quantity too large"))
+                    raise ChangeRefused(
+                        _json_error(refusal_words().equipment.quantity_too_large)
+                    )
             except ValueError:
-                raise ChangeRefused(_json_error("Invalid quantity")) from None
+                raise ChangeRefused(
+                    _json_error(refusal_words().equipment.invalid_quantity)
+                ) from None
             held = int(item.get("quantity", 1) or 1)
             # More of a catalog item is bought at its price; fewer returns
             # nothing, as removing does (issue #757).
@@ -467,10 +475,7 @@ def equipment_update(request, pk):
                 and not is_game_master
             ):
                 raise ChangeRefused(
-                    _json_error(
-                        "The weapon in hand takes both hands: ready a one-handed "
-                        "weapon first"
-                    )
+                    _json_error(refusal_words().equipment.both_hands_full)
                 )
             # Nor does a player ready a weapon used mounted only (#372).
             if barred_on_foot(item) and not is_game_master:
@@ -503,7 +508,9 @@ def equipment_remove(request, pk):
     if err:
         return err
 
-    requested_index, err = _require_field(data, "index", "Item index required")
+    requested_index, err = _require_field(
+        data, "index", refusal_words().equipment.index_required
+    )
     if err:
         return err
 
@@ -539,7 +546,7 @@ def equipment_bulk_remove(request, pk):
 
     indices = data.get("indices")
     if not isinstance(indices, list) or not indices:
-        return _json_error("indices must be a non-empty list")
+        return _json_error(refusal_words().equipment.indices_not_a_list)
 
     # Lock the row for the read-modify-write so a concurrent equipment edit
     # can't be lost (mirrors the term/skill writes).

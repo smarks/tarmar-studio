@@ -21,6 +21,7 @@ from django.test import TestCase, override_settings
 from common.services import ollama_client
 from common.test_helpers import (
     ACT_ONCE_SET_SECONDS,
+    RUNNER_FAILED_ERROR,
     STAND_IN_HOLD_SECONDS,
     STAND_IN_TIMEOUT,
     HandFiredDeadlines,
@@ -996,6 +997,34 @@ class HangUpRenewedTest(TestCase):
         self.assertTrue(second.fired.is_set())
         self.assertTrue(second.at_deadline)
 
+    def test_a_hang_up_after_a_retried_call_reaches_the_call_after_it(self):
+        """A call retried once already (#408) and then sent again (the
+        constrained fallback): a hang-up asked after the retry ended, before
+        the third call was sent, is carried to the third."""
+        first = ollama_client.HangUp()
+        first._finish()
+        retried = first.renewed()
+        self.arm(retried)
+        retried._finish()
+        first.hang_up()
+        third = first.renewed()
+
+        third_socket = self.arm(third)
+
+        third_socket.shutdown.assert_called_once()
+        self.assertFalse(third.at_deadline)
+
+    def test_a_hang_up_after_the_third_call_is_sent_reaches_it(self):
+        first = ollama_client.HangUp()
+        first._finish()
+        first.renewed()._finish()
+        third = first.renewed()
+        third_socket = self.arm(third)
+
+        first.hang_up()
+
+        third_socket.shutdown.assert_called_once()
+
     def test_a_new_call_nobody_hung_up_on_is_left_alone(self):
         first = ollama_client.HangUp()
         first._finish()
@@ -1142,8 +1171,10 @@ class StreamChatStructuredTest(TestCase):
 
     @patch("common.services.ollama_client.open_stream")
     def test_any_other_status_propagates_and_is_not_remembered(self, mock_stream):
+        # Not 500, which is sent again before it ever reaches the fallback
+        # (tarmar-studio #408): a status the client hands back as it came.
         answer = {"message": {"content": "{}"}, "done": True}
-        mock_stream.side_effect = [_failed(500), _streamed(answer)]
+        mock_stream.side_effect = [_failed(503), _streamed(answer)]
 
         with self.assertRaises(httpx.HTTPStatusError):
             self.ask()
@@ -1297,3 +1328,207 @@ class ARefusalEndsWithTheTestThatMadeItTest(TestCase):
             [call.kwargs["response_format"] for call in mock_chat.call_args_list],
             [{}, None, {}],
         )
+
+
+class RunnerFailedTest(TestCase):
+    """A request the model's worker died under is sent once more (#408).
+
+    Ollama answers ``500`` before any of the reply when the worker dies, then
+    reloads the model, and the next request is served. These run the local
+    stand-in, so the status comes over a real socket the way Ollama sends it.
+    """
+
+    def stream(self, server: StallingOllama, **call) -> list[str]:
+        return list(
+            ollama_client.stream_chat(
+                "model",
+                [],
+                base_url=server.base_url,
+                timeout=STAND_IN_TIMEOUT,
+                stop_at=time.monotonic() + 60,
+                **call,
+            )
+        )
+
+    def test_a_failure_before_the_reply_is_asked_again_and_answered_once(self):
+        ended: list[str] = []
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            StallingOllama(["A ", "reply."], stall=False, failures=1) as server,
+            self.assertLogs("common.services.ollama_client", "WARNING") as logged,
+        ):
+            said = self.stream(server, on_done=ended.append)
+
+        self.assertEqual(said, ["A ", "reply."])
+        # Heard once, for the request that was answered; the stand-in names
+        # no done_reason.
+        self.assertEqual(ended, [""])
+        self.assertEqual(server.statuses, [ollama_client.RUNNER_FAILED_STATUS, 200])
+        # The death still shows in the log, in the words the server sent:
+        # the stand-in's here, Ollama's error body on the Mac Studio.
+        (warning,) = logged.output
+        self.assertIn(str(ollama_client.RUNNER_FAILED_STATUS), warning)
+        self.assertIn(RUNNER_FAILED_ERROR, warning)
+
+    def test_a_second_failure_is_raised_and_nothing_more_is_sent(self):
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            StallingOllama(["A "], stall=False, failures=3) as server,
+            self.assertLogs("common.services.ollama_client", "WARNING"),
+            self.assertRaises(httpx.HTTPStatusError) as raised,
+        ):
+            self.stream(server)
+
+        self.assertEqual(
+            raised.exception.response.status_code, ollama_client.RUNNER_FAILED_STATUS
+        )
+        self.assertEqual(server.statuses, [ollama_client.RUNNER_FAILED_STATUS] * 2)
+
+    def test_a_failure_once_the_reply_has_begun_is_raised_not_sent_again(self):
+        said: list[str] = []
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            StallingOllama(["A "], stall=False, error="worker died") as server,
+            self.assertRaisesRegex(ollama_client.StreamReportedError, "worker died"),
+        ):
+            for token in ollama_client.stream_chat(
+                "model", [], base_url=server.base_url, timeout=STAND_IN_TIMEOUT
+            ):
+                said.append(token)
+
+        self.assertEqual(said, ["A "])
+        self.assertEqual(server.statuses, [200])
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_any_other_status_is_raised_and_not_sent_again(self, mock_stream):
+        mock_stream.side_effect = [_failed(503), _streamed({"done": True})]
+
+        with self.assertRaises(httpx.HTTPStatusError):
+            list(ollama_client.stream_chat("m", []))
+
+        self.assertEqual(mock_stream.call_count, 1)
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_the_second_request_is_held_to_what_is_left_of_the_deadline(
+        self, mock_stream
+    ):
+        # The client's clock stands still but for the 1.5 s the failed
+        # request took, so the time left is exact.
+        clock = [time.monotonic()]
+        stop_at = clock[0] + 2
+
+        answers = [
+            _failed(ollama_client.RUNNER_FAILED_STATUS),
+            _streamed({"message": {"content": "late"}, "done": True}),
+        ]
+
+        def answer_the_first_after_a_while(*_args, **_kwargs):
+            if len(answers) == 2:
+                clock[0] += 1.5
+            return answers.pop(0)
+
+        mock_stream.side_effect = answer_the_first_after_a_while
+        with (
+            patch(
+                "common.services.ollama_client.time",
+                Mock(wraps=time, monotonic=lambda: clock[0]),
+            ),
+            self.assertLogs("common.services.ollama_client", "WARNING"),
+        ):
+            said = list(ollama_client.stream_chat("m", [], stop_at=stop_at))
+
+        self.assertEqual(said, ["late"])
+        first, second = (
+            sent.kwargs["timeout"].read for sent in mock_stream.call_args_list
+        )
+        self.assertEqual((first, second), (2, 0.5))
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_a_deadline_gone_by_the_failure_sends_nothing_more(self, mock_stream):
+        clock = [time.monotonic()]
+        stop_at = clock[0] + 2
+
+        def fail_past_the_deadline(*_args, **_kwargs):
+            clock[0] += 3
+            return _failed(ollama_client.RUNNER_FAILED_STATUS)
+
+        mock_stream.side_effect = fail_past_the_deadline
+        with (
+            patch(
+                "common.services.ollama_client.time",
+                Mock(wraps=time, monotonic=lambda: clock[0]),
+            ),
+            self.assertLogs("common.services.ollama_client", "WARNING"),
+            self.assertRaises(ollama_client.StreamDeadlinePassed),
+        ):
+            list(ollama_client.stream_chat("m", [], stop_at=stop_at))
+
+        self.assertEqual(mock_stream.call_count, 1)
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_the_callers_hang_up_reaches_the_second_request(self, mock_stream):
+        mock_stream.side_effect = [
+            _failed(ollama_client.RUNNER_FAILED_STATUS),
+            _streamed({"message": {"content": "ok"}, "done": True}),
+        ]
+        callers = ollama_client.HangUp()
+        with self.assertLogs("common.services.ollama_client", "WARNING"):
+            said = list(ollama_client.stream_chat("m", [], hang_up=callers))
+
+        self.assertEqual(said, ["ok"])
+        first, second = (
+            sent.kwargs["extensions"]["trace"].__self__.hang_up
+            for sent in mock_stream.call_args_list
+        )
+        self.assertIs(first, callers)
+        self.assertIsNot(second, callers)
+        callers.hang_up()
+        self.assertTrue(second._wanted)
+
+    def test_a_chat_is_asked_again_once_and_answered(self):
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            patch.object(ollama_client, "CHAT_TIMEOUT", STAND_IN_TIMEOUT),
+            StallingOllama([], stall=False, failures=1) as server,
+            self.assertLogs("common.services.ollama_client", "WARNING") as logged,
+        ):
+            reply = ollama_client.chat(
+                "model", [], base_url=server.base_url, stop_at=time.monotonic() + 60
+            )
+
+        self.assertEqual(reply, "")
+        self.assertEqual(server.statuses, [ollama_client.RUNNER_FAILED_STATUS, 200])
+        self.assertIn(RUNNER_FAILED_ERROR, logged.output[0])
+
+    def test_a_chats_second_request_is_held_to_the_same_deadline(self):
+        """Both of a chat's requests are sent with the caller's one
+        ``stop_at``, so asking again never gives the model longer."""
+        failed = Mock(status_code=ollama_client.RUNNER_FAILED_STATUS, text="died")
+        answered = Mock(status_code=200)
+        answered.json.return_value = {"message": {"content": "ok"}}
+        stop_at = time.monotonic() + 30
+        with (
+            patch.object(
+                ollama_client, "post_within", side_effect=[failed, answered]
+            ) as posted,
+            self.assertLogs("common.services.ollama_client", "WARNING"),
+        ):
+            reply = ollama_client.chat("model", [], stop_at=stop_at)
+
+        self.assertEqual(reply, "ok")
+        self.assertEqual(
+            [sent.kwargs["stop_at"] for sent in posted.call_args_list],
+            [stop_at, stop_at],
+        )
+
+    def test_a_chat_failing_twice_is_raised_and_nothing_more_is_sent(self):
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            patch.object(ollama_client, "CHAT_TIMEOUT", STAND_IN_TIMEOUT),
+            StallingOllama([], stall=False, failures=3) as server,
+            self.assertLogs("common.services.ollama_client", "WARNING"),
+            self.assertRaises(httpx.HTTPStatusError),
+        ):
+            ollama_client.chat("model", [], base_url=server.base_url)
+
+        self.assertEqual(server.statuses, [ollama_client.RUNNER_FAILED_STATUS] * 2)

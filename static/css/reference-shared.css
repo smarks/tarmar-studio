@@ -1,8 +1,26 @@
 /* Sidebar, search form and content column shared by the reference index and
    the reference search page. These fourteen rules were byte-identical in the
-   two templates' inline blocks (issue #93); this is that text, unchanged.
+   two templates' inline blocks (issue #93). The two columns and how they fold
+   joined them in issue #253, when the search page, which had its own copy of
+   the columns and none of the folding, scrolled sideways on a phone.
    Deliberately NOT loaded site-wide: static/css/chat.css defines its own
    .sidebar, and only the two reference templates may see this one. */
+
+main.reference-page,
+main.reference-search-page {
+    display: flex;
+    gap: 2rem;
+    /* The site-wide trail (issue #189) is a row of its own above the two
+       columns, not a third column beside them — as a plain flex child it
+       stole width from the content and pushed the wide tables into a
+       sideways scroll. */
+    flex-wrap: wrap;
+}
+main.reference-page > .breadcrumb,
+main.reference-search-page > .breadcrumb {
+    flex: 1 0 100%;
+    margin-bottom: 0;
+}
 
 .sidebar {
     min-width: 200px;
@@ -39,6 +57,10 @@
 }
 .search-form input[type="search"] {
     flex: 1;
+    /* A text box's own width (about twenty characters) is its least as a
+       flex item, so with large text it held the form wider than a phone
+       (issue #377); it shrinks with the form instead. */
+    min-width: 0;
     padding: 0.4rem 0.6rem;
     border: 1px solid var(--colour-border-input);
     border-radius: 3px;
@@ -62,4 +84,65 @@
 }
 .content h1 {
     margin-bottom: 1rem;
+}
+
+/* Collapsible table of contents — shown as a toggle on narrow windows only.
+   It collapses at 62.5em (1000px at the default text size) rather than at a
+   phone width so the widest rules tables get the full viewport instead of
+   sharing it with the sidebar. */
+.toc-toggle {
+    display: none;
+}
+@media (max-width: 62.5em) {
+    main.reference-page,
+    main.reference-search-page {
+        flex-direction: column;
+        gap: 1rem;
+        /* One line, not wrapping lines: a wrapping column sizes each line,
+           and so every item stretched across it, to its widest item rather
+           than to the page, and the trail and the article ran past a phone
+           as wide as the search box (issue #377). */
+        flex-wrap: nowrap;
+    }
+    .sidebar {
+        min-width: 0;
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid var(--colour-hairline);
+        padding-right: 0;
+        padding-bottom: 0.5rem;
+    }
+    .toc-toggle {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 0.6rem 0.75rem;
+        margin-top: 0.5rem;
+        background: var(--colour-surface-muted);
+        border: 1px solid var(--colour-border-soft);
+        border-radius: 4px;
+        font-size: 0.95rem;
+        color: var(--colour-ink);
+        cursor: pointer;
+    }
+    .toc-toggle::after {
+        content: "▾";
+        float: right;
+    }
+    .toc-toggle[aria-expanded="true"]::after {
+        content: "▴";
+    }
+    .sidebar > ul {
+        display: none;
+        margin-top: 0.5rem;
+    }
+    .sidebar > ul.open {
+        display: block;
+    }
+    .sidebar a {
+        padding: 0.4rem 0;
+    }
+    .sidebar .children {
+        margin-left: 0.75rem;
+    }
 }

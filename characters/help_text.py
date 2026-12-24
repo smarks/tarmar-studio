@@ -53,7 +53,6 @@ from characters.skill_rules import skill_rules
 from characters.skills import ARCANE_SKILL_NAME
 from common.number_words import number_in_words
 from common.prose_list import listed_in_words
-from common.roles import with_role_names
 from common.signed_numbers import signed
 from reference.rules_file import derived_from_rules
 
@@ -89,9 +88,9 @@ def _written_help(words: "HelpTextWords") -> Mapping[str, str]:
         CASTING_DICE_NAME: CASTING_DICE,
     }
     return {
-        word_field.name.removesuffix(WRITTEN_KEY_SUFFIX): with_role_names(
-            getattr(words, word_field.name), **dice
-        )
+        word_field.name.removesuffix(WRITTEN_KEY_SUFFIX): getattr(
+            words, word_field.name
+        ).format(**dice)
         for word_field in fields(words)
         if word_field.name.endswith(WRITTEN_KEY_SUFFIX)
     }
@@ -180,12 +179,12 @@ def _attribute_help(
 def _fatigue_help(words: "HelpTextWords") -> str:
     """Fatigue's help, with the canon's sum."""
     formula = character_rules().fatigue_roll.formula(words.fatigue_roll_term)
-    return with_role_names(words.fatigue, formula=formula)
+    return words.fatigue.format(formula=formula)
 
 
 def _fatigue_roll_help(words: "HelpTextWords") -> str:
     """The Fatigue roll's help, with the canon's dice."""
-    return with_role_names(words.fatigue_roll, dice=character_rules().fatigue_roll.dice)
+    return words.fatigue_roll.format(dice=character_rules().fatigue_roll.dice)
 
 
 def _wealth_level_help(words: "HelpTextWords") -> str:
@@ -193,7 +192,7 @@ def _wealth_level_help(words: "HelpTextWords") -> str:
     coins = ", ".join(
         f"{row.label} {row.coin_text}" for row in character_rules().wealth.rows
     )
-    return with_role_names(words.wealth_level, coins=coins)
+    return words.wealth_level.format(coins=coins)
 
 
 def _origin_grant_moves(words: "HelpTextWords") -> str:
@@ -201,7 +200,7 @@ def _origin_grant_moves(words: "HelpTextWords") -> str:
     points = character_rules().location.skill_points
     if points == 1:
         return words.grant_moves_one
-    return with_role_names(words.grant_moves_many, points=number_in_words(points))
+    return words.grant_moves_many.format(points=number_in_words(points))
 
 
 def _origin_grants(words: "HelpTextWords", or_word: str) -> str:
@@ -219,15 +218,13 @@ def _origin_grants(words: "HelpTextWords", or_word: str) -> str:
     for row in character_rules().location.rows:
         if not row.skills:
             continue
-        grant = with_role_names(
-            words.origin_grant, origin=row.label, skills=f" {or_word} ".join(row.skills)
+        grant = words.origin_grant.format(
+            origin=row.label, skills=f" {or_word} ".join(row.skills)
         )
         if len(row.skills) > 1:
-            grant = with_role_names(words.origin_grant_choice, grant=grant)
+            grant = words.origin_grant_choice.format(grant=grant)
         grants.append(grant)
-    return (
-        with_role_names(words.origin_grants, grants="; ".join(grants)) if grants else ""
-    )
+    return words.origin_grants.format(grants="; ".join(grants)) if grants else ""
 
 
 def _game_master_origin_help(words: "HelpTextWords") -> str:
@@ -236,7 +233,7 @@ def _game_master_origin_help(words: "HelpTextWords") -> str:
     origins = game_master_origins_in_words(character_rules())
     if not origins:
         return ""
-    return with_role_names(words.game_master_origin, origins=origins)
+    return words.game_master_origin.format(origins=origins)
 
 
 def _hardest_origin_help(words: "HelpTextWords") -> str:
@@ -258,7 +255,7 @@ def _hardest_origin_help(words: "HelpTextWords") -> str:
     hardest = [row.label for row in checked if row.literacy_modifier == largest]
     if len(hardest) != 1:
         return ""
-    return with_role_names(words.hardest_origin, origin=hardest[0])
+    return words.hardest_origin.format(origin=hardest[0])
 
 
 def _location_help(words: "HelpTextWords", or_word: str) -> str:
@@ -270,8 +267,7 @@ def _location_help(words: "HelpTextWords", or_word: str) -> str:
         words: The configured help words.
         or_word: The word between a grant's skills ("or").
     """
-    rules = with_role_names(
-        words.location_rules,
+    rules = words.location_rules.format(
         moves=_origin_grant_moves(words),
         dice=character_rules().literacy_roll.dice,
         hardest_origin=_hardest_origin_help(words),
@@ -309,7 +305,7 @@ def _multiple_in_words(words: "HelpTextWords", multiple: int) -> str:
         multiple: The multiple, over one.
     """
     named = {2: words.cost_double, 3: words.cost_triple}
-    return named.get(multiple) or with_role_names(words.cost_times, multiplier=multiple)
+    return named.get(multiple) or words.cost_times.format(multiplier=multiple)
 
 
 def _free_skill_points_help(words: "HelpTextWords") -> str:
@@ -323,13 +319,12 @@ def _free_skill_points_help(words: "HelpTextWords") -> str:
     arcane_cost = (
         ""
         if multiple == 1
-        else with_role_names(
-            words.arcane_cost,
+        else words.arcane_cost.format(
             skill=ARCANE_SKILL_NAME.title(),
             multiple=_multiple_in_words(words, multiple),
         )
     )
-    entry = with_role_names(words.free_skill_points, arcane_cost=arcane_cost)
+    entry = words.free_skill_points.format(arcane_cost=arcane_cost)
     started = _game_master_started_help(words.game_master_started_skills)
     return " ".join(part for part in (entry, started) if part)
 
@@ -342,8 +337,7 @@ def _skill_check_help(words: "HelpTextWords") -> str:
         words: The configured help words.
     """
     check = skill_rules().skill_check
-    return with_role_names(
-        words.skill_check,
+    return words.skill_check.format(
         dice=check.dice,
         success=check.natural_success,
         failure=check.natural_failure,
@@ -357,7 +351,7 @@ def _load_bound(words: "HelpTextWords", multiplier: float | None) -> str:
         return words.load_bound_above
     if multiplier == 1:
         return words.load_bound_strength
-    return with_role_names(words.load_bound_multiple, multiplier=f"{multiplier:g}")
+    return words.load_bound_multiple.format(multiplier=f"{multiplier:g}")
 
 
 def _encumbrance_help(words: "HelpTextWords") -> str:
@@ -367,13 +361,11 @@ def _encumbrance_help(words: "HelpTextWords") -> str:
     for position, level in enumerate(equipment_rules().encumbrance.levels):
         name = level.key if position else f"{level.key[:1].upper()}{level.key[1:]}"
         level_texts.append(
-            with_role_names(
-                words.encumbrance_level,
-                level=name,
-                bound=_load_bound(words, level.max_multiplier),
+            words.encumbrance_level.format(
+                level=name, bound=_load_bound(words, level.max_multiplier)
             )
         )
-    return with_role_names(words.encumbrance, levels=", ".join(level_texts))
+    return words.encumbrance.format(levels=", ".join(level_texts))
 
 
 def _movement_help(words: "HelpTextWords") -> str:
@@ -381,25 +373,20 @@ def _movement_help(words: "HelpTextWords") -> str:
     rules = equipment_rules()
     gaits = rules.gaits
     distances = ", ".join(
-        with_role_names(
-            words.movement_distance,
-            gait=gait.title(),
-            distance=gaits.base_distances[gait],
+        words.movement_distance.format(
+            gait=gait.title(), distance=gaits.base_distances[gait]
         )
         for gait in gaits.order
     )
     caps = "".join(
         "; "
-        + with_role_names(
-            words.movement_cap,
-            level=level.key.title(),
-            gait=gaits.slowest.title(),
-            hexes=level.walk_limit,
+        + words.movement_cap.format(
+            level=level.key.title(), gait=gaits.slowest.title(), hexes=level.walk_limit
         )
         for level in rules.encumbrance.levels
         if level.walk_limit is not None
     )
-    return with_role_names(words.movement, distances=distances, caps=caps)
+    return words.movement.format(distances=distances, caps=caps)
 
 
 def _build_help(

@@ -236,7 +236,7 @@ class CastingRollTest(StoryCastTestCase):
         self.assertFalse(cast.succeeded)
         self.assertIn(
             magic_words().cast_against_injured.format(
-                attribute="INT", score=12, penalty="-2"
+                attribute="INT", score=12, penalty="−2"
             ),
             cast.line,
         )

@@ -65,6 +65,39 @@ function readDjangoShell(script) {
 }
 
 /**
+ * Run ``parts`` one after another in a single Django shell and return what it
+ * printed, as readDjangoShell does. Several reads or seeds share one shell so
+ * a spec pays one boot for them all (issue #462); when the shell fails, the
+ * error names the part whose line raised, which Python's own traceback, all
+ * of it ``File "<string>"``, does not.
+ * @param {{label: string, script: string}[]} parts
+ * @returns {string}
+ */
+function readDjangoShellParts(parts) {
+    try {
+        return readDjangoShell(parts.map((part) => part.script).join('\n'));
+    } catch (error) {
+        const traceback = String(error.stderr || error.message);
+        // The last traceback is the error that ended the script (a chained
+        // cause is printed before it), and its first "<string>" frame is the
+        // script's own top level: the line of the part that was running, even
+        // when it called into a function another part defined.
+        const blocks = traceback.split('Traceback (most recent call last):');
+        const first = blocks[blocks.length - 1].match(/File "<string>", line (\d+)/);
+        const failedLine = first ? Number(first[1]) : null;
+        let firstLine = 1;
+        const failed = parts.find((part) => {
+            const lastLine = firstLine + part.script.split('\n').length - 1;
+            const holds = failedLine !== null && failedLine <= lastLine;
+            firstLine = lastLine + 1;
+            return holds;
+        });
+        const where = failed ? failed.label : 'a part the traceback does not name';
+        throw new Error(`${where} failed in the Django shell:\n${traceback}`, { cause: error });
+    }
+}
+
+/**
  * Run a Django shell script that prints one line, ``<tag> <json>``, and return
  * the parsed JSON: how a spec reads the loaded canon's rules, or values the
  * server computes, without typing them.
@@ -73,7 +106,16 @@ function readDjangoShell(script) {
  * @returns {any}
  */
 function readDjangoJson(script, tag) {
-    const output = readDjangoShell(script);
+    return taggedJson(readDjangoShell(script), tag);
+}
+
+/**
+ * The JSON on ``output``'s line that starts with ``tag``.
+ * @param {string} output - what a Django shell printed
+ * @param {string} tag - the line's first word
+ * @returns {any}
+ */
+function taggedJson(output, tag) {
     const prefix = `${tag} `;
     const line = output.split('\n').find((text) => text.startsWith(prefix));
     if (line === undefined) {
@@ -97,11 +139,34 @@ const answersReadOnce = new Map();
  * @returns {any}
  */
 function readDjangoJsonOnce(script, tag) {
-    const readKey = `${tag}\n${script}`;
-    if (!answersReadOnce.has(readKey)) {
-        answersReadOnce.set(readKey, readDjangoJson(script, tag));
+    return readDjangoJsonOnceTogether([{ script, tag }])[0];
+}
+
+/**
+ * As readDjangoJsonOnce for several run-fixed reads, in one shell: those this
+ * worker has not read yet run one after another in a single Django shell, so
+ * a spec that needs them all pays one shell's boot, not one each (issue
+ * #462). Each script must define every name it reads, since they share the
+ * shell's namespace, and each must print its own tag: two reads of one tag
+ * are refused, since the shell's output could not tell their lines apart.
+ * @param {{script: string, tag: string}[]} reads
+ * @returns {any[]} each read's answer, in the order given
+ */
+function readDjangoJsonOnceTogether(reads) {
+    const tags = reads.map((read) => read.tag);
+    const repeated = tags.filter((tag, index) => tags.indexOf(tag) !== index);
+    if (repeated.length > 0) {
+        throw new Error(`reads in one shell need tags of their own; repeated: ${[...new Set(repeated)].join(', ')}`);
     }
-    return answersReadOnce.get(readKey);
+    const readKey = ({ script, tag }) => `${tag}\n${script}`;
+    const unread = reads.filter((read) => !answersReadOnce.has(readKey(read)));
+    if (unread.length > 0) {
+        const output = readDjangoShellParts(unread.map((read) => ({ label: `the ${read.tag} read`, script: read.script })));
+        for (const read of unread) {
+            answersReadOnce.set(readKey(read), taggedJson(output, read.tag));
+        }
+    }
+    return reads.map((read) => answersReadOnce.get(readKey(read)));
 }
 
 /**
@@ -183,8 +248,11 @@ module.exports = {
     runDjangoCommand,
     runDjangoShell,
     readDjangoShell,
+    readDjangoShellParts,
     readDjangoJson,
+    taggedJson,
     readDjangoJsonOnce,
+    readDjangoJsonOnceTogether,
     TEST_CLIENT_ADDRESS,
     specClientAddress,
     otherSpecClientAddress,

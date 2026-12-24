@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static signed_numbers %}
 
 {% block title %}Encounter generator{% endblock %}
 
@@ -42,7 +42,7 @@ the address of a result reproduces it exactly.</p>
         {% for roll in result.rolls %}
         <li>
             <strong>{{ roll.purpose }}</strong> — {{ roll.specification }}
-            rolled {{ roll.faces|join:", " }}{% if roll.modifier %} ({{ roll.modifier }} modifier){% endif %}
+            rolled {{ roll.faces|join:", " }}{% if roll.modifier %} ({{ roll.modifier|signed }} modifier){% endif %}
             = {{ roll.total }}
         </li>
         {% endfor %}

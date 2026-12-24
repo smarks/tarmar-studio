@@ -573,8 +573,8 @@ class PlayerActionsTest(ExecutorTestCase):
         )
 
         self.assertFalse(outcome.results[0].ran)
-        self.assertEqual(outcome.results[0].error, services.ORIGIN_FIXED_REASON)
-        self.assertIn(services.ORIGIN_FIXED_REASON, model.requests[1][-1]["content"])
+        self.assertEqual(outcome.results[0].error, services.origin_fixed_reason())
+        self.assertIn(services.origin_fixed_reason(), model.requests[1][-1]["content"])
         character.refresh_from_db()
         self.assertEqual((character.location, character.literacy_roll), ("Village", 9))
         self.assertFalse(character.is_literate)
@@ -2877,7 +2877,7 @@ class GameMasterGivesCustomItemsInChatTest(_CustomItemCase):
     def test_combat_numbers_are_given_and_recorded(self):
         armour = {"stops": 10, "dex_penalty": -1}
         for fields, numbers, line in (
-            (_COMBAT_ITEMS[0], armour, "(10 Stops, DEX -1)"),
+            (_COMBAT_ITEMS[0], armour, "(10 Stops, DEX −1)"),
             (_COMBAT_ITEMS[1], {"stops": 3}, "(3 Stops, DEX +0)"),
             (_COMBAT_ITEMS[2], {"damage": "3d6"}, "(damage 3d6)"),
         ):

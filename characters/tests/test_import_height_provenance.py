@@ -20,6 +20,7 @@ from characters import services
 from characters.dice import roll_physical_features
 from characters.import_service import held_to_player, validate_import_payload
 from characters.models import Character
+from characters.refusal_words import refusal_words
 from common.test_helpers import BaseTestCase, create_character
 
 #: A chain the dice made, and the line the site writes for it.
@@ -27,9 +28,14 @@ CHAIN = "6.6.2"
 CHAIN_LINE = "Height: Demon d6: 6 -> explode -> 6 -> explode -> 2 = 6.6.2"
 
 
-#: What a player's import says when it keeps a chain, and when it does not.
-KEPT = "Kept, since this file is an export of your own character"
+#: What a player's import says when it does not keep a chain.
 NOT_THE_SOURCE = "no character of yours is the record this file came from"
+
+
+def kept_lead() -> str:
+    """What a player's import says before the rolls it kept, as configured
+    (tarmar-studio #249)."""
+    return refusal_words().import_service.own_export_kept.split("{kept}")[0]
 
 
 class HeightChainProvenanceTest(BaseTestCase):
@@ -68,8 +74,7 @@ class HeightChainProvenanceTest(BaseTestCase):
 
         self.assertEqual(copy.height_roll, CHAIN)
         self.assertIn(
-            f"{KEPT}, whose record holds it: height roll {CHAIN} (on your "
-            "character Bran)",
+            f"{kept_lead()}height roll {CHAIN} (on your character Bran)",
             copy.import_notice,
         )
         self.assertNotIn(NOT_THE_SOURCE, copy.import_notice)
@@ -154,7 +159,7 @@ class HeightChainProvenanceTest(BaseTestCase):
             f"Master, and {NOT_THE_SOURCE})",
             copy.import_notice,
         )
-        self.assertNotIn(KEPT, copy.import_notice)
+        self.assertNotIn(kept_lead(), copy.import_notice)
 
     def test_a_chain_copied_onto_another_file_is_blanked(self):
         """The chain and its forged dice-log line are Bran's; the file is not.

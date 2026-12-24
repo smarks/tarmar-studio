@@ -2191,9 +2191,9 @@ class NormalizeSkillNamePatternsTest(TestCase):
         }
         for label, raw in through_the_function.items():
             with self.subTest(input=label, pattern="normalize_skill_name"):
-                started = time.perf_counter()
+                started = time.process_time()
                 normalize_skill_name(raw)
-                self.assertLess(time.perf_counter() - started, 1.0)
+                self.assertLess(time.process_time() - started, 1.0)
         on_their_own = {
             ("bonus", "spaces then a word"): (
                 _BONUS_CONTENT.fullmatch,
@@ -2234,9 +2234,9 @@ class NormalizeSkillNamePatternsTest(TestCase):
         }
         for (pattern_label, input_label), (apply_pattern, text) in on_their_own.items():
             with self.subTest(input=input_label, pattern=pattern_label):
-                started = time.perf_counter()
+                started = time.process_time()
                 apply_pattern(text)
-                self.assertLess(time.perf_counter() - started, 1.0)
+                self.assertLess(time.process_time() - started, 1.0)
 
 
 class SkillMaxDynamicTest(TestCase):

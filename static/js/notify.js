@@ -244,23 +244,45 @@
    * The form is submitted through HTMLFormElement.prototype.submit, which
    * does not re-fire this event; the guard flag is belt and braces for a
    * browser that does.
+   *
+   * A submit another script has already taken (its listener sits nearer the
+   * form and called preventDefault, as the Games Master chat's Battle tab
+   * does to post a ruling itself) is that script's to ask about, through
+   * formConfirmed, so the question is asked once and the form never also
+   * posts natively (#406).
    */
   function initConfirmForms(root) {
     (root || document).addEventListener("submit", (event) => {
       const form = event.target;
-      if (!(form instanceof HTMLFormElement)) { return; }
-      const question = form.dataset.confirm;
-      if (!question || form.dataset.confirmed === "yes") { return; }
+      if (!(form instanceof HTMLFormElement) || event.defaultPrevented) { return; }
+      if (!asksFirst(form)) { return; }
       event.preventDefault();
-      confirmDialog(question, {
-        confirmLabel: form.dataset.confirmLabel || "OK",
-        danger: form.dataset.confirmDanger === "true",
-        anchor: form.dataset.confirmBeside === "true" ? form : undefined,
-      }).then((confirmed) => {
+      formConfirmed(form).then((confirmed) => {
         if (!confirmed) { return; }
         form.dataset.confirmed = "yes";
         form.submit();
       });
+    });
+  }
+
+  /** Whether ``form`` has a data-confirm question still to ask. */
+  function asksFirst(form) {
+    return Boolean(form.dataset.confirm) && form.dataset.confirmed !== "yes";
+  }
+
+  /**
+   * Whether ``form`` may post: true at once when it asks nothing, otherwise
+   * the reader's answer to its data-confirm question, asked as
+   * initConfirmForms asks it. For a script that posts a form itself.
+   * @param {HTMLFormElement} form
+   * @returns {Promise<boolean>}
+   */
+  function formConfirmed(form) {
+    if (!asksFirst(form)) { return Promise.resolve(true); }
+    return confirmDialog(form.dataset.confirm, {
+      confirmLabel: form.dataset.confirmLabel || "OK",
+      danger: form.dataset.confirmDanger === "true",
+      anchor: form.dataset.confirmBeside === "true" ? form : undefined,
     });
   }
 
@@ -271,6 +293,7 @@
   window.confirmDialog = confirmDialog;
   window.promptDialog = promptDialog;
   window.initConfirmForms = initConfirmForms;
+  window.formConfirmed = formConfirmed;
 
   if (typeof document !== "undefined") { initConfirmForms(document); }
 })();

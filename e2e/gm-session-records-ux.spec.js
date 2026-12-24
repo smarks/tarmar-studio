@@ -172,7 +172,7 @@ test.describe('GM session — the Characters pane draws every character one way'
         }
         expect(builtLabels.indexOf('Literacy')).toBe(builtLabels.indexOf('Background') + 1);
         // Coin, or the configured phrase for a coin not yet set (#160).
-        const unknownCoin = escaped(refusal('characters', 'purse', 'consult_gm'));
+        const unknownCoin = escaped(refusal('characters', 'purse', 'undecided_coin'));
         await expect(built.locator('.gm-sheet-purse')).toHaveText(new RegExp(`gp|${unknownCoin}`));
     });
 });

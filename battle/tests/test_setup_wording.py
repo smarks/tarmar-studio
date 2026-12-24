@@ -21,7 +21,12 @@ from battle import magic_bounds
 from battle.access import Actor, default_battle_name, default_name_regex
 from battle.models import Battle, BattleDraft
 from battle.persistence import CLASSIC_PROFILE, PROFILE_CHOICES, TARMAR_PROFILE
-from battle.services import claim_seat, create_battle, set_magic_bounds_lifted
+from battle.services import (
+    add_draft_team,
+    claim_seat,
+    create_battle,
+    set_magic_bounds_lifted,
+)
 from battle.templatetags.battle_help import setup_help_fills
 from battle.views import lobby_blocked_line
 from battle.wording import (
@@ -400,6 +405,19 @@ class SetupRosterWordsTest(BaseTestCase):
         )
         self.assertNotContains(page, "Strike")
 
+    def test_a_team_asks_before_it_is_disbanded(self):
+        """Disbanding loses the grouping, so the form asks first (#406)."""
+        add_draft_team(self.draft, "Red & Blue")
+        page = self.page()
+        setup_words = words().battle_setup
+        self.assertContains(
+            page,
+            f'data-confirm="{escape(setup_words.disband_team.format(team="Red & Blue"))}"',
+        )
+        self.assertContains(
+            page, f'data-confirm-label="{escape(setup_words.disband_button)}"'
+        )
+
     def test_each_entry_s_note_is_configured(self):
         self.client.post(self.setup_add, {"kind": "fighter", "archetype": "archer"})
         self.client.post(self.setup_add, {"kind": "random_beast"})
@@ -518,12 +536,23 @@ class LobbyPlaceWordsTest(BaseTestCase):
         )
         self.assertContains(page, escape(words().lobby.release_confirm_button))
 
-    def test_the_holder_gives_up_a_place(self):
+    def test_the_holder_gives_up_a_place_and_is_asked_first(self):
+        """The player loses the figure they brought, so giving the place up
+        asks first, as a Game Master freeing it does (#406)."""
         claim_seat(self.battle.pk, self.seat.pk, self.player, archetype="archer")
+        self.seat.refresh_from_db()
         self.login_as(self.player)
         page = self.client.get(self.detail)
         self.assertContains(page, escape(words().lobby.lede_holder))
         self.assertContains(page, escape(words().lobby.give_up_place))
+        self.assertContains(
+            page,
+            'data-confirm="'
+            + escape(words().lobby.give_up_confirm.format(name=self.seat.display_name)),
+        )
+        self.assertContains(
+            page, f'data-confirm-label="{escape(words().lobby.give_up_confirm_button)}"'
+        )
 
     def test_the_list_counts_places_taken(self):
         self.login_as(self.player)

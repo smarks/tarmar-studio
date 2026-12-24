@@ -112,8 +112,8 @@ from .retrieval import (
     is_reader_only,
     is_roll_message,
 )
+from .rules_pages import rules_room
 from .services import (
-    build_rules_lookup_message,
     build_state_request_message,
     default_mode_for_user,
     fold_needed,
@@ -128,6 +128,7 @@ from .services import (
     messages_for_model,
     mode_for_user,
     roll_dice,
+    rules_lookup_message,
     save_fold,
     write_fold,
     write_session_recap,
@@ -654,6 +655,11 @@ def _battle_panel_context(
         # the arena's own result (tarmar-studio #366).
         "panel_party": party_pools(battle) if battle is not None else "",
         "battle_live": session is not None and fight_in_progress(session),
+        # What the greyed Fight button says beside it while a fight is on
+        # (tarmar-studio #405): the refusal a second fight meets.
+        "fight_under_way": refusal_words().fight.fight_under_way,
+        # The Battle tab's own mark while it is (the #405 review).
+        "battle_tab_live": refusal_words().fight.tab_live,
         **(
             arena_context(battle, Actor.for_user_or_guest(user, ""))
             if battle is not None
@@ -943,6 +949,15 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
                     # an error page rather than the app's JSON (#94).
                     "fightTimeoutMessage": settings.GM_FIGHT_GATEWAY_TIMEOUT_MESSAGE,
                     "fightErrorPageMessage": settings.GM_FIGHT_ERROR_PAGE_MESSAGE,
+                    # What the tab says while a ruling is on its way (#405).
+                    "rulingSending": refusal_words().fight.ruling_sending,
+                    # The status line while a fight is on its way, the line
+                    # once it is set, and the tab's mark while it is on
+                    # (the #405 review).
+                    "settingTheBoard": refusal_words().fight.setting_the_board,
+                    "askingWhoYouFace": refusal_words().fight.asking_who_you_face,
+                    "boardSet": refusal_words().fight.board_set,
+                    "tabLive": refusal_words().fight.tab_live,
                 },
                 # Everything chat.js needs from Django, in one json_script
                 # block (issue #63). It replaces the last inline <script> on
@@ -1273,17 +1288,21 @@ def gm_stream(request: HttpRequest) -> StreamingHttpResponse | JsonResponse:
         # typed and hand the model the prompt the server writes for it, for this
         # turn only. Stored, the rules prompt was the player's message after a
         # reload and went to the model again on every later turn -- the whole
-        # rules tree, about 20,000 tokens a turn (issue #758).
+        # rules tree, about 20,000 tokens a turn then (issue #758).
         if command == "state":
             history.append({"role": "user", "content": "/state"})
             command_prompt = build_state_request_message()["content"]
         elif command == "rules" and user_message:
-            rules_text = load_rules()
-            if rules_text:
+            rules_pages = load_rules()
+            if rules_pages:
                 history.append({"role": "user", "content": f"/rules {user_message}"})
-                command_prompt = build_rules_lookup_message(user_message, rules_text)[
-                    "content"
-                ]
+                # The pages that fit the room the fold always leaves, so the
+                # answer never depends on the session's length (issue #374).
+                command_prompt = rules_lookup_message(
+                    user_message,
+                    rules_pages,
+                    room_tokens=rules_room(settings.GM_NUM_CTX),
+                )["content"]
             else:
                 return _rejected_turn(recorder, refusal_words().views.rules_not_found)
         elif command == "roll":

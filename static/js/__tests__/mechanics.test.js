@@ -125,7 +125,7 @@ test('names a focus bonus before the injury penalty, so the line adds up', async
     document.getElementById('roll').click();
     await flush();
     expect(document.getElementById('check-result').textContent).toBe(
-        'stealth: 2d6 [5, 4] = 9 +2 DEX (15) +2 level +1 focus -1 injured = 13'
+        'stealth: 2d6 [5, 4] = 9 +2 DEX (15) +2 level +1 focus −1 injured = 13'
     );
 });
 
@@ -156,7 +156,7 @@ test('names the injury penalty the server took (issue #840)', async () => {
     document.getElementById('roll').click();
     await flush();
     expect(document.getElementById('check-result').textContent).toBe(
-        'stealth: 2d6 [5, 4] = 9 +2 DEX (15) +2 level -2 injured = 11'
+        'stealth: 2d6 [5, 4] = 9 +2 DEX (15) +2 level −2 injured = 11'
     );
 });
 

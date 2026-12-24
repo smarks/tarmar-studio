@@ -158,7 +158,12 @@ class LockedCallsTest(BaseTestCase):
 
         self.assertEqual(result.character.fatigue_roll, 7)
         and_word = battle_words().common.and_word
-        self.assertEqual(result.note, f"Fatigue roll (2d6) rolled 3 {and_word} 4 = 7")
+        self.assertEqual(
+            result.note,
+            refusal_words().history.fatigue_roll_rolled.format(
+                dice="2d6", faces=f"3 {and_word} 4", total=7
+            ),
+        )
 
     @with_fixed_words
     @patch("characters.services.roll_expression", return_value=([3, 4, 5], 12))
@@ -168,7 +173,9 @@ class LockedCallsTest(BaseTestCase):
 
         self.assertEqual(
             result.note,
-            "Fatigue roll (2d6) rolled 3 common.and_word 4 common.and_word 5 = 12",
+            refusal_words().history.fatigue_roll_rolled.format(
+                dice="2d6", faces="3 common.and_word 4 common.and_word 5", total=12
+            ),
         )
 
     def test_a_stated_fatigue_roll_is_recorded(self):

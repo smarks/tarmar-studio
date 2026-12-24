@@ -38,12 +38,22 @@ def stylesheet_names() -> list[str]:
     return sorted(path.name for path in CSS_DIRECTORY.glob("*.css"))
 
 
-def without_comments(css: str) -> str:
+def without_comments(css: str, *, keep_lines: bool = False) -> str:
     """The stylesheet text with every ``/* ... */`` comment removed.
 
     Comments cite issue numbers like ``#312``, which read as colours, and an
     ``@media`` inside one would otherwise open a block that never closes.
+
+    Args:
+        css: The stylesheet, or a template holding one.
+        keep_lines: Leave each comment's line breaks in its place, so a line
+            number in the result is the line in the file.
+
+    Returns:
+        The text without its comments.
     """
+    if keep_lines:
+        return _COMMENT.sub(lambda comment: "\n" * comment.group(0).count("\n"), css)
     return _COMMENT.sub("", css)
 
 

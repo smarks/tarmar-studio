@@ -297,7 +297,7 @@ class DraftEntryTest(BaseTestCase):
     def test_remove_strikes_by_position(self):
         add_draft_entry(self.draft, self.dm, kind="fighter", archetype="wizard")
         add_draft_entry(self.draft, self.dm, kind="open_seat")
-        remove_draft_entry(self.draft, 0)
+        remove_draft_entry(self.draft, 0, roster_version=self.draft.roster_version)
         self.draft.refresh_from_db()
         self.assertEqual(
             [entry["kind"] for entry in self.draft.roster_json], ["open_seat"]
@@ -305,7 +305,7 @@ class DraftEntryTest(BaseTestCase):
 
     def test_remove_out_of_range_is_refused(self):
         with self.assertRaises(ValueError):
-            remove_draft_entry(self.draft, 0)
+            remove_draft_entry(self.draft, 0, roster_version=self.draft.roster_version)
 
 
 class DraftCompileTest(BaseTestCase):

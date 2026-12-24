@@ -23,11 +23,14 @@ reads the settings at import time (``django.conf.settings`` is lazy).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from django.conf import settings
+from django.utils.html import conditional_escape
+from django.utils.safestring import SafeString, mark_safe
 
 from common.prose_list import listed_in_words
 from common.wording import load_wording, phrase_lists, sentence, sentences
@@ -51,6 +54,12 @@ class TurnMenuWords:
 
     the_weapon: str = sentence("weapon")
     bare_hands: str = sentence()
+    #: Over an engaged figure's menu (tarmar-studio #360): who engages it.
+    engaged: str = sentence("names", required=("names",))
+    #: The same, for an engaged figure with no clear hex to step back into,
+    #: and for one that is down, whose menu is getting up.
+    engaged_no_free_hex: str = sentence("names", required=("names",))
+    engaged_down: str = sentence("names", required=("names",))
     with_odds: str = sentence("line", "odds", required=("line", "odds"))
     no_nearer: str = sentence("move", "aimed")
     ends_from: str = sentence("move", "distance", "aimed")
@@ -72,6 +81,10 @@ class TurnMenuWords:
     stand_up: str = sentence()
     under_one: str = sentence()
     about: str = sentence("damage")
+    armour_stops: str = sentence()
+    shield_stops: str = sentence()
+    protection_stops: str = sentence()
+    parrying_weapon_stops: str = sentence("weapon", required=("weapon",))
 
 
 @dataclass(frozen=True)
@@ -79,10 +92,12 @@ class TarmarMenuWords:
     """A Tarmar figure's turn menu's own words (#788, #56, #57, #90)."""
 
     odds: str = sentence("faces", "sides", "dice", "average")
-    odds_armoured: str = sentence("faces", "sides", "dice", "stops", "average")
+    odds_armoured: str = sentence(
+        "faces", "sides", "dice", "stops", "sources", "average", required=("sources",)
+    )
     odds_natural_only: str = sentence("faces", "sides", "dice", "average")
     odds_armoured_natural_only: str = sentence(
-        "faces", "sides", "dice", "stops", "average"
+        "faces", "sides", "dice", "stops", "sources", "average", required=("sources",)
     )
     clear_gait: str = sentence("gait")
     nearest_enemy: str = sentence()
@@ -179,10 +194,10 @@ class ClassicMenuWords:
     odds: str = sentence("needed", "dice", "chance")
     odds_damage: str = sentence("odds", "damage", "average", required=("odds",))
     odds_damage_armoured: str = sentence(
-        "odds", "damage", "stops", "average", required=("odds",)
+        "odds", "damage", "stops", "sources", "average", required=("odds", "sources")
     )
     odds_damage_armoured_special_only: str = sentence(
-        "odds", "damage", "stops", "average", required=("odds",)
+        "odds", "damage", "stops", "sources", "average", required=("odds", "sources")
     )
     charge_dice: str = sentence("damage", "extra", required=("damage",))
     charge_dice_armoured: str = sentence("damage", "extra", required=("damage",))
@@ -222,11 +237,13 @@ class TurnPanelWords:
     waiting: str = sentence("name", required=("name",))
     waiting_played: str = sentence("name", "player", required=("name",))
     ai_choose: str = sentence()
+    ai_choose_busy: str = sentence()
     your_move: str = sentence("name", "turn", required=("name",))
     options_group: str = sentence()
     ai_pick: str = sentence()
     option_aimed: str = sentence("option", "aimed", required=("option", "aimed"))
     advice: str = sentence("score", "rationale", required=("rationale",))
+    advice_own_move: str = sentence("score")
     show_scoring: str = sentence()
     hide_scoring: str = sentence()
     costs: str = sentence("cost", required=("cost",))
@@ -259,6 +276,7 @@ class TurnPanelWords:
     aim_hex: str = sentence("at", "strikes", required=("at",))
     aim_figure: str = sentence("name", "hex", "strikes", required=("name",))
     aim_step: str = sentence("direction", required=("direction",))
+    aim_step_closed: str = sentence()
     needs_action: str = sentence()
     needs_spell: str = sentence()
     needs_target: str = sentence()
@@ -315,6 +333,19 @@ class TurnPanelWords:
     give_back: str = sentence()
     taking_over: str = sentence()
     giving_back: str = sentence()
+    take_up: str = sentence()
+    taking_up: str = sentence()
+    hand_over: str = sentence()
+    handing_over: str = sentence()
+    #: The Advance button and Restart's confirm while their request is out
+    #: (tarmar-studio #405), and what a failed press was doing.
+    advancing: str = sentence()
+    restarting: str = sentence()
+    #: What a turn's choice being sent is called in its failure, and the
+    #: failure's notice (the #405 review): ``{action}`` one of the doings
+    #: above, ``{detail}`` the HTTP status and the server's error.
+    sending_action: str = sentence()
+    action_failed: str = sentence("action", "detail", required=("action", "detail"))
     free_for_all: str = sentence()
 
 
@@ -762,9 +793,12 @@ class BattleLogWords:
 @dataclass(frozen=True)
 class FigureStateWords:
     """A figure's state in a word (tarmar-studio #366): inside a sentence as
-    it stands, and with a capital on its roster card and its token."""
+    it stands, and with a capital on its roster card and its token. A
+    conscious figure's word is its posture (tarmar-studio #390)."""
 
     standing: str = sentence()
+    kneeling: str = sentence()
+    prone: str = sentence()
     unconscious: str = sentence()
     dead: str = sentence()
 
@@ -840,6 +874,7 @@ class ServicesWords:
     stay_off: str = sentence("names", required=("names",))
     seat_taken: str = sentence("taker", "name", "owner")
     seat_returned: str = sentence("name", "owner")
+    seat_taken_up: str = sentence("name", "owner")
     leaves_fight: str = sentence("name", "owner")
     withdrawn_after_surrender: str = sentence("name", "owner")
     team_victorious: str = sentence("team", "names")
@@ -854,6 +889,7 @@ class ServicesWords:
     bare_handed_one: str = sentence("names", required=("names",))
     bare_handed: str = sentence("names", required=("names",))
     chosen_by: str = sentence("owner", "rationale", required=("rationale",))
+    chosen_hex: str = sentence("owner", "picked", required=("picked",))
     open_seat: str = sentence("number")
 
 
@@ -871,9 +907,13 @@ class ControlWords:
     played_by_hand: str = sentence("name", "decided_by")
     hands_to_ai: str = sentence("name", "ai")
     advance_turn: str = sentence()
+    turns_played: str = sentence()
     battle_over: str = sentence()
     stalemate: str = sentence()
     pools_changed: str = sentence()
+    resnapshot_button: str = sentence()
+    resnapshot_confirm: str = sentence()
+    resnapshot_confirm_button: str = sentence()
     waiting_on_move: str = sentence("name", required=("name",))
     a_player: str = sentence()
     nothing_waits: str = sentence("advance", required=("advance",))
@@ -929,8 +969,13 @@ class BattleSetupWords:
     march_stage: str = sentence()
     saved_as_you_go: str = sentence()
     roster_empty: str = sentence()
+    #: Over the roster's sources once it is full (tarmar-studio #405):
+    #: ``{full}`` is the refusal an add meets (battle-refusals ``muster_full``).
+    roster_full: str = sentence("full", required=("full",))
     remove_button: str = sentence()
     remove_entry: str = sentence("name", required=("name",))
+    disband_button: str = sentence()
+    disband_team: str = sentence("team", required=("team",))
     roster_too_small_one: str = sentence("fewest", "total")
     roster_too_small: str = sentence("fewest", "total")
     opens_as_lobby: str = sentence()
@@ -1053,6 +1098,8 @@ class LobbyWords:
     take_place: str = sentence()
     joins_as_it_stands: str = sentence()
     give_up_place: str = sentence()
+    give_up_confirm: str = sentence("name")
+    give_up_confirm_button: str = sentence()
     release_place: str = sentence()
     release_confirm: str = sentence("name", "player")
     release_confirm_button: str = sentence()
@@ -1169,10 +1216,33 @@ def name_of(names: dict[int, str], combatant_id: int) -> str:
     return names.get(combatant_id, words().common.unknown_figure)
 
 
-def listed(items: list[str]) -> str:
+def listed(items: Sequence[str]) -> str:
     """Items in prose: "A", "A and B", "A, B and C", with the configured
-    ``common.and_word``."""
+    ``common.and_word``. The one way the battle pages and the battle log list
+    names in a sentence (tarmar-studio #390), as the engine's own log lines
+    do (``tarmar_engine.combat_math.listed_text``)."""
     return listed_in_words(items, and_word=words().common.and_word)
+
+
+def named_in(names: Sequence[str], one: str, several: str) -> str:
+    """``one`` for a single name and ``several`` for more, its ``{names}``
+    filled with ``names`` as :func:`listed` lists them: "Ada stays dead",
+    "Ada and Bram stay dead" (tarmar-studio #390).
+
+    Args:
+        names: The names, at least one, in the order to name them.
+        one: The sentence for one name.
+        several: The sentence for more than one.
+    """
+    return (one if len(names) == 1 else several).format(names=listed(names))
+
+
+def listed_markup(items: Sequence[SafeString]) -> SafeString:
+    """:func:`listed` for items that are already markup (a name in bold),
+    the configured words between them escaped."""
+    return mark_safe(
+        listed_in_words(items, and_word=conditional_escape(words().common.and_word))
+    )
 
 
 def game_master_name(username: str) -> str:

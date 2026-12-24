@@ -105,6 +105,8 @@ const {
 const { readDjangoJson, readDjangoShell, runDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
 const { battleIdFromUrl, optionRow } = require('./battle-turn');
+// The page's own sign writer: a pushed amount is shown signed (#342).
+const { formatSigned } = require('../static/js/api.js');
 
 /**
  * The turns' seed for the Runaway branch (tarmar-engine #30), set after the
@@ -483,7 +485,7 @@ test.describe('Pushing mana into a cast', () => {
         const offered = Array.from({ length: mostPush }, (_, index) => index + 1);
         await expect(amounts).toHaveText([
             menuLine(panel.push_none),
-            ...offered.map((mana) => menuLine(panel.push_amount, { mana: String(mana) })),
+            ...offered.map((mana) => menuLine(panel.push_amount, { mana: escaped(formatSigned(mana)) })),
         ]);
         await expect(amounts.first()).toHaveAttribute('aria-pressed', 'true');
         // Both canons bound the cast by Channel, so the control's label
@@ -570,7 +572,7 @@ test.describe('Pushing mana into a cast', () => {
             // The default canon: a debt cap of four and a push cap of three,
             // within a Channel that leaves room past both.
             await expect(copies).toHaveText([borrowOne, ...[1, 2, 3].map((pushed) => menuLine(
-                panel.borrow_pushed, { pushed: String(pushed), borrowed: String(pushed + 1) }
+                panel.borrow_pushed, { pushed: escaped(formatSigned(pushed)), borrowed: String(pushed + 1) }
             ))]);
         } else {
             // The pool is empty, so each copy borrows its pushed mana and the
@@ -580,7 +582,7 @@ test.describe('Pushing mana into a cast', () => {
                     pushed === 0
                         ? borrowOne
                         : menuLine(panel.borrow_pushed, {
-                            pushed: String(pushed), borrowed: String(pushed + 1),
+                            pushed: escaped(formatSigned(pushed)), borrowed: String(pushed + 1),
                         })
                 ))
             );
@@ -805,11 +807,19 @@ test.describe('Pushing mana into a cast', () => {
         const listRow = await battleRowOnList(playerPage, battleName);
         await listRow.locator('a', { hasText: battleName }).first().click();
         const defender = await claimAWizard(playerPage, WIZARD_SEED);
-        // The caster: the Game Master's own wizard.
-        await adminPage.reload();
+        // The caster: the Game Master's own wizard. The Game Master's lobby
+        // polls and reloads itself once the defender's claim and ready land
+        // (battle.js initLobbyPage); a reload of the test's own raced that
+        // one and was aborted with net::ERR_ABORTED (#452), so wait for the
+        // page's own reload to show the defender ready.
+        await expect(adminPage.locator('.lobby-seat', { hasText: defender })
+            .locator('.lobby-ready-chip.is-ready')).toBeVisible({ timeout: 15000 });
         await claimAWizard(adminPage, CASTER_SEED);
         await adminPage.click('.battle-start-form button[type="submit"]');
         await expect(playerPage.locator('#battle-arena')).toBeVisible({ timeout: 15000 });
+        // And the Game Master's own start has landed on the battle, which
+        // reloads itself only on a rewind, before the test reloads it.
+        await expect(adminPage.locator('#battle-arena')).toBeVisible({ timeout: 15000 });
         if (defaultCanon) {
             pinTheTurns(battleId, COUNTER_TURNS_SEED);
         }

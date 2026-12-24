@@ -457,15 +457,15 @@ class DiceAnywherePatternTest(SimpleTestCase):
         }
         for label, damage in crafted.items():
             with self.subTest(input=label):
-                started = time.perf_counter()
+                started = time.process_time()
                 _DICE_ANYWHERE.findall(damage)
-                self.assertLess(time.perf_counter() - started, 1.0)
+                self.assertLess(time.process_time() - started, 1.0)
         beast = make_beast(
             attacks=[
                 {"name": "Bite", "damage": "1" * 120_000, "weapon_class": "Piercing"}
             ]
         )
-        started = time.perf_counter()
+        started = time.process_time()
         attack = beast_attack(beast)
-        self.assertLess(time.perf_counter() - started, 1.0)
+        self.assertLess(time.process_time() - started, 1.0)
         self.assertTrue(attack.substituted)

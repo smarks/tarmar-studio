@@ -196,7 +196,7 @@ describe('rendering', () => {
         await resolve();
         const rows = breakdown();
         expect(rows['Target Number']).toBe('16 base + 2 shield + 1 dodge = 19');
-        expect(rows['To hit']).toBe('+2 DEX +3 skill -1 strength +1 weapon +0 situational = +5');
+        expect(rows['To hit']).toBe('+2 DEX +3 skill −1 strength +1 weapon +0 situational = +5');
         expect(rows['Attack roll']).toBe('d20 17 +5 = 22 vs 19');
         expect(document.getElementById('attack-outcome').textContent).toBe('hit');
     });
@@ -208,7 +208,7 @@ describe('rendering', () => {
         await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
         await resolve();
         expect(breakdown()['To hit']).toBe(
-            '+2 DEX +3 skill -1 strength +1 weapon +0 situational -2 injured = +3'
+            '+2 DEX +3 skill −1 strength +1 weapon +0 situational −2 injured = +3'
         );
     });
 
@@ -229,7 +229,7 @@ describe('rendering', () => {
         const rows = breakdown();
         // The weapon's modifier and the STR bonus are named terms (issue #293).
         expect(rows['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon +0 STR = 7');
-        expect(rows['Armour']).toBe('3 of 3 stops applied');
+        expect(rows['Stops']).toBe('3 of 3 stops applied');
         expect(rows['Damage through']).toBe('4');
         expect(rows['Reaches Body']).toBe('no');
     });
@@ -271,7 +271,7 @@ describe('rendering', () => {
         payload.damage.raw_total = 6;
         await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
         await resolve();
-        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon -1 STR = 6');
+        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon −1 STR = 6');
     });
 
     test('names the hybrid bypass when the server flags it', async () => {
@@ -280,7 +280,7 @@ describe('rendering', () => {
         payload.damage.applied_stops = 1;
         await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
         await resolve();
-        expect(breakdown()['Armour']).toBe('1 of 3 stops applied (hybrid bypass)');
+        expect(breakdown()['Stops']).toBe('1 of 3 stops applied (hybrid bypass)');
     });
 
     test('renders the confirmation line on a confirmed severe critical', async () => {
@@ -298,9 +298,9 @@ describe('rendering', () => {
         const rows = breakdown();
         expect(rows.Confirmation).toBe('d20 18 = 23 — confirmed');
         expect(rows.Severe).toBeDefined();
-        // The {dm} in the line is the role's name from the page's
-        // role-placeholders block, as the server fills it (#247 review).
-        expect(rows.Bleeding).toBe(`Reported for the ${TEST_ROLE_NAMES.human.informal} to adjudicate`);
+        // The line arrives with its role's name filled: the server filled it
+        // as the wording file loaded (#321).
+        expect(rows.Bleeding).toBe(CONFIG.words.bleeding_line);
         expect(rows['Reaches Body']).toBe('yes');
     });
 

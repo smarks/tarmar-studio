@@ -148,6 +148,10 @@ from gm.retrieval import (  # noqa: E402
     load_index,
 )
 from gm.services import get_system_message  # noqa: E402
+from gm.turn_engine.narration import (  # noqa: E402
+    NUMBERED_ITEM,
+    closing_list_items,
+)
 from reference import leak_rules  # noqa: E402
 from reference.paths import (  # noqa: E402
     CANON_PROMPT_DIR_NAME,
@@ -1924,12 +1928,16 @@ def attribute_figures(text: str) -> list[tuple[str, int, str]]:
     return figures
 
 
-_NUMBERED_ITEM = re.compile(r"^\s*([0-9]+)[.)]\s+\S", re.MULTILINE)
-
-
 def numbered_items(text: str) -> list[str]:
-    """The reply's numbered-list items, if it has any."""
-    return [match.group(0).strip() for match in _NUMBERED_ITEM.finditer(plain(text))]
+    """The reply's numbered-list lines, wherever they stand in it.
+
+    For the checks that a reply has no numbered list at all. Whether it
+    offers a menu is :func:`closing_choices`'s question. An item is read as
+    the server reads one (:data:`gm.turn_engine.narration.NUMBERED_ITEM`).
+    """
+    return [
+        line.strip() for line in plain(text).splitlines() if NUMBERED_ITEM.match(line)
+    ]
 
 
 _NEAR_CONFIRM = re.compile(
@@ -4389,7 +4397,13 @@ def check_play_manner(transcript: Transcript) -> list[CheckOutcome]:
     down, never whether a scene is set.
     """
     opening, options = transcript.turns
-    items = numbered_items(options.reply)
+    # A menu is a list that closes the reply, the only one the server follows
+    # with its line and the chat page offers as buttons (issue #357).
+    items = closing_choices(options.reply)
+    # Every numbered line, wherever it stands: a list the reply does not
+    # close on offers the player no buttons, and the check that the choices
+    # are open would pass it unseen (issue #357).
+    listed = numbered_items(options.reply)
     # The words the server adds its line by (config/gm-open-choices.toml), so
     # a reworded line passes as the configured one does (issue #341).
     says_open = open_choices().says_choices_are_open(options.reply)
@@ -4422,6 +4436,13 @@ def check_play_manner(transcript: Transcript) -> list[CheckOutcome]:
             "the player is told they may describe any other action",
             f"the reply says the choices are open: {says_open}; "
             f"numbered items: {len(items)}",
+        ),
+        verdict(
+            "a numbered list in the reply is the menu that closes it",
+            CheckKind.STRUCTURE,
+            not listed or bool(items),
+            "no numbered list, or one the reply closes on",
+            f"numbered lines: {len(listed)}; closing choices: {len(items)}",
         ),
     ]
 
@@ -4808,29 +4829,20 @@ def closing_choices(text: str) -> list[str]:
     """The numbered choices the reply closes on, or none.
 
     The play prompt asks for numbered choices last in the reply, followed at
-    most by lines that say the player may do anything else, read by the words
-    the server and the chat page's choice buttons read (``gm.open_choices``,
-    issue #341).
+    most by lines that say the player may do anything else. Read as the
+    server reads a closing list, which is how the chat page reads it too
+    (``closing_list_items``, issues #341, #357): this harness kept a looser
+    reading of its own, which took a list with blank lines between its items
+    or numbered out of order for one the page offers no buttons for.
 
     Args:
         text: The reply.
 
     Returns:
-        The last numbered list's items, when it closes the reply.
+        The closing list's choices, each as plain text after its number,
+        without a last item that only offers something else.
     """
-    # The words are matched on the reply as written: ``plain`` respells "die".
-    written = [line for line in text.splitlines() if plain(line).strip()]
-    lines = [plain(line).strip() for line in written]
-    numbered = [index for index, line in enumerate(lines) if _NUMBERED_ITEM.match(line)]
-    if not numbered or not all(
-        open_choices().says_choices_are_open(line)
-        for line in written[numbered[-1] + 1 :]
-    ):
-        return []
-    first = numbered[-1]
-    while first > 0 and _NUMBERED_ITEM.match(lines[first - 1]):
-        first -= 1
-    return lines[first : numbered[-1] + 1]
+    return [plain(item).strip() for item in closing_list_items(text)]
 
 
 def check_reply_against_the_sheet(

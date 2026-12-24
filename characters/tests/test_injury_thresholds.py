@@ -7,6 +7,7 @@ drift guard that ties these numbers back to that file is in
 """
 
 from characters.models import Character, survival_save_penalty
+from common.signed_numbers import signed, signed_term
 from common.test_helpers import BaseTestCase
 
 
@@ -273,8 +274,9 @@ class SurvivalSavePenaltyTest(BaseTestCase):
         """The prose a player reads must match what the function computes."""
         from characters.help_text import help_text
 
+        penalty = signed_term(survival_save_penalty(30, -35))
         self.assertIn(
-            "at -35 with a starting 30 you need 3d6 \u2264 CON - 5",
+            f"at {signed(-35)} with a starting 30 you need 3d6 \u2264 CON {penalty}",
             help_text()["survival_save"],
         )
         self.assertEqual(survival_save_penalty(30, -35), -5)

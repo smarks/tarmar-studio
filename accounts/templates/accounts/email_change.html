@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}Change email address{% endblock %}
+{% block title %}{{ account_words.email_change.title }}{% endblock %}
 
 {% block content %}
-<h1>Change email address</h1>
+<h1>{{ account_words.email_change.title }}</h1>
 
 {% comment %}Issue #931: the address is where a password-reset link goes, so
 changing it takes the password, and the new address must answer a link before
@@ -16,7 +16,7 @@ it replaces the old one.{% endcomment %}
     {% csrf_token %}
 
     <div class="field">
-        <label for="id_new_email">New email address</label>
+        <label for="id_new_email">{{ form.new_email.label }}</label>
         <input type="email" name="new_email" id="id_new_email" maxlength="{{ account_text_limits.email }}" autocomplete="email" required value="{{ form.new_email.value|default:'' }}">
         {% include "_field_error.html" with field=form.new_email %}
     </div>
@@ -31,6 +31,6 @@ it replaces the old one.{% endcomment %}
 </form>
 
 <div class="links">
-    <a href="{% url 'profile' %}">Back to your profile</a>
+    <a href="{% url 'profile' %}">{{ account_words.links.back_to_profile }}</a>
 </div>
 {% endblock %}

@@ -48,7 +48,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import conditional_escape, format_html, format_html_join
+from django.utils.html import conditional_escape, format_html
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import capfirst
 from django.views.decorators.http import require_GET, require_POST
@@ -106,7 +106,11 @@ from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
 from .engine import hexes
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
-from .limits import charge_guest_creation, guest_creation_blocker
+from .limits import (
+    charge_guest_creation,
+    guest_creation_blocker,
+    guest_restore_blocker,
+)
 from .log_lines import phases_newest_first, readable_log, turn_so_far
 from .magic_rules import magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
@@ -118,7 +122,7 @@ from .persistence import (
 )
 from .pickers import SETUP_PICKER_KINDS, claim_picker, setup_picker
 from .refusal_words import refusal_words
-from .refusals import BattleRefusal
+from .refusals import BattleRefusal, RosterChanged
 from .services import (
     BARE_HANDED_KEY,
     BEAST_ENTRY,
@@ -170,6 +174,9 @@ from .services import (
     surrender,
     surrender_ends_battle,
     take_seat,
+    take_up_refusal,
+    take_up_seat,
+    with_stored_shift_readings,
     withdrawn_from_session,
 )
 from .wording import (
@@ -178,6 +185,8 @@ from .wording import (
     WorkingGrantsWords,
     battle_list_lede,
     game_master_name,
+    listed,
+    listed_markup,
     name_of,
     words,
 )
@@ -409,6 +418,22 @@ class BattleListView(
         )
         context["creation_blocker"] = (
             creation_block.sentence if creation_block is not None else None
+        )
+        # Which deleted battles a guest at the cap may not put back (#396),
+        # and why: the Restore buttons are disabled from the same answer the
+        # restore endpoint refuses on.
+        restore_block = (
+            guest_restore_blocker(actor.guest_key)
+            if actor.is_guest and context["show"] == self.SHOW_DELETED
+            else None
+        )
+        context["restore_blocked_ids"] = (
+            restore_block.battle_ids if restore_block is not None else frozenset()
+        )
+        context["restore_refusal"] = (
+            restore_block.refusal.sentence
+            if restore_block is not None and restore_block.battle_ids
+            else ""
         )
         return context
 
@@ -675,6 +700,33 @@ def _catalog_beast_groups() -> list[CatalogBeastGroup]:
     ]
 
 
+#: The id of the line that says the roster is full, which every add button
+#: greyed for it is described by (tarmar-studio #405).
+ROSTER_FULL_ID = "setup-roster-full"
+
+
+def _roster_full_context(total: int) -> dict:
+    """Whether the roster is full, and what the page says while it is.
+
+    The setup page and the shelf's picker body both grey their add buttons
+    once the roster is full (#405): each button is described by one line,
+    the refusal an add would meet with the way out after it, so the reason
+    is on the page and not only in the count.
+
+    Args:
+        total: How many entries the roster holds.
+    """
+    full = total >= MAX_COMBATANTS
+    line = (
+        words().battle_setup.roster_full.format(
+            full=refusal_words().services.muster_full.format(most=MAX_COMBATANTS)
+        )
+        if full
+        else ""
+    )
+    return {"muster_full": full, "roster_full": line, "roster_full_id": ROSTER_FULL_ID}
+
+
 def _setup_context(
     request,
     draft: BattleDraft,
@@ -766,7 +818,7 @@ def _setup_context(
         # The two text inputs' maxlength, the server's own (issue #938).
         "battle_name_max_length": BATTLE_NAME_MAX_LENGTH,
         "team_name_max_length": MAX_TEAM_NAME,
-        "muster_full": total >= MAX_COMBATANTS,
+        **_roster_full_context(total),
         "blockers": blockers,
         "error": error,
         "archetypes": ARCHETYPES,
@@ -788,10 +840,44 @@ def _setup_context(
         # page's own word and per-figure name for setting a figure's player.
         "control_words": words().control,
         "open_seat_kind": OPEN_SEAT_ENTRY,
+        # Every write naming a line by position carries the roster version
+        # the page was drawn at, under this name (#349).
+        "roster_version_field": ROSTER_VERSION_FIELD,
     }
 
 
 SETUP_TEMPLATE = "battle/battle_setup.html"
+#: The form and autosave field carrying the roster version a setup page was
+#: drawn at, beside every line's position (issue #349).
+ROSTER_VERSION_FIELD = "roster_version"
+#: The status a write from a page drawn before the roster moved is refused
+#: with: the request was sound, the page behind it out of date.
+ROSTER_CHANGED_STATUS = 409
+
+
+def _sent_roster_version(raw: object) -> int | None:
+    """The roster version a setup write says its page was drawn at, or
+    ``None`` when it sends none a draft could hold (issue #349).
+
+    A page that sends none, or a garbled one, cannot show it is current, so
+    the views refuse it as a page drawn before the roster changed.
+    """
+    try:
+        return database_integer(raw)
+    except ValueError:
+        return None
+
+
+def _roster_changed_page(request, draft: BattleDraft) -> HttpResponse:
+    """The setup page drawn afresh with the roster-changed refusal (#349)."""
+    return render(
+        request,
+        SETUP_TEMPLATE,
+        _setup_context(request, draft, refusal_words().services.roster_changed),
+        status=ROSTER_CHANGED_STATUS,
+    )
+
+
 #: The roster's count inside its capacity sentence, styled on its own.
 CAPACITY_COUNT_MARKUP = '<span class="setup-capacity-count">{}</span>'
 
@@ -943,7 +1029,7 @@ def battle_setup_picker(request, pk, kind: str) -> HttpResponse:
             "draft": draft,
             "setup_words": words().battle_setup,
             "setup_url": reverse("battle:setup", args=[draft.pk]),
-            "muster_full": len(rows) >= MAX_COMBATANTS,
+            **_roster_full_context(len(rows)),
             "user": request.user,
         },
     )
@@ -1004,9 +1090,11 @@ def battle_setup_update(request, pk):
 def _autosave_entry_player(draft: BattleDraft, data: dict) -> JsonResponse:
     """The autosave of one roster line's "Played by" menu (#338).
 
-    The body names the line by roster position (``index``) beside the
-    choice (``value``); :func:`battle.services.set_draft_entry_player` holds
-    it to what the line is offered, as the no-script form's post is.
+    The body names the line by roster position (``index``) and the roster
+    version its page was drawn at (:data:`ROSTER_VERSION_FIELD`, #349)
+    beside the choice (``value``); :func:`battle.services.set_draft_entry_player`
+    holds it to that version and to what the line is offered, as the
+    no-script form's post is.
 
     Args:
         draft: The maker's draft, already checked.
@@ -1019,8 +1107,22 @@ def _autosave_entry_player(draft: BattleDraft, data: dict) -> JsonResponse:
     if isinstance(index, bool) or not isinstance(index, int):
         return _json_error(refusal_words().views.numeric_entry_index)
     value = data.get("value")
+    roster_version = _sent_roster_version(data.get(ROSTER_VERSION_FIELD))
     try:
-        set_draft_entry_player(draft, index, value if isinstance(value, str) else "")
+        if roster_version is None:
+            raise RosterChanged(refusal_words().services.roster_changed)
+        set_draft_entry_player(
+            draft,
+            index,
+            value if isinstance(value, str) else "",
+            roster_version=roster_version,
+        )
+    except RosterChanged:
+        # The page cannot be redrawn from here, so it is told to reload.
+        return _json_error(
+            refusal_words().services.roster_changed_reload,
+            status=ROSTER_CHANGED_STATUS,
+        )
     except BattleRefusal as player_error:
         return _json_error(str(player_error))
     except BattleDraft.DoesNotExist:
@@ -1096,8 +1198,13 @@ def battle_setup_remove(request, pk):
             _setup_context(request, draft, refusal_words().views.numeric_entry_index),
             status=400,
         )
+    roster_version = _sent_roster_version(request.POST.get(ROSTER_VERSION_FIELD))
+    if roster_version is None:
+        return _roster_changed_page(request, draft)
     try:
-        remove_draft_entry(draft, index)
+        remove_draft_entry(draft, index, roster_version=roster_version)
+    except RosterChanged:
+        return _roster_changed_page(request, draft)
     except BattleRefusal as remove_error:
         return render(
             request,
@@ -1225,8 +1332,18 @@ def battle_setup_entry_team(request, pk):
             _setup_context(request, draft, refusal_words().views.numeric_entry_index),
             status=400,
         )
+    roster_version = _sent_roster_version(request.POST.get(ROSTER_VERSION_FIELD))
+    if roster_version is None:
+        return _roster_changed_page(request, draft)
     try:
-        set_entry_team(draft, index, (request.POST.get("team") or "").strip())
+        set_entry_team(
+            draft,
+            index,
+            (request.POST.get("team") or "").strip(),
+            roster_version=roster_version,
+        )
+    except RosterChanged:
+        return _roster_changed_page(request, draft)
     except BattleRefusal as move_error:
         return render(
             request,
@@ -1256,12 +1373,18 @@ def battle_setup_entry_player(request, pk):
             _setup_context(request, draft, refusal_words().views.numeric_entry_index),
             status=400,
         )
+    roster_version = _sent_roster_version(request.POST.get(ROSTER_VERSION_FIELD))
+    if roster_version is None:
+        return _roster_changed_page(request, draft)
     try:
         set_draft_entry_player(
             draft,
             index,
             (request.POST.get(control.PLAYS_KEY) or "").strip(),
+            roster_version=roster_version,
         )
+    except RosterChanged:
+        return _roster_changed_page(request, draft)
     except BattleRefusal as player_error:
         return render(
             request,
@@ -1498,6 +1621,7 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
     """
     summaries = []
     able = may_surrender(battle)
+    on_the_board = profiles.figures_on_the_board(battle)
     for combatant in battle.combatants.select_related("player", "character"):
         claimed = seat_is_held(combatant)
         # Who plays the figure is what the card says and the menu follows;
@@ -1506,6 +1630,7 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
         # looking at a player's seat.
         plays_it = plays(actor, battle, combatant)
         acts_for = decides_for(actor, battle, combatant)
+        present = profiles.stands_on_the_board(on_the_board, combatant.pk)
         if combatant.beast_id:
             kind = "beast"
         elif combatant.is_open_seat and not claimed:
@@ -1555,6 +1680,11 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 # the click on exactly the figures the endpoint would take.
                 "can_set_control": acts_for,
                 "can_rename": acts_for,
+                # Whether the figure stands on the board (tarmar-studio #412):
+                # every seat in a lobby, which has none yet; once the fight
+                # has one, a figure that surrendered or was withdrawn has
+                # left it, and only its row stays.
+                "on_the_board": present,
                 # The figure's Surrender button, for a viewer who acts for it,
                 # and what it asks while the figure may surrender (#411).
                 "surrender_button": (
@@ -1568,7 +1698,12 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 # A character's owner plays it; a Game Master takes an absent
                 # owner's seat and the owner or he hands it back (#853).
                 # Empty where this viewer has no such control.
-                **seat_hand_offs(battle, combatant, actor),
+                **seat_hand_offs(
+                    battle,
+                    combatant,
+                    actor,
+                    on_the_board=present,
+                ),
             }
         )
     return summaries
@@ -1578,7 +1713,7 @@ def players_panel(seats: list[dict]) -> dict:
     """The battle page's panel of who plays each figure (#308, #337).
 
     Every figure has one designated player, a person or the AI; the panel
-    lists the figures this viewer may hand from one to the other
+    lists the figures on the board this viewer may hand from one to the other
     (``can_set_control``, which is :func:`battle.access.decides_for`, the
     rule ``combatant_control`` enforces), each with a menu of the two. Read
     off stored state, so the panel says the same thing after a reload.
@@ -1592,14 +1727,17 @@ def players_panel(seats: list[dict]) -> dict:
         choice (``person_mode``, ``ai_mode``, ``ai_option``).
     """
     said = words().control
-    waiting = sum(1 for seat in seats if seat["is_manual"])
+    # The figures on the board, not the rows: one that surrendered or was
+    # withdrawn is neither waited on nor handed to anyone (tarmar-studio #412).
+    figures = [seat for seat in seats if seat["on_the_board"]]
+    waiting = sum(1 for seat in figures if seat["is_manual"])
     lede = (
-        said.waiting_count.format(count=waiting, total=len(seats))
+        said.waiting_count.format(count=waiting, total=len(figures))
         if waiting
         else said.nothing_waits.format(advance=said.advance_turn)
     )
     return {
-        "player_rows": [seat for seat in seats if seat["can_set_control"]],
+        "player_rows": [seat for seat in figures if seat["can_set_control"]],
         "players_lede": lede,
         "players_help": said.players_help.format(
             ai=said.ai_owner, advance=said.advance_turn
@@ -1613,8 +1751,6 @@ def players_panel(seats: list[dict]) -> dict:
 #: Each figure a sentence names in bold: the lobby's figures holding its
 #: start, and the figures a player decides for.
 BOLD_NAME_MARKUP = "<strong>{}</strong>"
-#: Between those figures' names.
-BOLD_NAME_SEPARATOR = ", "
 #: The placeholder a bold-names sentence fills by default.
 NAMES_PLACEHOLDER = "names"
 
@@ -1632,9 +1768,7 @@ def with_bold_names(
     Returns:
         The sentence as safe markup, its configured words escaped.
     """
-    bold_names = format_html_join(
-        BOLD_NAME_SEPARATOR, BOLD_NAME_MARKUP, ((name,) for name in names)
-    )
+    bold_names = listed_markup([format_html(BOLD_NAME_MARKUP, name) for name in names])
     return format_html(conditional_escape(sentence), **{placeholder: bold_names})
 
 
@@ -1749,20 +1883,38 @@ def rendered_surrender(
     return render_to_string("battle/_surrender.html", {"seat": offer}, request=request)
 
 
-def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
-    """The take-seat and return-seat endpoints this viewer may use (#853).
+def seat_hand_offs(
+    battle, combatant, actor: Actor, *, on_the_board: bool
+) -> dict[str, str]:
+    """The take-seat, return-seat and take-up endpoints this viewer may use.
 
     Worked out here, beside the seat summary, so ``battle.js`` renders a
-    button only where :func:`battle.services.take_seat` and
-    :func:`battle.services.return_seat` would accept the post; the services
-    hold the same rule, so a hidden button is never the only guard.
+    button only where :func:`battle.services.take_seat`,
+    :func:`battle.services.return_seat` (#853) and
+    :func:`battle.services.take_up_seat` (tarmar-studio #316) would accept
+    the post; the services hold the same rule, so a hidden button is never
+    the only guard.
+
+    Args:
+        battle: The battle.
+        combatant: The figure's row.
+        actor: The viewer.
+        on_the_board: Whether the figure stands on the board: nobody stands
+            in for one that has left it (tarmar-studio #412).
 
     Returns:
-        ``take_seat_url`` and ``return_seat_url``, each ``""`` when not
-        offered. The buttons' words are the turn panel's, sent once per page
-        (``[turn_panel] take_for_owner`` and ``give_back``).
+        ``take_seat_url``, ``return_seat_url``, ``take_up_url`` (the owner's)
+        and ``hand_over_url`` (the Game Master's, to the same endpoint), each
+        ``""`` when not offered. The buttons' words are the turn panel's, sent
+        once per page (``[turn_panel] take_for_owner``, ``give_back``,
+        ``take_up`` and ``hand_over``).
     """
-    offered = {"take_seat_url": "", "return_seat_url": ""}
+    offered = {
+        "take_seat_url": "",
+        "return_seat_url": "",
+        "take_up_url": "",
+        "hand_over_url": "",
+    }
     character = combatant.character if combatant.character_id else None
     if character is None or actor.user is None or battle.is_over:
         return offered
@@ -1772,6 +1924,7 @@ def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
     runner = runs_the_seats(battle, actor.user)
     if (
         runner
+        and on_the_board
         and seat_is_held(combatant)
         and combatant.player_id != actor.user.pk
         and not withdrawn_from_session(battle, character)
@@ -1782,6 +1935,17 @@ def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
     if held_by_another(combatant) and (runner or actor.user.pk == owner_id):
         offered["return_seat_url"] = reverse(
             "battle:seat-return", args=[battle.pk, combatant.pk]
+        )
+    # A character nobody plays goes to its owner (#316): the owner takes it
+    # up, or the fight's Game Master hands it over, each with a button of
+    # their own words on the one endpoint. The service's rule is the only
+    # one asked, so the button and the post never disagree.
+    if (
+        take_up_refusal(battle, combatant, actor.user, on_the_board=on_the_board)
+        is None
+    ):
+        offered["take_up_url" if actor.user.pk == owner_id else "hand_over_url"] = (
+            reverse("battle:seat-take-up", args=[battle.pk, combatant.pk])
         )
     return offered
 
@@ -1825,6 +1989,9 @@ def pending_payload(battle, actor: Actor) -> dict | None:
         "is_you": is_you,
         "candidates": [],
         "magic": None,
+        # Who engages the figure, over its menu (tarmar-studio #360): said
+        # only to whoever sees the menu, and empty when nobody does.
+        "engaged": "",
         # The pool's name for a stage with no caster's payload (#145 review).
         "pool_label": profile.pool_label(),
     }
@@ -1844,14 +2011,27 @@ def pending_payload(battle, actor: Actor) -> dict | None:
             lambda: state.by_id(seat.pk).position,
             seat.pk,
         )
+        # A menu stored before each Shift's hex was read (#382) is read
+        # here, so the page and the log say the same of a picked hex.
+        payload["candidates"] = with_stored_shift_readings(
+            profile.name, state, seat.pk, payload["candidates"]
+        )
         if push_menu.asks_about_a_push(payload["candidates"]):
             # The figure has acted: no cast or craft is open to it, and the
-            # panel asks about the push in words of its own (#385).
+            # panel asks about the push in words of its own (#385), with no
+            # engaged line over a menu that is not the engaged one (the #405
+            # review).
             payload["panel_words"] = asdict(words().push_panel)
         else:
             payload["magic"] = profile.caster_magic(
                 state, seat.pk, payload["candidates"]
             )
+            engagement = profile.engagement(state, seat.pk)
+            if engagement is not None:
+                # The reason the menu was built from, in its own words (#360).
+                payload["engaged"] = getattr(
+                    words().turn_menu, engagement.way_out
+                ).format(names=listed(list(engagement.names)))
     return payload
 
 
@@ -1890,6 +2070,11 @@ def advance_control(battle, actor: Actor) -> dict | None:
             "waiting_on": "",
             "stale": stale_pools_refusal(moved),
             "resnapshot_url": resnapshot_url,
+            # The control's words, and the question it asks before the board's
+            # pools are overwritten (#406): it cannot be undone.
+            "resnapshot_button": control_words.resnapshot_button,
+            "resnapshot_confirm": control_words.resnapshot_confirm,
+            "resnapshot_confirm_button": control_words.resnapshot_confirm_button,
             # The notice's key (#134): it changes only when what the notice
             # says or offers does, unlike its HTML, whose CSRF token Django
             # masks afresh on every render. battle.js compares this, as it
@@ -2220,10 +2405,14 @@ def hth_agreement_panel(battle, actor: Actor) -> dict | None:
     record = agreement.Agreement.of(battle)
     rows = list(battle.combatants.order_by("pk"))
     names = {row.pk: row.display_name for row in rows}
+    offered = offered_figures(battle, rows)
     hth_words = words().hth_agreement
     return {
         "panel_id": HTH_AGREEMENT_PANEL_ID,
-        "record": json.dumps(battle.hth_agreement_json, sort_keys=True),
+        "record": json.dumps(
+            {RULING_RECORD: battle.hth_agreement_json, OFFERED_RECORD: offered},
+            sort_keys=True,
+        ),
         "words": hth_words,
         "and_word": words().common.and_word,
         "line": agreement.describe(record, names) or hth_words.none_marked,
@@ -2237,8 +2426,37 @@ def hth_agreement_panel(battle, actor: Actor) -> dict | None:
             for first, second in sorted(record.pairs)
         ],
         "can_rule": runs_the_seats(battle, actor.user),
-        "combatants": [{"id": row.pk, "name": row.display_name} for row in rows],
+        "combatants": offered,
     }
+
+
+#: The keys of a ruling panel's ``data-record``, which battle.js compares
+#: before it repaints the panel: the ruling, and the figures its form offers,
+#: which change when one leaves the board (tarmar-studio #412).
+RULING_RECORD = "ruling"
+OFFERED_RECORD = "figures"
+
+
+def offered_figures(battle, rows: list) -> list[dict]:
+    """The figures a ruling panel's form offers: those on the board.
+
+    Every seat in a lobby, which has no board yet; once the fight has one,
+    not a figure that surrendered or was withdrawn, whose row stays and to
+    which no ruling would reach (tarmar-studio #412).
+
+    Args:
+        battle: The battle.
+        rows: Its ``BattleCombatant`` rows, in the order to offer them.
+
+    Returns:
+        ``{"id", "name"}`` for each figure offered.
+    """
+    on_the_board = profiles.figures_on_the_board(battle)
+    return [
+        {"id": row.pk, "name": row.display_name}
+        for row in rows
+        if profiles.stands_on_the_board(on_the_board, row.pk)
+    ]
 
 
 def recorded_ruling(entry: FigureRuling, *, line: str, undo_button: str) -> dict:
@@ -2317,10 +2535,14 @@ def magic_bounds_panel(battle, actor: Actor) -> dict | None:
         return None
     rows = list(battle.combatants.order_by("pk"))
     names = {row.pk: row.display_name for row in rows}
+    figures = offered_figures(battle, rows)
     bounds_words = words().magic_bounds
     return {
         "panel_id": MAGIC_BOUNDS_PANEL_ID,
-        "record": json.dumps(battle.magic_bounds_lifted_json, sort_keys=True),
+        "record": json.dumps(
+            {RULING_RECORD: battle.magic_bounds_lifted_json, OFFERED_RECORD: figures},
+            sort_keys=True,
+        ),
         "words": bounds_words,
         "none_lifted_line": magic_bounds.none_lifted_line(),
         # The (?) names the bounds this panel can lift (tarmar-studio #335):
@@ -2342,7 +2564,7 @@ def magic_bounds_panel(battle, actor: Actor) -> dict | None:
             for lifting in record.in_order()
         ],
         "can_rule": bool(offered) and runs_the_seats(battle, actor.user),
-        "combatants": [{"id": row.pk, "name": row.display_name} for row in rows],
+        "combatants": figures,
         "bounds": [
             {"key": bound, "label": capfirst(magic_bounds.bound_label(bound))}
             for bound in offered
@@ -2441,7 +2663,7 @@ def working_grants_panel(battle, actor: Actor) -> dict | None:
             {
                 working_grants.RECORD: battle.workings_granted_json,
                 "lines": [[grant["line"], grant["waits"]] for grant in grants],
-                "figures": grantees,
+                OFFERED_RECORD: grantees,
             },
             sort_keys=True,
         ),
@@ -2536,7 +2758,6 @@ class BattleDetailView(
         context["lobby_words"] = words().lobby
         context["control_words"] = words().control
         context.update(players_panel(context["seats"]))
-        context["my_seat"] = battle.combatants.filter(actor.seat_filter()).first()
         # The lobby's own seat, the one this viewer claimed: what its lede,
         # its claim offer and its ready toggle ask about. A maker also sits
         # in their own characters from the setup (#252), which are on the
@@ -2555,11 +2776,13 @@ class BattleDetailView(
         # control line from the same source the DM's desk does.
         # Every seat this viewer sits in: a Games Master session's fight seats
         # the whole party to its player, who gets a card per figure (#762;
-        # this used to take the first and drop the rest).
+        # this used to take the first and drop the rest). Only figures on the
+        # board: one that surrendered or was withdrawn has no player to
+        # change (tarmar-studio #412).
         context["my_seat_summaries"] = [
             seat
             for seat in context["seats"]
-            if seat["is_you"] and seat["can_set_control"]
+            if seat["is_you"] and seat["can_set_control"] and seat["on_the_board"]
         ]
         said = words().control
         context["my_figures_lede"] = with_bold_names(
@@ -2574,11 +2797,28 @@ class BattleDetailView(
         context["my_figures_help"] = said.my_figures_help.format(ai=said.ai_owner)
         # Deleting a battle (#339, item 5): the same people who may run it.
         context["can_delete"] = context["can_control"]
+        # A guest at the cap may not put back a battle the cap would count
+        # (#396): the button is disabled and says why, as the endpoint refuses.
+        restore_block = (
+            guest_restore_blocker(actor.guest_key)
+            if battle.is_deleted and actor.is_guest
+            else None
+        )
+        context["restore_refusal"] = (
+            restore_block.refusal.sentence
+            if restore_block is not None and restore_block.refuses(battle)
+            else ""
+        )
         # A viewer with no role in a started battle is watching (#250): the
         # header says so, and no control affordance renders for them.
+        # A viewer whose only figures have left the board (surrendered or
+        # withdrawn) is watching too: "on the board" is what a seat means once
+        # the fight has one (tarmar-studio #412).
         context["is_spectator"] = (
             not context["can_control"]
-            and context["my_seat"] is None
+            and not any(
+                seat["is_you"] and seat["on_the_board"] for seat in context["seats"]
+            )
             and battle.status != Battle.STATUS_LOBBY
         )
         if battle.status == Battle.STATUS_LOBBY:
@@ -2976,9 +3216,21 @@ def battle_restore(request, pk):
     wider than ``characters``' manager-only restore: a player who can hide
     their own battle and then cannot get it back has been handed a one-way
     door dressed as a tidy-up.
+
+    A guest at the live cap is refused a battle the cap would count again
+    (:func:`battle.limits.guest_restore_blocker`, issue #396), with the cap's
+    sentence and its wait as ``Retry-After``, as the create endpoint refuses.
     """
     actor = actor_of(request)
     battle = get_object_or_404(deletable_battles(actor), pk=pk, is_deleted=True)
+    if actor.is_guest:
+        # A guest at the cap may not bring back one more battle going
+        # (#396); a Game Master or a signed-in player has no cap.
+        block = guest_restore_blocker(actor.guest_key)
+        if block is not None and block.refuses(battle):
+            return too_many_requests_json(
+                block.refusal.sentence, block.refusal.wait_seconds
+            )
     battle.is_deleted = False
     battle.deleted_at = None
     battle.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
@@ -3257,6 +3509,18 @@ def seat_return(request, pk, combatant_id):
         pk,
         combatant_id,
         lambda battle_id, seat_id, user: return_seat(battle_id, seat_id, user=user),
+    )
+
+
+@require_POST
+@internal_errors_logged(json_only=True)
+def seat_take_up(request, pk, combatant_id):
+    """A character nobody plays goes to its owner (tarmar-studio #316)."""
+    return _seat_hand_off(
+        request,
+        pk,
+        combatant_id,
+        lambda battle_id, seat_id, user: take_up_seat(battle_id, seat_id, user=user),
     )
 
 

@@ -47,6 +47,7 @@ from battle.magic_rules import (
     magic_schools,
 )
 from common.rolling import Roller
+from common.signed_numbers import signed
 
 from .constants import CORE_ATTRIBUTE_FIELDS
 from .dice import roll_dice_logged
@@ -534,7 +535,9 @@ def grant_mana(character: Character, amount: int, *, is_game_master: bool) -> st
         raise CharacterChangeError(words.grant_game_master_only)
     if amount == 0 or abs(amount) > MAX_MANA_GRANT:
         raise CharacterChangeError(
-            words.grant_out_of_range.format(limit=MAX_MANA_GRANT)
+            words.grant_out_of_range.format(
+                lowest=signed(-MAX_MANA_GRANT), highest=signed(MAX_MANA_GRANT)
+            )
         )
     before = character.free_spell_points
     after = before + amount
@@ -627,7 +630,7 @@ class StoryCast:
         ).format(
             attribute=self.attribute,
             score=self.attribute_score,
-            penalty=f"{self.injury_penalty:+d}",
+            penalty=signed(self.injury_penalty),
         )
         line = words.cast_line_succeeded if self.succeeded else words.cast_line_failed
         text = line.format(

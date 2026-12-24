@@ -6,16 +6,23 @@ keeps it in the command bar's secondary cluster). battle.js wires it by id.
 Restart confirms inline, in place — the button becomes a confirm/cancel
 pair rather than opening a modal (house rule: state-driven UI, nothing
 transient).
+
+A battle with no starting snapshot cannot be restarted: the button is greyed
+and the reason is said beside it, in the refusal's own words, where a phone
+shows it too (tarmar-studio #405), not in a tooltip.
 {% endcomment %}
 <div class="battle-restart-group" id="restart-group" data-confirming="false">
     <button type="button" id="restart-battle"
             class="battle-button battle-button-outline battle-restart-start"
             data-url="{% url 'battle:restart' battle.pk %}"
             {% if not can_restart %}disabled
-            title="{{ no_starting_snapshot }}"{% else %}
+            aria-describedby="restart-why"{% else %}
             title="Replay from turn 0 with the same roster and seed"{% endif %}>
         Restart
     </button>
+    {% if not can_restart %}
+    <span class="battle-control-why" id="restart-why">{{ no_starting_snapshot }}</span>
+    {% endif %}
     <button type="button" id="restart-confirm"
             class="battle-button battle-button-confirm battle-restart-confirm">
         Restart and clear the log

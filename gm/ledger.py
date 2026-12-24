@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from battle.wording import words as battle_words
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import Character
 from characters.rules import character_rules
@@ -32,6 +33,7 @@ from characters.skills import (
 )
 
 from .character_sheet import ATTRIBUTE_LABELS
+from .refusal_words import refusal_words
 
 logger = logging.getLogger(__name__)
 
@@ -270,18 +272,32 @@ class DraftLedger:
 
         Fatigue is the attributes the canon's ``fatigue_roll`` adds plus its
         dice, so it needs every attribute *and* the roll, named with the
-        canon's dice (issue #68). Read by both readers -- the model's
-        block through :func:`_format_pools` and the panel's tooltip -- so
-        neither can name a missing piece the other does not (issue #374).
+        canon's dice (issue #68), in the configured words (``[ledger]``,
+        tarmar-studio #249) joined by the battle page's list word.
         """
         if self.fatigue is not None:
             return ""
+        said = refusal_words().ledger
         missing = []
         if not self.attributes_known:
-            missing.append("all six attributes")
+            missing.append(said.all_attributes)
         if self.fatigue_roll is None:
-            missing.append(f"the {character_rules().fatigue_roll.dice} Fatigue roll")
-        return " and ".join(missing)
+            missing.append(
+                said.fatigue_roll.format(dice=character_rules().fatigue_roll.dice)
+            )
+        return f" {battle_words().common.and_word} ".join(missing)
+
+    @property
+    def pools_needed(self) -> str:
+        """The tooltip on each unset pool in the Characters pane: what
+        :attr:`pools_pending` names, in its configured sentence; ``""`` when
+        the pools are known (tarmar-studio #249, #374)."""
+        pending = self.pools_pending
+        return (
+            refusal_words().ledger.needs_first.format(missing=pending)
+            if pending
+            else ""
+        )
 
     @classmethod
     def from_draft(cls, values: Mapping[str, Any]) -> "DraftLedger":

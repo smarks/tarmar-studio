@@ -14,6 +14,7 @@ from unittest import mock
 
 from django.urls import reverse
 
+from battle import profiles, viewmodel
 from battle.battle_result import BattleResult, result_of
 from battle.log_lines import spell_name
 from battle.models import Battle, BattleCombatant, BattleEvent
@@ -37,6 +38,8 @@ SPELL = "fire_missile"
 BALL = "fire_ball"
 #: A fight of two teams of two in which both losers' falls are blamed on a blow.
 TEAM_FIGHT_SEED = 3
+#: The same two teams of two, a fight that ends with both winners conscious.
+TWO_LEFT_SEED = 1
 
 
 def fought(owner, **options) -> Battle:
@@ -138,6 +141,79 @@ class FoughtBattleResultTest(BaseTestCase):
             ),
         )
         self.assertEqual(len(result.fallen), 4 - len(standing))
+
+
+@with_fixed_words
+class LyingWinnerTest(BaseTestCase):
+    """A winner still conscious wins whether it stands, kneels or lies
+    (tarmar-studio #390): the headline names every conscious figure, not
+    only the standing ones."""
+
+    def winners(self, battle: Battle) -> list[str]:
+        """The names of the figures still conscious, in board order."""
+        return [
+            figure["name"]
+            for figure in profiles.view_of(battle)["combatants"]
+            if figure["conscious"]
+        ]
+
+    def lay(self, battle: Battle, name: str, posture: str) -> Battle:
+        """``battle`` with the figure named ``name`` put in ``posture``."""
+        state = battle.state_json
+        if battle.rules_profile == CLASSIC_PROFILE:
+            (figure,) = [entry for entry in state["figures"] if entry["name"] == name]
+            figure["posture"] = posture
+        else:
+            (figure,) = [
+                entry for entry in state["combatants"] if entry["name"] == name
+            ]
+            figure["prone"] = posture == viewmodel.PRONE
+        Battle.objects.filter(pk=battle.pk).update(state_json=state)
+        return Battle.objects.get(pk=battle.pk)
+
+    def assert_headline_kept(self, battle: Battle, postures: tuple[str, ...]) -> None:
+        """The headline is the same with the first winner in each posture."""
+        winners = self.winners(battle)
+        before = result_for(battle).headline
+        self.assertIn(listed(winners), before)
+        for posture in postures:
+            with self.subTest(posture=posture):
+                laid = self.lay(battle, winners[0], posture)
+                (figure,) = [
+                    figure
+                    for figure in profiles.view_of(laid)["combatants"]
+                    if figure["name"] == winners[0]
+                ]
+                self.assertEqual(figure[viewmodel.POSTURE_KEY], posture)
+                self.assertEqual(result_for(laid).headline, before)
+
+    def test_a_prone_winner_still_wins(self) -> None:
+        battle = fought(self.create_dm(), count=2, seed=2)
+        (winner,) = self.winners(battle)
+        self.assertEqual(result_for(battle).headline, SAID.winner.format(name=winner))
+        self.assert_headline_kept(battle, (viewmodel.PRONE,))
+
+    def test_a_kneeling_or_prone_classic_winner_still_wins(self) -> None:
+        battle = fought(
+            self.create_dm(), count=2, seed=2, rules_profile=CLASSIC_PROFILE
+        )
+        self.assert_headline_kept(battle, (viewmodel.KNEELING, viewmodel.PRONE))
+
+    def test_a_lying_teammate_is_still_conscious(self) -> None:
+        battle = fought(
+            self.create_dm(),
+            count=4,
+            seed=TWO_LEFT_SEED,
+            fighter_teams=("Red", "Red", "Blue", "Blue"),
+        )
+        winners = self.winners(battle)
+        self.assertEqual(len(winners), 2)
+        team = battle.combatants.get(display_name=winners[0]).team
+        self.assertEqual(
+            result_for(battle).headline,
+            SAID.winning_team.format(team=team, names=listed(winners)),
+        )
+        self.assert_headline_kept(battle, (viewmodel.PRONE,))
 
 
 @with_fixed_words
