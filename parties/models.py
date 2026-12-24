@@ -214,10 +214,7 @@ def seat_character(
             is none: a deleted one among them.
     """
     with transaction.atomic():
-        # of=("self",): the row itself, whatever the visibility rule joins.
-        character = (
-            addable_characters(by).select_for_update(of=("self",)).get(pk=character_id)
-        )
+        character = addable_characters(by).locked().get(pk=character_id)
         # get_or_create rather than create: it absorbs the duplicate-post
         # race atomically (its internal savepoint keeps an IntegrityError
         # from poisoning the surrounding transaction).

@@ -671,6 +671,20 @@ NEEDS_FATIGUE_ROLL = "needs Fatigue roll"
 class CharacterQuerySet(models.QuerySet):
     """Character queries, with completeness as a filter (issue #571)."""
 
+    def locked(self):
+        """The characters, their own rows locked until the transaction ends.
+
+        What anything that seats or links a character reads them through, so a
+        character soft-deleted on its sheet meanwhile makes the delete wait
+        for the seating, or the seating find the character gone
+        (tarmar-studio #467): ``parties.models.seat_character``, battle setup
+        and a lobby claim. Call it inside ``transaction.atomic()``. ``of=
+        ("self",)`` is the characters' rows whatever a visibility rule joins,
+        and ordering by key gives every caller the same order to take locks in.
+        SQLite does nothing for ``SELECT ... FOR UPDATE``.
+        """
+        return self.select_for_update(of=("self",)).order_by("pk")
+
     def playable(self):
         """Characters the rules can use: all six attributes and the Fatigue roll.
 
