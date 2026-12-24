@@ -1,0 +1,41 @@
+{% comment %}
+The party panel's contents (issue #427): one card for each member of the
+expedition's party, read from the party's own roster, and under them the
+controls that add to it. Rendered for the dashboard and again, from the
+records, in the answer to every change, so nothing here is kept in the page.
+
+Takes the context expeditions.views.dashboard_context builds: expedition,
+party, members (expeditions.services.MemberRow), can_change, party_words,
+words, can_add when the roster may be added to, addable_picker when somebody
+is left to add.
+
+A refusal is written where its control is (data-expedition-error-scope): on
+the member's card, in the Add a character part, or here at the top for
+anything else.
+{% endcomment %}
+{% load wording %}
+{% include "expeditions/_refusal.html" with message="" %}
+{% if members %}
+<ul class="expedition-members" id="expedition-members">
+    {% for row in members %}{% include "expeditions/_party_row.html" %}{% endfor %}
+</ul>
+{% elif party %}
+<p class="party-none" id="expedition-no-members">{{ party_words.no_members }}</p>
+{% endif %}
+
+{% if can_add %}
+<div class="expedition-add" data-expedition-error-scope>
+    <h3 id="expedition-add-heading">{{ party_words.add_heading }}</h3>
+    {% include "expeditions/_refusal.html" with message="" %}
+    {% comment %}A list and a search both (Spencer, 2026-12-23): a few of those who may be added show at once, in a box that scrolls and brings more as it does, and typing narrows that same list, by character name or player. The box has its own label and the count under it is a live status, so what a search found is announced as it lands. The arrow keys move from the box down the list.{% endcomment %}
+    {% if addable_picker %}
+    {% include "_picker.html" with picker=addable_picker %}
+    {% else %}
+    <p class="party-none" id="expedition-nothing-to-add">{{ party_words.nothing_to_add }}</p>
+    {% endif %}
+    {% comment %}One press makes a character at random and puts it in the party (Spencer, 2026-12-23): no trip to the creator.{% endcomment %}
+    <form method="post" action="{% url 'expeditions:expedition_create_character' expedition.pk %}" data-expedition-action>
+        <button type="submit" class="button secondary" id="expedition-create-character" data-focus-key="create-character">{{ party_words.create_character }}</button>
+    </form>
+</div>
+{% endif %}

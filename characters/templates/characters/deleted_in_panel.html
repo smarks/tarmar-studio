@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% comment %}
+What the adventure dashboard's edit panel frames after the sheet in it was
+deleted (#427): characters.views.characters.delete_character answers the
+panel's delete with it, since the character list it goes to otherwise refuses
+to be framed. It is not the sheet, so the panel (static/js/
+expedition-edit-panel.js) closes itself on seeing it and draws the member's
+card again; the line is what shows until then.
+{% endcomment %}
+{% block content %}
+<p class="deleted-in-panel" role="status">{{ deleted_line }}</p>
+{% endblock %}

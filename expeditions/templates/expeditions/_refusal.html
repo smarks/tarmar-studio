@@ -1,0 +1,5 @@
+{% comment %}Where a refusal is written (tarmar-studio #427): on the card, or in the part of the panel, whose control was refused, so it is in front of whoever pressed it. It stays until its button puts it away or the panel is drawn again; nothing here dismisses itself. Takes message (a refusal to show from the start, or nothing) and words (the dashboard's).{% endcomment %}
+<div class="expedition-error" data-expedition-error{% if not message %} hidden{% endif %}>
+    <p class="expedition-error-text" role="alert" data-expedition-error-text>{{ message }}</p>
+    <button type="button" class="expedition-error-dismiss" data-expedition-error-dismiss aria-label="{{ words.dismiss_refusal }}">&times;</button>
+</div>

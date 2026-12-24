@@ -1,19 +1,23 @@
 """``characters.services``: the one place a character changes (issue #571)."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
+from django.urls import reverse
+from django.utils import timezone
 
 from battle.tests.rulings_words import with_fixed_words
 from battle.wording import words as battle_words
 from characters import services
+from characters.constants import MAX_DEATH_CAUSE_LENGTH
 from characters.dice import DICE_IN_TEXT
 from characters.models import Character
 from characters.purse import given_by_game_master
 from characters.refusal_words import refusal_words
 from characters.services import CharacterChangeError
 from characters.skills import normalize_skill_name
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, too_long_refusal
 
 SURVIVE = patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18))
 
@@ -441,3 +445,262 @@ class RecordAndRollAttributesTest(BaseTestCase):
         services.roll_fatigue(
             self.character.pk, once_for_players=True, is_game_master=True
         )
+
+
+class DeathCauseRefusalTest(BaseTestCase):
+    """The one statement of a cause of death too long to record, which the
+    record's own death and a monster's on the adventure dashboard both
+    give (tarmar-studio #427)."""
+
+    def test_it_fits_at_the_limit_and_is_refused_one_past_it(self):
+        limit = MAX_DEATH_CAUSE_LENGTH
+        self.assertEqual(services.death_cause_refusal(""), "")
+        self.assertEqual(services.death_cause_refusal("x" * limit), "")
+        self.assertEqual(
+            services.death_cause_refusal("x" * (limit + 1)),
+            too_long_refusal("Cause", limit),
+        )
+
+    def test_the_record_s_own_death_refuses_in_the_same_words(self):
+        owner = self.create_player(username="cause-owner")
+        character = create_character(owner, name="Cause Wren")
+        too_long = "x" * (MAX_DEATH_CAUSE_LENGTH + 1)
+        with self.assertRaises(CharacterChangeError) as refused:
+            services.mark_dead(character.pk, too_long, is_game_master=True)
+        self.assertEqual(str(refused.exception), services.death_cause_refusal(too_long))
+        self.assertTrue(Character.objects.get(pk=character.pk).is_alive)
+
+
+class TakeBackSurvivalSaveTest(BaseTestCase):
+    """What a survival save that was made left on the record is put back
+    (tarmar-studio #427): the pools it was rolled against, and no more."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.create_player(username="save-taken-back-owner")
+        self.character = create_character(self.owner, name="Taken Back Wren")
+        Character.objects.filter(pk=self.character.pk).update(
+            last_survival_save_pools="the pools the save was rolled at"
+        )
+
+    def stored(self) -> Character:
+        return Character.objects.get(pk=self.character.pk)
+
+    def test_the_pools_of_the_save_go_back_and_the_history_says_so(self):
+        hurt = (self.stored().fatigue_damage, self.stored().body_damage)
+        # By their own player, even: taking a save back is not playing.
+        result = services.take_back_survival_save(
+            self.character.pk,
+            pools_before="",
+            note="taken back at the table",
+            actor=self.owner,
+        )
+        stored = self.stored()
+        self.assertEqual(stored.last_survival_save_pools, "")
+        self.assertEqual((stored.fatigue_damage, stored.body_damage), hurt)
+        self.assertTrue(stored.is_alive)
+        self.assertEqual(result.note, "taken back at the table")
+        entry = stored.history[-1]
+        self.assertEqual(
+            (entry["field"], entry["old"], entry["new"]),
+            (
+                services.SURVIVAL_SAVE_FIELD,
+                "the pools the save was rolled at",
+                "taken back at the table",
+            ),
+        )
+        # Taking a save back is not playing the character.
+        self.assertFalse(stored.is_played)
+
+    def test_the_caller_is_asked_first_with_the_locked_row_and_may_refuse(self):
+        seen = []
+
+        def refuse(held: Character) -> None:
+            seen.append(held.last_survival_save_pools)
+            raise CharacterChangeError("it has moved on")
+
+        with self.assertRaises(CharacterChangeError):
+            services.take_back_survival_save(
+                self.character.pk, pools_before="", note="x", authorize=refuse
+            )
+        self.assertEqual(seen, ["the pools the save was rolled at"])
+        self.assertEqual(
+            self.stored().last_survival_save_pools, "the pools the save was rolled at"
+        )
+
+    def test_it_is_no_way_back_from_a_death(self):
+        Character.objects.filter(pk=self.character.pk).update(is_alive=False)
+        with self.assertRaises(CharacterChangeError):
+            services.take_back_survival_save(
+                self.character.pk, pools_before="", note="x"
+            )
+        stored = self.stored()
+        self.assertFalse(stored.is_alive)
+        self.assertEqual(
+            stored.last_survival_save_pools, "the pools the save was rolled at"
+        )
+
+
+class SoftDeleteTest(BaseTestCase):
+    """One function sets a character's soft-delete columns, and every path
+    that deletes one character goes through it (tarmar-studio #427)."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.create_player(username="soft-delete-owner")
+        self.character = create_character(self.owner, name="Soft Delete Wren")
+
+    def test_it_sets_the_flag_and_the_time_together(self):
+        before = timezone.now()
+        services.soft_delete(self.character)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertTrue(stored.is_deleted)
+        assert stored.deleted_at is not None
+        self.assertGreaterEqual(stored.deleted_at, before)
+        self.assertLessEqual(stored.deleted_at, timezone.now())
+
+    def test_it_saves_those_two_columns_and_no_other(self):
+        """A row read a moment ago is not saved back over a newer value."""
+        stale = Character.objects.get(pk=self.character.pk)
+        Character.objects.filter(pk=self.character.pk).update(name="Renamed Since")
+        services.soft_delete(stale)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertEqual(stored.name, "Renamed Since")
+        self.assertTrue(stored.is_deleted)
+        self.assertEqual(set(services.SOFT_DELETE_FIELDS), {"is_deleted", "deleted_at"})
+
+    def test_the_queryset_form_deletes_every_row_named_in_one_update(self):
+        other = create_character(self.owner, name="Soft Delete Finch")
+        kept = create_character(self.owner, name="Soft Delete Kept")
+        before = timezone.now()
+        with self.assertNumQueries(1):
+            written = services.soft_delete_all(
+                Character.objects.filter(pk__in=[self.character.pk, other.pk])
+            )
+        self.assertEqual(written, 2)
+        for pk in (self.character.pk, other.pk):
+            stored = Character.objects.get(pk=pk)
+            self.assertTrue(stored.is_deleted)
+            assert stored.deleted_at is not None
+            self.assertGreaterEqual(stored.deleted_at, before)
+        stored_kept = Character.objects.get(pk=kept.pk)
+        self.assertFalse(stored_kept.is_deleted)
+        self.assertIsNone(stored_kept.deleted_at)
+
+    def test_both_forms_write_the_same_columns_from_the_same_clock(self):
+        """Neither form states the values itself: one function does, and a
+        row deleted by either is indistinguishable from the other's."""
+        other = create_character(self.owner, name="Soft Delete Finch")
+        moment = timezone.now() - timedelta(days=3)
+        with patch.object(services.timezone, "now", return_value=moment):
+            services.soft_delete(self.character)
+            services.soft_delete_all(Character.objects.filter(pk=other.pk))
+        one, many = (
+            Character.objects.values(*services.SOFT_DELETE_FIELDS).get(pk=pk)
+            for pk in (self.character.pk, other.pk)
+        )
+        self.assertEqual(one, many)
+        self.assertEqual(set(one), set(services.SOFT_DELETE_FIELDS))
+        self.assertEqual(one["deleted_at"], moment)
+
+    def test_the_list_s_bulk_delete_goes_through_the_queryset_form(self):
+        other = create_character(self.owner, name="Soft Delete Finch")
+        self.login_as(self.owner)
+        named: list[set[int]] = []
+        real = services.soft_delete_all
+
+        def recorded(characters):
+            named.append(set(characters.values_list("pk", flat=True)))
+            return real(characters)
+
+        with (
+            patch.object(services, "soft_delete_all", side_effect=recorded),
+            patch.object(services, "soft_delete", wraps=services.soft_delete) as one,
+        ):
+            response = self.post_json(
+                reverse("characters:bulk_delete"),
+                {"ids": [self.character.pk, other.pk]},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(named, [{self.character.pk, other.pk}])
+        one.assert_not_called()
+        self.assertEqual(response.json()["deleted"], 2)
+        for pk in (self.character.pk, other.pk):
+            stored = Character.objects.get(pk=pk)
+            self.assertTrue(stored.is_deleted)
+            self.assertIsNotNone(stored.deleted_at)
+
+    def test_a_bulk_delete_naming_no_row_does_not_reach_it(self):
+        self.login_as(self.owner)
+        with patch.object(
+            services, "soft_delete_all", wraps=services.soft_delete_all
+        ) as deleted:
+            self.post_json(reverse("characters:bulk_delete"), {"ids": ["nobody"]})
+        deleted.assert_not_called()
+
+    def test_a_restore_clears_the_flag_and_the_time_and_nothing_else(self):
+        services.soft_delete(self.character)
+        stale = Character.objects.get(pk=self.character.pk)
+        Character.objects.filter(pk=self.character.pk).update(name="Renamed Since")
+        services.restore_deleted(stale)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertFalse(stored.is_deleted)
+        self.assertIsNone(stored.deleted_at)
+        self.assertEqual(stored.name, "Renamed Since")
+
+    def test_the_queryset_restore_brings_back_every_row_named_in_one_update(self):
+        other = create_character(self.owner, name="Soft Delete Finch")
+        left = create_character(self.owner, name="Soft Delete Left")
+        services.soft_delete_all(
+            Character.objects.filter(pk__in=[self.character.pk, other.pk, left.pk])
+        )
+        with self.assertNumQueries(1):
+            written = services.restore_deleted_all(
+                Character.objects.filter(pk__in=[self.character.pk, other.pk])
+            )
+        self.assertEqual(written, 2)
+        for pk in (self.character.pk, other.pk):
+            stored = Character.objects.get(pk=pk)
+            self.assertFalse(stored.is_deleted)
+            self.assertIsNone(stored.deleted_at)
+        self.assertTrue(Character.objects.get(pk=left.pk).is_deleted)
+
+    def test_the_sheet_s_restore_goes_through_it(self):
+        services.soft_delete(self.character)
+        self.login_as(self.owner)
+        with patch.object(
+            services, "restore_deleted", wraps=services.restore_deleted
+        ) as restored:
+            response = self.client.post(
+                reverse("characters:restore", args=[self.character.pk])
+            )
+        self.assertEqual(response.status_code, 200)
+        (call,) = restored.call_args_list
+        self.assertEqual(call.args[0].pk, self.character.pk)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertFalse(stored.is_deleted)
+        self.assertIsNone(stored.deleted_at)
+
+    def test_the_sheet_s_delete_goes_through_it(self):
+        self.login_as(self.owner)
+        with patch.object(
+            services, "soft_delete", wraps=services.soft_delete
+        ) as deleted:
+            response = self.client.post(
+                reverse("characters:delete", args=[self.character.pk])
+            )
+        self.assertEqual(response.status_code, 302)
+        (call,) = deleted.call_args_list
+        self.assertEqual(call.args[0].pk, self.character.pk)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertTrue(stored.is_deleted)
+        self.assertIsNotNone(stored.deleted_at)
+
+    def test_a_refused_delete_does_not_reach_it(self):
+        self.login_as(self.create_player(username="soft-delete-stranger"))
+        with patch.object(
+            services, "soft_delete", wraps=services.soft_delete
+        ) as deleted:
+            self.client.post(reverse("characters:delete", args=[self.character.pk]))
+        deleted.assert_not_called()
+        self.assertFalse(Character.objects.get(pk=self.character.pk).is_deleted)

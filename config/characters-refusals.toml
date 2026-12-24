@@ -285,17 +285,16 @@ coin_game_master_only = "Only a {game_master} can give or take coin; buy gear fr
 coin_out_of_range = "Move between {lowest} and {highest} gp, not 0"
 
 # Words the character pages print and their scripts repaint (tarmar-studio
-# #246): the way back to a battle setup on the sheet and the creation page,
-# and the note beside it on each; who can see a character, as a badge (the
-# sheet, the character list, a party's roster, the journal) and as the choice
-# on both pages; the note a viewer who cannot edit the sheet reads; and the
-# sheet's equipment and experience text. {dice}: the survival save's dice;
+# #246): who can see a character, as a badge (the sheet, the character list,
+# a party's roster, the journal) and as the choice on both pages; the note a
+# viewer who cannot edit the sheet reads; and the sheet's equipment and
+# experience text. The way back to the page that sent the reader (the battle
+# setup, a battle, the adventure dashboard) is in that page's own file:
+# battle-refusals.toml's [return_link], expeditions.toml, and
+# common-refusals.toml's [return_link] for any other page. {dice}: the survival save's dice;
 # {target}: the track's survival target; {owner}: the character's owner;
 # {dms}: the human role's informal plural.
 [pages]
-back_to_battle_setup = "← Back to the battle setup"
-setup_saved = "The setup you left is saved and waiting."
-setup_saved_after_link = "— it is saved and waiting."
 visibility_public = "Public"
 visibility_private = "Private"
 # The creation page's question above the Public and Private choices.
@@ -670,6 +669,10 @@ dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not e
 # the old value it would fix a result they did not mean, which cannot be
 # rolled again.
 earlier_save_not_kept = "Your earlier change was not saved, so nothing was rolled or chosen. Fix that change, then try again."
+# What the adventure dashboard's edit panel shows after the sheet in it was
+# deleted, for the moment before the panel closes itself (#427). {name}: the
+# character's name.
+deleted_in_panel = "{name} was deleted. It can be restored from the character list (Show deleted)."
 
 # characters.attack's words: why the attack panel's endpoint refuses a weapon
 # it cannot resolve. The panel does not offer one, so a hand-built request

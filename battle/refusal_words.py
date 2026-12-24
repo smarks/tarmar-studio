@@ -173,6 +173,17 @@ class ControlWords:
 
 
 @dataclass(frozen=True)
+class ReturnLinkWords:
+    """The way back to the battle setup and to a battle, from a page they
+    sent somebody to (``battle.return_links``)."""
+
+    setup: str = sentence()
+    setup_note: str = sentence()
+    battle: str = sentence()
+    battle_note: str = sentence()
+
+
+@dataclass(frozen=True)
 class LimitsWords:
     """``battle.limits``'s refusals: a guest at the live cap or the rate."""
 
@@ -188,6 +199,7 @@ class BattleRefusalWords:
     views: ViewsWords
     guest_notes: GuestNotes
     control: ControlWords
+    return_link: ReturnLinkWords
     limits: LimitsWords
 
 

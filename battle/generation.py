@@ -28,7 +28,7 @@ from characters.equipment_rules import equipment_catalog, equipment_rules
 from characters.models import Character, board_can_seat_weapon
 from characters.skills import points_for_level
 from characters.weapon_skill import weapon_skill_name
-from common.rolling import Roller
+from common.rolling import Draws, Roller
 
 from .models import SEED_RANGE
 from .spells import get_spell
@@ -223,11 +223,12 @@ def catalog_ids_refused() -> list[str]:
     return list(dict.fromkeys(refused))
 
 
-def generate_name(rng: random.Random, used_names: set[str]) -> str:
+def generate_name(rng: Draws, used_names: set[str]) -> str:
     """One fantasy name ("Kestra Duskmere"), unique against ``used_names``.
 
     Draws come from ``rng`` only, so a seeded generator reproduces the same
-    sequence of names. The drawn name is added to ``used_names``. When the
+    sequence of names; anything that draws as a ``random.Random`` does will
+    serve (:class:`common.rolling.Draws`), the site's roller among them. The drawn name is added to ``used_names``. When the
     tables cannot yield a fresh combination inside the attempt budget, the
     last draw gets a numbered suffix — uniqueness never fails.
     """
@@ -463,7 +464,7 @@ def generate_character(
     index: int,
     archetypes: tuple[str, ...] = ARCHETYPES,
     *,
-    rng: random.Random | None = None,
+    rng: Draws | None = None,
     used_names: set[str] | None = None,
     stats_roller: Roller | None = None,
     within_load: bool = True,

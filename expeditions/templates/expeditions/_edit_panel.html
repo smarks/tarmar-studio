@@ -1,0 +1,26 @@
+{% comment %}
+The edit panel (issue #427): a member's sheet, framed on the dashboard, so the
+Game Master changes it without leaving the page. Empty until a member's name
+is pressed (data-expedition-edit-panel on the party card), then it stays until
+it is closed: by its Close button or Escape, once every change made on the
+sheet has been saved. static/js/expedition-edit-panel.js opens it, frames the
+sheet and talks to it; the sheet is the character editor itself, with the
+same endpoints and the same rights, drawn without the site's header.
+
+The words the script writes are here as data, each configured in
+[edit_panel] (config/expeditions.toml): the heading and the frame's name take
+the character's name, and the three lines the panel says while closing stay
+until the next Close or the next opening. Nothing here dismisses itself.
+{% endcomment %}
+{% load static %}
+<dialog class="expedition-edit-panel" id="expedition-edit-panel" aria-labelledby="expedition-edit-panel-heading"
+        data-heading="{{ edit_panel_words.heading }}" data-frame-title="{{ edit_panel_words.frame_title }}"
+        data-waiting="{{ edit_panel_words.waiting }}" data-not-kept="{{ edit_panel_words.not_kept }}" data-no-answer="{{ edit_panel_words.no_answer }}">
+    <div class="expedition-edit-panel-bar">
+        <h2 id="expedition-edit-panel-heading" data-edit-panel-heading></h2>
+        <button type="button" class="button secondary" data-edit-panel-close>{{ edit_panel_words.close }}</button>
+    </div>
+    <p class="expedition-edit-panel-status" role="status" data-edit-panel-status></p>
+    <div class="expedition-edit-panel-body" data-edit-panel-body></div>
+</dialog>
+<script src="{% static 'js/expedition-edit-panel.js' %}"></script>

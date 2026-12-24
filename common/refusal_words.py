@@ -93,6 +93,15 @@ class HelpWords:
 
 
 @dataclass(frozen=True)
+class ReturnLinkWords:
+    """The way back to a page that named no words of its own
+    (:mod:`common.return_links`)."""
+
+    back: str = sentence()
+    note: str = sentence()
+
+
+@dataclass(frozen=True)
 class CommonRefusalWords:
     """The whole file: one table per module, and the sentences every app shares."""
 
@@ -103,6 +112,7 @@ class CommonRefusalWords:
     gate: GateWords
     login: LoginWords
     help: HelpWords
+    return_link: ReturnLinkWords
 
 
 def load_refusal_words(path: Path) -> CommonRefusalWords:

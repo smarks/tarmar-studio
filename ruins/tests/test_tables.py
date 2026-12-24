@@ -8,7 +8,7 @@ so a rename or deletion there fails here instead of silently changing output.
 from django.test import SimpleTestCase
 
 from ruins.generation import EXPECTED_TABLE_TITLES, ORIGIN_TABLE
-from ruins.tables import TABLES_MARKDOWN_PATH, load_tables, parse_tables
+from ruins.tables import TABLES_MARKDOWN_PATH, face_runs, load_tables, parse_tables
 
 
 class DriftGuardTests(SimpleTestCase):
@@ -87,6 +87,18 @@ class ParserTests(SimpleTestCase):
         broken = "| d2 | Over |\n| --- | --- |\n| 1 | a |\n| 2 | b |\n| 3 | c |\n"
         with self.assertRaisesRegex(ValueError, "misnumbered"):
             parse_tables(broken)
+
+    def test_a_misnumbered_table_names_its_faces_as_runs(self):
+        """A big die a face short says so in a line, not every face."""
+        rows = "".join(f"| {face} | x |\n" for face in (*range(1, 10), *range(11, 51)))
+        with self.assertRaisesRegex(ValueError, r"got 1–9, 11–50$"):
+            parse_tables(f"| d50 | Gap |\n| --- | --- |\n{rows}")
+
+    def test_face_runs(self):
+        self.assertEqual(face_runs([]), [])
+        self.assertEqual(face_runs([5]), [(5, 5)])
+        self.assertEqual(face_runs([7, 1, 2, 3, 3]), [(1, 3), (7, 7)])
+        self.assertEqual(face_runs(range(1, 13)), [(1, 12)])
 
     def test_repeated_face_is_rejected(self):
         broken = "| d2 | Twice |\n| --- | --- |\n| 1 | a |\n| 1 | b |\n"

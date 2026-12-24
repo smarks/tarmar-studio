@@ -1,0 +1,282 @@
+"""Seating a figure for the dashboard's combat table (issue #427).
+
+Every number the combat panel shows is the hex board's own: a figure is
+seated by the board's seat functions (``battle.services.snapshot_character``
+for a character, ``battle.adaptation.snapshot_beast`` for a monster, fed its
+own stat block), and this module is the only place the dashboard does it.
+
+The board seats a fighter for a fight that is beginning. The dashboard seats
+one from its record at any moment, so four things the board has no need of
+are set right here, each read from the record or asked of the engine, and
+none a rule of this module's:
+
+* a monster's wounds, which its figure keeps as the loss;
+* a character dead on the record, whom the board's seat leaves alive;
+* a figure whose pools the engine's own reactions call emptied, which is
+  unconscious and down, where the board's seat for a beast is always
+  conscious and for a character always standing;
+* what the table alone knows of the figure (:data:`TABLE_STATE_FIELDS`),
+  applied last.
+
+A character that has been soft-deleted is not seated at all.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from tarmar_engine.state import CombatantState, WeaponState
+
+from battle.adaptation import snapshot_beast
+from battle.profiles import tarmar_engine_profile
+from battle.services import snapshot_character
+from bestiary.models import Beast
+from characters.magic import battle_loadout
+from characters.models import Character
+
+from .figures import STAT_FIELDS
+from .models import ExpeditionFigure, Seat
+from .wording import words
+
+#: What a seat may keep of the table's own state, by the engine's field
+#: names (``tarmar_engine.state.CombatantState``). The flags: the two
+#: stances, being down, the penalty a fumble leaves on the next action, and
+#: a last shot spent.
+DEFENDING = "defending"
+DODGING = "dodging"
+PRONE = "prone"
+OFF_BALANCE = "off_balance"
+LAST_SHOT_SPENT = "last_shot_spent"
+TABLE_STATE_FLAGS: tuple[str, ...] = (
+    DEFENDING,
+    DODGING,
+    PRONE,
+    OFF_BALANCE,
+    LAST_SHOT_SPENT,
+)
+#: And what a figure holds once a fight has changed it from what its record
+#: seats: the weapon in hand (a fumble drops one, breaks one, strains one),
+#: the skill it is used at, the others carried, and the skill with each.
+WEAPON = "weapon"
+WEAPON_SKILL_LEVEL = "weapon_skill_level"
+SPARE_WEAPONS = "spare_weapons"
+WEAPON_SKILLS = "weapon_skills"
+TABLE_STATE_ARMS: tuple[str, ...] = (
+    WEAPON,
+    WEAPON_SKILL_LEVEL,
+    SPARE_WEAPONS,
+    WEAPON_SKILLS,
+)
+TABLE_STATE_FIELDS: tuple[str, ...] = (*TABLE_STATE_FLAGS, *TABLE_STATE_ARMS)
+
+
+class NotSeated(LookupError):
+    """A seat whose fighter cannot be put at the table: a member or a person
+    whose character has been deleted, or is not yet complete."""
+
+
+def _beast_of(figure: ExpeditionFigure) -> Beast:
+    """An unsaved beast holding a monster's own stat block, for the board's
+    seat function, which reads attributes and never a primary key."""
+    stats = figure.stats
+    assert stats is not None, "a person is seated from their character"
+    return Beast(name=figure.species, **{name: stats[name] for name in STAT_FIELDS})
+
+
+def _seat_character(
+    character: Character | None, combatant_id: int, name: str
+) -> CombatantState:
+    """A character seated as the board seats one, dead if the record says so.
+
+    Raises:
+        NotSeated: There is no such character any more, or it is incomplete.
+    """
+    if character is None or character.is_deleted or not character.is_complete:
+        raise NotSeated(name)
+    loadout = battle_loadout(character)
+    seated = snapshot_character(
+        character,
+        combatant_id,
+        display_name=name,
+        archetype="",
+        spells=loadout.spells,
+        mana=loadout.mana,
+    )
+    seated.alive = character.is_alive
+    return seated
+
+
+def _seat_monster(figure: ExpeditionFigure, combatant_id: int) -> CombatantState:
+    """A monster seated from its own stat block, as hurt as its figure says."""
+    seated = snapshot_beast(
+        _beast_of(figure), combatant_id, figure.display_name, (0, 0), 0
+    )
+    seated.fatigue = figure.current_fatigue
+    seated.body = figure.current_body
+    if figure.is_dead:
+        seated.alive = False
+        seated.conscious = False
+    return seated
+
+
+#: How the page names a fighter: a kind and a primary key.
+MEMBER_REF = "member"
+FIGURE_REF = "figure"
+
+
+def member_ref(character_id: int) -> str:
+    """How the page names a party member at the table."""
+    return f"{MEMBER_REF}-{character_id}"
+
+
+def figure_ref(figure_id: int) -> str:
+    """How the page names a monster or a person at the table."""
+    return f"{FIGURE_REF}-{figure_id}"
+
+
+@dataclass(frozen=True)
+class Fall:
+    """How a fighter has fallen, if they have, as their cards say it.
+
+    Attributes:
+        state: The words for it: unconscious, dead, or ``""`` for neither.
+        is_dead: Whether they are dead.
+        save_due: Whether they owe a survival save now (:func:`save_due`).
+    """
+
+    state: str
+    is_dead: bool
+    save_due: bool
+
+
+def fall_of(figure: CombatantState) -> Fall:
+    """How a seated figure has fallen, read off the figure the engine holds."""
+    said = words().combat_panel
+    if figure.active:
+        return Fall(state="", is_dead=False, save_due=False)
+    return Fall(
+        state=said.unconscious if figure.alive else said.dead,
+        is_dead=not figure.alive,
+        save_due=save_due(figure),
+    )
+
+
+def save_due(figure: CombatantState) -> bool:
+    """Whether a seated figure owes a survival save now, by the engine's own
+    rule (``TurnRunner.survival_saves``): alive, unconscious, and deep
+    enough below nothing that its reactions name a penalty for the save."""
+    return (
+        figure.alive
+        and not figure.conscious
+        and tarmar_engine_profile().reactions.survival_save_penalty(figure) is not None
+    )
+
+
+def weapon_kept(weapon: WeaponState) -> dict[str, Any]:
+    """A weapon as a seat keeps one: every field the engine holds of it."""
+    return asdict(weapon)
+
+
+def weapon_held(kept: Mapping[str, Any]) -> WeaponState:
+    """The engine's weapon of one a seat kept (:func:`weapon_kept`)."""
+    return WeaponState(**kept)
+
+
+def apply_table_state(seated: CombatantState, table_state: Mapping[str, Any]) -> None:
+    """Set on a seated figure what the table alone knows of it.
+
+    Only :data:`TABLE_STATE_FIELDS` are read; anything else a row holds is
+    passed over.
+    """
+    for name in TABLE_STATE_FLAGS:
+        if name in table_state:
+            setattr(seated, name, bool(table_state[name]))
+    if WEAPON in table_state:
+        seated.weapon = weapon_held(table_state[WEAPON])
+    if WEAPON_SKILL_LEVEL in table_state:
+        seated.weapon_skill_level = int(table_state[WEAPON_SKILL_LEVEL])
+    if SPARE_WEAPONS in table_state:
+        seated.spare_weapons = [
+            weapon_held(spare) for spare in table_state[SPARE_WEAPONS]
+        ]
+    if WEAPON_SKILLS in table_state:
+        seated.weapon_skills = {
+            str(item): int(level) for item, level in table_state[WEAPON_SKILLS].items()
+        }
+
+
+def seat_name(seat: Seat) -> str:
+    """What the table calls a seat's fighter: a member's own name, or a
+    figure's name on the dashboard."""
+    if seat.figure is not None:
+        return seat.figure.display_name
+    assert seat.member is not None
+    return seat.member.name
+
+
+def seated(
+    seat: Seat, combatant_id: int, *, with_table_state: bool = True
+) -> CombatantState:
+    """A seat's fighter as the engine holds one, read from the records now.
+
+    Args:
+        seat: The seat; one never saved will do, for a fighter who has none.
+        combatant_id: The id the figure has on the table it is seated for.
+        with_table_state: False seats the figure fresh from its record, as
+            if the table knew nothing of it: what :func:`kept_after` holds
+            a figure against.
+
+    Raises:
+        NotSeated: The fighter's character is gone or incomplete.
+    """
+    name = seat_name(seat)
+    if seat.figure is not None and seat.figure.is_monster:
+        figure = _seat_monster(seat.figure, combatant_id)
+    else:
+        character = seat.figure.character if seat.figure is not None else seat.member
+        figure = _seat_character(character, combatant_id, name)
+    # A figure the engine's own reactions call emptied is unconscious, and an
+    # unconscious figure is down, as the engine leaves one it fells.
+    if figure.alive and tarmar_engine_profile().reactions.emptied_pools(figure):
+        figure.conscious = False
+    if with_table_state:
+        apply_table_state(figure, seat.table_state)
+    if not figure.active:
+        figure.prone = True
+        figure.defending = figure.dodging = False
+    return figure
+
+
+def kept_after(figure: CombatantState, fresh: CombatantState) -> dict[str, Any]:
+    """What a seat keeps of a figure as the engine has left it.
+
+    Only what the table alone knows: each of :data:`TABLE_STATE_FIELDS` in
+    which the figure differs from the same fighter seated fresh from the
+    record (``fresh``). So nothing a record holds is ever kept here: not a
+    pool, and not being unconscious or down for want of one, which a figure
+    healed later would otherwise be held to by a stale state.
+
+    Args:
+        figure: The figure as the engine has it now.
+        fresh: The same fighter seated from the records as they now stand,
+            with no table state (:func:`seated`).
+
+    Returns:
+        What to store as the seat's ``table_state``.
+    """
+    kept: dict[str, Any] = {
+        name: True
+        for name in TABLE_STATE_FLAGS
+        if getattr(figure, name) and not getattr(fresh, name)
+    }
+    if figure.weapon != fresh.weapon:
+        kept[WEAPON] = weapon_kept(figure.weapon)
+    if figure.weapon_skill_level != fresh.weapon_skill_level:
+        kept[WEAPON_SKILL_LEVEL] = figure.weapon_skill_level
+    if figure.spare_weapons != fresh.spare_weapons:
+        kept[SPARE_WEAPONS] = [weapon_kept(spare) for spare in figure.spare_weapons]
+    if figure.weapon_skills != fresh.weapon_skills:
+        kept[WEAPON_SKILLS] = dict(figure.weapon_skills)
+    return kept

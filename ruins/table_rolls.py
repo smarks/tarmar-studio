@@ -19,11 +19,15 @@ from reference.paths import GM_TOOLS_DIR, file_inside
 from ruins.generation import TableRoll, roll_table
 from ruins.tables import DiceTable, parse_tables
 
+#: The page of tables for a person the characters have just met, which the
+#: adventure dashboard rolls for one of its people too (tarmar-studio #427).
+NPC_TABLES_SLUG = "npc-tables"
+
 #: The GM-tools pages the roller serves, in the order the GM Tools index
 #: lists them. Dungeons & Ruins and the new-character hooks have their own
 #: generators (``ruins:generate``, ``hooks:generate``) and are not here.
 TABLE_PAGE_SLUGS = (
-    "npc-tables",
+    NPC_TABLES_SLUG,
     "job-generator",
     "urban-intrigue",
     "faction-generator",

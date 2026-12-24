@@ -11,12 +11,7 @@
 {% endblock %}
 
 {% block content %}
-{% if next_url %}
-<p class="setup-return">
-    <a href="{{ next_url }}">{{ character_pages_words.back_to_battle_setup }}</a>
-    {{ character_pages_words.setup_saved_after_link }}
-</p>
-{% endif %}
+{% include "characters/_return_link.html" %}
 <h1>Create a Character</h1>
 
 <p>

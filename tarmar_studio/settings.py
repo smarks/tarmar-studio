@@ -73,6 +73,10 @@ from common.role_names import (  # noqa: E402
     role_names_file,
 )
 from common.services import ollama_client  # noqa: E402
+from expeditions.wording import (  # noqa: E402
+    load_expeditions_wording,
+    positive_search_size,
+)
 from gm.address_words import load_address_words  # noqa: E402
 from gm.model_config import (  # noqa: E402
     GMModelConfig,
@@ -250,6 +254,19 @@ PARTIES_REFUSAL_WORDS_FILE = BASE_DIR / (
     os.environ.get("PARTIES_REFUSAL_WORDS_FILE") or "config/parties-refusals.toml"
 )
 PARTIES_REFUSAL_WORDS = load_parties_refusal_words(PARTIES_REFUSAL_WORDS_FILE)
+
+# The words of the adventure dashboard (tarmar-studio #427): its pages, its
+# panels, its log and its refusals, read and checked here as the refusals
+# above are. EXPEDITIONS_WORDING_FILE names another file.
+EXPEDITIONS_WORDING_FILE = BASE_DIR / (
+    os.environ.get("EXPEDITIONS_WORDING_FILE") or "config/expeditions.toml"
+)
+EXPEDITIONS_WORDING = load_expeditions_wording(EXPEDITIONS_WORDING_FILE)
+# How many characters the dashboard's Add a character search shows at once;
+# the rest of what matches is a page away.
+EXPEDITION_ADD_SEARCH_RESULTS = positive_search_size(
+    os.environ.get("EXPEDITION_ADD_SEARCH_RESULTS")
+)
 
 # The headings of the sections this site adds to Django's admin pages for an
 # account, read and checked here as the refusals are. ACCOUNTS_ADMIN_WORDING_FILE
@@ -522,6 +539,7 @@ _FIRST_PARTY_APPS = [
     "encounters",
     "ruins",
     "parties",
+    "expeditions",
 ]
 
 INSTALLED_APPS = [

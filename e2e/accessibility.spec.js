@@ -31,10 +31,16 @@ const {
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { pinDice } = require('./dice');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
 const { battleIdFromUrl, renameElsewhereAndAwaitPoll, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
+const {
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
+    saveBox, figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
+    armWithASword,
+} = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
 const VIEWPORTS = [
@@ -89,6 +95,182 @@ test.describe('the character sheet is readable by assistive technology', () => {
         const found = await violations(page);
 
         expect(found, describe(found)).toEqual([]);
+    });
+});
+
+test.describe('the adventure dashboard passes axe for the Game Master who can open it', () => {
+    let expeditionName = '';
+
+    test.afterEach(() => {
+        if (expeditionName) deleteExpeditionsNamed(expeditionName);
+        expeditionName = '';
+    });
+
+    test('the dashboard has no axe violations at any of the three widths, its sheet drawer open or shut', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('Axe Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        // A sword in hand and the same numbers every run, so the member's
+        // row prices a blow whatever their attributes were rolled as: the
+        // steps below state a die for it.
+        armWithASword(member);
+        expeditionName = uniqueName('Axe Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        // A monster standing as well, and a refusal showing beside the form
+        // that asked for a beast the bestiary lacks.
+        const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, firstBeast, 2);
+        // And a band of people, where the loaded canon's tables split one:
+        // their cards are drawn too.
+        const band = pinnedBand();
+        if (band !== null) {
+            await pinDice(page, '**/encounters/roll/', band.seed);
+            await page.selectOption('#expedition-terrain', band.terrain);
+            await untilAnswered(page, EXPEDITION_POSTS.encounterRoll, () => page.click('#expedition-encounter-roll'));
+            await expect(page.locator('.expedition-person').first()).toBeVisible();
+        }
+        // A person added by hand, with the canon's tables for a person met
+        // rolled for them where the loaded canon has such tables.
+        await addPeople(page, 'guard', 1);
+        const tablesRoll = page.locator('.expedition-person form[action$="/tables/"] button').first();
+        if (await tablesRoll.count()) {
+            await untilAnswered(page, EXPEDITION_POSTS.figureTables, () => tablesRoll.click());
+            await expect(page.locator('.expedition-person-tables').first()).toBeVisible();
+        }
+
+        // The combat panel with a pairing on it, an attacker chosen for
+        // another, and a figure holding a stance.
+        const combat = page.locator('[data-expedition-panel="combat"]');
+        await combat.locator('[data-combat-side="party"] [data-expedition-pick]').first().click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
+            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+        ));
+        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
+            combat.locator('[data-combat-side="others"] .expedition-stances button').first().click()
+        ));
+        // A die thrown at the table is held for the pairing (a natural 20
+        // always owes its confirm), so the row draws what is held, Start
+        // over, and its facts locked.
+        const stated = combat.locator('.expedition-exchange form[action$="/state/"]').first();
+        await stated.locator('input[name="total"]').fill('20');
+        await untilAnswered(page, EXPEDITION_POSTS.state, () => stated.locator('button').click());
+        await expect(combat.locator('.expedition-exchange form[action$="/start-over/"]')).toHaveCount(1);
+
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(dashboard);
+            await page.locator('[data-expedition-panel="combat"] .expedition-exchange details summary').first().click();
+            await page.locator('[data-expedition-panel="combat"] [data-expedition-pick]').last().click();
+            // Every control drawn: the row's two disclosures opened, and a
+            // monster's.
+            for (const summary of await memberRow(page, member).locator('summary').all()) {
+                await summary.click();
+            }
+            for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
+                await summary.click();
+            }
+            // A monster's Refine form, whichever card came first: every box
+            // of its stat block, each attack's and the spare one's.
+            const refine = page.locator('.expedition-figure details.expedition-refine').first();
+            if (!(await refine.evaluate((details) => details.open))) await refine.locator('summary').click();
+            await expect(refine.locator('textarea')).toBeVisible();
+            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
+            await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
+            const shut = await violations(page);
+            expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
+
+            await memberRow(page, member).locator('.expedition-member-sheet').click();
+            await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
+            const open = await violations(page);
+            expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
+        }
+    });
+
+    test('the dashboard has no axe violations with a refusal on its days panel, or ended with its count and notes kept', async ({ page }) => {
+        test.setTimeout(120000);
+        await loginAs(page, TEST_ADMIN);
+        expeditionName = uniqueName('Axe Ended Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+        await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
+        // A count past the most the server holds: refused, in words, on the panel.
+        await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
+        await page.fill('#expedition-days-set-count', '10000');
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-set'), { expectStatus: 400 });
+        await expect(page.locator('[data-expedition-panel="days"] [data-expedition-error]')).toBeVisible();
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            const refused = await violations(page);
+            expect(refused, `${viewport.name}, refusal showing:\n${describe(refused)}`).toEqual([]);
+        }
+
+        await page.goto(dashboard);
+        await page.click('#expedition-end');
+        await page.click(CONFIRM_YES);
+        await expect(page.locator('#expedition-notes-kept')).toBeVisible();
+        await expect(page.locator('#expedition-reopen')).toBeVisible();
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            const ended = await violations(page);
+            expect(ended, `${viewport.name}, ended:\n${describe(ended)}`).toEqual([]);
+        }
+    });
+
+    test('the dashboard has no axe violations with one figure down and owing a survival save and another dead', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('Axe Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        expeditionName = uniqueName('Axe Fallen Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, firstBeast, 2);
+        // The member set against the first, so a row is drawn for it too.
+        const combat = page.locator('[data-expedition-panel="combat"]');
+        await combat.locator('[data-combat-side="party"] [data-expedition-pick]').first().click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
+            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+        ));
+        // The first deep enough below nothing to owe its save, the second
+        // dead: set on the records, since which dice kill is not this
+        // spec's to know.
+        inTheDatabase(`
+from expeditions.models import Expedition
+
+expedition = Expedition.objects.get(name=${JSON.stringify(expeditionName)})
+down, dead = expedition.figures.order_by("pk")
+down.body_damage = down.body_maximum * 2
+down.save(update_fields=["body_damage"])
+dead.is_dead = True
+dead.save(update_fields=["is_dead"])
+`);
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(dashboard);
+            // The save said and offered on a card in each panel and on the row.
+            await expect(page.locator('[data-save-due]')).toHaveCount(3);
+            await expect(page.locator('.expedition-figure form[action$="/combat/revive/"]')).toHaveCount(1);
+            for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
+                await summary.click();
+            }
+            const found = await violations(page);
+            expect(found, `${viewport.name}:\n${describe(found)}`).toEqual([]);
+        }
+    });
+
+    test('the expedition list and the form that starts one have no axe violations', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        expeditionName = uniqueName('Axe Listed Expedition');
+        await startExpedition(page, expeditionName);
+        for (const path of [EXPEDITIONS_PATH, `${EXPEDITIONS_PATH}create/`]) {
+            await page.goto(path);
+            const found = await violations(page);
+            expect(found, `${path}:\n${describe(found)}`).toEqual([]);
+        }
     });
 });
 

@@ -157,14 +157,40 @@ class RemoveTest(BaseTestCase):
         # She was still incomplete (no Fatigue roll), so she is not kept.
         self.assertTrue(Character.objects.get(pk=sister).is_deleted)
 
+    def test_an_unfinished_character_is_deleted_by_the_characters_own_soft_delete(
+        self,
+    ):
+        """The roster states no soft-delete column itself: the delete is
+        ``characters.services.soft_delete_all``, as the list's bulk delete is
+        (tarmar-studio #427)."""
+        sister = _id(self.session, "Twin Female")
+        Character.objects.filter(pk=sister).update(fatigue_roll=None)
+
+        with patch.object(
+            roster, "soft_delete_all", wraps=roster.soft_delete_all
+        ) as deleted:
+            run_actions(
+                self.session, {"action": "remove_character", "character_id": sister}
+            )
+
+        (call,) = deleted.call_args_list
+        self.assertEqual(list(call.args[0].values_list("pk", flat=True)), [sister])
+        stored = Character.objects.get(pk=sister)
+        self.assertTrue(stored.is_deleted)
+        self.assertIsNotNone(stored.deleted_at)
+
     def test_removing_a_complete_character_only_detaches_them(self):
         brother = _id(self.session, "twin male")
         Character.objects.filter(pk=brother).update(fatigue_roll=7)
 
-        run_actions(
-            self.session, {"action": "remove_character", "character_id": brother}
-        )
+        with patch.object(
+            roster, "soft_delete_all", wraps=roster.soft_delete_all
+        ) as deleted:
+            run_actions(
+                self.session, {"action": "remove_character", "character_id": brother}
+            )
 
+        deleted.assert_not_called()
         self.assertEqual(set(_everyone(self.session)), {"Twin Female"})
         self.assertFalse(Character.objects.get(pk=brother).is_deleted)
 

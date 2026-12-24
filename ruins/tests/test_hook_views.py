@@ -9,6 +9,7 @@ from common.refusal_words import refusal_words as common_words
 from common.test_helpers import BaseTestCase, create_character, sentence_parts
 from parties.models import Party, PartyMembership
 from ruins.hook_generation import generate_hook
+from ruins.pickers import chosen_party
 
 LEVEL_TWO_XP = 2000
 LEVEL_FIVE_XP = 16000
@@ -135,6 +136,18 @@ class GenerateFlowTest(HookViewTestCase):
         response = self.client.get(reverse("hooks:generate"), {"party": str(party.pk)})
         self.assertContains(response, "has no members")
         self.assertContains(response, 'id="hook-form"')
+
+    def test_a_party_named_by_no_id_at_all_is_no_party_and_no_failure(self):
+        """``str.isdigit`` passes "²", which ``int`` refuses, and a number
+        past the database's range fails in the driver (the issue #767
+        class): each is simply not a party."""
+        for raw in ("²", "9" * 5000, str(10**30), "-3", "x"):
+            with self.subTest(party=raw[:12]):
+                self.assertIsNone(chosen_party(raw))
+                picker = self.client.get(reverse("hooks:party_picker"), {"party": raw})
+                self.assertEqual(picker.status_code, 200)
+                page = self.client.get(reverse("hooks:generate"), {"party": raw})
+                self.assertNotEqual(page.status_code, 500)
 
     def test_unknown_party_is_an_error(self):
         response = self.client.get(reverse("hooks:generate"), {"party": "9999"})

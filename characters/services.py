@@ -33,7 +33,8 @@ from types import MappingProxyType
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
+from django.utils import timezone
 from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from accounts.models import User
@@ -1153,6 +1154,17 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
     return f"{note}; {total} {comparison} {threshold}, {outcome}"
 
 
+def death_cause_refusal(cause: str) -> str:
+    """Why a cause of death is refused for its length, or ``""`` when it
+    fits what the record holds (:data:`MAX_DEATH_CAUSE_LENGTH`, issue #928).
+
+    The one statement of it, for the record's own :func:`apply_death` and
+    for a death written anywhere else in the same words (a monster's on the
+    Game Master's adventure dashboard, tarmar-studio #427).
+    """
+    return too_long("Cause", cause, MAX_DEATH_CAUSE_LENGTH)
+
+
 def apply_death(character: Character, cause: str) -> str:
     """Mark a living character dead, with the cause (a Game Master's call).
 
@@ -1169,7 +1181,7 @@ def apply_death(character: Character, cause: str) -> str:
         raise CharacterChangeError("Character is already dead")
     # Refused rather than cut short (issue #928): the cause is what the Game
     # Master wrote, and the sheet refuses the same text.
-    refusal = too_long("Cause", cause, MAX_DEATH_CAUSE_LENGTH)
+    refusal = death_cause_refusal(cause)
     if refusal:
         raise CharacterChangeError(refusal)
     character.is_alive = False
@@ -1230,6 +1242,12 @@ class FightReport:
     Only a Games Master session's fight and a battle a Game Master runs send
     these (``Battle.writes_to_records``); a player's own battle writes
     nothing to any record.
+
+    The Game Master's adventure dashboard sends them too (tarmar-studio
+    #427, ``expeditions.resolve``): one for each blow it resolves at a real
+    table, where an action stands for a turn; the negative of one when that
+    blow is undone; and the closing one when the fight there ends
+    (``expeditions.services.close_fight``).
 
     Changes rather than totals, because a character can leave one fight
     unfinished, be hurt in another and come back: a total from the first
@@ -3580,6 +3598,48 @@ def roll_survival_save(
     return ChangeResult(change.character, line)
 
 
+def take_back_survival_save(
+    character_id: int,
+    *,
+    pools_before: str,
+    note: str,
+    actor: User | None = None,
+    authorize: Callable[[Character], None] | None = None,
+) -> ChangeResult:
+    """Take back what a survival save that was made left on the record.
+
+    For the Game Master's adventure dashboard, whose Undo takes back a save
+    it rolled (tarmar-studio #427). A save that was made leaves one thing:
+    the pools it was rolled against, which hold a player to one save for
+    each state of them (``Character.last_survival_save_pools``, #228). That
+    is put back as it was before the save. The dice log and the history keep
+    the save, and the history gains a line saying it was taken back.
+
+    A save that was failed is a death, and this is not the way back from
+    one: :func:`changing` refuses the dead, and only :func:`revive` brings a
+    character back.
+
+    Args:
+        character_id: The character's primary key.
+        pools_before: What the record held before the save.
+        note: The history line's words, the caller's.
+        actor: Who is taking it back.
+        authorize: Called with the locked row first; raises to refuse, as
+            the caller does when the record no longer holds what the save
+            left.
+
+    Raises:
+        CharacterChangeError: The character is dead.
+    """
+    with changing(
+        character_id, actor=actor, authorize=authorize, mark_played=False
+    ) as change:
+        left = change.character.last_survival_save_pools
+        change.character.last_survival_save_pools = pools_before
+        change.note(SURVIVAL_SAVE_FIELD, left, note)
+    return ChangeResult(change.character, note)
+
+
 def dismiss_import_notice(
     character_id: int,
     *,
@@ -3662,6 +3722,94 @@ def revive(
         authorize=authorize,
         dead=DeadCharacterWrite.DEATH_AND_REVIVAL,
     )
+
+
+#: The columns a soft delete sets, and the only ones it saves.
+SOFT_DELETE_FIELDS = ("is_deleted", "deleted_at")
+
+
+def _soft_delete_values(*, deleted: bool = True) -> dict[str, Any]:
+    """What ``SOFT_DELETE_FIELDS`` hold for a character deleted now, or for
+    one that is not deleted.
+
+    The one place the flag's value and the time's source are stated; the
+    functions below write nothing else.
+    """
+    flag, moment = SOFT_DELETE_FIELDS
+    return {flag: deleted, moment: timezone.now() if deleted else None}
+
+
+def soft_delete(character: Character) -> None:
+    """Soft-delete one character whose row the caller holds.
+
+    The sheet's Delete and the adventure dashboard's removal of a person it
+    generated (tarmar-studio #427) both end here, so "deleted" is one thing:
+    the flag and the time, together. A soft delete can be restored. Several
+    rows at once go through :func:`soft_delete_all`, which writes the same
+    values.
+
+    The caller decides who may, and holds the character's row locked inside
+    its own transaction: a deletion is a decision about the row as it now
+    stands. Only the two columns are written, so nothing else on a row read a
+    moment ago is saved back over a newer value.
+
+    Args:
+        character: The character, its row locked by the caller.
+    """
+    values = _soft_delete_values()
+    for column, value in values.items():
+        setattr(character, column, value)
+    character.save(update_fields=list(values))
+
+
+def soft_delete_all(characters: QuerySet[Character]) -> int:
+    """Soft-delete every character a queryset names, in one UPDATE.
+
+    The same columns and values as :func:`soft_delete`, for the paths that
+    delete by query: the list's bulk delete, and the AI-Game Master roster
+    sending an unfinished character home. The queryset's own conditions are
+    the UPDATE's, so a condition written into it is checked as the row is
+    written; one the caller checked beforehand in Python is not.
+
+    No row is loaded, so ``Character.save`` does not run.
+
+    Args:
+        characters: The characters to delete. Whose they are, and who may,
+            is the caller's to have decided.
+
+    Returns:
+        How many rows the UPDATE wrote.
+    """
+    return characters.update(**_soft_delete_values())
+
+
+def restore_deleted(character: Character) -> None:
+    """Bring back one soft-deleted character whose row the caller holds.
+
+    :func:`soft_delete` undone: the flag cleared and the time with it, those
+    two columns alone. The sheet's Restore ends here. Who may is the
+    caller's to have decided.
+
+    Args:
+        character: The character, its row locked by the caller.
+    """
+    values = _soft_delete_values(deleted=False)
+    for column, value in values.items():
+        setattr(character, column, value)
+    character.save(update_fields=list(values))
+
+
+def restore_deleted_all(characters: QuerySet[Character]) -> int:
+    """Bring back every soft-deleted character a queryset names, in one
+    UPDATE: :func:`soft_delete_all` undone.
+
+    An adventure restored brings back the people it took with it this way
+    (tarmar-studio #427).
+
+    Returns:
+        How many rows the UPDATE wrote.
+    """
+    return characters.update(**_soft_delete_values(deleted=False))
 
 
 def mark_dead(
