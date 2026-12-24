@@ -14,12 +14,19 @@ REPOSITORY = "smarks/tarmar-studio"
 MERGE = "m" * 40
 HEAD = "h" * 40
 TREE = "t" * 40
-CHECK_PATH = f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?check_name=test%20%28default%20canon%29"
 RUNS_PATH = (
     f"repos/{REPOSITORY}/actions/runs?head_sha={HEAD}&event=workflow_dispatch"
     "&per_page=100"
 )
 SUITE = 900
+
+
+def check_path(suite: int) -> str:
+    """Where the proof reads the required check of one run's check suite."""
+    return (
+        f"repos/{REPOSITORY}/check-suites/{suite}"
+        "/check-runs?check_name=test%20%28default%20canon%29"
+    )
 
 
 def suite_run(**changes: Any) -> dict[str, Any]:
@@ -37,11 +44,10 @@ def suite_run(**changes: Any) -> dict[str, Any]:
 
 
 def required_check(**changes: Any) -> dict[str, Any]:
-    """The required check, passed, reported by GitHub Actions in SUITE."""
+    """The required check, passed, reported by GitHub Actions."""
     return {
         "conclusion": "success",
         "app": {"id": proven_tree.GITHUB_ACTIONS_APP_ID},
-        "check_suite": {"id": SUITE},
     } | changes
 
 
@@ -51,6 +57,7 @@ def github(
     head_tree: str = TREE,
     workflow_runs: list[dict[str, Any]] | None = None,
     check_runs: list[dict[str, Any]] | None = None,
+    other_suites: dict[int, list[dict[str, Any]]] | None = None,
 ) -> proven_tree.Fetch:
     """A stand-in for GitHub's API: one merged pull request by default, whose
     head holds the merge's tree and whose one hand-started suite run passed."""
@@ -65,9 +72,12 @@ def github(
         RUNS_PATH: {
             "workflow_runs": [suite_run()] if workflow_runs is None else workflow_runs
         },
-        CHECK_PATH: {
+        check_path(SUITE): {
             "check_runs": [required_check()] if check_runs is None else check_runs
         },
+    } | {
+        check_path(suite): {"check_runs": runs}
+        for suite, runs in (other_suites or {}).items()
     }
     return answers.__getitem__
 
@@ -135,6 +145,31 @@ def test_only_the_latest_hand_started_suite_run_here_can_prove(
     ).proven
 
 
+def test_the_check_is_read_from_the_latest_runs_own_suite() -> None:
+    # The latest run passed, but its suite holds no passing required check;
+    # an older run's suite does. That older pass proves nothing.
+    workflow_runs = [
+        suite_run(id=1),
+        suite_run(id=2, created_at="2026-12-24T23:00:00Z", check_suite_id=901),
+    ]
+    assert not proven_tree.prove(
+        github(workflow_runs=workflow_runs, other_suites={901: []}),
+        REPOSITORY,
+        MERGE,
+    ).proven
+
+
+def test_runs_started_in_the_same_second_are_ordered_by_id() -> None:
+    # Listed passed one first: max() alone would keep it.
+    workflow_runs = [
+        suite_run(id=1),
+        suite_run(id=2, conclusion="failure", check_suite_id=901),
+    ]
+    assert not proven_tree.prove(
+        github(workflow_runs=workflow_runs), REPOSITORY, MERGE
+    ).proven
+
+
 def test_an_older_failed_run_does_not_outweigh_a_newer_pass() -> None:
     workflow_runs = [
         suite_run(id=1, conclusion="failure", check_suite_id=899),
@@ -153,10 +188,8 @@ def test_an_older_failed_run_does_not_outweigh_a_newer_pass() -> None:
         [required_check(conclusion="skipped")],
         [required_check(app={"id": 1})],
         [required_check(app=None)],
-        # Passed, but in another workflow's run on the same head.
-        [required_check(check_suite={"id": 901})],
     ],
-    ids=["none", "failed", "skipped", "another app", "no app", "another run"],
+    ids=["none", "failed", "skipped", "another app", "no app"],
 )
 def test_the_check_must_have_passed_in_that_run(
     check_runs: list[dict[str, Any]],
@@ -188,8 +221,19 @@ def test_main_writes_the_answer_for_the_workflow(
         json.JSONDecodeError("not JSON", "<html>", 0),
         KeyError("workflow_runs"),
         TypeError("'NoneType' object is not subscriptable"),
+        IndexError("list index out of range"),
+        AttributeError("'list' object has no attribute 'get'"),
     ],
-    ids=["no connection", "timeout", "dropped", "not JSON", "missing key", "null"],
+    ids=[
+        "no connection",
+        "timeout",
+        "dropped",
+        "not JSON",
+        "missing key",
+        "null",
+        "short list",
+        "list for object",
+    ],
 )
 def test_no_answer_from_github_proves_nothing_and_does_not_fail(
     monkeypatch: pytest.MonkeyPatch,
@@ -208,7 +252,10 @@ def test_no_answer_from_github_proves_nothing_and_does_not_fail(
     monkeypatch.setattr(proven_tree, "github_fetch", lambda token: refuse)
     assert proven_tree.main() == 0
     assert output.read_text() == f"{proven_tree.OUTPUT_NAME}=false\n"
-    assert type(failure).__name__ in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert type(failure).__name__ in printed
+    # A warning on the run's summary, so a proof that keeps failing is seen.
+    assert printed.startswith("::warning::no proof from GitHub")
 
 
 def test_the_run_it_trusts_is_the_full_suite_workflow() -> None:

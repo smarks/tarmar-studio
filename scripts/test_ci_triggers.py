@@ -41,9 +41,28 @@ def test_only_the_whole_suite_reports_the_required_check() -> None:
         f"{path.name}:{job_id}"
         for path in sorted(ci_layout.WORKFLOWS_DIR.glob("*.y*ml"))
         for job_id, job in ci_layout.load(path)["jobs"].items()
-        if proven_tree.REQUIRED_CHECK in (job.get("name"), job_id)
+        if proven_tree.REQUIRED_CHECK in names_job_may_report(job_id, job)
     ]
     assert reporting == [f"{ci_layout.CI_WORKFLOW_PATH.name}:test"]
+
+
+def names_job_may_report(job_id: str, job: dict[str, Any]) -> set[str]:
+    """The check names a job can show: its name or id, and, for a matrix job,
+    its base name followed by each matrix value in parentheses, as GitHub
+    names an unnamed matrix job (``test`` with ``default canon`` is
+    ``test (default canon)``)."""
+    names = {job_id, job.get("name") or job_id}
+    base = (job.get("name") or job_id).split(" (${{")[0]
+    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    for values in matrix.values() if isinstance(matrix, dict) else []:
+        for value in values if isinstance(values, list) else []:
+            names.add(f"{base} ({value})")
+    return names
+
+
+def test_the_sweep_sees_a_matrix_job_named_for_the_required_check() -> None:
+    job = {"strategy": {"matrix": {"canon": ["default canon"]}}}
+    assert proven_tree.REQUIRED_CHECK in names_job_may_report("test", job)
 
 
 # The required check's own logic is held in scripts/test_ci_runner.py.
@@ -55,9 +74,16 @@ def test_the_suite_is_skipped_only_when_main_holds_a_passed_tree() -> None:
     (prove,) = [step for step in jobs["proof"]["steps"] if step.get("id") == "prove"]
     assert prove["run"] == "uv run --no-project scripts/proven_tree.py"
     # Before it, uv with the Python every job uses: the datahorde image has none.
-    _index, uv = ci_layout.named_step(jobs["proof"]["steps"], "Install uv")
-    assert uv["with"]["python-version"] == "3.14"
-    assert "actions" in jobs["proof"]["permissions"]
+    steps = jobs["proof"]["steps"]
+    uv_index, uv = ci_layout.named_step(steps, "Install uv")
+    assert uv_index < steps.index(prove)
+    _index, set_up_uv = ci_layout.named_step(
+        ci_layout.load(ci_layout.SET_UP_ACTION_PATH)["runs"]["steps"], "Install uv"
+    )
+    assert uv["with"]["python-version"] == set_up_uv["with"]["python-version"]
+    assert jobs["proof"]["permissions"]["actions"] == "read"
+    # A proof that cannot be had leaves main's run green; the suite decides.
+    assert jobs["proof"]["continue-on-error"] is True
     assert jobs["proof"]["outputs"][proven_tree.OUTPUT_NAME] == (
         f"${{{{ steps.prove.outputs.{proven_tree.OUTPUT_NAME} }}}}"
     )

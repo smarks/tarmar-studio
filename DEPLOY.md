@@ -297,6 +297,7 @@ gh pr view <number> --json headRefName,headRefOid  # 2. note the branch and the 
 gh workflow run ci.yml --ref <branch>            # 3. run the whole suite on that head
 gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch \
   --limit 1 --json databaseId,headSha            # 4. find the run; its headSha must be the head from step 2
+                                                 #    (if not, the new run is not listed yet: wait and list again)
 gh run watch <run-id> --exit-status              # 5. wait for it; `test (default canon)` must pass
 gh pr merge <number> --merge                     # 6. merge
 ```
@@ -305,8 +306,9 @@ If main moves before step 6, another update is needed and the run goes again
 on the newer head. A fix that must ship at once goes through the same steps
 on its own pull request; everything else can wait to share one run.
 
-A pull request from a fork has no branch here to start the run on, so give
-its head one, run on that, and delete it once the run has finished:
+A pull request from a fork has no branch here to start the run on. After
+steps 1 and 2, give its head one, run on that, and delete it once the run has
+finished:
 
 ```bash
 git fetch origin pull/<number>/head
@@ -315,13 +317,20 @@ gh workflow run ci.yml --ref pr-<number>         # then steps 4 and 5 with branc
 git push origin --delete pr-<number>
 ```
 
+Before pushing a fork's head here, read its whole diff, not only
+`.github/workflows/`. Every run, the hand-started one too, uses the files of
+the commit it runs on, and runs them with this repository's token: the
+workflows, but also the tests, `conftest.py`, the pytest and Playwright
+configuration and the npm scripts. A fork can make the suite pass while
+running nothing (a `-k` in pytest's `addopts` is enough), and a passing run
+is only as good as the head it ran on. Never run a fork's head while the
+repository variable `CI_RUNNER` is `datahorde`: that would run a stranger's
+code on the deploy host's runner.
+
 The ruleset accepts a check named `test (default canon)` from any workflow
-run, and GitHub shows checks by commit, so a fork's pull request could add a
-workflow that reports that name and passes without running anything. Read
-its changes under `.github/workflows/` before approving its runs or pushing
-its head here: every run, the hand-started one too, uses the workflow files
-of the commit it runs on. The push
-to main does not take such a check as proof: `scripts/proven_tree.py` trusts
+run, so a fork's pull request could also add a workflow that reports that
+name and passes; read those changes before approving its runs. The push to
+main does not take such a check as proof: `scripts/proven_tree.py` trusts
 only the latest hand-started `ci.yml` run on the head, in this repository.
 
 After the merge, the push to main does not run the suite again when the merge

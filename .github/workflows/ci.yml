@@ -43,6 +43,10 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
+    # A proof that cannot be had (setup-uv down, the time limit, a bug) must
+    # not turn main red: its output is then empty, which is not "true", so
+    # the suite runs and decides.
+    continue-on-error: true
     # Reads the merged pull request, the suite's runs on its head and their
     # checks.
     permissions:

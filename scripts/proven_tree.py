@@ -49,7 +49,8 @@ Fetch = Callable[[str], Any]
 # What asking GitHub can raise short of a bug here: no connection, a timeout or
 # an HTTP error (OSError, urllib.error.URLError among them), a dropped
 # connection (http.client.HTTPException), a body that is not JSON
-# (ValueError), or JSON of another shape (KeyError, TypeError, IndexError).
+# (ValueError), or JSON of another shape (KeyError, TypeError, IndexError,
+# AttributeError).
 UNANSWERED = (
     OSError,
     http.client.HTTPException,
@@ -57,6 +58,7 @@ UNANSWERED = (
     KeyError,
     TypeError,
     IndexError,
+    AttributeError,
 )
 
 
@@ -127,7 +129,7 @@ def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
             False, f"the whole suite never ran by hand on #{pull['number']}'s head"
         )
     # The latest run decides: a later failed one on the same head wins.
-    latest = max(suite_runs, key=lambda run: run["created_at"])
+    latest = max(suite_runs, key=lambda run: (run["created_at"], run["id"]))
     if latest["status"] != "completed" or latest["conclusion"] != "success":
         return Proof(
             False,
@@ -136,14 +138,14 @@ def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
         )
     check_name = urllib.parse.quote(REQUIRED_CHECK)
     check_runs = fetch(
-        f"repos/{repository}/commits/{head_sha}/check-runs?check_name={check_name}"
+        f"repos/{repository}/check-suites/{latest['check_suite_id']}"
+        f"/check-runs?check_name={check_name}"
     )["check_runs"]
     passed_in_that_run = [
         check
         for check in check_runs
         if check["conclusion"] == "success"
         and (check.get("app") or {}).get("id") == GITHUB_ACTIONS_APP_ID
-        and check["check_suite"]["id"] == latest["check_suite_id"]
     ]
     if not passed_in_that_run:
         return Proof(
@@ -177,6 +179,8 @@ def main() -> int:
             f"no proof from GitHub ({type(failure).__name__}: {failure}); "
             "running everything",
         )
+        # Shown on the run's summary, so a proof that keeps failing is seen.
+        print(f"::warning::{proof.reason}")
     print(proof.reason)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         output.write(f"{OUTPUT_NAME}={'true' if proof.proven else 'false'}\n")
