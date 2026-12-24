@@ -10,9 +10,14 @@ model plans. Since issue #571 the characters are records; since #590 the
 changes are plan actions.
 """
 
+from datetime import timedelta
 from unittest.mock import patch
 
+from django.db import connection
+from django.utils import timezone
+
 from characters.models import Character
+from characters.tests.test_locking import record_locked_fetches
 from common.test_helpers import BaseTestCase
 
 from . import roster
@@ -166,15 +171,21 @@ class RemoveTest(BaseTestCase):
         sister = _id(self.session, "Twin Female")
         Character.objects.filter(pk=sister).update(fatigue_roll=None)
 
-        with patch.object(
-            roster, "soft_delete_all", wraps=roster.soft_delete_all
-        ) as deleted:
+        named: list[list[int]] = []
+        real = roster.soft_delete_all
+
+        def recorded(characters):
+            # Read as the call is made: the queryset's own conditions match
+            # nothing once it has done its work.
+            named.append(list(characters.values_list("pk", flat=True)))
+            return real(characters)
+
+        with patch.object(roster, "soft_delete_all", side_effect=recorded):
             run_actions(
                 self.session, {"action": "remove_character", "character_id": sister}
             )
 
-        (call,) = deleted.call_args_list
-        self.assertEqual(list(call.args[0].values_list("pk", flat=True)), [sister])
+        self.assertEqual(named, [[sister]])
         stored = Character.objects.get(pk=sister)
         self.assertTrue(stored.is_deleted)
         self.assertIsNotNone(stored.deleted_at)
@@ -216,6 +227,79 @@ class RemoveTest(BaseTestCase):
         )
 
         self.assertEqual(roster.roster(session), [])
+
+
+class RemovingAnUnfinishedDraftTest(BaseTestCase):
+    """Whether a draft is unfinished is decided on its row as it stands now
+    (tarmar-studio #463)."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.create_dm("drafter")
+        self.session = GMSession.objects.create(user=self.owner, name="Drafts")
+        run_actions(
+            self.session,
+            {
+                "action": "record_attributes",
+                "new_character": {"name": "Kael"},
+                "all": 12,
+            },
+            is_game_master=True,
+        )
+        self.draft_id = _id(self.session, "Kael")
+        Character.objects.filter(pk=self.draft_id).update(fatigue_roll=None)
+
+    def test_a_draft_finished_since_it_was_read_is_detached_and_kept(self):
+        """The executor read the draft when it was one roll short. The roll
+        on its sheet lands before the removal writes: the character is
+        complete now, so it is only detached, not deleted."""
+        read_earlier = Character.objects.get(pk=self.draft_id)
+        self.assertFalse(read_earlier.is_complete)
+        Character.objects.filter(pk=self.draft_id).update(fatigue_roll=9)
+
+        note = roster.remove(self.session, read_earlier)
+
+        self.assertEqual(note, "removed Kael from this session")
+        self.assertFalse(Character.objects.get(pk=self.draft_id).is_deleted)
+        self.assertEqual(roster.roster(self.session), [])
+
+    def test_the_note_names_the_character_by_the_name_it_has_now(self):
+        read_earlier = Character.objects.get(pk=self.draft_id)
+        Character.objects.filter(pk=self.draft_id).update(name="Kaela")
+
+        note = roster.remove(self.session, read_earlier)
+
+        self.assertEqual(note, "removed Kaela from this session")
+
+    def test_a_draft_still_unfinished_is_deleted_as_before(self):
+        read_earlier = Character.objects.get(pk=self.draft_id)
+
+        roster.remove(self.session, read_earlier)
+
+        self.assertTrue(Character.objects.get(pk=self.draft_id).is_deleted)
+
+    def test_a_draft_already_deleted_keeps_the_moment_it_was_deleted(self):
+        """Nothing rewrites the time of a delete that has already happened."""
+        read_earlier = Character.objects.get(pk=self.draft_id)
+        Character.objects.filter(pk=self.draft_id).update(
+            is_deleted=True, deleted_at=timezone.now() - timedelta(days=1)
+        )
+        moment = Character.objects.get(pk=self.draft_id).deleted_at
+
+        roster.remove(self.session, read_earlier)
+
+        self.assertEqual(Character.objects.get(pk=self.draft_id).deleted_at, moment)
+
+    def test_the_row_is_read_under_a_lock_inside_the_removal_s_transaction(self):
+        """SQLite does nothing for ``SELECT ... FOR UPDATE``, so this holds
+        the structure, as ``characters/tests/test_locking.py`` does."""
+        outer_depth = len(connection.savepoint_ids)
+        with record_locked_fetches() as locked_fetches:
+            roster.remove(self.session, Character.objects.get(pk=self.draft_id))
+        depths = [depth for model, depth in locked_fetches if model is Character]
+        self.assertTrue(depths, "the draft was not read with select_for_update()")
+        for depth in depths:
+            self.assertGreater(depth, outer_depth)
 
 
 class GameMasterOnlyTest(BaseTestCase):
