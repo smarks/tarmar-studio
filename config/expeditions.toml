@@ -157,8 +157,11 @@ charge_at_the_table = "A charge is moved at the table. Take the range off once t
 # {name}: a character seated in a battle on the hex board that writes to
 # their record, whose own turns write the same wounds.
 in_a_live_fight = "{name} is in a fight on the hex board; finish it there first"
-# {attacker}, {target}: a pairing with no attack the rules offer now.
-no_attack_to_resolve = "{attacker} has no attack at {target} to resolve from there"
+# {attacker}, {target}: a pairing with no attack the rules offer now. The
+# engine's menu lists only what it offers, never why, so the sentence names
+# no cause: the position, either figure's state or the weapon may be it,
+# among others.
+no_attack_to_resolve = "{attacker} has no attack at {target} to resolve"
 # An option asked for that the rules do not offer {attacker} against
 # {target} now, or that is played at the table.
 not_on_the_menu = "{attacker} has no such option against {target} now"
@@ -474,9 +477,11 @@ needs_natural = "only a natural {face} hits (TN {target_number}, {bonus})"
 # {dice}: what a hit rolls. {stops}: what the target's armour takes off.
 damage = "a hit does {dice}"
 damage_less_armour = "a hit does {dice}, less {stops} for armour"
-# No number, and why. {attacker}, {target}: the two.
-no_blow = "{attacker} has no blow at {target} from there"
-no_shot = "{attacker} has no shot at {target} from there"
+# No number: the engine's menu offers no such attack. It lists only what it
+# offers, never why, so these name no cause: the position, either figure's
+# state or the weapon may be it, among others. {attacker}, {target}: the two.
+no_blow = "{attacker} has no blow to offer at {target}"
+no_shot = "{attacker} has no shot to offer at {target}"
 # {name}: the figure.
 is_dead = "{name} is dead"
 is_down = "{name} is unconscious and does nothing"
