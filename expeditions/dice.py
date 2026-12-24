@@ -55,7 +55,10 @@ class Owed:
 
     Attributes:
         specification: The roll as the engine asked for it (``"2d6+2"``).
-        purpose: What it is for, in the engine's word (``"damage"``).
+        purpose: What it is for, in the engine's word (``"damage"``); for a
+            die of a quick archer's second shot in the same action, that
+            word in the configured words for the second shot
+            (:func:`expeditions.table.play`).
         dice: The dice alone, which is what is thrown (``"2d6"``).
         minimum: The least those dice can show.
         maximum: The most.

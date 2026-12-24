@@ -45,7 +45,7 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.refine import WAS
-from expeditions.seating import OFF_BALANCE
+from expeditions.seating import LAST_SHOT_SPENT, OFF_BALANCE
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
@@ -608,6 +608,50 @@ class PutBackTest(SimpleTestCase):
                 # What it was handed is not changed under it.
                 self.assertIsNot(undo._put_back(now, before, after)[0], now)
 
+    def test_what_the_turns_since_made_of_it_goes_back_with_it(self):
+        """A crossbow shot, a turn nearer loaded since: the shot goes back
+        whole. A field a turn found already changed by something else, or
+        changed after the last turn, is left and said."""
+        loaded, two, one = {"r": 0}, {"r": 2}, {"r": 1}
+        cases = (
+            # now, before, after, turns -> kept, anything left
+            ({"w": one}, {}, {"w": two}, [({"w": two}, {"w": one})], {}, False),
+            (
+                {},
+                {},
+                {"w": two},
+                [({"w": two}, {"w": one}), ({"w": one}, {})],
+                {},
+                False,
+            ),
+            # A turn that did not touch the seat is not in the list at all.
+            ({"w": two}, {}, {"w": two}, [], {}, False),
+            # Changed by hand before the turn: the turn's step is not the
+            # action's, and the field stands.
+            (
+                {"w": one},
+                {},
+                {"w": two},
+                [({"w": loaded}, {"w": one})],
+                {"w": one},
+                True,
+            ),
+            # Changed by hand after the turn.
+            (
+                {"w": loaded},
+                {},
+                {"w": two},
+                [({"w": two}, {"w": one})],
+                {"w": loaded},
+                True,
+            ),
+        )
+        for now, before, after, turns, kept, left in cases:
+            with self.subTest(now=now, after=after, turns=turns):
+                self.assertEqual(
+                    undo._put_back(now, before, after, turns), (kept, left)
+                )
+
 
 class TheLineThePageNamedTest(FightTestCase):
     """Undo takes back the line the page said it would, and no other."""
@@ -771,6 +815,21 @@ class UndoEveryKindTest(FightTestCase):
     def test_every_kind_marked_as_one_that_can_be_undone_has_its_undo(self):
         self.assertEqual(set(undo._UNDO), set(UNDOABLE_KINDS))
 
+    def kael_made_ready(self) -> ExpeditionEvent:
+        """Kael's last shot spent, and the Game Master's word giving it back."""
+        seat = Seat.objects.get(expedition=self.expedition, member=self.kael)
+        seat.table_state = {**seat.table_state, LAST_SHOT_SPENT: True}
+        seat.save()
+        (card,) = (
+            card
+            for card in combat.combat_table(self.expedition).party
+            if card.ref == combat.member_ref(self.kael.pk)
+        )
+        assert card.ready is not None
+        return combat.make_ready(
+            self.expedition.pk, self.game_master, card.ref, card.ready.seen
+        )
+
     def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
         """One line of every kind Undo takes back in one press, by kind,
         oldest first."""
@@ -787,6 +846,7 @@ class UndoEveryKindTest(FightTestCase):
                 self.expedition.pk, self.game_master, self.wolf.pk, fatigue=5
             ),
             self.act(A_MISS),
+            self.kael_made_ready(),
             refine.refine_figure(
                 self.expedition.pk,
                 self.game_master,

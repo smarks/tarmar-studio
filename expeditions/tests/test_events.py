@@ -29,6 +29,7 @@ from expeditions.models import (
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
     KIND_POOLS,
+    KIND_READIED,
     KIND_RENAMED,
     KIND_REVIVE,
     KIND_SENTENCE_TABLES,
@@ -160,6 +161,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # Slice 8b: a character made at random for the party, which
                 # names the character to take out and retire.
                 KIND_CHARACTER_CREATED,
+                # Slice 10: a fighter made ready to shoot again by the Game
+                # Master's word, which holds what the table knew before.
+                KIND_READIED,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.

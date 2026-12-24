@@ -37,9 +37,10 @@ const { violations, describe } = require('./axe');
 const { battleIdFromUrl, renameElsewhereAndAwaitPoll, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
-    saveBox, figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
-    armWithASword,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow, saveBox,
+    figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
+    armWithASword, COMBAT, EXCHANGE, PICK, OTHERS_SIDE, partyButtons, othersButtons, DAYS_PANEL,
+    STATE_FORM,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -142,27 +143,27 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
 
         // The combat panel with a pairing on it, an attacker chosen for
         // another, and a figure holding a stance.
-        const combat = page.locator('[data-expedition-panel="combat"]');
-        await combat.locator('[data-combat-side="party"] [data-expedition-pick]').first().click();
+        const combat = page.locator(COMBAT);
+        await partyButtons(page).first().click();
         await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+            othersButtons(page).first().click()
         ));
         await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
-            combat.locator('[data-combat-side="others"] .expedition-stances button').first().click()
+            combat.locator(`${OTHERS_SIDE} .expedition-stances button`).first().click()
         ));
         // A die thrown at the table is held for the pairing (a natural 20
         // always owes its confirm), so the row draws what is held, Start
         // over, and its facts locked.
-        const stated = combat.locator('.expedition-exchange form[action$="/state/"]').first();
+        const stated = combat.locator(`${EXCHANGE} ${STATE_FORM}`).first();
         await stated.locator('input[name="total"]').fill('20');
         await untilAnswered(page, EXPEDITION_POSTS.state, () => stated.locator('button').click());
-        await expect(combat.locator('.expedition-exchange form[action$="/start-over/"]')).toHaveCount(1);
+        await expect(combat.locator(`${EXCHANGE} form[action$="/start-over/"]`)).toHaveCount(1);
 
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
-            await page.locator('[data-expedition-panel="combat"] .expedition-exchange details summary').first().click();
-            await page.locator('[data-expedition-panel="combat"] [data-expedition-pick]').last().click();
+            await page.locator(`${COMBAT} ${EXCHANGE} details summary`).first().click();
+            await page.locator(`${COMBAT} ${PICK}`).last().click();
             // Every control drawn: the row's two disclosures opened, and a
             // monster's.
             for (const summary of await memberRow(page, member).locator('summary').all()) {
@@ -199,7 +200,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-set'), { expectStatus: 400 });
-        await expect(page.locator('[data-expedition-panel="days"] [data-expedition-error]')).toBeVisible();
+        await expect(page.locator(`${DAYS_PANEL} [data-expedition-error]`)).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             const refused = await violations(page);
@@ -230,10 +231,9 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, firstBeast, 2);
         // The member set against the first, so a row is drawn for it too.
-        const combat = page.locator('[data-expedition-panel="combat"]');
-        await combat.locator('[data-combat-side="party"] [data-expedition-pick]').first().click();
+        await partyButtons(page).first().click();
         await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+            othersButtons(page).first().click()
         ));
         // The first deep enough below nothing to owe its save, the second
         // dead: set on the records, since which dice kill is not this

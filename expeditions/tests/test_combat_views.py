@@ -502,6 +502,7 @@ class ArrangingEndpointsTest(CombatPanelTestCase):
             self.url("pair"),
             self.url("pairing_facts", pairing.pk),
             self.url("stance"),
+            self.url("make_ready"),
         ):
             with self.subTest(url=url):
                 response = self.client.post(

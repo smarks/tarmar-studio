@@ -60,6 +60,9 @@ KIND_UNDONE = "undone"
 #: A character made at random by the party panel's "Create a character" and
 #: put in the party (Spencer, 2026-12-23).
 KIND_CHARACTER_CREATED = "character_created"
+#: A fighter made ready to shoot again by the Game Master's word: the weapon
+#: in hand loaded and a spent last shot given back (#427).
+KIND_READIED = "readied"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -92,6 +95,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_COMBAT_ENDED,
     KIND_UNDONE,
     KIND_CHARACTER_CREATED,
+    KIND_READIED,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
@@ -119,7 +123,8 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #:
 #: An action resolved on the dashboard (a blow, a shot, a weapon picked up)
 #: holds, for each of its two figures, what it took from each pool and what
-#: the table knew of the figure before and after.
+#: the table knew of the figure before and after; a fighter made ready to
+#: shoot again holds what the table knew of it before and after.
 #:
 #: A fight closed has written its one line in a character's history, which
 #: cannot be taken back: it is never undone, and nothing before it that
@@ -144,6 +149,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_ACTION,
         KIND_SURVIVAL_SAVE,
         KIND_CHARACTER_CREATED,
+        KIND_READIED,
     }
 )
 
@@ -601,8 +607,20 @@ class Pairing(models.Model):
     # Whether a sheet of either figure was changed in the dashboard's edit
     # panel while dice were held here (#427): the numbers they were thrown
     # against may have moved, and the panel says so until the dice are let
-    # go. Never true while none are held: save() clears it with them.
+    # go. Never true while none are held: save() clears it with them. It
+    # tells, and does not stop: stated_against below decides whether the
+    # dice go on. It still names a sheet edit as the cause, and is shown for
+    # an edit the table does not read and for dice held from before
+    # stated_against was kept (expeditions.combat.note_sheet_changed).
     sheet_changed_while_held = models.BooleanField(default=False, db_default=False)
+    # What the dice held were thrown against: a fingerprint of the pairing's
+    # table as the first of them was stated (expeditions.combat.table_mark).
+    # The row reads its table again against it each time it is drawn, and
+    # dice held against a table that has changed since are stale. Empty
+    # while none are held, and for dice held from before it was kept.
+    stated_against = models.CharField(
+        max_length=64, blank=True, default="", db_default=""
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -624,8 +642,9 @@ class Pairing(models.Model):
         return f"pairing {self.pk}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save the pairing; the dice let go take the sheet-changed mark with
-        them, whichever path resolved them or started over.
+        """Save the pairing; the dice let go take the sheet-changed mark and
+        the table they were thrown against with them, whichever path
+        resolved them or started over.
 
         The mark is written whenever no dice are left, whatever this copy of
         the row held: the edit panel marks rows by an update of its own, which
@@ -638,7 +657,12 @@ class Pairing(models.Model):
         """
         if not self.stated:
             self.sheet_changed_while_held = False
+            self.stated_against = ""
             update_fields = kwargs.get("update_fields")
             if update_fields is not None and "stated" in update_fields:
-                kwargs["update_fields"] = {*update_fields, "sheet_changed_while_held"}
+                kwargs["update_fields"] = {
+                    *update_fields,
+                    "sheet_changed_while_held",
+                    "stated_against",
+                }
         super().save(*args, **kwargs)

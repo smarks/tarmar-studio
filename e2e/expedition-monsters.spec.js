@@ -25,15 +25,13 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed,
-    pinnedBand, deleteExpeditionsNamed,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed, pinnedBand,
+    deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, MONSTERS_PANEL, LOG_UNDER,
 } = require('./expedition');
 
-const LOG_ENTRY = '#expedition-log .expedition-log-entry';
 const ROLL = '#expedition-encounter-roll';
 const TERRAIN = '#expedition-terrain';
 const ENCOUNTER = '.expedition-encounter';
-const MONSTERS_PANEL = '[data-expedition-panel="monsters"]';
 const NO_MONSTERS = '#expedition-no-monsters';
 const TABLET_SCREEN = { width: 820, height: 1180 };
 const ROLL_ADDRESS = '**/encounters/roll/';
@@ -110,7 +108,7 @@ print("PINNED_ENCOUNTERS " + json.dumps({
  * @param {string} dashboard - the dashboard's path
  */
 function onTheRecord(dashboard) {
-    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
+    const id = expeditionIdOf(dashboard);
     return readDjangoJson(`
 import json
 from expeditions.models import Expedition
@@ -204,7 +202,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(encounter.locator('.expedition-encounter-chain li')).toHaveCount(pack.rolls);
         const line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'encounter_rolled');
-        await expect(line.locator('.expedition-log-under li')).toHaveCount(pack.rolls);
+        await expect(line.locator(LOG_UNDER)).toHaveCount(pack.rolls);
         const said = (await line.locator('.expedition-log-line').textContent()).trim();
         expect(said).toContain(pack.entry);
         await expect(page.locator('#expedition-status')).toHaveText(said);
@@ -278,7 +276,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(third.locator('.expedition-pool-fatigue .expedition-pool-figure'))
             .toHaveText(`${varied.fatigue}/${varied.fatigue}`);
         // One line under the log entry for each number that changed.
-        await expect(page.locator(LOG_ENTRY).first().locator('.expedition-log-under li'))
+        await expect(page.locator(LOG_ENTRY).first().locator(LOG_UNDER))
             .toHaveCount(varied.changed.length);
         // Its packmates keep the bestiary's numbers.
         await expect(cards.nth(3).locator('.expedition-pool-fatigue .expedition-pool-figure'))
@@ -378,7 +376,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         // The tables' rolls, then the strength roll and one for each other head.
         const line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'encounter_rolled');
-        const under = await line.locator('.expedition-log-under li').count();
+        const under = await line.locator(LOG_UNDER).count();
         expect(under).toBeGreaterThanOrEqual(band.count + 2);
         await expect(encounter.locator('.expedition-encounter-chain li')).toHaveCount(under);
 

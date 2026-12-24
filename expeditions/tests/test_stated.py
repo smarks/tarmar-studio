@@ -5,6 +5,7 @@ test here it is set to fail if it is. What the stated dice come to is held
 to what the engine makes of the same dice thrown by a roller.
 """
 
+from dataclasses import replace
 from unittest import mock
 
 from characters.models import Character
@@ -464,6 +465,34 @@ class RefusedAndHeldTest(StatedTestCase):
         fresh = read_exchange(self.fresh(self.mine))
         assert fresh.owed is not None
         self.assertEqual((fresh.owed.purpose, fresh.stated_note), ("attack", ""))
+
+    def test_dice_held_from_before_the_table_was_kept_are_read_by_replaying(self):
+        """Dice held with no table kept beside them (stated before it was)
+        are checked as they always were: by playing them again."""
+        self.state(self.a_hit())
+        Pairing.objects.filter(pk=self.mine.pk).update(stated_against="")
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        stale = combat.stale_words()
+        self.assertEqual(read_exchange(self.fresh(self.mine)).stated_note, stale)
+        self.assert_refused(stale, 7)
+
+    def test_a_blow_ending_before_the_dice_held_run_out_writes_nothing(self):
+        """Should the reading ever pass dice the blow then does not take,
+        the blow is refused and what it wrote rolled back."""
+        self.state(self.a_hit())
+        before = read_exchange(self.fresh(self.mine))
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        reading = resolve.read_exchange
+
+        def unaware(pairing: Pairing) -> combat.Exchange:
+            return replace(reading(pairing), stated_note="", owed=before.owed)
+
+        with mock.patch.object(resolve, "read_exchange", side_effect=unaware):
+            self.assert_refused(combat.stale_words(), 7, asked=before.asked_mark)
 
     def test_a_die_held_that_its_dice_can_no_longer_show_is_said_so(self):
         self.state(self.a_hit())

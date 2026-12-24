@@ -23,11 +23,10 @@ const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const { pinDice } = require('./dice');
 const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed,
-    addPeople, deleteExpeditionsNamed,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed, addPeople,
+    deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, LOG_UNDER,
 } = require('./expedition');
 
-const LOG_ENTRY = '#expedition-log .expedition-log-entry';
 const PERSON = '.expedition-figure.expedition-person';
 const TABLES_ADDRESS = '**/figures/*/tables/';
 const BY_HAND_PEOPLE = '.expedition-by-hand:has(#expedition-people-by-hand)';
@@ -93,7 +92,7 @@ function textsOf(rolled) {
  * @param {string} dashboard - the dashboard's path
  */
 function onTheRecord(dashboard) {
-    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
+    const id = expeditionIdOf(dashboard);
     return readDjangoJson(`
 import json
 from expeditions.models import Expedition
@@ -157,7 +156,7 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         await expect(page.locator('#expedition-person-calling')).toHaveValue('');
         const line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'people_added');
-        await expect(line.locator('.expedition-log-under li')).toHaveCount(2);
+        await expect(line.locator(LOG_UNDER)).toHaveCount(2);
 
         // A person is a real character: the whole sheet opens in the drawer.
         await people.first().locator('.expedition-figure-name').click();

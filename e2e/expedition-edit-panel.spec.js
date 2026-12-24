@@ -15,7 +15,7 @@ const { uniqueName } = require('./unique-name');
 const { PHONE_SCREEN } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword,
+    armWithASword, COMBAT, EXCHANGE, memberButton, othersButtons, STATE_FORM,
 } = require('./expedition');
 
 const PANEL = '#expedition-edit-panel';
@@ -230,17 +230,17 @@ test.describe('The adventure dashboard: the edit panel', () => {
         const { member, path } = await dashboardWithAMember(page, { armed: true });
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 1);
-        const combat = page.locator('[data-expedition-panel="combat"]');
-        await combat.locator('[data-expedition-pick]', { hasText: member }).click();
+        const combat = page.locator(COMBAT);
+        await memberButton(page, member).click();
         await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+            othersButtons(page).first().click()
         ));
-        const row = combat.locator('.expedition-exchange').first();
+        const row = combat.locator(EXCHANGE).first();
         const changed = row.locator('[data-sheet-changed]');
         // A natural 20, which any attack's die may show: held, the confirm owed.
-        await row.locator('form[action$="/state/"] input[name="total"]').fill('20');
+        await row.locator(`${STATE_FORM} input[name="total"]`).fill('20');
         await untilAnswered(page, EXPEDITION_POSTS.state, () => (
-            row.locator('form[action$="/state/"] input[name="total"]').press('Enter')
+            row.locator(`${STATE_FORM} input[name="total"]`).press('Enter')
         ));
         await expect(row.locator('form[action$="/start-over/"]')).toBeVisible();
         await expect(changed).toHaveCount(0);
@@ -264,7 +264,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
         ));
         await expect(changed).toHaveCount(0);
         await page.reload();
-        await expect(row.locator('form[action$="/state/"]')).toBeVisible();
+        await expect(row.locator(STATE_FORM)).toBeVisible();
         await expect(changed).toHaveCount(0);
     });
 

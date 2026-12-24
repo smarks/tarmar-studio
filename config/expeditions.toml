@@ -110,6 +110,14 @@ unknown_stance = "A figure defends, dodges or goes down"
 not_seated = "{name} cannot be seated: their character is unfinished or gone"
 # {name}: a figure that is dead or unconscious, and takes no stance.
 stance_while_down = "{name} is out of the fight and takes no stance"
+# The Game Master's "ready to shoot again" asked of a fighter whose weapon in
+# hand is loaded and whose last shot is not spent. {name}: the fighter.
+ready_nothing = "{name} is ready to shoot already: nothing was changed"
+# The same asked of a fighter who is dead or unconscious. {name}: the fighter.
+ready_while_down = "{name} is out of the fight and is made ready for nothing"
+# The same pressed on a card drawn before the fighter's weapon or last shot
+# changed. {name}: the fighter.
+ready_moved_on = "{name}'s weapon or last shot has changed since the page was drawn. Nothing was changed. The card now shows them as they are."
 # A stance asked for with neither "take it" nor "let it go".
 stance_taken_unknown = "Say whether the stance is taken or let go"
 # Whose dice roll for a fighter when every attack is resolved at once: asked
@@ -150,8 +158,10 @@ undo_moved_on = "The log has moved on since this page was drawn: Undo would now 
 dice_held = "Dice stated at the table are held for this row. State the rest, or start over."
 # Arc, range or modifier changed while dice are held.
 facts_locked = "The dice were thrown against these numbers. Start over to change them."
-# Resolve asked for a shot or a throw.
-shot_at_the_table = "Shots and throws are rolled at the table"
+# A range stated on a row whose figures are paired the other way round too,
+# while dice are held there: the two share one distance. {attacker},
+# {target}: the other row's two, as it names them.
+reverse_facts_locked = "Dice are held on {attacker} → {target}, which stands at the same distance. Start over there to change the range."
 # Resolve asked for a blow from a range: a charge.
 charge_at_the_table = "A charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
 # {name}: a character seated in a battle on the hex board that writes to
@@ -183,6 +193,10 @@ not_dead = "{name} is not dead"
 undo_dead = "{name} has died since; only a revive brings them back. Undo will pass over this line now."
 # What the line left is no longer what the record holds.
 undo_changed_since = "This cannot be undone: what it changed has been changed again since, somewhere else. Set it by hand. Undo will pass over this line now."
+# Undo of "ready to shoot again" once a turn has begun after it: the turn
+# reloaded and gave back last shots by what stood then, which nothing can now
+# replay. {name}: the fighter.
+undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
 
 [list_page]
 title = "Adventure dashboard"
@@ -426,6 +440,14 @@ dodge_button = "Dodge"
 stop_dodging_button = "Stop dodging"
 down_button = "Goes down"
 stand_button = "Stands up"
+# A chip on a card whose weapon in hand is being reloaded. {turns}: the turns
+# the engine says are left before it is loaded.
+reloading = "Reloading: {turns} to go"
+# A chip on a card whose last shot of this engagement is spent.
+last_shot_spent = "Last shot spent"
+# The Game Master's own override, on a card with either chip: the weapon in
+# hand loaded and the last shot given back. Undo takes it back.
+ready_button = "Ready to shoot again"
 exchanges_heading = "Who is set against whom"
 none = "Nobody is set against anybody yet."
 # {attacker}, {target}: the two paired.
@@ -490,6 +512,16 @@ target_is_down = "{name} is unconscious: nothing is rolled against the fallen he
 # Said when no hex gives the arc asked for at that distance, for figures of
 # their size.
 arc_not_placed = "That arc could not be laid out for figures of their size, so this is priced front-on. Your modifier is the way to add the difference."
+# Said when the attacker is set hand to hand with more figures, in pairings of
+# their own, than there is room for beside it. Those who hold it in their
+# front are placed first. {attacker}: the attacker. {names}: those left off,
+# joined by left_off_joiner.
+left_off_note = "There is no room beside {attacker} for {names}, so the table leaves them out when it reads this row."
+left_off_joiner = ", "
+# Said when the same two figures paired the other way round are set at a
+# different distance, as a table set before the two rows were kept in step
+# can be. {attacker}, {target}: this row's two.
+distance_note = "{target} → {attacker} is set at a different distance. Change either row's facts and both take the range stated then."
 options_summary = "Everything the attacker may do"
 # One option. {letter}: the engine's letter. {line}: its sentence.
 option = "{letter}: {line}"
@@ -566,8 +598,10 @@ stated_stale_changed = "The figures have changed since they were thrown."
 facts_locked_note = "Arc, range and modifier are locked while dice are held."
 # Said when a die is taken and another is owed.
 owed_said = "Taken. Next: {dice} for the {purpose}"
-# On a row with a range stated, whoever shoots.
-shot_note = "Shots and throws are rolled at the table."
+# What a die of a quick archer's second shot in one action is for, in the
+# box's label and in owed_said. {purpose}: the rules' word for the roll
+# (attack, damage, confirm, fumble).
+second_shot_purpose = "{purpose} of the second shot"
 # On a card and on a row when a fighter is deep enough below nothing to owe
 # a survival save. {name}: who. The button beside it is the party panel's
 # survival_save_button.
@@ -725,6 +759,8 @@ person_tables_rolled = "{name}: {page} rolled"
 table_also = "{column}: {entry}"
 # {name}: the figure. {stance}: one of the combat panel's log_ words.
 stance = "{name} {stance}"
+# The Game Master's "ready to shoot again". {name}: the fighter.
+readied = "{name} is made ready to shoot again, by the {game_master}'s word"
 # {turn}: the turn begun.
 turn = "Turn {turn} began"
 # An undo's own line. {line}: the line it undid.

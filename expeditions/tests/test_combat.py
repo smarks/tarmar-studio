@@ -689,8 +689,9 @@ class ExchangeTest(TableTestCase):
         pairing = self.pairing(archer, self.seat(member=self.kael))
         exchange = self.priced_as(pairing, "ONE LAST SHOT")
         self.assertIn(seated(archer, ATTACKER_ID).weapon.name, exchange.line)
-        self.assertFalse(exchange.can_resolve)
-        self.assertEqual(exchange.table_note, words().combat_panel.shot_note)
+        # Resolved here, like any shot, with nothing said of the table.
+        self.assertTrue(exchange.can_resolve)
+        self.assertEqual(exchange.table_note, "")
 
     def test_a_weapon_in_hand_is_preferred_to_the_strike_in_close(self):
         """A dagger may strike either way; the row prices the plain blow."""

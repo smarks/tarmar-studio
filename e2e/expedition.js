@@ -9,7 +9,7 @@
  */
 
 const { expect, searchPicker, untilAnswered } = require('./fixtures');
-const { runDjangoShell, readDjangoJsonOnce } = require('./django');
+const { runDjangoShell, readDjangoJson, readDjangoJsonOnce } = require('./django');
 
 /** Where the pages live. */
 const EXPEDITIONS_PATH = '/tarmar/gm/expeditions/';
@@ -41,6 +41,7 @@ const EXPEDITION_POSTS = {
     stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
     resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
+    ready: '/combat/ready/',
     state: /\/combat\/pairings\/\d+\/state\/$/,
     startOver: /\/combat\/pairings\/\d+\/start-over\/$/,
     resolveAll: '/combat/resolve-all/',
@@ -55,6 +56,61 @@ const EXPEDITION_POSTS = {
     // The name and the notes, each saved when its box is left (autosave.js).
     field: /\/expeditions\/\d+\/update-field\/$/,
 };
+
+/** The log's lines, newest first, and the lines under one of them. */
+const LOG_ENTRY = '#expedition-log .expedition-log-entry';
+const LOG_UNDER = '.expedition-log-under li';
+/**
+ * One of the dashboard's panels, by the name it carries.
+ * @param {string} name
+ */
+const panel = (name) => `[data-expedition-panel="${name}"]`;
+const PARTY_PANEL = panel('party');
+const DAYS_PANEL = panel('days');
+const MONSTERS_PANEL = panel('monsters');
+/**
+ * The combat panel, and in it each pairing's row, the row's line and its box
+ * for a die stated at the table.
+ */
+const COMBAT = panel('combat');
+const EXCHANGE = '.expedition-exchange';
+const LINE = '.expedition-exchange-line';
+const STATE_FORM = 'form[action$="/state/"]';
+/**
+ * A fighter's name as a button that sets them against another; the attribute
+ * holds how the page names the fighter.
+ */
+const PICK_ATTRIBUTE = 'data-expedition-pick';
+const PICK = `[${PICK_ATTRIBUTE}]`;
+/**
+ * The combat panel's two sides, the party's cards and everyone else's, and a
+ * fighter's card.
+ */
+const PARTY_SIDE = '[data-combat-side="party"]';
+const OTHERS_SIDE = '[data-combat-side="others"]';
+const FIGHTER_CARD = '.expedition-fighter';
+const OTHERS_CARD = `${OTHERS_SIDE} ${FIGHTER_CARD}`;
+
+/**
+ * The expedition's id in a dashboard's path.
+ * @param {string} dashboard - the dashboard's path, as startExpedition returns it
+ * @returns {number}
+ */
+function expeditionIdOf(dashboard) {
+    return Number(dashboard.match(/(\d+)\/$/)[1]);
+}
+
+/**
+ * A member's name button on the combat panel.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} member - the member's name
+ */
+const memberButton = (page, member) => page.locator(`${COMBAT} ${PICK}`, { hasText: member });
+/** The party's name buttons on the combat panel. */
+const partyButtons = (page) => page.locator(`${COMBAT} ${PARTY_SIDE} ${PICK}`);
+/** Everyone else's name buttons on the combat panel: monsters and people. */
+const othersButtons = (page) => page.locator(`${COMBAT} ${OTHERS_SIDE} ${PICK}`);
+
 /** The button that says yes in the page's confirm panel. */
 const CONFIRM_YES = '.notice-confirm .confirm-actions button:not(.secondary)';
 
@@ -286,29 +342,280 @@ assert not Character.objects.filter(name__startswith=named).exists(), "a generat
 }
 
 /**
- * Put a broadsword in a character's hand, so the engine has a blow to
- * offer, and give them the same numbers every run. A new character's
- * attributes are rolled, and what a row needs, who may close with whom and
- * how much a wound leaves all turn on them: left to the draw, a spec here
- * could pass for one character and fail for the next.
- * @param {string} characterName - the exact name the spec gave them
+ * Put one weapon in the hands of the characters a Django filter names, and
+ * give them the same attributes and pools every run. The weapon replaces
+ * their whole kit: armour, shield, arrows and anything else they carried
+ * go. A character's attributes are rolled, and what a row needs, who may
+ * close with whom, how long a crossbow takes to load and how much a wound
+ * leaves all turn on them: left to the draw, a spec here could pass for one
+ * character and fail for the next. Fails if the filter names nobody.
+ * @param {string} filter - the arguments of a `Character.objects.filter`
+ * @param {string} itemId - the weapon's item id in the loaded canon
+ * @param {{trainedInItAlone?: boolean}} [options] - set their skills to the
+ *     weapon's own Weapon skill at level 1 and nothing else (a location's
+ *     skill goes too, and the record of where it came from), for a
+ *     character whose skills were rolled with a weapon of its own
  */
-function armWithASword(characterName) {
+function armCharacters(filter, itemId, { trainedInItAlone = false } = {}) {
     runDjangoShell(`
 from characters.models import Character
+from characters.skills import points_for_level
+from characters.weapon_skill import weapon_skill_name
 
-Character.objects.filter(name=${JSON.stringify(characterName)}).update(
-    equipment=[{"item_id": "broadsword", "quantity": 1}],
+item_id = ${JSON.stringify(itemId)}
+fixed = dict(
+    equipment=[{"item_id": item_id, "quantity": 1}],
     strength=14, dexterity=12, intelligence=10, wisdom=13, constitution=15, charisma=8,
     fatigue_roll=7, fatigue_damage=0, body_damage=0,
 )
+if ${trainedInItAlone ? 'True' : 'False'}:
+    fixed["skills"] = {weapon_skill_name(item_id): points_for_level(1)}
+    fixed["origin_skill"] = ""
+updated = Character.objects.filter(${filter}).update(**fixed)
+assert updated >= 1, "no character was armed"
 `);
+}
+
+/**
+ * Put one weapon in a character's hand, with the same numbers every run
+ * ({@link armCharacters}).
+ * @param {string} characterName - the exact name the spec gave them
+ * @param {string} itemId - the weapon's item id in the loaded canon
+ */
+function armWith(characterName, itemId) {
+    armCharacters(`name=${JSON.stringify(characterName)}`, itemId);
+}
+
+/**
+ * Put one weapon in the hand of every person a dashboard has generated,
+ * trained in it alone, with the same numbers every run
+ * ({@link armCharacters}). A person's weapon and its Weapon skill were
+ * rolled with the rest of them, so the skill goes with the weapon. The
+ * figures read their characters afresh, so the dashboard's next answer
+ * shows them armed.
+ * @param {string} dashboard - the dashboard's path
+ * @param {string} itemId - the weapon's item id in the loaded canon
+ */
+function armPeopleWith(dashboard, itemId) {
+    const id = expeditionIdOf(dashboard);
+    const people = readDjangoJson(`
+import json
+from expeditions.models import ExpeditionFigure
+
+ids = list(
+    ExpeditionFigure.objects.filter(expedition_id=${id}, character__isnull=False)
+    .values_list("character_id", flat=True)
+)
+print("PEOPLE " + json.dumps(ids))
+`, 'PEOPLE');
+    armCharacters(`pk__in=${JSON.stringify(people)}`, itemId, { trainedInItAlone: true });
+}
+
+/**
+ * Put a broadsword in a character's hand, with the same numbers every run
+ * ({@link armWith}).
+ * @param {string} characterName - the exact name the spec gave them
+ */
+function armWithASword(characterName) {
+    armWith(characterName, 'broadsword');
+}
+
+/**
+ * The lowest face of the d20 that hits, by the rules: the roll and its bonus
+ * must reach the Target Number, a natural 20 always hits and a natural 1
+ * never does.
+ * @param {{target_number: number, bonus: number}} exchange
+ */
+const faceNeeded = (exchange) => Math.min(20, Math.max(2, exchange.target_number - exchange.bonus));
+
+/**
+ * What the server reads for each pairing of the expedition a dashboard path
+ * names (with the engine's name for the attack each priced row resolves),
+ * each fighter's card, and what the engine says each fact is worth.
+ * @param {string} dashboard - the dashboard's path
+ */
+function onTheRecord(dashboard) {
+    const id = expeditionIdOf(dashboard);
+    return readDjangoJson(`
+import json
+from tarmar_engine import hexes
+from expeditions.combat import ATTACKER_ID, TARGET_ID, combat_table, lay_pairing, menu_for, paired_attack
+from expeditions.models import Expedition
+from expeditions.seating import seated
+from expeditions.wording import words
+
+expedition = Expedition.objects.get(pk=${id})
+table = combat_table(expedition)
+
+def attack_named(pairing):
+    """The engine's name for the attack a priced row resolves."""
+    attacker = seated(pairing.attacker, ATTACKER_ID)
+    laid = lay_pairing(pairing, attacker, seated(pairing.target, TARGET_ID))
+    return paired_attack(pairing, menu_for(laid, attacker)).name
+print("COMBAT_RECORD " + json.dumps({
+    "turn": table.turn,
+    "kinds": list(expedition.events.values_list("kind", flat=True)),
+    "exchanges": [
+        {
+            "attacker": exchange.attacker,
+            "target": exchange.target,
+            "arc": exchange.pairing.arc,
+            "range": exchange.pairing.range_hexes,
+            "modifier": exchange.pairing.modifier,
+            "line": exchange.line,
+            # A priced row has both its fighters seated.
+            "attack": attack_named(exchange.pairing) if exchange.line else None,
+            "why_not": exchange.why_not,
+            "face": exchange.face,
+            "target_number": exchange.target_number,
+            "bonus": exchange.bonus,
+            "options": [option.letter for option in exchange.options],
+        }
+        for exchange in table.exchanges
+    ],
+    "stances": {seat.pk: seat.table_state for seat in expedition.seats.all()},
+    "cards": {
+        card.ref: {
+            "chips": list(card.chips),
+            "ready": card.ready is not None,
+            "reload": card.figure.weapon.reload_turns_left if card.figure else None,
+            "last_shot_spent": card.figure.last_shot_spent if card.figure else None,
+        }
+        for card in (*table.party, *table.others)
+    },
+    "pairings": expedition.pairings.count(),
+    "held": [pairing.stated for pairing in expedition.pairings.order_by("pk")],
+    "figures": [
+        {"fatigue_damage": figure.fatigue_damage, "body_damage": figure.body_damage}
+        for figure in expedition.figures.order_by("pk")
+    ],
+    "newest_action_rolls": [
+        {"purpose": roll["purpose"], "stated": roll["stated"]}
+        for roll in (
+            expedition.events.filter(kind="action").order_by("-sequence").values_list("payload", flat=True).first()
+            or {"rolls": []}
+        )["rolls"]
+    ],
+    "members": [
+        {
+            "name": membership.character.name,
+            "fatigue": membership.character.current_fatigue,
+            "fatigue_maximum": membership.character.pools()[0],
+            "fatigue_damage": membership.character.fatigue_damage,
+            "body_damage": membership.character.body_damage,
+            "fight_lines": sum(
+                expedition.name in str(entry.get("new", ""))
+                for entry in membership.character.history or []
+            ),
+        }
+        for membership in (expedition.party.memberships.select_related("character") if expedition.party else [])
+    ],
+    "side_bonus": hexes.arc_to_hit_bonus("side"),
+    "rear_bonus": hexes.arc_to_hit_bonus("rear"),
+    "defend_bonus": hexes.DEFEND_DODGE_TN_BONUS,
+    "resolve_words": {
+        "resolved_all": words().combat_panel.resolved_all,
+        "no_monster_set": words().combat_panel.no_monster_set,
+    },
+}))
+`, 'COMBAT_RECORD');
+}
+
+/**
+ * Seeds for the pinned dice, found by asking the engine and not by knowing
+ * any beast's dice. Each seed is played on the pairings' own tables with a
+ * roller seeded as the pin seeds one (common.rolling.pinned_dice), and
+ * nothing is written.
+ *   hit: the first pairing's attack lands and wounds;
+ *   miss: it misses, with no fumble;
+ *   allMiss: every monster's pairing, played in order off one roller as
+ *     "Resolve every monster's attack" plays them, misses with no fumble.
+ * @param {string} dashboard - the dashboard's path
+ * @param {'monsters'|'members'|'rolled-here'} [whose] - whose pairings are
+ *   played: every monster's and person's (as before a member is set to be
+ *   rolled here), the party members' own, or everyone "resolve every attack"
+ *   takes in
+ * @returns {{hit: number, miss: number, allMiss: number}}
+ */
+function seedsFor(dashboard, whose = 'monsters') {
+    const id = expeditionIdOf(dashboard);
+    const played = {
+        monsters: 'Q(attacker__member__isnull=True)',
+        members: 'Q(attacker__member__isnull=False)',
+        'rolled-here': 'Q(attacker__member__isnull=True) | Q(attacker__member_id__in=expedition.rolled_here)',
+    }[whose];
+    return readDjangoJson(`
+import json
+from tarmar_engine.engine import TurnRunner
+from battle.profiles import tarmar_engine_profile
+from django.db.models import Q
+from common.rolling import Roller
+from expeditions.combat import ATTACKER_ID, TARGET_ID, lay_pairing, menu_for, paired_attack
+from expeditions.models import Expedition
+from expeditions.seating import seated
+
+expedition = Expedition.objects.get(pk=${id})
+pairings = list(expedition.pairings.filter(${played}).order_by("pk"))
+
+def played(pairing, roller, rolls):
+    """The attack's d20, what the blow took and how many rolls it made."""
+    attacker = seated(pairing.attacker, ATTACKER_ID)
+    target = seated(pairing.target, TARGET_ID)
+    laid = lay_pairing(pairing, attacker, target)
+    option = paired_attack(pairing, menu_for(laid, attacker))
+    attacker.chosen_letter, attacker.chosen_target = option.letter, option.target_id
+    before = (target.fatigue, target.body)
+    made = len(rolls)
+    TurnRunner(laid.state, roller, lambda event: None, tarmar_engine_profile()).execute_action(attacker)
+    took = before[0] - target.fatigue + before[1] - target.body
+    return rolls[made].faces[0], took, len(rolls) - made
+
+def a_clean_miss(d20, took, thrown):
+    return took == 0 and thrown == 1 and d20 > 1
+
+seeds = {}
+for seed in range(1, 2000):
+    rolls = []
+    roller = Roller(seed=seed, on_roll=rolls.append)
+    first = played(pairings[0], roller, rolls)
+    if "hit" not in seeds and first[1] > 0:
+        seeds["hit"] = seed
+    if "miss" not in seeds and a_clean_miss(*first):
+        seeds["miss"] = seed
+    # A miss changes no record, so the rest are played as they will be.
+    if "allMiss" not in seeds and a_clean_miss(*first) and all(
+        a_clean_miss(*played(pairing, roller, rolls)) for pairing in pairings[1:]
+    ):
+        seeds["allMiss"] = seed
+    if len(seeds) == 3:
+        break
+print("COMBAT_SEEDS " + json.dumps(seeds))
+`, 'COMBAT_SEEDS');
 }
 
 module.exports = {
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,
     CONFIRM_YES,
+    LOG_ENTRY,
+    COMBAT,
+    EXCHANGE,
+    LINE,
+    PICK,
+    PARTY_SIDE,
+    OTHERS_SIDE,
+    memberButton,
+    partyButtons,
+    othersButtons,
+    expeditionIdOf,
+    MONSTERS_PANEL,
+    PARTY_PANEL,
+    DAYS_PANEL,
+    FIGHTER_CARD,
+    OTHERS_CARD,
+    LOG_UNDER,
+    STATE_FORM,
+    PICK_ATTRIBUTE,
     startExpedition,
     choosePartyNamed,
     memberRow,
@@ -323,5 +630,10 @@ module.exports = {
     addPeople,
     inTheDatabase,
     deleteExpeditionsNamed,
+    armWith,
+    armPeopleWith,
     armWithASword,
+    faceNeeded,
+    onTheRecord,
+    seedsFor,
 };
