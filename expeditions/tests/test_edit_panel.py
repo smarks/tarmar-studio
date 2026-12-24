@@ -24,7 +24,7 @@ from expeditions.dice import Owed
 from expeditions.models import Pairing
 from expeditions.views import PANEL_COMBAT, member_card_name
 from expeditions.wording import words
-from parties.models import Party
+from parties.models import Party, PartyMembership
 
 from .helpers import ExpeditionTestCase, start_over
 from .test_stated import StatedTestCase
@@ -150,6 +150,28 @@ class SheetChangedTest(ExpeditionTestCase):
             self.assertEqual(response.status_code, 404)
             self.assertEqual(response.json()["error"], words().refusals.not_found)
         noted.assert_not_called()
+
+    def test_a_member_taken_off_the_roster_while_the_answer_is_drawn_is_not_found(
+        self,
+    ):
+        """Nothing locks the roster between asking whether the character is
+        on it and drawing their card. Removed in another tab in between,
+        there is no card to draw: not found, in the dashboard's words, and
+        not a server error."""
+        self.login_as(self.game_master)
+
+        def removed_meanwhile(expedition, character_id: int) -> None:
+            PartyMembership.objects.filter(
+                party=self.party, character_id=character_id
+            ).delete()
+
+        with mock.patch(
+            "expeditions.views.note_sheet_changed", side_effect=removed_meanwhile
+        ) as noted:
+            response = self.tell(self.kael.pk)
+        noted.assert_called_once()
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"], words().refusals.not_found)
 
     def test_a_member_deleted_in_the_panel_is_drawn_as_the_dashboard_draws_them(self):
         self.login_as(self.game_master)
