@@ -20,6 +20,8 @@ Everything for running sessions: the interactive tools built into the site, and 
 
 - **[Encounter Groups](/tarmar/reference/dm-rules/gm-tools/encounter-groups/)** — What a band of people is made of: how strong it is, who leads it, and what each member is.
 
+- **[Encounter Checks](/tarmar/reference/dm-rules/gm-tools/encounter-checks/)** — Whether a day in the wilderness meets anything: a check by day, one in the evening, and a follow-up after an encounter.
+
 - **[Job Generator](/tarmar/reference/dm-rules/gm-tools/job-generator/)** — Who is hiring, for what, and what goes wrong.
 
 - **[Dungeons & Ruins](/tarmar/reference/dm-rules/gm-tools/dungeons-ruins/)** — Ruin origins, occupants, room contents and treasure.

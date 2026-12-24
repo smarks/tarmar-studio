@@ -15,6 +15,7 @@ from expeditions import encounters, services, views
 from expeditions.encounter_views import (
     ENCOUNTER_CHANGE_PANELS,
     FIGURES_GONE_PANELS,
+    ROLL_PANELS,
     figure_card_name,
 )
 from expeditions.encounters import MAX_ADDED_AT_ONCE, FigureCard
@@ -34,6 +35,7 @@ from expeditions.models import (
 from expeditions.views import (
     CARD_CHANGE_PANELS,
     PANEL_COMBAT,
+    PANEL_DAYS,
     PANEL_ENCOUNTERS,
     PANEL_LOG,
     PANEL_MONSTERS,
@@ -136,7 +138,7 @@ class EncountersPanelTest(PanelTestCase):
         ) as read:
             self.post_json(self.url("member_pools", self.kael.pk), {"fatigue": 1})
             self.assertEqual(read.call_count, 0)
-            self.post_json(self.url("days"), {"step": 1})
+            self.post_days({"step": 1})
             self.assertEqual(read.call_count, 0)
             self.page()
             self.assertEqual(read.call_count, 1)
@@ -373,10 +375,11 @@ class EncounterEndpointsTest(PanelTestCase):
             response = self.post_json(self.url("encounter_roll"), {"terrain": terrain})
         self.assertEqual(response.status_code, 200)
         answer = response.json()
-        self.assertEqual(tuple(answer["panels"]), ENCOUNTER_CHANGE_PANELS)
+        self.assertEqual(tuple(answer["panels"]), ROLL_PANELS)
+        # The days panel too: it names the terrain the day check is for.
         self.assertEqual(
             set(answer["panels"]),
-            {PANEL_ENCOUNTERS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG},
+            {PANEL_ENCOUNTERS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG, PANEL_DAYS},
         )
         self.assertEqual(answer["panels"][PANEL_MONSTERS].count(CARD), expected.count)
         line = self.expedition.events.get(kind=KIND_ENCOUNTER_ROLLED)

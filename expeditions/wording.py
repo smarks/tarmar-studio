@@ -37,7 +37,6 @@ class RefusalWords:
     not_found: str = sentence()
     cause_required: str = sentence()
     days_out_of_range: str = sentence("maximum")
-    days_step_unknown: str = sentence()
     not_ended: str = sentence()
     name_required: str = sentence()
     name_too_long: str = sentence("maximum")
@@ -90,7 +89,6 @@ class RefusalWords:
     stated_out_of_step: str = sentence()
     turn_moved_on: str = sentence("turn")
     nothing_seen: str = sentence()
-    days_moved_on: str = sentence("days")
     facts_moved_on: str = sentence()
     start_over_moved_on: str = sentence()
     undo_moved_on: str = sentence("line")
@@ -400,11 +398,39 @@ class DaysPanelWords:
     """The days panel: the count and the controls that change it."""
 
     heading: str = sentence()
-    fewer_button: str = sentence()
     more_button: str = sentence()
     set_label: str = sentence()
     set_button: str = sentence()
     already: str = sentence("days")
+    changed_since: str = sentence("days")
+    terrain_changed_since: str = sentence()
+    terrain_button: str = sentence()
+    terrain_already: str = sentence("terrain")
+
+
+@dataclass(frozen=True)
+class DayEncountersWords:
+    """The day checks: whether a day added in the wilderness meets anything.
+
+    The odds are the loaded canon's (:mod:`expeditions.encounter_checks`);
+    these are only the words that say them.
+    """
+
+    step_unknown: str = sentence()
+    checked: str = sentence("terrain", "by_day", "in_the_evening", "follow_up")
+    odds: str = sentence("dice", "faces")
+    faces_run: str = sentence("first", "last")
+    odds_never: str = sentence("dice")
+    no_table: str = sentence()
+    no_table_here: str = sentence("terrain")
+    no_terrain: str = sentence()
+    check_by_day: str = sentence()
+    check_in_the_evening: str = sentence()
+    check_follow_up: str = sentence()
+    log_encounter: str = sentence("day", "check", "dice", "roll")
+    log_none: str = sentence("day", "check", "dice", "roll")
+    too_many: str = sentence("maximum")
+    undone_with: str = sentence("line")
 
 
 @dataclass(frozen=True)
@@ -432,6 +458,7 @@ class LogWords:
     death: str = sentence("name", "note")
     revive: str = sentence("name", "note")
     days: str = sentence("before", "after")
+    terrain_set: str = sentence("terrain")
     renamed: str = sentence("before", "after")
     reopened: str = sentence()
     encounter_rolled: str = sentence("terrain", "entry", "count")
@@ -529,6 +556,7 @@ class ExpeditionsWording:
     monsters_panel: MonstersPanelWords
     combat_panel: CombatPanelWords
     days_panel: DaysPanelWords
+    day_encounters: DayEncountersWords
     notes_panel: NotesPanelWords
     log: LogWords
     return_link: ReturnLinkWords

@@ -26,17 +26,26 @@ const repaintUrl = (id) => `/tarmar/gm/expeditions/4/sheet/${id}/changed/`;
 const DAYS_URL = '/tarmar/gm/expeditions/4/days/';
 const UPDATE_URL = '/tarmar/gm/expeditions/4/update-field/';
 
-/** The days panel as the server draws it for a count. */
+/** The most days the count holds, at which "+1 day" is switched off. */
+const MOST_DAYS = 9999;
+
+/** The terrain the days panel shows, which each of its changes carries. */
+const SHOWN_TERRAIN = 'forest';
+
+/** The days panel as the server draws it for a count: a day more, and the
+ * count set outright. There is no day fewer: Undo takes one back. */
 function daysPanel(count) {
-    const step = (by, key) => `
-        <form action="${DAYS_URL}" data-expedition-action>
-            <input type="hidden" name="step" value="${by}">
-            <button type="submit" data-focus-key="${key}"${by < 0 && count === 0 ? ' disabled' : ''}>${by} day</button>
-        </form>`;
     return `${refusal()}
         <p id="expedition-days-count">${count}</p>
-        ${step(-1, 'days-fewer')}${step(1, 'days-more')}
+        <form action="${DAYS_URL}" data-expedition-action>
+            <input type="hidden" name="step" value="1">
+            <input type="hidden" name="seen_days" value="${count}">
+            <input type="hidden" name="seen_terrain" value="${SHOWN_TERRAIN}">
+            <button type="submit" data-focus-key="days-more"${count >= MOST_DAYS ? ' disabled' : ''}>+1 day</button>
+        </form>
         <form action="${DAYS_URL}" data-expedition-action id="days-set-form">
+            <input type="hidden" name="seen_days" value="${count}">
+            <input type="hidden" name="seen_terrain" value="${SHOWN_TERRAIN}">
             <input type="number" name="days" value="${count}" data-focus-key="days-count">
             <button type="submit" data-focus-key="days-set">Set</button>
         </form>`;
@@ -479,21 +488,24 @@ describe('after a change, the keyboard is where the reader left it', () => {
     });
 
     test('a control that came back switched off: the first control of its panel has the focus', async () => {
-        loadPage(undefined, { days: 1 });
+        loadPage(undefined, { days: MOST_DAYS - 1 });
         const days = () => document.querySelector('[data-expedition-panel="days"]');
-        global.fetch.mockReturnValue(recorded({ days: daysPanel(0) }, 'Days in the wilderness: 0 (was 1)'));
-        byKey('days-fewer').focus();
+        global.fetch.mockReturnValue(recorded(
+            { days: daysPanel(MOST_DAYS) }, `Days in the wilderness: ${MOST_DAYS} (was ${MOST_DAYS - 1})`,
+        ));
+        byKey('days-more').focus();
 
-        byKey('days-fewer').closest('form')
+        byKey('days-more').closest('form')
             .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
 
-        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ step: '-1' });
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body))
+            .toEqual({ step: '1', seen_days: String(MOST_DAYS - 1), seen_terrain: SHOWN_TERRAIN });
         expect(global.fetch.mock.calls[0][0]).toContain(DAYS_URL);
-        expect(days().querySelector('#expedition-days-count').textContent).toBe('0');
-        expect(byKey('days-fewer').disabled).toBe(true);
+        expect(days().querySelector('#expedition-days-count').textContent).toBe(String(MOST_DAYS));
+        expect(byKey('days-more').disabled).toBe(true);
         // Not lost to the body: on the next control that can be pressed.
-        expect(document.activeElement).toBe(byKey('days-more'));
+        expect(document.activeElement).toBe(byKey('days-count'));
     });
 
     test('a day more: the button pressed still has the focus, and the count is the server\'s', async () => {
@@ -506,7 +518,7 @@ describe('after a change, the keyboard is where the reader left it', () => {
         await flush();
         await flush();
 
-        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ step: '1' });
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ step: '1', seen_days: '1', seen_terrain: SHOWN_TERRAIN });
         expect(document.getElementById('expedition-days-count').textContent).toBe('2');
         expect(document.activeElement).toBe(byKey('days-more'));
         expect(statusText()).toBe('Days in the wilderness: 2 (was 1)');
@@ -520,9 +532,30 @@ describe('after a change, the keyboard is where the reader left it', () => {
             .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
 
-        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ days: '1' });
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ seen_days: '1', seen_terrain: SHOWN_TERRAIN, days: '1' });
         expect(refusalIn(document.querySelector('[data-expedition-panel="days"]')))
             .toBe('The day count is already 1');
+        expect(refusalIn(panelElement())).toBeNull();
+    });
+
+    test('a refusal that carries the record draws its panels, and is said on the panel drawn anew', async () => {
+        loadPage(undefined, { days: 1 });
+        global.fetch.mockReturnValue(jsonResponse(
+            { success: false, error: 'changed since: it is 2 now', panels: { days: daysPanel(2) } },
+            { ok: false, status: 409 },
+        ));
+        byKey('days-more').focus();
+
+        byKey('days-more').closest('form')
+            .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        await flush();
+
+        const days = document.querySelector('[data-expedition-panel="days"]');
+        expect(document.getElementById('expedition-days-count').textContent).toBe('2');
+        expect(days.querySelector('input[name="seen_days"]').value).toBe('2');
+        expect(refusalIn(days)).toBe('changed since: it is 2 now');
+        expect(document.activeElement).toBe(byKey('days-more'));
         expect(refusalIn(panelElement())).toBeNull();
     });
 

@@ -22,6 +22,7 @@ from .models import Expedition
 from .services import ExpeditionRefusal
 from .views import (
     PANEL_COMBAT,
+    PANEL_DAYS,
     PANEL_ENCOUNTERS,
     PANEL_LOG,
     PANEL_MONSTERS,
@@ -41,6 +42,10 @@ ENCOUNTER_CHANGE_PANELS = (
     PANEL_COMBAT,
     PANEL_LOG,
 )
+#: A roll sets the expedition's terrain, which the days panel names in what
+#: it says of the day check (``expeditions.days.check_note``): it is drawn
+#: again too.
+ROLL_PANELS = (*ENCOUNTER_CHANGE_PANELS, PANEL_DAYS)
 #: What a change that takes figures off the page draws again: a figure
 #: removed, an encounter cleared.
 FIGURES_GONE_PANELS = (PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
@@ -124,7 +129,7 @@ def encounter_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
     if error:
         return error
     event = encounters.roll_encounter(pk, request.user, _text(data, TERRAIN))
-    return panels_answer(request, pk, event, ENCOUNTER_CHANGE_PANELS)
+    return panels_answer(request, pk, event, ROLL_PANELS)
 
 
 @game_master_endpoint

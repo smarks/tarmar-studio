@@ -22,6 +22,7 @@ from expeditions import (
     services,
     undo,
 )
+from expeditions import days as day_count
 from expeditions.combat import figure_ref
 from expeditions.encounters import PAYLOAD_ENCOUNTER, PAYLOAD_FIGURES
 from expeditions.figures import STOPS, block_mark
@@ -48,7 +49,7 @@ from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
-from .helpers import step_days, survival_save_showing
+from .helpers import survival_save_showing
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -514,7 +515,9 @@ class UndoABlowTest(FightTestCase):
     def test_a_blow_is_not_handed_back_to_the_dead(self):
         """Dead by their own sheet, which the dashboard's log knows nothing
         of: refused, and the line set aside so Undo is not stopped by it."""
-        older = step_days(self.expedition.pk, self.game_master, 1)
+        older = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         event = self.act(A_BLOW)
         taken = self.damage()
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
@@ -775,7 +778,9 @@ class UndoEveryKindTest(FightTestCase):
         before = dict(self.wolf.stats)
         guard = self.a_person("guard")
         made: list[ExpeditionEvent | None] = [
-            step_days(self.expedition.pk, self.game_master, 1),
+            day_count.step_days(
+                self.expedition.pk, self.game_master, 1, **self.shown()
+            ),
             services.set_member_pools(
                 self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
             ),
@@ -797,6 +802,16 @@ class UndoEveryKindTest(FightTestCase):
                     self.expedition.pk, self.game_master, guard.pk
                 )
             )
+        # The terrain the party is in, set on the days panel: last, so that
+        # the day counted above was checked for nothing.
+        made.append(
+            day_count.set_terrain(
+                self.expedition.pk,
+                self.game_master,
+                TERRAINS[0],
+                seen_terrain=self.shown_terrain(),
+            )
+        )
         # A survival save that was made, by Mira, dying.
         Character.objects.filter(pk=self.mira.pk).update(
             fatigue_damage=self.mira.pools()[0] * 2
@@ -923,7 +938,7 @@ class UndoEveryKindTest(FightTestCase):
         )
 
     def test_the_day_count_changed_since_is_left(self):
-        step_days(self.expedition.pk, self.game_master, 1)
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         type(self.expedition).objects.filter(pk=self.expedition.pk).update(
             days_in_wilderness=5
         )
@@ -962,7 +977,9 @@ class UndoEveryKindTest(FightTestCase):
         self.assertEqual(self.damage(), taken)
 
     def test_the_day_count_is_set_back(self):
-        event = step_days(self.expedition.pk, self.game_master, 1)
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         self.assert_undone(event)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.days_in_wilderness, 0)

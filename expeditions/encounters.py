@@ -107,6 +107,13 @@ PAYLOAD_ROLLS = "rolls"
 PAYLOAD_CHARACTER_RETIRED = "character_deleted"
 #: The generated characters clearing an encounter deleted, by primary key.
 PAYLOAD_CHARACTERS_RETIRED = "characters_deleted"
+#: The expedition's terrain before an encounter was rolled, and the terrain
+#: it was rolled for, which the roll made the expedition's: Undo puts the
+#: first back while the record still holds the second (each day's checks
+#: are rolled for the terrain, so a roll's undo leaves no terrain the party
+#: was never in).
+PAYLOAD_TERRAIN_BEFORE = "terrain_before"
+PAYLOAD_TERRAIN_AFTER = "terrain_after"
 #: The damage columns a pool set's payload holds before and after.
 FATIGUE_DAMAGE = "fatigue_damage"
 BODY_DAMAGE = "body_damage"
@@ -366,52 +373,76 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
     if terrain not in TERRAINS:
         raise ExpeditionRefusal(words().refusals.unknown_terrain)
     with locked(expedition_id, actor) as expedition:
-        # One roller for the whole encounter: the tables, then the band's
-        # make-up, then its people's own dice. Every die it throws is kept.
-        rolls: list[RollRecord] = []
-        roller = Roller(on_roll=rolls.append)
-        rolled = generate_encounter(terrain, roller=roller)
-        entry = rolled.entry
-        chain = chain_lines(rolled)
-        composition = None
-        if entry.beast_slug is None:
-            composition = compose_group(entry.name, rolled.count or 1, roller)
-        if composition is not None:
-            chain += group_lines(composition)
-        encounter = Encounter.objects.create(
-            expedition=expedition,
-            terrain=terrain,
-            entry_name=entry.name,
-            count=rolled.count,
-            note=entry.note or "",
-            chain=chain,
-            stood_figures=entry.beast_slug is not None or composition is not None,
-            strength=composition.strength if composition is not None else "",
-            day=expedition.days_in_wilderness,
-            created_by=actor,
-        )
-        figures: list[ExpeditionFigure] = []
-        if entry.beast_slug is not None:
-            beast = _catalog_beast(entry.name, entry.beast_slug)
-            figures = _stand(expedition, encounter, beast, rolled.count or 1)
-        elif composition is not None:
-            figures = _stand_group(expedition, encounter, composition, actor, roller)
-        expedition.terrain = terrain
-        expedition.save(update_fields=["terrain", "updated_at"])
-        return record_event(
-            expedition,
-            KIND_ENCOUNTER_ROLLED,
-            actor=actor,
-            payload={
-                PAYLOAD_ENCOUNTER: encounter.pk,
-                PAYLOAD_FIGURES: [figure.pk for figure in figures],
-                PAYLOAD_ROLLS: roll_payload(rolls),
-            },
-            lines=chain,
-            terrain=terrain,
-            entry=entry.name,
-            count=rolled.count_label,
-        )
+        return roll_encounter_on(expedition, actor, terrain)
+
+
+def roll_encounter_on(
+    expedition: Expedition, actor: Any, terrain: str
+) -> ExpeditionEvent:
+    """:func:`roll_encounter` on an expedition its caller has locked.
+
+    The one way an encounter is rolled: "Roll encounter" calls it, and so
+    does a day added whose check met one (:mod:`expeditions.days`). The
+    encounter is dated by the day count the expedition holds.
+
+    Args:
+        expedition: The expedition, locked by the caller
+            (:func:`expeditions.services.locked`).
+        actor: The account making the change.
+        terrain: One of :data:`encounters.generation.TERRAINS`.
+
+    Returns:
+        The log line, with the chain of rolls under it.
+    """
+    # One roller for the whole encounter: the tables, then the band's
+    # make-up, then its people's own dice. Every die it throws is kept.
+    rolls: list[RollRecord] = []
+    roller = Roller(on_roll=rolls.append)
+    rolled = generate_encounter(terrain, roller=roller)
+    entry = rolled.entry
+    chain = chain_lines(rolled)
+    composition = None
+    if entry.beast_slug is None:
+        composition = compose_group(entry.name, rolled.count or 1, roller)
+    if composition is not None:
+        chain += group_lines(composition)
+    encounter = Encounter.objects.create(
+        expedition=expedition,
+        terrain=terrain,
+        entry_name=entry.name,
+        count=rolled.count,
+        note=entry.note or "",
+        chain=chain,
+        stood_figures=entry.beast_slug is not None or composition is not None,
+        strength=composition.strength if composition is not None else "",
+        day=expedition.days_in_wilderness,
+        created_by=actor,
+    )
+    figures: list[ExpeditionFigure] = []
+    if entry.beast_slug is not None:
+        beast = _catalog_beast(entry.name, entry.beast_slug)
+        figures = _stand(expedition, encounter, beast, rolled.count or 1)
+    elif composition is not None:
+        figures = _stand_group(expedition, encounter, composition, actor, roller)
+    terrain_before = expedition.terrain
+    expedition.terrain = terrain
+    expedition.save(update_fields=["terrain", "updated_at"])
+    return record_event(
+        expedition,
+        KIND_ENCOUNTER_ROLLED,
+        actor=actor,
+        payload={
+            PAYLOAD_ENCOUNTER: encounter.pk,
+            PAYLOAD_FIGURES: [figure.pk for figure in figures],
+            PAYLOAD_ROLLS: roll_payload(rolls),
+            PAYLOAD_TERRAIN_BEFORE: terrain_before,
+            PAYLOAD_TERRAIN_AFTER: terrain,
+        },
+        lines=chain,
+        terrain=terrain,
+        entry=entry.name,
+        count=rolled.count_label,
+    )
 
 
 #: What each draw through the site's roller is for, as its record says.

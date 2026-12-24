@@ -93,7 +93,7 @@ class SearchSizeTest(SimpleTestCase):
 
 class NothingWrittenInCodeTest(SimpleTestCase):
     def test_no_refusal_is_a_literal(self):
-        for module in ("views.py", "services.py"):
+        for module in ("views.py", "services.py", "days.py"):
             with self.subTest(module=module):
                 self.assertEqual(
                     literal_refusals(

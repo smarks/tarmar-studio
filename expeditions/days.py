@@ -1,0 +1,362 @@
+"""Days in the wilderness, and the encounter checks each day added rolls
+(issue #427).
+
+The count is the Game Master's tally. It goes up a day at a time ("+1 day")
+or is set outright; a day added by mistake is taken back by Undo, which is
+why there is no button for a day fewer (Spencer, 2026-12-23).
+
+**The checks** (Spencer, 2026-12-23: "a check twice a day, once for
+daytime, once in the evening. If there is an encounter, there should be
+another check for follow-up encounters"). Each day added rolls the
+terrain's check by day, then its check in the evening, on the site's
+roller. Each that meets something stands an encounter exactly as "Roll
+encounter" rolls one (:func:`expeditions.encounters.roll_encounter_on`),
+for the expedition's terrain and dated by its day, and then rolls the
+follow-up check once, which stands a second encounter if it meets
+something and calls for no further follow-up. Days added several at once
+are checked one by one, every check a line under the count's own line in
+the log, "no encounter" included. The dice and the faces that mean an
+encounter are the loaded canon's (:mod:`expeditions.encounter_checks`), so
+where the canon has no page of checks, or none for the terrain, or the
+expedition has no terrain yet, no die is rolled and the log and the days
+panel say why: a day is never checked at a chance of the code's own.
+
+**Undo.** The count's line is undoable. It keeps the encounter lines its
+checks wrote (:data:`PAYLOAD_STOOD`), and undoing it takes those encounters
+back with the day, after the question every line that stood figures asks
+(:func:`expeditions.undo.offer`).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from common.rolling import Roller, RollRecord, roll_payload
+from encounters.generation import TERRAINS
+from ruins.tables import face_runs
+
+from .encounter_checks import (
+    BY_DAY,
+    FOLLOW_UP,
+    IN_THE_EVENING,
+    Check,
+    TerrainChecks,
+    load_checks,
+)
+from .encounters import PAYLOAD_ROLLS, roll_encounter_on
+from .events import record_event
+from .models import (
+    KIND_DAYS,
+    KIND_TERRAIN_SET,
+    MAX_DAYS_IN_WILDERNESS,
+    Expedition,
+    ExpeditionEvent,
+)
+from .services import (
+    PAYLOAD_AFTER,
+    PAYLOAD_BEFORE,
+    ExpeditionRefusal,
+    days_out_of_range,
+    locked,
+)
+from .wording import DayEncountersWords, words
+
+#: What one press of "+1 day" adds, and the one step the count takes.
+DAY_STEP = 1
+#: The most days one change may add while each is checked: each may stand
+#: encounters, and a mistyped count would otherwise stand hundreds in one
+#: request. Not a rule of the game; a day count set further without checks
+#: (no checks for the terrain) is not held to it.
+MAX_DAYS_CHECKED_AT_ONCE = 30
+#: What a check's die is for, as its record says, by the check.
+CHECK_PURPOSES: dict[str, str] = {
+    BY_DAY: "day's encounter check by day",
+    IN_THE_EVENING: "day's encounter check in the evening",
+    FOLLOW_UP: "day's follow-up encounter check",
+}
+#: The key of a count's line that holds the encounter lines its checks
+#: wrote, by their primary keys, for Undo to take back with it.
+PAYLOAD_STOOD = "stood"
+
+
+def _odds(check: Check, said: DayEncountersWords) -> str:
+    """One check as the days panel's sentence words it."""
+    faces = check.encounter_faces
+    if not faces:
+        return said.odds_never.format(dice=check.dice)
+    written = ", ".join(
+        str(first) if first == last else said.faces_run.format(first=first, last=last)
+        for first, last in face_runs(faces)
+    )
+    return said.odds.format(dice=check.dice, faces=written)
+
+
+def _check_name(check: Check, said: DayEncountersWords) -> str:
+    """What the log calls a check."""
+    return {
+        BY_DAY: said.check_by_day,
+        IN_THE_EVENING: said.check_in_the_evening,
+        FOLLOW_UP: said.check_follow_up,
+    }[check.kind]
+
+
+def how_days_are_checked(
+    expedition: Expedition,
+) -> tuple[TerrainChecks | None, str]:
+    """The checks a day added to ``expedition`` rolls, and the days panel's
+    sentence saying so.
+
+    Reads only.
+
+    Returns:
+        The terrain's checks and the sentence naming their odds; or ``None``
+        and why no day is checked: the loaded canon has no page of checks,
+        the expedition has no terrain yet, or the page has none for it.
+
+    Raises:
+        ValueError: The loaded canon's page is wrong
+            (:func:`expeditions.encounter_checks.load_checks`).
+    """
+    said = words().day_encounters
+    by_terrain = load_checks()
+    if by_terrain is None:
+        return None, said.no_table
+    if not expedition.terrain:
+        return None, said.no_terrain
+    checks = by_terrain.get(expedition.terrain)
+    if checks is None:
+        return None, said.no_table_here.format(terrain=expedition.terrain)
+    return checks, said.checked.format(
+        terrain=expedition.terrain,
+        by_day=_odds(checks.by_day, said),
+        in_the_evening=_odds(checks.in_the_evening, said),
+        follow_up=_odds(checks.follow_up, said),
+    )
+
+
+def check_note(expedition: Expedition) -> str:
+    """The days panel's sentence on the checks (:func:`how_days_are_checked`)."""
+    return how_days_are_checked(expedition)[1]
+
+
+def _write_days(
+    expedition: Expedition, actor: Any, after: int
+) -> ExpeditionEvent | None:
+    """Set a locked expedition's day count, check each day added, and write
+    the change's log line.
+
+    Returns:
+        The log line, or ``None`` when ``after`` is the count the expedition
+        already holds: nothing changed, so nothing is written.
+
+    Raises:
+        ExpeditionRefusal: ``after`` is below 0 or above
+            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`, or adds more
+            than :data:`MAX_DAYS_CHECKED_AT_ONCE` days that would each be
+            checked.
+    """
+    before = expedition.days_in_wilderness
+    if not 0 <= after <= MAX_DAYS_IN_WILDERNESS:
+        raise days_out_of_range()
+    if after == before:
+        return None
+    said = words().day_encounters
+    checks, why_not = how_days_are_checked(expedition)
+    added = range(before + 1, after + 1)
+    if checks is not None and len(added) > MAX_DAYS_CHECKED_AT_ONCE:
+        raise ExpeditionRefusal(said.too_many.format(maximum=MAX_DAYS_CHECKED_AT_ONCE))
+    payload: dict[str, Any] = {PAYLOAD_BEFORE: before, PAYLOAD_AFTER: after}
+    lines: list[str] = []
+    if added and checks is None:
+        lines.append(why_not)
+    elif added and checks is not None:
+        rolls: list[RollRecord] = []
+        roller = Roller(on_roll=rolls.append)
+        stood: list[int] = []
+
+        def met(check: Check, day: int) -> bool:
+            """Roll one check, write its line, and stand what it meets."""
+            face = roller.roll(check.dice, purpose=CHECK_PURPOSES[check.kind]).total
+            meets = check.meets(face)
+            line = said.log_encounter if meets else said.log_none
+            lines.append(
+                line.format(
+                    day=day, check=_check_name(check, said), dice=check.dice, roll=face
+                )
+            )
+            if meets:
+                stood.append(
+                    roll_encounter_on(expedition, actor, expedition.terrain).pk
+                )
+            return meets
+
+        for day in added:
+            # The encounters a day meets are dated by that day.
+            expedition.days_in_wilderness = day
+            for check in (checks.by_day, checks.in_the_evening):
+                if met(check, day):
+                    met(checks.follow_up, day)
+        payload[PAYLOAD_ROLLS] = roll_payload(rolls)
+        payload[PAYLOAD_STOOD] = stood
+    expedition.days_in_wilderness = after
+    expedition.save(update_fields=["days_in_wilderness", "updated_at"])
+    return record_event(
+        expedition,
+        KIND_DAYS,
+        actor=actor,
+        payload=payload,
+        lines=lines,
+        before=before,
+        after=after,
+    )
+
+
+def stood_any(event: ExpeditionEvent) -> bool:
+    """Whether a count's line stood an encounter, so its answer draws the
+    figures again."""
+    return bool(event.payload.get(PAYLOAD_STOOD))
+
+
+class ChangedSince(ExpeditionRefusal):
+    """What a days panel change was asked from is no longer the record's:
+    another tab changed it, or the same press was sent again after its
+    answer was lost. Nothing is changed, and no day is checked twice or in a
+    terrain the page never showed."""
+
+
+class CountChangedSince(ChangedSince):
+    """The count the change was asked from is no longer the record's."""
+
+
+class TerrainChangedSince(ChangedSince):
+    """The terrain the change was asked from is no longer the record's."""
+
+
+def _held_to_what_was_seen(
+    expedition: Expedition, *, seen_days: int | None = None, seen_terrain: str | None
+) -> None:
+    """Refuse a change asked from a count or a terrain the locked row no
+    longer holds. A count of ``None`` is not asked about; a terrain of
+    ``None`` is the page sending none, which no record holds.
+
+    Raises:
+        CountChangedSince: ``seen_days`` is given and is not the count.
+        TerrainChangedSince: ``seen_terrain`` is not the terrain.
+    """
+    said = words().days_panel
+    if seen_days is not None and expedition.days_in_wilderness != seen_days:
+        raise CountChangedSince(
+            said.changed_since.format(days=expedition.days_in_wilderness)
+        )
+    if expedition.terrain != seen_terrain:
+        raise TerrainChangedSince(said.terrain_changed_since)
+
+
+def step_days(
+    expedition_id: int,
+    actor: Any,
+    step: int,
+    *,
+    seen_days: int,
+    seen_terrain: str | None,
+) -> ExpeditionEvent:
+    """Count one day more, and check it.
+
+    The step is taken from the count the locked row holds, and only when
+    that is the count and the terrain the page showed, so a press sent
+    twice, or from a tab gone stale, counts no second day and checks none
+    in a terrain the page did not show.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        step: :data:`DAY_STEP`, the one step there is.
+        seen_days: The count the page showed when the step was asked for.
+        seen_terrain: The terrain it showed then; ``None`` if it sent none.
+
+    Returns:
+        The log line the change wrote, its payload the count before and
+        after, and the checks' dice and what they stood when the day was
+        checked.
+
+    Raises:
+        ExpeditionRefusal: ``step`` is anything else, or would take the
+            count past the most it holds.
+        CountChangedSince: The count is no longer ``seen_days``.
+        TerrainChangedSince: The terrain is no longer ``seen_terrain``.
+    """
+    if step != DAY_STEP:
+        raise ExpeditionRefusal(words().day_encounters.step_unknown)
+    with locked(expedition_id, actor) as expedition:
+        _held_to_what_was_seen(
+            expedition, seen_days=seen_days, seen_terrain=seen_terrain
+        )
+        event = _write_days(expedition, actor, expedition.days_in_wilderness + step)
+        # A step is never no change: it is one day more.
+        assert event is not None
+        return event
+
+
+def set_days(
+    expedition_id: int,
+    actor: Any,
+    days: int,
+    *,
+    seen_days: int,
+    seen_terrain: str | None,
+) -> ExpeditionEvent | None:
+    """Set the day count outright, checking each day it adds.
+
+    A count set lower checks nothing: no day was added. As for a step, the
+    count is set only from the count and the terrain the page showed
+    (``seen_days``, ``seen_terrain``).
+
+    Returns:
+        The log line, or ``None`` when the count is ``days`` already: asking
+        for what is so is no fault and no change, and writes nothing.
+
+    Raises:
+        ExpeditionRefusal: ``days`` is below 0 or above the most the count
+            holds, or adds more days than may each be checked at once.
+        CountChangedSince: The count is no longer ``seen_days``.
+        TerrainChangedSince: The terrain is no longer ``seen_terrain``.
+    """
+    with locked(expedition_id, actor) as expedition:
+        _held_to_what_was_seen(
+            expedition, seen_days=seen_days, seen_terrain=seen_terrain
+        )
+        return _write_days(expedition, actor, days)
+
+
+def set_terrain(
+    expedition_id: int, actor: Any, terrain: str, *, seen_terrain: str | None
+) -> ExpeditionEvent | None:
+    """Set the terrain the party is in, which the days added are checked in
+    and the next encounter is rolled for, from the terrain the page showed
+    (``seen_terrain``; ``None`` if it sent none).
+
+    Returns:
+        The log line, its payload the terrain before and after, or ``None``
+        when the terrain is ``terrain`` already: nothing changed, and
+        nothing is written.
+
+    Raises:
+        ExpeditionRefusal: ``terrain`` is not one the tables have.
+        TerrainChangedSince: The terrain is no longer ``seen_terrain``.
+    """
+    if terrain not in TERRAINS:
+        raise ExpeditionRefusal(words().refusals.unknown_terrain)
+    with locked(expedition_id, actor) as expedition:
+        _held_to_what_was_seen(expedition, seen_terrain=seen_terrain)
+        before = expedition.terrain
+        if terrain == before:
+            return None
+        expedition.terrain = terrain
+        expedition.save(update_fields=["terrain", "updated_at"])
+        return record_event(
+            expedition,
+            KIND_TERRAIN_SET,
+            actor=actor,
+            payload={PAYLOAD_BEFORE: before, PAYLOAD_AFTER: terrain},
+            terrain=terrain,
+        )

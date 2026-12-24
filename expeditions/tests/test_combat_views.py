@@ -11,6 +11,7 @@ from characters.refusal_words import refusal_words
 from common.rolling import Roller
 from common.test_helpers import create_character, main_of
 from expeditions import combat, services
+from expeditions import days as day_count
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.combat_views import (
     ACTION_PANELS,
@@ -33,6 +34,8 @@ from expeditions.seating import DEFENDING, DODGING, PRONE
 from expeditions.undo import offer
 from expeditions.views import (
     CARD_CHANGE_PANELS,
+    DAYS_SEEN,
+    DAYS_SEEN_TERRAIN,
     PANEL_COMBAT,
     PANEL_LOG,
     RESOLVED_ALL_OUTCOME,
@@ -40,7 +43,7 @@ from expeditions.views import (
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import set_facts, start_over, step_days
+from .helpers import set_facts, start_over
 from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -670,7 +673,14 @@ class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
 
     def test_a_change_that_touches_no_fighter_leaves_the_panel_alone(self):
         for url, body in (
-            (self.url("days"), {"step": 1, "seen_days": 0}),
+            (
+                self.url("days"),
+                {
+                    "step": 1,
+                    DAYS_SEEN: self.shown_days(),
+                    DAYS_SEEN_TERRAIN: self.shown_terrain(),
+                },
+            ),
             (
                 self.url("update_field"),
                 {"field": "notes", "value": "a note", "was": ""},
@@ -978,13 +988,15 @@ class UndoEndpointTest(CombatPanelTestCase):
         return found(r'<div data-expedition-panel="log">.*?</section>', self.content())
 
     def test_the_log_says_what_undo_would_take_back_before_it_is_pressed(self):
-        event = step_days(self.expedition.pk, self.game_master, 1)
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         log = self.log()
         self.assertIn(f'action="{self.url("undo")}"', log)
         self.assertIn(escape(words().log.undo_would.format(line=event.message)), log)
 
     def test_undo_is_one_press_for_a_line_that_stood_nothing(self):
-        step_days(self.expedition.pk, self.game_master, 1)
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
         self.assertNotIn("data-expedition-confirm", form)
 
@@ -1007,7 +1019,9 @@ class UndoEndpointTest(CombatPanelTestCase):
         )
 
     def test_an_undo_answers_with_every_panel_and_marks_the_line_undone(self):
-        event = step_days(self.expedition.pk, self.game_master, 1)
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         # The form as drawn names the line it would take back.
         form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
         self.assertEqual(form_fields(form), {"sequence": str(event.sequence)})
@@ -1033,7 +1047,9 @@ class UndoEndpointTest(CombatPanelTestCase):
 
     def test_an_undo_from_a_page_the_log_has_left_behind_is_refused(self):
         stale = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
-        newer = step_days(self.expedition.pk, self.game_master, 1)
+        newer = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         refusal = words().refusals.undo_moved_on.format(line=newer.message)
         for body, why in (
             (form_fields(stale), refusal),
@@ -1089,7 +1105,7 @@ class UndoEndpointTest(CombatPanelTestCase):
         )
 
     def test_an_ended_expedition_offers_no_undo(self):
-        step_days(self.expedition.pk, self.game_master, 1)
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         services.end_expedition(self.expedition.pk, self.game_master)
         self.assertNotIn(self.url("undo"), self.log())
 

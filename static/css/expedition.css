@@ -749,6 +749,13 @@ button.expedition-fighter-name[aria-pressed="true"] {
     font-variant-numeric: tabular-nums;
 }
 
+/* How a day added is checked for an encounter, or why it is not. */
+.expedition-days-check {
+    margin: 0 0 0.5rem;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
 .expedition-days-steps {
     display: flex;
     flex-direction: row;

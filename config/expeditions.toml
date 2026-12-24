@@ -29,8 +29,6 @@ cause_required = "Say what the character died of"
 # A day count that is no whole number, below 0 or past the most the count
 # holds. {maximum}: that most.
 days_out_of_range = "The day count is a whole number from 0 to {maximum}"
-# A request for a step the buttons do not take.
-days_step_unknown = "The day count goes up or down one day at a time"
 # Reopen asked of an expedition that is under way.
 not_ended = "This expedition has not ended"
 # The name box, on the form that starts an expedition and on the dashboard.
@@ -129,9 +127,6 @@ stated_out_of_step = "This row has moved on since the page was drawn, and now as
 # the dice held, a row's facts, the line Undo offered), asked for without
 # saying what that was. The dashboard's own forms always say.
 nothing_seen = "The page did not say what it was showing when this was pressed, so nothing was changed. Reload the page and try again."
-# A day counted from a page drawn before the count moved. {days}: the count
-# as it is now.
-days_moved_on = "The count is already {days}: it moved since this page was drawn. No day was counted. Reload the page."
 # A row's arc, range or modifier sent from a form drawn before they changed.
 facts_moved_on = "This row's arc, range or modifier changed since the page was drawn. Nothing was changed. Reload the page and look at the row again."
 # Start over pressed on a page drawn before the dice held changed.
@@ -578,12 +573,67 @@ ended = "The expedition has ended: the table is as it was left."
 
 [days_panel]
 heading = "Days in the wilderness"
-fewer_button = "−1 day"
 more_button = "+1 day"
 set_label = "Set the count"
 set_button = "Set"
 # Said, not refused, when the count is set to what it is. {days}: the count.
 already = "The count is already {days}"
+# Refused when the count has changed since the page showed it, in another
+# tab or by the same press sent twice: the count is left as it is, nothing
+# is checked, and the panel is drawn again. {days}: the count now.
+changed_since = "The count is {days} now, not the count this page showed, so it was left as it is"
+# Refused, the same way, when the terrain has changed since the page showed
+# it: the days would be checked, or the terrain set, from one the page never
+# showed. The panel drawn again shows the terrain as it is.
+terrain_changed_since = "The terrain has changed since this page showed it, so nothing was changed"
+# The terrain the party is in, which the days added are checked in. Its
+# label is the encounters panel's terrain_label.
+terrain_button = "Set terrain"
+# Said, not refused, when the terrain is set to what it is. {terrain}: it.
+terrain_already = "The terrain is already {terrain}"
+
+# The day checks: each day added to the count is checked for an encounter by
+# day and in the evening, and after an encounter there is a follow-up check.
+# Each encounter met is rolled on the wilderness tables as "Roll encounter"
+# rolls one. The dice and odds are the loaded world's, on its Game Master
+# tools page of encounter checks; these are only the words that say them.
+[day_encounters]
+# A request to step the count by anything but one day more.
+step_unknown = "The day count goes up one day at a time, or is set outright"
+# Under the count, while days are checked. {terrain}: the terrain checked.
+# {by_day}, {in_the_evening}, {follow_up}: each check, worded by "odds" or
+# "odds_never" below.
+checked = "Each day added is checked for the {terrain}: by day {by_day}; in the evening {in_the_evening}; after an encounter, a follow-up {follow_up}"
+# One check in that sentence. {dice}: the die, as "1d10". {faces}: the faces
+# that mean an encounter.
+odds = "{dice}, an encounter on {faces}"
+# Faces in a row in that sentence, as "1–3" rather than "1, 2, 3".
+# {first}, {last}: the run's first and last face.
+faces_run = "{first}–{last}"
+# The same for a check none of whose faces means an encounter.
+odds_never = "{dice}, never an encounter"
+# Under the count, and under a day's line in the log, while no day is
+# checked because the loaded world has no page of encounter checks.
+no_table = "Days added roll no encounter check: the world has no table of encounter checks"
+# The same where the page has no checks for this terrain.
+no_table_here = "Days added roll no encounter check for the {terrain}: the table of encounter checks has none for it"
+# The same while the expedition has no terrain: one is set here, or by
+# rolling an encounter for one.
+no_terrain = "Days added roll no encounter check until a terrain is set"
+# What each check is called in the log lines below.
+check_by_day = "daytime"
+check_in_the_evening = "evening"
+check_follow_up = "follow-up"
+# Under a day's line, one for each check rolled, in order. {day}: the day.
+# {check}: which check, as named above. {dice}: the die. {roll}: what came up.
+log_encounter = "Day {day}, {check} check, {dice}: {roll}, an encounter"
+log_none = "Day {day}, {check} check, {dice}: {roll}, no encounter"
+# Days set past the count all at once, more than may each be checked in one
+# go. {maximum}: that most.
+too_many = "No more than {maximum} days can be added at once while each is checked for an encounter"
+# Under an undo's line, for each encounter a day stood and the undo took back.
+# {line}: that encounter's line.
+undone_with = "Taken back with the day: {line}"
 
 [notes_panel]
 heading = "Notes"
@@ -610,6 +660,8 @@ death = "{name}: {note}"
 revive = "{name}: {note}"
 # {before}, {after}: the day count.
 days = "Days in the wilderness: {after} (was {before})"
+# {terrain}: the terrain set on the days panel.
+terrain_set = "Terrain set: {terrain}"
 # {before}, {after}: the expedition's name.
 renamed = "Renamed from {before} to {after}"
 reopened = "The expedition was reopened"

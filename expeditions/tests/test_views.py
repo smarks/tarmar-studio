@@ -21,6 +21,7 @@ from common.roles import with_role_names
 from common.test_helpers import create_character, main_of, menu_of
 from encounters.generation import TERRAINS
 from expeditions import combat, services, views
+from expeditions import days as day_count
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
 from expeditions.figures import ATTACKS, NUMBER_LEASTS, stats_of
@@ -36,6 +37,7 @@ from expeditions.models import (
     KIND_REVIVE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
+    KIND_TERRAIN_SET,
     MAX_DAYS_IN_WILDERNESS,
     NOTES_MAX_LENGTH,
     Expedition,
@@ -1280,20 +1282,21 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         self.assertRegex(content, r'name="days"[^>]*\bvalue="17"')
         self.assertIn(f'max="{MAX_DAYS_IN_WILDERNESS}"', content)
 
-    def test_at_no_days_there_is_no_day_to_take_away(self):
-        fewer = re.search(r"<button[^>]*expedition-days-fewer[^>]*>", self.content())
-        more = re.search(r"<button[^>]*expedition-days-more[^>]*>", self.content())
-        assert fewer is not None and more is not None
-        self.assertIn(" disabled", fewer.group())
-        self.assertNotIn(" disabled", more.group())
-
-    def test_with_days_counted_either_step_may_be_taken(self):
-        self.set_on_the_record(days_in_wilderness=1)
-        content = self.content()
-        for control in ("expedition-days-fewer", "expedition-days-more"):
-            button = re.search(rf"<button[^>]*{control}[^>]*>", content)
-            assert button is not None
-            self.assertNotIn(" disabled", button.group())
+    def test_there_is_a_day_more_and_no_day_fewer(self):
+        """A day added by mistake is taken back by Undo (Spencer,
+        2026-12-23): the panel's only step is one day more, and the one
+        form that sends a step sends that."""
+        for days in (0, 1):
+            with self.subTest(days=days):
+                self.set_on_the_record(days_in_wilderness=days)
+                content = self.content()
+                more = re.search(r"<button[^>]*expedition-days-more[^>]*>", content)
+                assert more is not None
+                self.assertNotIn(" disabled", more.group())
+                self.assertEqual(
+                    re.findall(r'name="step" value="([^"]*)"', content),
+                    [str(day_count.DAY_STEP)],
+                )
 
     def test_at_the_most_days_there_is_no_day_to_add(self):
         self.set_on_the_record(days_in_wilderness=MAX_DAYS_IN_WILDERNESS)
@@ -1364,11 +1367,12 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         for box in boxes:
             with self.subTest(box=box):
                 self.assertIn('autocomplete="off"', box)
-        # A list chosen from is put back by a browser as a box is: the
-        # terrain, the kind and the difficulty; and on the Refine form the
-        # armour tier and each attack's weapon class.
+        # A list chosen from is put back by a browser as a box is: the days
+        # panel's terrain; the encounters panel's terrain, the kind and the
+        # difficulty; and on the Refine form the armour tier and each
+        # attack's weapon class.
         selects = re.findall(r"<select[^>]*>", self.content())
-        self.assertEqual(len(selects), 3 + 1 + attacks + 1)
+        self.assertEqual(len(selects), 1 + 3 + 1 + attacks + 1)
         for select in selects:
             with self.subTest(select=select):
                 self.assertIn('autocomplete="off"', select)
@@ -1425,7 +1429,7 @@ class DaysEndpointTest(ExpeditionTestCase):
         return words().refusals.days_out_of_range.format(maximum=MAX_DAYS_IN_WILDERNESS)
 
     def test_a_step_answers_with_the_count_and_the_line_it_wrote(self):
-        response = self.post_json(self.url("days"), {"step": "1", "seen_days": "0"})
+        response = self.post_days({"step": "1"})
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(self.days(), 1)
@@ -1442,13 +1446,9 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertIn(escape(line), answer["panels"][PANEL_LOG])
 
     def test_a_step_is_read_as_the_page_s_form_sends_it_or_as_a_number(self):
-        for sent, expected in (("1", 1), (1, 2), ("-1", 1), (-1, 0)):
+        for sent, expected in (("1", 1), (1, 2)):
             with self.subTest(sent=sent):
-                # The count the page shows, as its form sends it or a number.
-                seen = self.days() if isinstance(sent, int) else str(self.days())
-                response = self.post_json(
-                    self.url("days"), {"step": sent, "seen_days": seen}
-                )
+                response = self.post_days({"step": sent})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(self.days(), expected)
 
@@ -1485,55 +1485,37 @@ class DaysEndpointTest(ExpeditionTestCase):
                 self.assertEqual(found, read)
                 self.assertIs(type(found), type(read))
 
-    def test_each_step_s_form_says_the_count_the_page_shows(self):
-        self.post_json(self.url("days"), {"days": "3"})
-        panel = self.client.get(self.url("dashboard")).content.decode()
-        steps = re.findall(
-            r'<form[^>]*/days/"[^>]*>\s*<input type="hidden" name="step" value="(-?1)">'
-            r'\s*<input type="hidden" name="seen_days" value="(\d+)">',
-            panel,
-        )
-        self.assertEqual(steps, [("-1", "3"), ("1", "3")])
-
-    def test_a_step_from_a_page_the_count_has_left_behind_counts_no_day(self):
-        """Two tabs each showing 0: the second press would count the same
-        day twice."""
-        stale = {"step": "1", "seen_days": "0"}
-        self.assertEqual(self.post_json(self.url("days"), stale).status_code, 200)
-        refusals = words().refusals
-        moved_on = refusals.days_moved_on.format(days=1)
-        for body, refusal in (
-            (stale, moved_on),
-            ({"step": "-1", "seen_days": "2"}, moved_on),
-            ({"step": "1", "seen_days": ""}, moved_on),
-            ({"step": "1", "seen_days": "one"}, moved_on),
-            ({"step": "1", "seen_days": True}, moved_on),
-            ({"step": "1", "seen_days": 1.0}, moved_on),
-            ({"step": "1", "seen_days": "9" * 5000}, moved_on),
-            ({"step": "1"}, refusals.nothing_seen),
-        ):
-            with self.subTest(body=body):
-                response = self.post_json(self.url("days"), body)
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], refusal)
-        self.assertEqual(self.days(), 1)
-        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
-
     def test_the_count_is_set_outright(self):
         for sent, expected in (("12", 12), (3, 3), ("0", 0)):
             with self.subTest(sent=sent):
-                response = self.post_json(self.url("days"), {"days": sent})
+                response = self.post_days({"days": sent})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(self.days(), expected)
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS, KIND_DAYS, KIND_DAYS])
 
     def test_a_step_that_is_not_one_day_is_refused_in_words(self):
-        for sent in ("2", "0", "+1", " 1", "1.0", 1.0, 2, True, None, "", "x", [1], {}):
+        for sent in (
+            "2",
+            "0",
+            "-1",
+            -1,
+            "+1",
+            " 1",
+            "1.0",
+            1.0,
+            2,
+            True,
+            None,
+            "",
+            "x",
+            [1],
+            {},
+        ):
             with self.subTest(sent=sent):
-                response = self.post_json(self.url("days"), {"step": sent})
+                response = self.post_days({"step": sent})
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(
-                    response.json()["error"], words().refusals.days_step_unknown
+                    response.json()["error"], words().day_encounters.step_unknown
                 )
         self.assertEqual(self.days(), 0)
         self.assertEqual(self.kinds(), [KIND_STARTED])
@@ -1556,7 +1538,7 @@ class DaysEndpointTest(ExpeditionTestCase):
             "9" * 400,
         ):
             with self.subTest(sent=str(sent)[:12]):
-                response = self.post_json(self.url("days"), {"days": sent})
+                response = self.post_days({"days": sent})
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], self.out_of_range())
         nothing = self.post_json(self.url("days"), {})
@@ -1565,14 +1547,14 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertEqual(self.days(), 4)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
-    def test_a_day_fewer_than_none_is_refused_and_says_the_range(self):
-        response = self.post_json(self.url("days"), {"step": "-1", "seen_days": "0"})
+    def test_a_count_below_none_is_refused_and_says_the_range(self):
+        response = self.post_days({"days": "-1"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], self.out_of_range())
 
     def test_the_count_set_to_what_it_is_is_said_plainly_and_is_no_refusal(self):
-        self.post_json(self.url("days"), {"days": "3"})
-        response = self.post_json(self.url("days"), {"days": "3"})
+        self.post_days({"days": "3"})
+        response = self.post_days({"days": "3"})
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertIs(answer["success"], True)
@@ -1587,6 +1569,157 @@ class DaysEndpointTest(ExpeditionTestCase):
         )
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
 
+    def assert_stale(self, response, count: int) -> None:
+        """Refused as a count gone stale: nothing written, and the days
+        panel drawn again showing the record's count."""
+        self.assertEqual(response.status_code, 409)
+        answer = response.json()
+        self.assertIs(answer["success"], False)
+        self.assertEqual(
+            answer["error"], words().days_panel.changed_since.format(days=count)
+        )
+        self.assertEqual(set(answer["panels"]), {PANEL_DAYS})
+        self.assertInHTML(
+            f'<p class="expedition-days-count" id="expedition-days-count">{count}</p>',
+            answer["panels"][PANEL_DAYS],
+        )
+        self.assertRegex(
+            answer["panels"][PANEL_DAYS], rf'name="seen_days" value="{count}"'
+        )
+
+    def test_a_step_sent_twice_counts_one_day(self):
+        """A press repeated after its answer was lost carries the count the
+        page showed before the first, and is refused."""
+        body = {
+            "step": "1",
+            views.DAYS_SEEN: self.shown_days(),
+            views.DAYS_SEEN_TERRAIN: self.shown_terrain(),
+        }
+        self.assertEqual(self.post_json(self.url("days"), body).status_code, 200)
+        self.assert_stale(self.post_json(self.url("days"), body), 1)
+        self.assertEqual(self.days(), 1)
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
+
+    def test_a_count_set_from_a_stale_tab_is_refused(self):
+        self.post_days({"days": "5"})
+        stale = self.post_json(
+            self.url("days"),
+            {"days": "2", views.DAYS_SEEN: 0, views.DAYS_SEEN_TERRAIN: ""},
+        )
+        self.assert_stale(stale, 5)
+        self.assertEqual(self.days(), 5)
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
+
+    def test_a_day_post_with_no_count_seen_is_refused_as_stale(self):
+        terrain_seen = {views.DAYS_SEEN_TERRAIN: ""}
+        for seen in (
+            {},
+            {views.DAYS_SEEN: ""},
+            {views.DAYS_SEEN: "x"},
+            # Neither is a count a page was shown, though Python holds each
+            # equal to 1; nor is a run of digits too long to be a number.
+            {views.DAYS_SEEN: True},
+            {views.DAYS_SEEN: 1.0},
+            {views.DAYS_SEEN: "9" * 5000},
+        ):
+            for change in ({"step": "1"}, {"days": "3"}):
+                with self.subTest(seen=seen, change=change):
+                    self.assert_stale(
+                        self.post_json(
+                            self.url("days"), {**change, **seen, **terrain_seen}
+                        ),
+                        0,
+                    )
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def assert_terrain_stale(self, response) -> None:
+        """Refused as a terrain gone stale: the days panel drawn again
+        showing the record's terrain."""
+        self.assertEqual(response.status_code, 409)
+        answer = response.json()
+        self.assertIs(answer["success"], False)
+        self.assertEqual(answer["error"], words().days_panel.terrain_changed_since)
+        self.assertEqual(set(answer["panels"]), {PANEL_DAYS})
+        self.assertIn(
+            f'name="seen_terrain" value="{self.shown_terrain()}"',
+            answer["panels"][PANEL_DAYS],
+        )
+
+    def test_a_change_from_a_terrain_set_since_in_another_tab_is_refused(self):
+        """Tab A shows the first terrain; tab B sets the second; every
+        change tab A asks for is refused, and no day is counted or
+        checked in a terrain tab A never showed."""
+        first, second = TERRAINS[0], TERRAINS[1]
+        self.post_days({"terrain": first})
+        tab_a = {views.DAYS_SEEN_TERRAIN: first}
+        self.post_days({"terrain": second})
+        with patch.object(day_count, "Roller", side_effect=AssertionError):
+            for change in (
+                {"step": "1", views.DAYS_SEEN: 0},
+                {"days": "3", views.DAYS_SEEN: 0},
+                {"terrain": first},
+                {"terrain": TERRAINS[2]},
+            ):
+                with self.subTest(change=change):
+                    self.assert_terrain_stale(
+                        self.post_json(self.url("days"), {**change, **tab_a})
+                    )
+        self.assertEqual(self.days(), 0)
+        self.assertEqual(self.shown_terrain(), second)
+        self.assertEqual(
+            self.kinds(), [KIND_STARTED, KIND_TERRAIN_SET, KIND_TERRAIN_SET]
+        )
+
+    def test_the_terrain_set_already_is_refused_when_the_page_did_not_show_it(self):
+        """Asking for the terrain the record holds is no change only when
+        the page showed it: from a page that sent none, or a stale one, it
+        is refused like any other change."""
+        first, second = TERRAINS[0], TERRAINS[1]
+        self.post_days({"terrain": second})
+        for seen in ({}, {views.DAYS_SEEN_TERRAIN: first}):
+            with self.subTest(seen=seen):
+                self.assert_terrain_stale(
+                    self.post_json(self.url("days"), {"terrain": second, **seen})
+                )
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_TERRAIN_SET])
+
+    def test_a_day_post_with_no_terrain_seen_is_refused_as_stale(self):
+        for seen in ({}, {views.DAYS_SEEN_TERRAIN: None}, {views.DAYS_SEEN_TERRAIN: 3}):
+            for change in (
+                {"step": "1", views.DAYS_SEEN: 0},
+                {"days": "3", views.DAYS_SEEN: 0},
+                {"terrain": TERRAINS[0]},
+            ):
+                with self.subTest(seen=seen, change=change):
+                    self.assert_terrain_stale(
+                        self.post_json(self.url("days"), {**change, **seen})
+                    )
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_the_panel_sends_the_count_it_shows_with_each_change(self):
+        self.post_days({"days": "7"})
+        content = self.client.get(self.url("dashboard")).content.decode()
+        forms = re.findall(
+            r'<form[^>]*action="' + re.escape(self.url("days")) + r'".*?</form>',
+            content,
+            re.S,
+        )
+        changes = [form for form in forms if 'name="terrain"' not in form]
+        self.assertEqual(len(changes), 2)
+        for form in changes:
+            self.assertIn('name="seen_days" value="7"', form)
+        # All three, the terrain's included, carry the terrain shown.
+        self.post_days({"terrain": TERRAINS[1]})
+        content = self.client.get(self.url("dashboard")).content.decode()
+        forms = re.findall(
+            r'<form[^>]*action="' + re.escape(self.url("days")) + r'".*?</form>',
+            content,
+            re.S,
+        )
+        self.assertEqual(len(forms), 3)
+        for form in forms:
+            self.assertIn(f'name="seen_terrain" value="{TERRAINS[1]}"', form)
+
     def test_a_body_that_is_not_json_is_refused(self):
         response = self.client.post(
             self.url("days"), "step=1", content_type="application/json"
@@ -1596,13 +1729,11 @@ class DaysEndpointTest(ExpeditionTestCase):
 
     def test_an_ended_or_deleted_expedition_is_not_counted_on(self):
         services.end_expedition(self.expedition.pk, self.game_master)
-        ended = self.post_json(self.url("days"), {"step": "1"})
+        ended = self.post_days({"step": "1"})
         self.assertEqual(ended.status_code, 400)
         self.assertEqual(ended.json()["error"], words().refusals.ended)
         services.delete_expedition(self.expedition.pk, self.game_master)
-        self.assertEqual(
-            self.post_json(self.url("days"), {"step": "1"}).status_code, 404
-        )
+        self.assertEqual(self.post_days({"step": "1"}).status_code, 404)
         self.assertEqual(self.kinds(), [KIND_STARTED, "ended"])
 
 

@@ -38,7 +38,6 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 from .events import record_event
 from .forms import ExpeditionFieldsForm
 from .models import (
-    KIND_DAYS,
     KIND_DEATH,
     KIND_ENDED,
     KIND_FIGHT_CLOSED,
@@ -911,9 +910,6 @@ def revive_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
         )
 
 
-#: What one press of the day count's buttons adds: a day more, or a day fewer.
-DAY_STEPS = frozenset({1, -1})
-
 #: The fields the dashboard saves one at a time (the autosave endpoint).
 FIELD_NAME = "name"
 FIELD_NOTES = "notes"
@@ -924,36 +920,6 @@ def days_out_of_range() -> ExpeditionRefusal:
     """The refusal of a day count that is no whole number the count holds."""
     return ExpeditionRefusal(
         words().refusals.days_out_of_range.format(maximum=MAX_DAYS_IN_WILDERNESS)
-    )
-
-
-def _write_days(
-    expedition: Expedition, actor: Any, after: int
-) -> ExpeditionEvent | None:
-    """Set a locked expedition's day count and write the change's log line.
-
-    Returns:
-        The log line, or ``None`` when ``after`` is the count the expedition
-        already holds: nothing changed, so nothing is written.
-
-    Raises:
-        ExpeditionRefusal: ``after`` is below 0 or above
-            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`.
-    """
-    before = expedition.days_in_wilderness
-    if not 0 <= after <= MAX_DAYS_IN_WILDERNESS:
-        raise days_out_of_range()
-    if after == before:
-        return None
-    expedition.days_in_wilderness = after
-    expedition.save(update_fields=["days_in_wilderness", "updated_at"])
-    return record_event(
-        expedition,
-        KIND_DAYS,
-        actor=actor,
-        payload={PAYLOAD_BEFORE: before, PAYLOAD_AFTER: after},
-        before=before,
-        after=after,
     )
 
 
@@ -981,59 +947,6 @@ def refuse_unless_seen(seen: object, showing: object, moved_on: str) -> None:
     # equals 1 and so does 1.0, and neither is a count a page was shown.
     if type(seen) is not type(showing) or seen != showing:
         raise ExpeditionRefusal(moved_on)
-
-
-def step_days(
-    expedition_id: int, actor: Any, step: int, seen: object
-) -> ExpeditionEvent:
-    """Count one day more, or one day fewer, than the page was showing.
-
-    The count is the Game Master's own tally: no rule reads it.
-
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        step: ``1`` or ``-1``.
-        seen: The count the page that asked was showing. The step is from
-            that count: a page drawn before the count moved (in another tab,
-            or by a press already answered) would otherwise count the same
-            day twice.
-
-    Returns:
-        The log line the change wrote, its payload the count before and after.
-
-    Raises:
-        ExpeditionRefusal: ``step`` is neither, the count is no longer the
-            one the page showed, or the step would take it below 0 or past
-            the most it holds.
-    """
-    if step not in DAY_STEPS:
-        raise ExpeditionRefusal(words().refusals.days_step_unknown)
-    with locked(expedition_id, actor) as expedition:
-        refuse_unless_seen(
-            seen,
-            expedition.days_in_wilderness,
-            words().refusals.days_moved_on.format(days=expedition.days_in_wilderness),
-        )
-        event = _write_days(expedition, actor, expedition.days_in_wilderness + step)
-        # A step is never no change: it is one day either way.
-        assert event is not None
-        return event
-
-
-def set_days(expedition_id: int, actor: Any, days: int) -> ExpeditionEvent | None:
-    """Set the day count outright.
-
-    Returns:
-        The log line, or ``None`` when the count is ``days`` already: asking
-        for what is so is no fault and no change, and writes nothing.
-
-    Raises:
-        ExpeditionRefusal: ``days`` is below 0 or above the most the count
-            holds.
-    """
-    with locked(expedition_id, actor) as expedition:
-        return _write_days(expedition, actor, days)
 
 
 @dataclass(frozen=True)

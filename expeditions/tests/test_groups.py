@@ -24,7 +24,7 @@ from common.test_helpers import (
     BaseTestCase,
     make_beast,
 )
-from encounters.generation import MAIN_TABLES, SUBTABLES
+from encounters.generation import MAIN_TABLES, ROADS, SUBTABLES
 from expeditions import groups
 from expeditions.groups import (
     EACH_OTHER_HEAD,
@@ -462,6 +462,38 @@ ROWS_WITH_A_HEAD_COUNT = frozenset(
     if entry.subtable is None and entry.beast_slug is None and entry.count is not None
 )
 
+#: The rows with a head count and no bestiary beast that are not bands of
+#: people: creatures the bestiary lacks. Every other such row is a band of
+#: people, which the groups page must split (:func:`people_rows`), so a row
+#: added to the tables is one or the other and fails the guards until it is
+#: named here or has its section.
+NOT_PEOPLE = frozenset({"Gremlins", "Mountain goats", "Wild turkeys"})
+
+
+def people_rows() -> dict[str, list[str]]:
+    """Every band of people on every encounter table, the roads' included,
+    by name, with where each sits ("table, terrain")."""
+    found: dict[str, list[str]] = {}
+    for table, per_terrain in (("main", MAIN_TABLES), *SUBTABLES.items()):
+        for terrain, entries in per_terrain.items():
+            for entry in entries:
+                if entry.name not in ROWS_WITH_A_HEAD_COUNT - NOT_PEOPLE:
+                    continue
+                places = found.setdefault(entry.name, [])
+                place = f"{table}, {terrain}"
+                if place not in places:
+                    places.append(place)
+    return found
+
+
+def rows_lacking_a_section(sections: Mapping[str, object]) -> dict[str, list[str]]:
+    """The bands of people a groups page has no section for, each with where
+    it sits: rows the dashboard would roll and could not stand."""
+    return {
+        name: places for name, places in people_rows().items() if name not in sections
+    }
+
+
 #: The groups the default canon's placeholder page publishes: every
 #: encounter row that is a band of people.
 DEFAULT_CANON_SECTIONS = (
@@ -472,6 +504,7 @@ DEFAULT_CANON_SECTIONS = (
     "Dwarven expedition",
     "Eldar group",
     "Other travelers",
+    "Tinker",
 )
 
 #: The expectations key a canon with an expectations file lists its page's
@@ -517,6 +550,19 @@ class PageGuard:
                     with self.subTest(group=name, mix_die=mix.die, face=face):
                         self.assertTrue(cells[mix.title])
                         resolve_pointer(cells[FIGHTS_AS], catalog)
+
+    def test_every_band_of_people_on_every_table_has_a_section(self):
+        """A band the tables roll and the page lacks stands no figure, so
+        the page is held to every one, on every road and terrain."""
+        lacking = rows_lacking_a_section(self.published())
+        self.assertEqual(
+            lacking,
+            {},
+            "bands of people with no section on the groups page: "
+            + "; ".join(
+                f"{name} ({'; '.join(places)})" for name, places in lacking.items()
+            ),
+        )
 
     def test_every_section_is_an_encounter_row_with_a_head_count(self):
         for name in self.published():
@@ -576,7 +622,7 @@ class DefaultCanonPageGuardTests(PageGuard, BaseTestCase):
 
     def test_it_publishes_a_section_for_each_band_of_people(self):
         self.assertEqual(tuple(self.published()), DEFAULT_CANON_SECTIONS)
-        self.assertLessEqual(set(DEFAULT_CANON_SECTIONS), ROWS_WITH_A_HEAD_COUNT)
+        self.assertEqual(set(DEFAULT_CANON_SECTIONS), set(people_rows()))
 
     def test_it_stands_a_beast_somewhere_so_both_kinds_of_stand_in_are_held(self):
         catalog = catalog_pointers()
@@ -663,8 +709,40 @@ class LoadedCanonPageGuardTests(PageGuard, BaseTestCase):
                             self.assertEqual(find_leaks(f"{label}\n{cell}", rules), [])
 
 
+class TheBandGuardIsNotVacuousTest(BaseTestCase):
+    """The guard on bands of people finds one a page lacks."""
+
+    def test_a_page_missing_a_band_is_found_naming_the_row_and_where(self):
+        page = (DEFAULT_CANON_DIR / "gm-tools" / f"{GROUPS_PAGE_SLUG}.md").read_text(
+            encoding="utf-8"
+        )
+        sections = page.split("\n## ")
+        cut = "\n## ".join(
+            section for section in sections if not section.startswith("Tinker\n")
+        )
+        self.assertLess(len(cut), len(page))
+        lacking = rows_lacking_a_section(parse_groups(cut, catalog_pointers()))
+        self.assertEqual(list(lacking), ["Tinker"])
+        self.assertIn("humans, plains road", lacking["Tinker"])
+        self.assertEqual(
+            rows_lacking_a_section(parse_groups(page, catalog_pointers())), {}
+        )
+
+
 class TheGuardIsNotVacuousTest(SimpleTestCase):
-    """The sealed-word guard finds a sealed word when there is one."""
+    """The guards find what they look for when it is there."""
+
+    def test_every_row_set_aside_as_not_people_is_a_row_the_tables_have(self):
+        """A name left on the list after its row is gone would hide nothing
+        now and a band of people later, should a row take the name."""
+        self.assertLessEqual(NOT_PEOPLE, ROWS_WITH_A_HEAD_COUNT)
+
+    def test_every_road_s_people_are_among_the_bands_held(self):
+        held = people_rows()
+        for road in ROADS:
+            for entry in SUBTABLES["humans"][road]:
+                with self.subTest(road=road, row=entry.name):
+                    self.assertIn(f"humans, {road}", held[entry.name])
 
     def test_a_sealed_role_is_found_by_the_same_reading(self):
         from reference.leak_rules import parse_forbidden_terms

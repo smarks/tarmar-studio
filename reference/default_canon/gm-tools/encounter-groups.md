@@ -188,3 +188,28 @@ Each group below is one row of the encounter tables, under that row's own name.
 | 1−3 | Fighter                     | warrior   |
 | 4−5 | Archer                      | archer    |
 | 6   | Mage                        | mage      |
+
+## Tinker
+
+| d6  | Tinker: strength | Led by  | Leader fights as | Each other head rolls on |
+| --- | ---------------- | ------- | ---------------- | ------------------------ |
+| 1−2 | Weak             | Leader  | leader           | Tinker: lightly armed    |
+| 3−5 | Ordinary         | Leader  | leader           | Tinker: armed            |
+| 6   | Strong           | Captain | captain          | Tinker: well armed       |
+
+| d6  | Tinker: lightly armed | Fights as |
+| --- | --------------------- | --------- |
+| 1−4 | Follower              | person    |
+| 5−6 | Fighter               | warrior   |
+
+| d6  | Tinker: armed | Fights as |
+| --- | ------------- | --------- |
+| 1−2 | Follower      | person    |
+| 3−5 | Fighter       | warrior   |
+| 6   | Archer        | archer    |
+
+| d6  | Tinker: well armed | Fights as |
+| --- | ------------------ | --------- |
+| 1−3 | Fighter            | warrior   |
+| 4−5 | Archer             | archer    |
+| 6   | Mage               | mage      |

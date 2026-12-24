@@ -23,6 +23,7 @@ from expeditions import (
     services,
     undo,
 )
+from expeditions import days as day_count
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -56,7 +57,6 @@ from .helpers import (
     ExpeditionTestCase,
     set_facts,
     start_over,
-    step_days,
     survival_save_showing,
     with_fixed_wording,
 )
@@ -104,8 +104,18 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "mark_member_dead": lambda: services.mark_member_dead(
                 self.expedition.pk, self.player, self.kael.pk, "a fall"
             ),
-            "step_days": lambda: step_days(self.expedition.pk, self.player, 1),
-            "set_days": lambda: services.set_days(self.expedition.pk, self.player, 3),
+            "step_days": lambda: day_count.step_days(
+                self.expedition.pk, self.player, 1, **self.shown()
+            ),
+            "set_days": lambda: day_count.set_days(
+                self.expedition.pk, self.player, 3, **self.shown()
+            ),
+            "set_terrain": lambda: day_count.set_terrain(
+                self.expedition.pk,
+                self.player,
+                TERRAINS[0],
+                seen_terrain=self.shown_terrain(),
+            ),
             "update_field": lambda: services.update_field(
                 self.expedition.pk,
                 self.player,
@@ -221,6 +231,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             name
             for module in (
                 services,
+                day_count,
                 encounters,
                 refine,
                 person_tables,
@@ -242,7 +253,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # clear_departed are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
-        # it was; so is take_off_roster.
+        # it was; so are take_off_roster and roll_encounter_on, which
+        # roll_encounter and a day's check call with the row locked.
         elsewhere = {
             "require_game_master",
             "locked",
@@ -253,6 +265,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "clear_departed",
             "save_for_character",
             "take_off_roster",
+            "roll_encounter_on",
         }
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))
 
@@ -686,6 +699,12 @@ class LifecycleTest(ExpeditionTestCase):
                 self.expedition.pk, self.game_master, self.kael.pk, "a fall"
             ),
             lambda: services.end_expedition(self.expedition.pk, self.game_master),
+            lambda: day_count.set_terrain(
+                self.expedition.pk,
+                self.game_master,
+                TERRAINS[0],
+                seen_terrain=self.shown_terrain(),
+            ),
         )
         for change in changes:
             with self.assertRaises(ExpeditionRefusal):
@@ -764,31 +783,6 @@ class DaysTest(ExpeditionTestCase):
     def test_an_expedition_starts_at_no_days(self):
         self.assertEqual(self.days(), 0)
 
-    def test_a_step_is_from_the_count_the_page_showed(self):
-        """Two pages each showing 0: the second press would count the same
-        day twice."""
-        services.step_days(self.expedition.pk, self.game_master, 1, 0)
-        refusals = words().refusals
-        moved_on = refusals.days_moved_on.format(days=1)
-        for step, seen, refusal in (
-            (1, 0, moved_on),
-            (-1, 2, moved_on),
-            (1, "1", moved_on),
-            (1, True, moved_on),
-            (1, 1.0, moved_on),
-            (1, None, refusals.nothing_seen),
-        ):
-            with (
-                self.subTest(step=step, seen=seen),
-                self.assertRaises(ExpeditionRefusal) as refused,
-            ):
-                services.step_days(self.expedition.pk, self.game_master, step, seen)
-            self.assertEqual(str(refused.exception), refusal)
-        self.assertEqual(self.days(), 1)
-        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
-        services.step_days(self.expedition.pk, self.game_master, -1, 1)
-        self.assertEqual(self.days(), 0)
-
     def test_what_a_page_saw_is_the_same_kind_of_thing_and_the_same_value(self):
         refuse = services.refuse_unless_seen
         for seen, showing in ((0, 0), (3, 3), ("", ""), ("front,,0", "front,,0")):
@@ -815,12 +809,19 @@ class DaysTest(ExpeditionTestCase):
                 refuse(None, showing, "moved on")
             self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
 
-    def test_a_day_more_and_a_day_fewer_each_write_one_line(self):
-        more = step_days(self.expedition.pk, self.game_master, 1)
+    def test_a_day_more_and_a_count_set_lower_each_write_one_line(self):
+        more = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         self.assertEqual(self.days(), 1)
-        again = step_days(self.expedition.pk, self.game_master, 1)
+        again = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         self.assertEqual(self.days(), 2)
-        fewer = step_days(self.expedition.pk, self.game_master, -1)
+        fewer = day_count.set_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        assert fewer is not None
         self.assertEqual(self.days(), 1)
 
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS, KIND_DAYS, KIND_DAYS])
@@ -837,27 +838,37 @@ class DaysTest(ExpeditionTestCase):
 
     @with_fixed_wording
     def test_the_line_is_the_log_s_own_sentence_filled_with_the_counts(self):
-        services.set_days(self.expedition.pk, self.game_master, 4)
-        event = step_days(self.expedition.pk, self.game_master, 1)
+        day_count.set_days(self.expedition.pk, self.game_master, 4, **self.shown())
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         self.assertEqual(event.message, words().log.days.format(before=4, after=5))
         self.assertIn("4", event.message)
         self.assertIn("5", event.message)
 
     def test_the_count_never_goes_below_none(self):
         with self.assertRaises(ExpeditionRefusal) as refused:
-            step_days(self.expedition.pk, self.game_master, -1)
+            day_count.set_days(self.expedition.pk, self.game_master, -1, **self.shown())
         self.assertEqual(str(refused.exception), self.out_of_range())
-        with self.assertRaises(ExpeditionRefusal):
-            services.set_days(self.expedition.pk, self.game_master, -1)
         self.assertEqual(self.days(), 0)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
     def test_the_count_stops_at_the_most_it_holds(self):
-        services.set_days(self.expedition.pk, self.game_master, MAX_DAYS_IN_WILDERNESS)
+        day_count.set_days(
+            self.expedition.pk,
+            self.game_master,
+            MAX_DAYS_IN_WILDERNESS,
+            **self.shown(),
+        )
         for call in (
-            lambda: step_days(self.expedition.pk, self.game_master, 1),
-            lambda: services.set_days(
-                self.expedition.pk, self.game_master, MAX_DAYS_IN_WILDERNESS + 1
+            lambda: day_count.step_days(
+                self.expedition.pk, self.game_master, 1, **self.shown()
+            ),
+            lambda: day_count.set_days(
+                self.expedition.pk,
+                self.game_master,
+                MAX_DAYS_IN_WILDERNESS + 1,
+                **self.shown(),
             ),
         ):
             with self.assertRaises(ExpeditionRefusal) as refused:
@@ -904,16 +915,25 @@ class DaysTest(ExpeditionTestCase):
         self.assertEqual(written.days_in_wilderness, 0)
         self.assertEqual(written.notes, "")
 
-    def test_a_step_is_one_day_either_way_and_nothing_else(self):
-        for step in (0, 2, -2, 7):
+    def test_a_step_is_one_day_more_and_nothing_else(self):
+        """No day fewer: Undo takes back a day added by mistake, and the
+        count can be set lower outright."""
+        for step in (0, 2, -1, -2, 7):
             with self.subTest(step=step), self.assertRaises(ExpeditionRefusal) as no:
-                step_days(self.expedition.pk, self.game_master, step)
-            self.assertEqual(str(no.exception), words().refusals.days_step_unknown)
+                day_count.step_days(
+                    self.expedition.pk,
+                    self.game_master,
+                    step,
+                    **self.shown(),
+                )
+            self.assertEqual(str(no.exception), words().day_encounters.step_unknown)
         self.assertEqual(self.days(), 0)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
     def test_the_count_set_outright_is_one_line(self):
-        event = services.set_days(self.expedition.pk, self.game_master, 12)
+        event = day_count.set_days(
+            self.expedition.pk, self.game_master, 12, **self.shown()
+        )
         assert event is not None
         self.assertEqual(self.days(), 12)
         self.assertEqual(event.kind, KIND_DAYS)
@@ -921,11 +941,13 @@ class DaysTest(ExpeditionTestCase):
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
 
     def test_setting_the_count_to_what_it_is_is_no_fault_and_writes_nothing(self):
-        services.set_days(self.expedition.pk, self.game_master, 3)
+        day_count.set_days(self.expedition.pk, self.game_master, 3, **self.shown())
         self.expedition.refresh_from_db()
         updated = self.expedition.updated_at
 
-        self.assertIsNone(services.set_days(self.expedition.pk, self.game_master, 3))
+        self.assertIsNone(
+            day_count.set_days(self.expedition.pk, self.game_master, 3, **self.shown())
+        )
 
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
         self.assertEqual(self.days(), 3)
@@ -934,16 +956,22 @@ class DaysTest(ExpeditionTestCase):
     def test_a_step_is_taken_from_the_count_the_row_holds(self):
         """Not from a count read earlier: another dashboard's day is kept."""
         Expedition.objects.filter(pk=self.expedition.pk).update(days_in_wilderness=6)
-        event = step_days(self.expedition.pk, self.game_master, 1)
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
         self.assertEqual(event.payload, {PAYLOAD_BEFORE: 6, PAYLOAD_AFTER: 7})
         self.assertEqual(self.days(), 7)
 
     def test_an_ended_expedition_s_count_stands(self):
-        services.set_days(self.expedition.pk, self.game_master, 2)
+        day_count.set_days(self.expedition.pk, self.game_master, 2, **self.shown())
         services.end_expedition(self.expedition.pk, self.game_master)
         for call in (
-            lambda: step_days(self.expedition.pk, self.game_master, 1),
-            lambda: services.set_days(self.expedition.pk, self.game_master, 9),
+            lambda: day_count.step_days(
+                self.expedition.pk, self.game_master, 1, **self.shown()
+            ),
+            lambda: day_count.set_days(
+                self.expedition.pk, self.game_master, 9, **self.shown()
+            ),
         ):
             with self.assertRaises(ExpeditionRefusal) as refused:
                 call()
@@ -953,13 +981,13 @@ class DaysTest(ExpeditionTestCase):
     def test_a_deleted_expedition_has_no_count_to_change(self):
         services.delete_expedition(self.expedition.pk, self.game_master)
         with self.assertRaises(Expedition.DoesNotExist):
-            step_days(self.expedition.pk, self.game_master, 1)
+            day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         with self.assertRaises(Expedition.DoesNotExist):
-            services.set_days(self.expedition.pk, self.game_master, 1)
+            day_count.set_days(self.expedition.pk, self.game_master, 1, **self.shown())
 
     def test_the_count_is_this_expedition_s_alone(self):
         other = services.create_expedition(self.game_master, "Elsewhere", self.party)
-        step_days(self.expedition.pk, self.game_master, 1)
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         other.refresh_from_db()
         self.assertEqual(other.days_in_wilderness, 0)
         self.assertEqual(self.kinds(other), [KIND_STARTED])
@@ -1198,7 +1226,7 @@ class ReopenTest(ExpeditionTestCase):
         self.assertFalse(event.undoable)
         # The log keeps the end and gains the reopening.
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_ENDED, KIND_REOPENED])
-        step_days(self.expedition.pk, self.game_master, 1)
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         services.set_member_pools(
             self.expedition.pk, self.game_master, self.kael.pk, fatigue=5
         )
@@ -1206,7 +1234,7 @@ class ReopenTest(ExpeditionTestCase):
     def test_until_then_it_stays_sealed(self):
         services.end_expedition(self.expedition.pk, self.game_master)
         with self.assertRaises(ExpeditionRefusal):
-            step_days(self.expedition.pk, self.game_master, 1)
+            day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
 
     def test_an_expedition_under_way_is_not_reopened(self):
         with self.assertRaises(ExpeditionRefusal) as refused:

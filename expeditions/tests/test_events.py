@@ -34,6 +34,7 @@ from expeditions.models import (
     KIND_SENTENCE_TABLES,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
+    KIND_TERRAIN_SET,
     UNDOABLE_KINDS,
     ExpeditionEvent,
 )
@@ -137,6 +138,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
             {
                 KIND_POOLS,
                 KIND_DAYS,
+                # The terrain set on the days panel, holding the one before
+                # (issue #427).
+                KIND_TERRAIN_SET,
                 KIND_ENCOUNTER_ROLLED,
                 KIND_BEASTS_ADDED,
                 KIND_FIGURE_POOLS,

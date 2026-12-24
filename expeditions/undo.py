@@ -17,7 +17,9 @@ over too: a blow is not handed back across a death, and one player's fight
 closing does not take Undo from the rest of the table. The page says which
 line Undo would take back before it is pressed, and for a line that stood
 figures it asks first, since their going may delete a person's character
-(:func:`offer`).
+(:func:`offer`). A day count's line whose checks met encounters
+(:mod:`expeditions.days`) is such a line: undoing the day takes back what it
+stood.
 
 **Only what the line changed, and only where it still stands.** A value is
 put back only while the record still holds what the line left. Where
@@ -45,6 +47,8 @@ from django.utils import timezone
 from characters import services as character_services
 from characters.models import Character
 
+from .days import PAYLOAD_STOOD
+from .encounters import PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
 from .events import record_event
 from .models import (
     EVENT_SEQUENCE,
@@ -62,6 +66,7 @@ from .models import (
     KIND_POOLS,
     KIND_REVIVE,
     KIND_SURVIVAL_SAVE,
+    KIND_TERRAIN_SET,
     KIND_UNDONE,
     Expedition,
     ExpeditionEvent,
@@ -158,6 +163,31 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
     return None, words().refusals.undo_sealed if passed_over_sealed else ""
 
 
+def _stood_with_the_day(
+    expedition: Expedition, event: ExpeditionEvent
+) -> list[ExpeditionEvent]:
+    """The encounter lines a day count's line stood with its checks
+    (:mod:`expeditions.days`), still to be taken back with it."""
+    return list(
+        expedition.events.filter(
+            pk__in=event.payload.get(PAYLOAD_STOOD, []), undone_at__isnull=True
+        ).order_by(EVENT_SEQUENCE)
+    )
+
+
+def _encounters_stood(expedition: Expedition, event: ExpeditionEvent) -> list[int]:
+    """The encounters undoing ``event`` would take back: the one a line that
+    stood figures stood, or those a day's checks met. Empty for any other
+    line."""
+    if event.kind in STOOD_FIGURES:
+        return [event.payload[ENCOUNTER]]
+    if event.kind == KIND_DAYS:
+        return [
+            line.payload[ENCOUNTER] for line in _stood_with_the_day(expedition, event)
+        ]
+    return []
+
+
 @dataclass(frozen=True)
 class Offer:
     """What the page says of Undo before it is pressed.
@@ -184,10 +214,13 @@ def offer(expedition: Expedition) -> Offer:
     event, why_not = next_undo(expedition)
     if event is not None and event.kind == KIND_CHARACTER_CREATED:
         return Offer(event, why_not, _created_question(event))
-    if event is None or event.kind not in STOOD_FIGURES:
+    if event is None:
+        return Offer(event, why_not, "")
+    stood = _encounters_stood(expedition, event)
+    if not stood:
         return Offer(event, why_not, "")
     standing = expedition.figures.filter(
-        encounter_id=event.payload[ENCOUNTER], encounter__cleared_at__isnull=True
+        encounter_id__in=stood, encounter__cleared_at__isnull=True
     )
     said = words().log
     question = (
@@ -298,11 +331,44 @@ def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> No
     )
 
 
-def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> list[str]:
+    """Set the count back, taking back with it every encounter its days'
+    checks stood, each as Undo takes back an encounter rolled."""
     if expedition.days_in_wilderness != event.payload[PAYLOAD_AFTER]:
         raise _changed_since()
+    lines = []
+    for line in _stood_with_the_day(expedition, event):
+        _undo_generated(expedition, actor, line)
+        line.undone_at = timezone.now()
+        line.save(update_fields=["undone_at"])
+        lines.append(words().day_encounters.undone_with.format(line=line.message))
     expedition.days_in_wilderness = event.payload[PAYLOAD_BEFORE]
     expedition.save(update_fields=["days_in_wilderness", "updated_at"])
+    return lines
+
+
+def _undo_terrain(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+    """Put back the terrain the days panel changed."""
+    if expedition.terrain != event.payload[PAYLOAD_AFTER]:
+        raise _changed_since()
+    expedition.terrain = event.payload[PAYLOAD_BEFORE]
+    expedition.save(update_fields=["terrain", "updated_at"])
+
+
+def _undo_encounter_rolled(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> None:
+    """Take back an encounter rolled, and put back the terrain it made the
+    expedition's, while the record still holds the terrain it was rolled
+    for. A line written before rolls kept the terrain puts none back."""
+    payload = event.payload
+    terrain_put_back = PAYLOAD_TERRAIN_BEFORE in payload
+    if terrain_put_back and expedition.terrain != payload[PAYLOAD_TERRAIN_AFTER]:
+        raise _changed_since()
+    _undo_generated(expedition, actor, event)
+    if terrain_put_back and expedition.terrain != payload[PAYLOAD_TERRAIN_BEFORE]:
+        expedition.terrain = payload[PAYLOAD_TERRAIN_BEFORE]
+        expedition.save(update_fields=["terrain", "updated_at"])
 
 
 def _undo_generated(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
@@ -530,8 +596,10 @@ def _nothing_to_say(
 #: ``expeditions.models.UNDOABLE_KINDS`` has one.
 _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_POOLS: _nothing_to_say(_undo_pools),
-    KIND_DAYS: _nothing_to_say(_undo_days),
+    KIND_DAYS: _undo_days,
+    KIND_TERRAIN_SET: _nothing_to_say(_undo_terrain),
     **dict.fromkeys(STOOD_FIGURES, _nothing_to_say(_undo_generated)),
+    KIND_ENCOUNTER_ROLLED: _nothing_to_say(_undo_encounter_rolled),
     KIND_FIGURE_POOLS: _nothing_to_say(_undo_figure_pools),
     KIND_FIGURE_VARIED: _nothing_to_say(_undo_figure_field("stats")),
     KIND_FIGURE_REFINED: _nothing_to_say(_undo_figure_field("stats")),

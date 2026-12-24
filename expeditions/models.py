@@ -38,6 +38,7 @@ KIND_SURVIVAL_SAVE = "survival_save"
 KIND_DEATH = "death"
 KIND_REVIVE = "revive"
 KIND_DAYS = "days"
+KIND_TERRAIN_SET = "terrain_set"
 KIND_RENAMED = "renamed"
 KIND_REOPENED = "reopened"
 KIND_ENCOUNTER_ROLLED = "encounter_rolled"
@@ -71,6 +72,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_DEATH,
     KIND_REVIVE,
     KIND_DAYS,
+    KIND_TERRAIN_SET,
     KIND_RENAMED,
     KIND_REOPENED,
     KIND_ENCOUNTER_ROLLED,
@@ -100,7 +102,8 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: The kinds a later undo may hand back, each with a payload that says what
 #: to put back: a pool set (a member's or a monster's), a figure varied, a
 #: stat block refined and a person's table roll hold what was there before
-#: and after; a change to the day count holds the count before and after;
+#: and after; a change to the day count holds the count before and after,
+#: and the terrain set on the days panel the terrain before and after;
 #: figures generated, by an encounter's roll or by hand, beasts or people,
 #: name the encounter they stand in; a character made at random for the party
 #: names the character.
@@ -130,6 +133,7 @@ UNDOABLE_KINDS = frozenset(
     {
         KIND_POOLS,
         KIND_DAYS,
+        KIND_TERRAIN_SET,
         KIND_ENCOUNTER_ROLLED,
         KIND_BEASTS_ADDED,
         KIND_FIGURE_POOLS,
@@ -200,8 +204,10 @@ class Expedition(models.Model):
     notes = models.TextField(
         blank=True, default="", db_default="", max_length=NOTES_MAX_LENGTH
     )
-    # The terrain the last encounter was rolled for, so the next roll starts
-    # there: one of encounters.generation.TERRAINS, or blank before the first.
+    # The terrain the party is in: set on the days panel, or by rolling an
+    # encounter for one, so the next roll starts there and the days added
+    # are checked in it. One of encounters.generation.TERRAINS, or blank
+    # before either.
     # db_default for the reason above: the release still serving does not
     # know the column.
     terrain = models.CharField(

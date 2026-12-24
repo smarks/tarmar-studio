@@ -21,7 +21,7 @@ from common.test_helpers import (
     make_beast,
 )
 from common.wording import fixed_wording
-from expeditions import combat, encounters, services
+from expeditions import combat, encounters, services, undo
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -35,6 +35,7 @@ from expeditions.figures import (
 )
 from expeditions.models import Encounter, Expedition, ExpeditionFigure, Pairing
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
+from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
 from expeditions.wording import ExpeditionsWording
 from parties.models import Party, PartyMembership
 
@@ -120,6 +121,39 @@ class ExpeditionTestCase(BaseTestCase):
         target = expedition or self.expedition
         return reverse(f"expeditions:{name}", args=[target.pk, *args])
 
+    def shown_days(self) -> int:
+        """The day count the dashboard shows now: what a change to the count
+        is asked from (``seen_days``)."""
+        return Expedition.objects.get(pk=self.expedition.pk).days_in_wilderness
+
+    def shown_terrain(self) -> str:
+        """The terrain the dashboard shows now: what every change on the
+        days panel is asked from (``seen_terrain``)."""
+        return Expedition.objects.get(pk=self.expedition.pk).terrain
+
+    def shown(self) -> dict[str, Any]:
+        """What a day count change is asked from, as the days service takes
+        it: the count and the terrain the dashboard shows now."""
+        return {"seen_days": self.shown_days(), "seen_terrain": self.shown_terrain()}
+
+    def shown_undo(self) -> int | None:
+        """The line Undo would take back now, as the page names it: what an
+        undo is asked from (``sequence``). ``None`` when it offers none."""
+        offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
+        return offered.sequence if offered is not None else None
+
+    def post_days(self, body: dict[str, Any]) -> Any:
+        """Post to the days endpoint as the days panel does, carrying the
+        count and the terrain it shows."""
+        return self.post_json(
+            self.url("days"),
+            {
+                DAYS_SEEN: self.shown_days(),
+                DAYS_SEEN_TERRAIN: self.shown_terrain(),
+                **body,
+            },
+        )
+
     def stand(
         self,
         count: int = 1,
@@ -154,13 +188,6 @@ class ExpeditionTestCase(BaseTestCase):
         """The kinds in an expedition's log, oldest first."""
         target = expedition or self.expedition
         return list(target.events.values_list("kind", flat=True))
-
-
-def step_days(expedition_id: int, actor: Any, step: int):
-    """Count a day more or fewer, as a page just drawn would ask: saying
-    the count it shows."""
-    seen = Expedition.objects.get(pk=expedition_id).days_in_wilderness
-    return services.step_days(expedition_id, actor, step, seen)
 
 
 def set_facts(expedition_id: int, actor: Any, pairing_id: int, **facts: object):

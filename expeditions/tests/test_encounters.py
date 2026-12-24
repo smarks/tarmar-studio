@@ -30,6 +30,7 @@ from encounters.generation import (
     TERRAINS,
     generate_encounter,
 )
+from expeditions import days as day_count
 from expeditions import encounters, services
 from expeditions.encounters import (
     BODY_DAMAGE,
@@ -297,7 +298,7 @@ class RollTest(ExpeditionTestCase):
         self.assertEqual(self.expedition.terrain, TERRAINS[3])
 
     def test_the_encounter_is_dated_by_the_day_count(self):
-        services.set_days(self.expedition.pk, self.game_master, 6)
+        day_count.set_days(self.expedition.pk, self.game_master, 6, **self.shown())
         _event, encounter, _expected = self.roll(TERRAINS[0], 1)
         self.assertEqual(encounter.day, 6)
 

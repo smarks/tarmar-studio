@@ -273,8 +273,8 @@ if (typeof module !== 'undefined' && module.exports) {
    * Give the focus back after a panel was drawn again: the same control; or
    * the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
-   * added from; or, with none of those left, that panel itself. A control that came back switched off (one day fewer, at
-   * no days) cannot hold the focus, so the first control of its panel takes
+   * added from; or, with none of those left, that panel itself. A control that came back switched off (a day more, at
+   * the most the count holds) cannot hold the focus, so the first control of its panel takes
    * it. A focus that was nowhere in a panel that was drawn again is still
    * where it was, and is left alone.
    * @param {HTMLElement} page
@@ -449,7 +449,22 @@ if (typeof module !== 'undefined' && module.exports) {
       delete form.dataset.expeditionPending;
     }
     if (!answer.ok || answer.data.success !== true) {
-      showError(form, answer.data.error || requestFailedWords());
+      const message = answer.data.error || requestFailedWords();
+      if (!answer.ok && answer.data.panels) {
+        // A refusal that carries the record as it now stands (a count gone
+        // stale): the panels are drawn again from it, and the refusal is
+        // said on the panel the form was on, which is drawn anew.
+        const panel = form.closest(PANEL);
+        const name = panel ? panel.dataset.expeditionPanel : null;
+        paint({ panels: answer.data.panels }, form);
+        const page = dashboard();
+        const again = name && page
+          ? page.querySelector(`[data-expedition-panel="${name}"]`)
+          : null;
+        showError(again || form, message);
+      } else {
+        showError(form, message);
+      }
       return false;
     }
     paint(answer.data, form);
