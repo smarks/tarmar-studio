@@ -197,6 +197,12 @@ def main(
             print("\n".join(run.failures))
             return 1
 
+        # A shard is one of N that together must cover the suite, so one that
+        # ran nothing has lost its share (issue #492).
+        if shard is not None and not run.test_count:
+            print(f"Shard {shard} ran no tests, so its share of the suite never ran")
+            return 1
+
         # A run that never started a test tells us nothing about coverage.
         # Tolerate it -- a skipped suite is not a regression -- but say so
         # unmistakably.

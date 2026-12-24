@@ -2282,8 +2282,8 @@ fails once has to leave its evidence (issue #376). `e2e/traces.js` records every
 browser context a test uses and keeps the recordings of one that fails, as
 `test-results/<test>/trace-<n>.zip`; a passing test's are deleted. It does not
 use Playwright's own `retain-on-failure`, because the zip reader Playwright 1.57
-bundles hangs under Node 26. CI uploads `test-results/` as the
-`playwright-traces` artifact when the job fails, kept for seven days.
+bundles hangs under Node 26. Each CI browser shard uploads its `test-results/`
+as a `playwright-traces-<shard>` artifact when it fails, kept for seven days.
 The gate's browser step ends its output with each failed test, its assertion and
 the `npx playwright show-trace` command for its recording
 (`scripts/playwright_report.py`), which is the part a failed gate repeats.

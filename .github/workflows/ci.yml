@@ -54,7 +54,10 @@ jobs:
 
   notify:
     needs: [test]
-    if: always()
+    # Not in a cancelled run: a newer push superseded it, and `test`, which
+    # runs whatever happens so a cancelled head never shows a skipped (and so
+    # passing) required check, fails there without anything being wrong.
+    if: ${{ !cancelled() }}
     # The notify action asks `gh run list` for this workflow's previous run,
     # to tell a recovery from a first green; that read needs actions: read.
     # Without it the lookup fails quietly and no recovery mail is ever sent.

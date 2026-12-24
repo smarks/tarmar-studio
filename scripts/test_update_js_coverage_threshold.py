@@ -339,6 +339,13 @@ def test_a_shard_that_wrote_no_coverage_fails(monkeypatch, capsys):
     assert "instrumentation is broken" in capsys.readouterr().out
 
 
+def test_a_shard_that_ran_no_tests_fails(monkeypatch, capsys):
+    stub_hook(monkeypatch, run=make_run(output="Error: no tests found\n"), coverage=90)
+
+    assert hook.main(shard="6/6") == 1
+    assert "Shard 6/6 ran no tests" in capsys.readouterr().out
+
+
 def test_a_failing_shard_fails(monkeypatch, capsys):
     stub_hook(monkeypatch, run=make_run(returncode=1), coverage=90)
 

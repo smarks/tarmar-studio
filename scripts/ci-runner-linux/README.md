@@ -14,7 +14,9 @@ gh variable delete CI_RUNNER --repo smarks/tarmar-studio
 
 The required check keeps its name, `test (default canon)`, in both modes, so
 branch protection holds either way. With `CI_RUNNER=datahorde` and this runner
-down, CI queues and nothing can merge.
+down, CI queues and nothing can merge. Since #492 CI is several jobs that run
+at the same time on GitHub's machines, the browser suite in six shards; this
+runner takes one job at a time, so here they run one after another.
 
 ## Why a container, and one per job
 
@@ -116,10 +118,11 @@ The image holds only what needs root: the system libraries Chromium and
 weasyprint load, git, and gh (the notify job uses it). The job installs uv,
 Python 3.14, Node and the Playwright browser itself, exactly as on GitHub's
 machines. `PLAYWRIGHT_BROWSERS_PATH` is left unset, so the browser lands in
-`~/.cache/ms-playwright`, where `ci.yml` caches it.
+`~/.cache/ms-playwright`, where CI's set-up action
+(`.github/actions/set-up/action.yml`) caches it.
 
 ## Not verified by the tests
 
 `scripts/test_ci_runner_linux.py` holds these files to each other and to
-`ci.yml`; the Runner image workflow builds the image on GitHub. Neither runs
+CI's workflows and set-up action; the Runner image workflow builds the image on GitHub. Neither runs
 the walls: only `install.sh` on datahorde does, every time it runs.

@@ -29,8 +29,11 @@ BROWSER_SHARD_JOB = (BROWSER_WORKFLOW_PATH, "shard")
 BROWSER_COVERAGE_JOB = (BROWSER_WORKFLOW_PATH, "coverage")
 
 
-def load(path: Path) -> dict[str, Any]:
-    """A workflow or action file, parsed."""
+def load(path: Path) -> dict[Any, Any]:
+    """A workflow or action file, parsed.
+
+    Keys are strings but one: PyYAML reads a workflow's bare ``on`` as True.
+    """
     return yaml.safe_load(path.read_text())
 
 

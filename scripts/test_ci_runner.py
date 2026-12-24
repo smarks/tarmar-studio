@@ -504,6 +504,43 @@ def test_protection_requires_exactly_the_check_the_workflow_produces(
     assert source.count('"context":') == 1
 
 
+def run_the_gate_step(results: str) -> subprocess.CompletedProcess[str]:
+    """The required check's step, run as GitHub runs it, on ``results``."""
+    (step,) = ci_layout.load(WORKFLOW_PATH)["jobs"]["test"]["steps"]
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={**os.environ, "RESULTS": results},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_the_required_check_waits_for_every_job_of_the_suite(workflow: dict):
+    # A job added to ci.yml and left out of `needs` would be passed over by
+    # the check the ruleset requires (issue #492).
+    job = workflow["jobs"]["test"]
+    suite_jobs = set(workflow["jobs"]) - {"test", "notify"}
+    assert set(job["needs"]) == suite_jobs
+    # Whatever happened: a skipped required check counts as passing.
+    assert job["if"] == "always()"
+    (step,) = job["steps"]
+    assert step["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+
+
+def test_the_required_check_passes_only_when_every_job_succeeded():
+    assert run_the_gate_step("success success").returncode == 0
+    for other in ("failure", "cancelled", "skipped"):
+        assert run_the_gate_step(f"success {other}").returncode != 0, other
+        assert run_the_gate_step(f"{other} success").returncode != 0, other
+
+
+def test_a_cancelled_run_sends_no_mail(workflow: dict):
+    # A newer push cancels the run, and the required check, which runs
+    # whatever happens, then fails without anything being wrong.
+    assert workflow["jobs"]["notify"]["if"] == "${{ !cancelled() }}"
+    assert workflow["jobs"]["notify"]["needs"] == ["test"]
+
+
 def test_ci_runs_the_default_canon_with_the_variable_unset(workflow: dict):
     # The public configuration: no TARMAR_CANON_DIR anywhere, and no canon in
     # the checkout, so reference.paths falls back to reference/default_canon.

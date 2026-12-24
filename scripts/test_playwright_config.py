@@ -178,8 +178,16 @@ def test_ci_carries_the_coverage_from_where_the_tests_write_it() -> None:
         ci_layout.job_steps(ci_layout.BROWSER_COVERAGE_JOB),
         "Gather every shard's JS coverage",
     )
-    assert gathered["with"]["path"] == "${{ env.JS_COVERAGE_DIR }}"
-    assert gathered["with"]["merge-multiple"] is True
+    # One folder per shard, counted before they are put together.
+    assert "merge-multiple" not in gathered["with"]
+    sets = gathered["with"]["path"]
+    _index, counted = ci_layout.named_step(
+        ci_layout.job_steps(ci_layout.BROWSER_COVERAGE_JOB),
+        "Every shard's JS coverage arrived",
+    )
+    assert counted["env"]["SHARDS"] == "${{ inputs.shards }}"
+    assert f"find {sets} -mindepth 1 -maxdepth 1 -type d" in counted["run"]
+    assert f'cp {sets}/*/* "$JS_COVERAGE_DIR"/' in counted["run"]
     shard_name, artifact_pattern = kept["with"]["name"], gathered["with"]["pattern"]
     assert shard_name.startswith(artifact_pattern.removesuffix("*"))
 
@@ -205,6 +213,21 @@ def test_each_shard_runs_its_share_and_the_coverage_job_judges_once() -> None:
     assert browser["jobs"]["coverage"]["needs"] == ["shard"]
     # Every shard runs to its end, so one failure hides no other.
     assert browser["jobs"]["shard"]["strategy"]["fail-fast"] is False
+    # The shards are written once, as the workflow's input, 1..N.
+    shards_input = browser[True]["workflow_call"]["inputs"]["shards"]
+    assert browser["jobs"]["shard"]["strategy"]["matrix"]["shard"] == (
+        "${{ fromJSON(inputs.shards) }}"
+    )
+    shards = json.loads(shards_input["default"])
+    assert shards == list(range(1, len(shards) + 1))
+
+
+def test_a_coverage_file_names_the_shard_that_wrote_it() -> None:
+    coverage_source = (REPOSITORY_ROOT / "e2e" / "coverage.js").read_text()
+    assert "`coverage-${shardPrefix()}${safeName}-${uniqueStamp()}.json`" in (
+        coverage_source
+    )
+    assert "shard-${shard.current}-of-${shard.total}-" in coverage_source
 
 
 def test_the_script_clears_the_folder_the_tests_write_to(monkeypatch) -> None:

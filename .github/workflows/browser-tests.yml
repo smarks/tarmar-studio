@@ -7,6 +7,14 @@ name: Browser tests
 
 on:
   workflow_call:
+    inputs:
+      shards:
+        description: >-
+          The shards, as a JSON list of 1..N. Written here alone: each shard
+          reads N as strategy.job-total, and the coverage job counts the
+          shards' coverage against it.
+        type: string
+        default: "[1, 2, 3, 4, 5, 6]"
 
 permissions:
   contents: read
@@ -31,8 +39,7 @@ jobs:
       # Every shard runs to its end, so one failure does not hide another's.
       fail-fast: false
       matrix:
-        # The count is here alone: each shard reads it as strategy.job-total.
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(inputs.shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,8 +94,19 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: js-coverage-*
-          path: ${{ env.JS_COVERAGE_DIR }}
-          merge-multiple: true
+          path: js-coverage-sets
+
+      # One set per shard, every one of them, before anything is judged.
+      - name: Every shard's JS coverage arrived
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          expected=$(uv run python -c "import json, os; print(len(json.loads(os.environ['SHARDS'])))")
+          arrived=$(find js-coverage-sets -mindepth 1 -maxdepth 1 -type d | wc -l)
+          echo "coverage from $arrived of $expected shards"
+          test "$arrived" -eq "$expected"
+          mkdir -p "$JS_COVERAGE_DIR"
+          cp js-coverage-sets/*/* "$JS_COVERAGE_DIR"/
 
       # --merged judges the gathered coverage against package.json's
       # jsCoverageThreshold and never rewrites it.
