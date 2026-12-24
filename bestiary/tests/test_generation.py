@@ -2,9 +2,13 @@
 
 import math
 import random
+from unittest import mock
 
+import pytest
+from django.db import IntegrityError, connection
 from django.test import TestCase
 
+from bestiary import generation
 from bestiary.generation import (
     DIFFICULTY_BANDS,
     VARIATION,
@@ -13,6 +17,7 @@ from bestiary.generation import (
     varied_fields,
 )
 from bestiary.models import Beast
+from common.conflicts import CONFLICT_ATTEMPTS
 from common.test_helpers import make_beast as shared_make_beast
 
 TEST_WOLF_STATS = {
@@ -172,3 +177,54 @@ class GenerateVariantTest(TestCase):
         first = generate_variant(self.base, rng=random.Random(1))
         second = generate_variant(self.base, rng=random.Random(1))
         self.assertNotEqual(first.slug, second.slug)
+
+    def assert_a_slug_lost_in_a_race_is_picked_again(self):
+        """Two variants of one beast generated at once (tarmar-studio #480):
+        the other request inserts the slug this one just picked, after the
+        pick and before the insert. The unique column refuses the insert, and
+        generating must carry on with the next free slug, not fail."""
+        real_pick = generation._unique_slug
+        rivals: list[Beast] = []
+
+        def pick_then_lose_the_race(base_slug: str) -> str:
+            slug = real_pick(base_slug)
+            if not rivals:
+                rivals.append(make_beast(name="Rival", slug=slug))
+            return slug
+
+        with mock.patch.object(
+            generation, "_unique_slug", side_effect=pick_then_lose_the_race
+        ):
+            variant = generate_variant(self.base, rng=random.Random(1))
+
+        self.assertEqual(variant.slug, f"{self.base.slug}-variant-2")
+        self.assertEqual(rivals[0].slug, f"{self.base.slug}-variant-1")
+        self.assertTrue(Beast.objects.filter(pk=variant.pk).exists())
+
+    def test_a_slug_taken_between_the_pick_and_the_insert_is_picked_again(self):
+        self.assert_a_slug_lost_in_a_race_is_picked_again()
+
+    @pytest.mark.postgres
+    def test_a_lost_slug_race_leaves_the_transaction_usable_on_postgres(self):
+        """On Postgres a refused insert aborts the whole transaction unless it
+        ran in a savepoint, which SQLite does not need, so only here is the
+        savepoint proven. CI and the gate run it (#436); by hand, against a
+        throwaway server, with the ``prod`` group::
+
+            DATABASE_URL=postgres://user@127.0.0.1:5499/postgres \\
+                uv run --group prod pytest -m postgres -n0 --no-cov
+        """
+        self.assertEqual(connection.vendor, "postgresql", "run it on Postgres")
+        self.assert_a_slug_lost_in_a_race_is_picked_again()
+
+    def test_a_writer_that_never_finds_a_free_slug_raises_after_its_tries(self):
+        """Every try finds the slug taken: the writer gives up with the last
+        refusal, so a slug check that stopped working fails here instead of
+        looping."""
+        taken = make_beast(name="Taken", slug=f"{self.base.slug}-variant-1")
+        with mock.patch.object(
+            generation, "_unique_slug", return_value=taken.slug
+        ) as picks:
+            with self.assertRaises(IntegrityError):
+                generate_variant(self.base, rng=random.Random(1))
+        self.assertEqual(picks.call_count, CONFLICT_ATTEMPTS)
