@@ -277,6 +277,13 @@ class BattleDraft(models.Model):
     # draft never offers it, and ``draft_create_kwargs`` ignores it for one.
     writes_to_records = models.BooleanField(default=True, db_default=True)
     roster_json = models.JSONField(default=list, blank=True)
+    # How many times the roster's lines have moved: one more each time an
+    # entry is added or removed (issue #349). The setup page names a line by
+    # its position, so a write naming one carries the version its page was
+    # drawn at, and a page drawn before a line moved is refused rather than
+    # let change whichever line now sits at that position. A change to one
+    # line's team or player moves nothing, and leaves the version alone.
+    roster_version = models.PositiveIntegerField(default=0, db_default=0)
     # Ordered team names (#275). A team may sit empty — the DM adds to it —
     # and the list's order is the muster roll's display order.
     teams_json = models.JSONField(default=list, blank=True)
@@ -429,6 +436,16 @@ class BattleCombatant(models.Model):
 
     def __str__(self):
         return f"{self.display_name} in {self.battle.name}"
+
+    def is_on_the_board(self) -> bool:
+        """Whether the figure stands on its battle's board (tarmar-studio
+        #412, #414): never in a lobby, which has no board, nor once it has
+        surrendered or been withdrawn (:func:`battle.profiles.figures_on_the_board`)."""
+        # Imported here: the profiles module imports this one.
+        from .profiles import figures_on_the_board
+
+        on_the_board = figures_on_the_board(self.battle)
+        return on_the_board is not None and self.pk in on_the_board
 
     def has_surrendered(self) -> bool:
         """Whether the figure gave up this battle (tarmar-studio #411): it has

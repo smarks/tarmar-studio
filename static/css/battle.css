@@ -232,6 +232,12 @@
     gap: 0.5rem;
 }
 
+/* Why a control beside it is greyed, said in words a phone shows (#405). */
+.battle-control-why {
+    font-size: 0.85rem;
+    color: var(--colour-ink-breadcrumb);
+}
+
 .battle-restart-group[data-confirming="false"] .battle-restart-confirm,
 .battle-restart-group[data-confirming="false"] .battle-restart-cancel,
 .battle-restart-group[data-confirming="true"] .battle-restart-start {
@@ -814,9 +820,20 @@
     gap: 0.4rem;
 }
 
+/* Why a dimmed step moves nothing (#405): shown where the steps are. */
+.arena-aim-closed {
+    display: none;
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--colour-ink-breadcrumb);
+}
+
 @media (pointer: coarse), (width <= 40em) {
     .arena-aim-steps {
         display: flex;
+    }
+    .arena-aim-closed {
+        display: block;
     }
 }
 
@@ -1150,7 +1167,7 @@
 
 /* Phones: one card per row. Two columns at this width turns every card into
    four wrapped lines. */
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     .battle-roster {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1344,6 +1361,13 @@
     color: var(--colour-ink-breadcrumb);
 }
 
+/* Who engages the figure, over its menu (tarmar-studio #360). */
+.turn-engaged {
+    margin: 0.35rem 0 0;
+    font-size: 0.85rem;
+    color: var(--colour-ink-deep);
+}
+
 .turn-waiting strong,
 .turn-prompt strong {
     color: var(--colour-ink-deep);
@@ -1351,6 +1375,13 @@
 
 .turn-waiting + .turn-ai-choose {
     margin-top: 0.7rem;
+}
+
+/* A sentence, not a word: on a narrow window with large text it wraps
+   inside the panel rather than running past it (#392). */
+.turn-ai-choose {
+    white-space: normal;
+    max-width: 100%;
 }
 
 .turn-options {
@@ -2510,7 +2541,7 @@
 
 /* One column on narrow screens; the ledger stops being sticky so the
    sources and the roll read in sequence. */
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
     .setup-muster {
         grid-template-columns: minmax(0, 1fr);
         gap: 1.8rem;
@@ -2520,7 +2551,7 @@
     }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
     .setup-masthead {
         flex-direction: column;
     }
@@ -2719,6 +2750,7 @@
 }
 
 .setup-guest-limit,
+.setup-roster-full,
 .seat-guest-limit {
     margin: 0.5rem 0;
     padding: 0.6rem 0.75rem;
@@ -2795,11 +2827,15 @@
     opacity: 0.85;
 }
 
+/* The rows are as wide as the panel, never as wide as their longest name:
+   a grid column sized to its content ran the menus 40px past a 320px window
+   at twice the text (#392). */
 .control-combatants {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
 }
 
@@ -2815,20 +2851,29 @@
 
 .control-combatant-name {
     font-weight: 600;
-    min-width: 9rem;
+    min-width: min(9rem, 100%);
+    overflow-wrap: anywhere;
 }
 
 .control-combatant-line {
     flex: 1 1 12rem;
+    min-width: 0;
     font-size: 0.9rem;
     opacity: 0.85;
+    overflow-wrap: anywhere;
 }
 
 .control-combatant-form {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 0.4rem;
     align-items: center;
+    max-width: 100%;
+}
+
+.control-combatant-form select {
+    max-width: 100%;
 }
 
 /* Who decides for a seat, on its lobby card (issue #339, item 8). Set

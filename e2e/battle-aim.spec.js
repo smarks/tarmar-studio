@@ -24,7 +24,7 @@ const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
 const {
     BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, PAST_THE_SHIFT, SHIFT_TO, placeToAim, takeSpellAway,
 } = require('./place-to-aim');
-const { settled, whollyOnScreen } = require('./battle-turn');
+const { middleIsPressable, settled, whollyOnScreen } = require('./battle-turn');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
 const { rulingWords } = require('./rulings');
 const { readDjangoShell } = require('./django');
@@ -40,6 +40,8 @@ const UNDER_THE_BROWSERS_BARS = [
     { width: 844, height: 250 },
     { width: 568, height: 232 },
 ];
+/** What may stick to the window's bottom edge over the menu's choices (#462). */
+const STICKS_TO_THE_BOTTOM = '#turn-panel .turn-footer, #turn-panel .turn-confirm';
 /** Names that take the line of whom a spell would strike onto more lines. */
 const LONG_NAMES = {
     friend: 'Bartholomew of the Three Bridges, Sworn to Wend',
@@ -368,11 +370,29 @@ test.describe('Aiming a spell from the board', () => {
             await panel.locator('.turn-option-cast').click();
             await ball.row.click();
 
-            // Each choice can be brought out above the line and its button.
+            // Each choice can be brought out above the line and its button,
+            // and pressed there. It is brought out first, as a player scrolls
+            // it clear: its middle to the middle of the room above whatever
+            // sticks to the window's bottom edge (the footer, or the button
+            // alone where the footer gives way). Then nothing is over the
+            // middle a press lands on, and the press does not wait on
+            // Playwright's own search for a clear place, which under load can
+            // run out of time (#462).
             const everyChoicePresses = async () => {
                 const choices = panel.locator('.turn-choices button:enabled');
                 expect(await choices.count()).toBeGreaterThan(5);
                 for (const choice of await choices.all()) {
+                    await choice.evaluate((button, stickers) => {
+                        button.scrollIntoView({ block: 'center' });
+                        const room = Math.min(window.innerHeight, ...[...document.querySelectorAll(stickers)]
+                            .filter((sticker) => getComputedStyle(sticker).position === 'sticky')
+                            .map((sticker) => sticker.getBoundingClientRect())
+                            .filter((box) => box.bottom > box.top && box.top < window.innerHeight)
+                            .map((box) => box.top));
+                        const { top, bottom } = button.getBoundingClientRect();
+                        window.scrollBy(0, (top + bottom) / 2 - room / 2);
+                    }, STICKS_TO_THE_BOTTOM);
+                    expect(await middleIsPressable(choice)).toBe(true);
                     await choice.click({ trial: true, timeout: 5000 });
                 }
             };

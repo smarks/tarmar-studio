@@ -1,3 +1,4 @@
+import ast
 import functools
 import json
 import logging
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import unittest
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -27,7 +29,6 @@ from django.utils.html import escape
 from accounts.models import User
 from common.middleware import PublicPathPassphraseMiddleware
 from common.refusal_words import refusal_words as common_refusal_words
-from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.rolling import Roller, RollRecord
 from common.services import ollama_client
 from common.theme import CLASSIC_ARENA_THEME
@@ -78,6 +79,39 @@ def tracked_text_files(*pathspecs: str) -> tuple[tuple[Path, str], ...]:
             continue
         files.append((path, content.decode("utf-8")))
     return tuple(files)
+
+
+def written_wording(path: Path) -> dict[str, Any]:
+    """A wording file as it is written, its role placeholders unfilled.
+
+    ``common.wording.load_wording`` fills each sentence's roles as it reads
+    the file (tarmar-studio #321); a test that needs a sentence as the file
+    writes it (a Jest fixture, a search for code that builds it) reads it here.
+
+    Args:
+        path: The TOML file, as the setting that names it gives it.
+
+    Returns:
+        Its tables, parsed and nothing else.
+    """
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def studio_modules() -> Iterator[tuple[str, ast.Module]]:
+    """Each tracked Python module the studio runs, with its parsed tree.
+
+    Tests, test helpers and migrations are left out; a module is named by its
+    path from the repository root (``"characters/combat.py"``).
+    """
+    for path, text in tracked_text_files("*.py"):
+        relative = path.relative_to(REPO_ROOT)
+        if (
+            "tests" in relative.parts
+            or "migrations" in relative.parts
+            or relative.name.startswith("test")
+        ):
+            continue
+        yield relative.as_posix(), ast.parse(text, filename=str(relative))
 
 
 def load_canon_expectations(path: Path = CANON_EXPECTATIONS_FILE) -> dict[str, Any]:
@@ -408,26 +442,20 @@ def filled_as_printed(sentence: str, **markup: str) -> str:
     """A configured sentence as a page prints it once it is filled.
 
     The expected side of a test, built apart from the code that fills a
-    sentence (:func:`common.roles.with_role_names`,
-    :func:`common.wording.fill_with_markup`): the sentence escaped, each role
-    it names (``{game_master}``, ``{dm}``, ``{ai_game_master}``) replaced by
-    its configured name, escaped, and each other name by the markup given.
-    Under :func:`common.wording.fixed_wording` a sentence carries every name
+    sentence (:func:`common.wording.fill_with_markup`): the sentence escaped,
+    and each name replaced by the markup given. Its roles were filled as the
+    file loaded (#321). Under :func:`common.wording.fixed_wording` a sentence carries every name
     it may use, so this also shows what filled each one.
 
     Args:
         sentence: The configured sentence.
-        **markup: The markup standing for each of its other names, such as a
-            link the sentence ends on.
+        **markup: The markup standing for each of its names, such as a link
+            the sentence ends on.
 
     Returns:
         The sentence as the page's markup has it.
     """
-    roles = {
-        placeholder: str(escape(name))
-        for placeholder, name in ROLE_PLACEHOLDER_VALUES.items()
-    }
-    return str(escape(sentence)).format(**roles, **markup)
+    return str(escape(sentence)).format(**markup)
 
 
 def menu_of(html: str) -> str:
@@ -904,6 +932,12 @@ STAND_IN_HOLD_SECONDS = 10.0
 STAND_IN_TIMEOUT = httpx.Timeout(connect=5.0, read=30.0, write=5.0, pool=5.0)
 
 
+# What the stand-in below says in the body of a request it fails as a dead
+# worker would; the client logs it (tarmar-studio #408). Illustrative only:
+# the test reads it back from the log, never Ollama's own wording.
+RUNNER_FAILED_ERROR = "the stand-in's model worker stopped"
+
+
 class StallingOllama:
     """A local stand-in for Ollama that holds its response open for a hang-up.
 
@@ -921,6 +955,11 @@ class StallingOllama:
       ``{"error": ...}`` line Ollama sends for a failure after its 200
       (tarmar-studio #251) rather than a ``done`` line.
 
+    With ``failures``, the first that many requests are answered
+    ``ollama_client.RUNNER_FAILED_STATUS`` and nothing else, as Ollama answers
+    one its model's worker died under (tarmar-studio #408); later requests go
+    through the stages above.
+
     No stage waits on the clock (issue #955). A held response ends only when
     the client hangs up (or after :data:`STAND_IN_HOLD_SECONDS`, when it gives
     up), so what a test sees never depends on how quickly a loaded machine
@@ -937,6 +976,7 @@ class StallingOllama:
         finished: Set once a response has gone out in full.
         closed: Set once a connection's handler is done, so what it recorded
             is final.
+        statuses: The status each request was answered with, in order.
     """
 
     def __init__(
@@ -946,7 +986,9 @@ class StallingOllama:
         stall: bool = True,
         prefill: bool = False,
         error: str | None = None,
+        failures: int = 0,
     ):
+        self.statuses: list[int] = []
         self.requested = threading.Event()
         self.responding = threading.Event()
         self.hang_ups: list[str] = []
@@ -993,8 +1035,23 @@ class StallingOllama:
                     return
                 stand_in.hang_ups.append(stage)
 
+            def _fail_as_a_dead_worker(self) -> None:
+                """Answer as Ollama does once the model's worker has died."""
+                body = json.dumps({"error": RUNNER_FAILED_ERROR}).encode()
+                self.send_response(ollama_client.RUNNER_FAILED_STATUS)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                self.wfile.flush()
+
             def do_POST(self) -> None:
                 self.rfile.read(int(self.headers["Content-Length"]))
+                if len(stand_in.statuses) < failures:
+                    stand_in.statuses.append(ollama_client.RUNNER_FAILED_STATUS)
+                    self._fail_as_a_dead_worker()
+                    return
+                stand_in.statuses.append(200)
                 stand_in.requested.set()
                 if prefill:
                     self._hold("prefill")

@@ -15,7 +15,7 @@
 
 <p><a href="{% url 'characters:list' %}" class="button secondary">Manage Characters</a></p>
 
-<div class="table-wrap scroll-cue">
+<div class="table-wrap scroll-cue" data-delete-failed="{{ account_words.users_list.delete_failed }}">
 <table class="users-table table-stack">
     <thead>
         <tr>

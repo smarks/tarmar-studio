@@ -13,7 +13,7 @@ import hashlib
 import json
 import logging
 import random
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Concatenate
@@ -27,6 +27,7 @@ from tarmar_engine.magic import (
     MagicRules,
     casting_success_ceiling,
 )
+from tarmar_engine.movement import SHIFT_OPTIONS
 from tarmar_engine.policy import Candidate
 from tarmar_engine.spells import Spell
 from tarmar_engine.weapons import missile_rate_from_note
@@ -119,11 +120,10 @@ from .persistence import (
 )
 from .profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
 from .refusal_words import refusal_words
-from .refusals import BattleRefusal
+from .refusals import BattleRefusal, RosterChanged
 from .signals import battle_ended
 from .spells import get_spell
-from .wording import game_master_name, words
-from .wording import listed as in_prose
+from .wording import game_master_name, listed, named_in, words
 
 logger = logging.getLogger(__name__)
 
@@ -692,11 +692,11 @@ def _record_crossing(battle: Battle, roster) -> list[BattleEvent]:
     notes: list[str] = []
     said = words().services
     if roster.disarmed:
-        notes.append(said.re_armed.format(names=", ".join(roster.disarmed)))
+        notes.append(said.re_armed.format(names=listed(roster.disarmed)))
     if roster.wizards:
-        notes.append(said.no_spell_crosses.format(names=", ".join(roster.wizards)))
+        notes.append(said.no_spell_crosses.format(names=listed(roster.wizards)))
     if roster.unspelled:
-        notes.append(said.reach_no_spell.format(names=", ".join(roster.unspelled)))
+        notes.append(said.reach_no_spell.format(names=listed(roster.unspelled)))
     return BattleEvent.objects.bulk_create(
         BattleEvent(
             battle=battle,
@@ -1181,6 +1181,33 @@ def holds_draft[**Params, Result](
     return held
 
 
+def _hold_to_roster_version(draft: BattleDraft, roster_version: int) -> None:
+    """Refuse a write naming a line by position from a page drawn before the
+    roster's lines last moved (issue #349).
+
+    Called inside :func:`holds_draft`, so ``draft`` is the locked row as the
+    last change left it, not the caller's copy.
+
+    Args:
+        draft: The locked draft.
+        roster_version: The :attr:`BattleDraft.roster_version` the writer's
+            page was drawn at.
+
+    Raises:
+        RosterChanged: The roster's lines have moved since.
+    """
+    if roster_version != draft.roster_version:
+        raise RosterChanged(refusal_words().services.roster_changed)
+
+
+def _save_moved_roster(draft: BattleDraft, roster: list[dict]) -> None:
+    """Save a roster whose lines moved (an entry added or removed), counting
+    the move so pages drawn before it are refused (issue #349)."""
+    draft.roster_json = roster
+    draft.roster_version += 1
+    draft.save(update_fields=["roster_json", "roster_version", "updated_at"])
+
+
 #: A draft roster entry that is a fighter generated from an archetype.
 FIGHTER_ENTRY = "fighter"
 #: A draft roster entry that is a beast picked from the bestiary.
@@ -1324,7 +1351,9 @@ class DraftPlayers:
 
 
 @holds_draft
-def set_draft_entry_player(draft: BattleDraft, index: int, plays: str) -> None:
+def set_draft_entry_player(
+    draft: BattleDraft, index: int, plays: str, *, roster_version: int
+) -> None:
     """Name who plays one roster entry, by roster position (#337, #338).
 
     The setup page's only write of a line's player, made by the draft's
@@ -1338,11 +1367,14 @@ def set_draft_entry_player(draft: BattleDraft, index: int, plays: str) -> None:
         draft: The draft.
         index: The entry's roster position.
         plays: One of :data:`battle.control.PLAYS_CHOICES`.
+        roster_version: The roster version the writer's page was drawn at.
 
     Raises:
-        BattleRefusal: for a position the roster does not have, or a choice
-            not offered for that entry.
+        BattleRefusal: for a page drawn before the roster's lines moved, a
+            position the roster does not have, or a choice not offered for
+            that entry.
     """
+    _hold_to_roster_version(draft, roster_version)
     roster = list(draft.roster_json or [])
     if not 0 <= index < len(roster):
         raise BattleRefusal(refusal_words().services.no_such_muster_entry)
@@ -1397,14 +1429,21 @@ def remove_draft_team(draft: BattleDraft, name: str) -> None:
 
 
 @holds_draft
-def set_entry_team(draft: BattleDraft, index: int, team: str) -> None:
+def set_entry_team(
+    draft: BattleDraft, index: int, team: str, *, roster_version: int
+) -> None:
     """Move one muster entry (by roster position) onto a team, or off all
     of them (``team=""`` returns it to the free-for-all pool).
 
+    ``roster_version`` is the roster version the writer's page was drawn at
+    (issue #349).
+
     Raises:
-        ValueError: for a position the roster does not have, or a team the
-            draft does not have.
+        BattleRefusal: for a page drawn before the roster's lines moved, a
+            position the roster does not have, or a team the draft does not
+            have.
     """
+    _hold_to_roster_version(draft, roster_version)
     roster = list(draft.roster_json or [])
     if not 0 <= index < len(roster):
         raise BattleRefusal(refusal_words().services.no_such_muster_entry)
@@ -1496,8 +1535,7 @@ def import_party_into_draft(draft: BattleDraft, user, party_id: int) -> dict:
     roster.extend(
         {"kind": CHARACTER_ENTRY, "character_id": pk, "team": team} for pk in importable
     )
-    draft.roster_json = roster
-    draft.save(update_fields=["roster_json", "updated_at"])
+    _save_moved_roster(draft, roster)
     return {
         "team": team,
         "imported": len(importable),
@@ -1584,23 +1622,26 @@ def add_draft_entry(
     if plays:
         entry = DraftPlayers.of(draft, [entry]).with_plays(entry, plays)
     roster.append(entry)
-    draft.roster_json = roster
-    draft.save(update_fields=["roster_json", "updated_at"])
+    _save_moved_roster(draft, roster)
 
 
 @holds_draft
-def remove_draft_entry(draft: BattleDraft, index: int) -> None:
+def remove_draft_entry(draft: BattleDraft, index: int, *, roster_version: int) -> None:
     """Strike one entry (by roster position) off the draft's muster.
 
+    ``roster_version`` is the roster version the writer's page was drawn at
+    (issue #349).
+
     Raises:
-        ValueError: for a position the roster does not have.
+        BattleRefusal: for a page drawn before the roster's lines moved, or a
+            position the roster does not have.
     """
+    _hold_to_roster_version(draft, roster_version)
     roster = list(draft.roster_json or [])
     if not 0 <= index < len(roster):
         raise BattleRefusal(refusal_words().services.no_such_muster_entry)
     roster.pop(index)
-    draft.roster_json = roster
-    draft.save(update_fields=["roster_json", "updated_at"])
+    _save_moved_roster(draft, roster)
 
 
 def makers_own_character_ids(
@@ -2470,10 +2511,10 @@ def _moved_figures(battle: Battle, state) -> list[tuple[BattleCombatant, object]
     return moved
 
 
-def stale_pools_refusal(names: Collection[str]) -> str:
+def stale_pools_refusal(names: Sequence[str]) -> str:
     """The stale-pools refusal naming ``names`` (#842): the one place it is
     worded, for the refusal and for the page's readout alike."""
-    return refusal_words().services.stale_pools.format(names=", ".join(names))
+    return refusal_words().services.stale_pools.format(names=listed(names))
 
 
 def _refuse_moved_figures(battle: Battle, state) -> None:
@@ -2815,17 +2856,15 @@ def restart_battle(battle_id: int, *, is_game_master: bool = False) -> Battle:
         battle.pending_input_json = {}
         said = words().services
         if laid_dead:
-            stay = said.stays_dead if len(laid_dead) == 1 else said.stay_dead
             _control_event(
                 battle,
-                stay.format(names=", ".join(laid_dead)),
+                named_in(laid_dead, said.stays_dead, said.stay_dead),
                 {"laid_dead": laid_dead},
             )
         if kept_off:
-            stay = said.stays_off if len(kept_off) == 1 else said.stay_off
             _control_event(
                 battle,
-                stay.format(names=", ".join(kept_off)),
+                named_in(kept_off, said.stays_off, said.stay_off),
                 {"withdrawn_kept_off": kept_off},
             )
         battle.save()
@@ -3041,41 +3080,181 @@ def _cast_at_hex(state, actor, cast: Candidate, target_hex) -> Candidate | None:
     )
 
 
-def _forecast_after_the_shift(
-    profile_name: str, state, actor, cast: Candidate, named: dict
-) -> Candidate:
-    """A chosen cast with the forecast the log gives of it read from the hex
-    it is cast from (#365): whom a burst would strike, and so what it is
-    worth, turns on the Shift made before it.
+#: Advises a figure on a board: the profile's AI with every target, or the
+#: same with its answers kept for each board it has seen (:func:`_advised_once`).
+Advise = Callable[[Any, Any], tuple[Any, Any, policy.Decision]]
 
-    The menu prices its casts where the caster stands. This is the engine's
-    own price of the same cast on the board after the Shift
-    (``spell_aim.cast_from``).
+
+def _advised_once(profile_name: str) -> Advise:
+    """The profile's every-target AI, asked once for each place a figure
+    stands in and way it faces after a Shift: the boards
+    ``spell_aim.after_the_shift`` gives differ in nothing else. Returns each
+    answer with the board and figure it was asked of."""
+    decide = profiles.decider_for(profile_name, every_target=True)
+    asked: dict = {}
+
+    def advise(board, figure) -> tuple[Any, Any, policy.Decision]:
+        where = (figure.position, figure.facing)
+        if where not in asked:
+            asked[where] = (board, figure, decide(board, figure))
+        return asked[where]
+
+    return advise
+
+
+def _read_after_the_shift(
+    state, actor, option: Candidate, named: dict, advise: Advise
+) -> tuple[Any, Any, Candidate] | None:
+    """The engine's own pricing of an option on the board after the Shift
+    chosen with it (#365, #382).
+
+    The menu prices its options where the figure stands, but the Shift comes
+    first: whom a burst strikes turns on where its caster then stands, and a
+    blow's odds on which side of its enemy it lands.
+
+    Args:
+        state: The board as the choice is made.
+        actor: The figure choosing.
+        option: The option, its Shift's hex as its ``destination``.
+        named: The option as :func:`names_option` reads one.
+        advise: Asks the AI of a board (:func:`_advised_once`).
+
+    Returns:
+        The board after the Shift, the figure on it, and the engine's same
+        option priced there; ``None`` for an option that takes no Shift, with
+        none chosen, and where the menu after it has no such option, as for a
+        cast on a friend it leaves behind, which the engine refuses in the log.
+    """
+    board, figure = spell_aim.after_the_shift(state, actor, option)
+    if figure is actor:
+        return None
+    board, figure, advice = advise(board, figure)
+    after = _match_candidate(advice.candidates, named)
+    return None if after is None else (board, figure, after)
+
+
+def _forecast_after_the_shift(
+    profile_name: str, state, actor, option: Candidate, named: dict
+) -> Candidate:
+    """A chosen option with the forecast the log gives of it read from the
+    hex of the Shift made before it (#365, #382), by
+    :func:`_read_after_the_shift`.
 
     Args:
         profile_name: The battle's rules profile.
         state: The board as the choice is made.
-        actor: The caster.
-        cast: The chosen option, its Shift on it.
+        actor: The figure choosing.
+        option: The chosen option, its Shift on it.
         named: The recorded choice, as :func:`names_option` reads one.
 
     Returns:
-        The cast; ``cast`` itself for another option, for one with no Shift,
-        and where the menu after it has no such cast, as for a friend it
-        leaves behind, which the engine refuses in the log.
+        The option priced after the Shift, or ``option`` itself where
+        :func:`_read_after_the_shift` has nothing.
     """
-    if base_option(cast.letter) not in CAST_OPTIONS:
-        return cast
-    board, caster = spell_aim.cast_from(state, actor, cast)
-    if caster is actor:
-        return cast
-    advice = profiles.decider_for(profile_name, every_target=True)(board, caster)
-    after = _match_candidate(advice.candidates, named)
-    if after is None:
-        return cast
-    return replace(
-        cast, score=after.score, forecast=after.forecast, rationale=after.rationale
+    read = _read_after_the_shift(
+        state, actor, option, named, _advised_once(profile_name)
     )
+    if read is None:
+        return option
+    _board, _figure, after = read
+    return replace(
+        option, score=after.score, forecast=after.forecast, rationale=after.rationale
+    )
+
+
+def _with_shift_readings(profile_name: str, state, actor, menu: list) -> list:
+    """A player's menu with how each option that Shifts first reads from
+    each hex it may Shift to (#382), for the page to show once a hex is
+    picked. A cast's is the cast stage's own (:func:`caster_magic`, #365); a
+    classic menu has no Shifts to read.
+
+    Args:
+        profile_name: The battle's rules profile.
+        state: The board the menu was built on.
+        actor: The figure choosing.
+        menu: Its menu (``turn_menu.player_menu``).
+
+    Returns:
+        The menu, each such option with its ``shift_readings``, empty where
+        no hex has one.
+    """
+    if profile_name != TARMAR_PROFILE:
+        return menu
+    advise = _advised_once(profile_name)
+    read = []
+    for option in menu:
+        if not _read_from_its_hexes(option.letter) or not option.destinations:
+            read.append(option)
+            continue
+        named = option.to_payload()
+        readings = tuple(
+            (cell, turn_menu.shift_reading(*after))
+            for cell in option.destinations
+            if (
+                after := _read_after_the_shift(
+                    state, actor, replace(option, destination=cell), named, advise
+                )
+            )
+            is not None
+        )
+        read.append(replace(option, shift_readings=readings))
+    return read
+
+
+def _read_from_its_hexes(letter: str) -> bool:
+    """Does the page read an option with this letter from each hex of its
+    Shift (:func:`_with_shift_readings`)? A cast's are the cast stage's."""
+    base = base_option(letter)
+    return base in SHIFT_OPTIONS and base not in CAST_OPTIONS
+
+
+def with_stored_shift_readings(
+    profile_name: str, state, figure_id: int | str, candidates: list[dict]
+) -> list[dict]:
+    """A pending menu as stored, each option that Shifts first with how it
+    reads from each of its hexes (#382).
+
+    A pause stored before the readings has none, and the page would then
+    read a Shift's hex differently from the log, which prices the choice
+    from there. They are read here as the pause reads them
+    (:func:`_with_shift_readings`), from the board the menu was built on, into
+    copies: the stored menu and its token are left as they are.
+
+    Args:
+        profile_name: The battle's rules profile.
+        state: The board the menu was built on (``profiles.shown_state``).
+        figure_id: The awaited figure.
+        candidates: The menu as the page reads it (``turn_menu.stored_menu``).
+
+    Returns:
+        ``candidates``, with readings filled into each such option that has
+        none.
+    """
+    unread = [
+        index
+        for index, entry in enumerate(candidates)
+        if _read_from_its_hexes(entry["letter"])
+        and entry.get(turn_menu.DESTINATIONS_KEY)
+        and turn_menu.SHIFT_READINGS_KEY not in entry
+    ]
+    if profile_name != TARMAR_PROFILE or not unread:
+        return candidates
+    actor = state.by_id(int(figure_id))
+    read = _with_shift_readings(
+        profile_name, state, actor, turn_menu.player_menu(profile_name, state, actor)
+    )
+    filled = list(candidates)
+    for index in unread:
+        entry = candidates[index]
+        option = _match_candidate(read, turn_menu.naming_the_caster(entry, figure_id))
+        readings = (
+            None
+            if option is None
+            else turn_menu.menu_payload(option).get(turn_menu.SHIFT_READINGS_KEY)
+        )
+        if readings is not None:
+            filled[index] = {**entry, turn_menu.SHIFT_READINGS_KEY: readings}
+    return filled
 
 
 def _hex_refusal(
@@ -3274,6 +3453,7 @@ def set_hth_agreement(
         refuse_classic=hth_words.refuse_classic,
         combatant_ids=pair or (),
         refuse_combatant=hth_words.refuse_pair,
+        takes_back=not agreed,
         change=change,
     )
 
@@ -3428,7 +3608,7 @@ def _seat_names(battle: Battle, seats: list[str]) -> str:
     names = dict(
         battle.combatants.filter(pk__in=figures).values_list("pk", "display_name")
     )
-    return in_prose([names[figure] for figure in figures if figure in names])
+    return listed([names[figure] for figure in figures if figure in names])
 
 
 @dataclass(frozen=True)
@@ -3686,6 +3866,27 @@ class _RulingChange:
     payload: dict
 
 
+def _refuse_off_the_board(battle: Battle, rows: Iterable[BattleCombatant]) -> None:
+    """Refuse a change to any of ``rows`` whose figure has left the board.
+
+    A battle still in its lobby has no board yet, so every seat may be
+    changed there. Once it has one, a figure that surrendered or was
+    withdrawn keeps its row, and nothing done to the row would reach the
+    fight (tarmar-studio #412).
+
+    Raises:
+        BattleRefusal: naming the first such figure.
+    """
+    on_the_board = profiles.figures_on_the_board(battle)
+    if on_the_board is None:
+        return
+    for row in rows:
+        if not profiles.stands_on_the_board(on_the_board, row.pk):
+            raise BattleRefusal(
+                refusal_words().services.left_the_board.format(name=row.display_name)
+            )
+
+
 def _record_ruling(
     battle_id: int,
     actor: Actor,
@@ -3694,6 +3895,7 @@ def _record_ruling(
     refuse_classic: str,
     combatant_ids: Collection[int],
     refuse_combatant: str,
+    takes_back: bool,
     change: Callable[[Battle, User, dict[int, BattleCombatant]], _RulingChange | None],
 ) -> tuple[Battle, BattleEvent | None]:
     """Record a Game Master's ruling on a battle: the steps every one takes.
@@ -3716,6 +3918,10 @@ def _record_ruling(
         combatant_ids: The ``BattleCombatant`` pks the ruling names; none for
             a ruling on the whole battle.
         refuse_combatant: The ruling's refusal for a pk not in this battle.
+        takes_back: The ruling takes one back rather than making it. A figure
+            that has left the board may still have one taken back, which
+            changes nothing on the board, but none made for it
+            (tarmar-studio #412).
         change: Given the locked battle, the Game Master and the named
             figures by pk, the change to make, or ``None`` when the ruling
             already stands as asked. Raises ``BattleRefusal`` for the
@@ -3727,7 +3933,8 @@ def _record_ruling(
 
     Raises:
         BattleRefusal: not the fight's Game Master, a classic battle, a
-            figure not in this battle, or a refusal ``change`` raises.
+            figure not in this battle, a ruling made for a figure that has
+            left the board, or a refusal ``change`` raises.
     """
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
@@ -3739,6 +3946,8 @@ def _record_ruling(
         }
         if any(combatant_id not in figures for combatant_id in combatant_ids):
             raise BattleRefusal(refuse_combatant)
+        if not takes_back:
+            _refuse_off_the_board(battle, figures.values())
         ruled = change(battle, game_master, figures)
         if ruled is None:
             return battle, None
@@ -3846,6 +4055,7 @@ def set_magic_bounds_lifted(
         refuse_classic=bounds_words.refuse_classic,
         combatant_ids=(combatant_id,),
         refuse_combatant=bounds_words.refuse_combatant,
+        takes_back=not lifted,
         change=change,
     )
 
@@ -3951,6 +4161,7 @@ def set_working_granted(
         refuse_classic=grant_words.refuse_classic,
         combatant_ids=(combatant_id,),
         refuse_combatant=grant_words.refuse_combatant,
+        takes_back=not granted,
         change=change,
     )
 
@@ -3981,8 +4192,9 @@ def set_combatant_control_mode(
 
     Raises:
         BattleRefusal: for a mode that is not automatic or manual, a
-            combatant not in this battle, or a push that another player has
-            still to choose.
+            combatant not in this battle or no longer on its board
+            (tarmar-studio #412), or a push that another player has still to
+            choose.
     """
     mode = control.clean_combatant_mode(mode)
     with transaction.atomic():
@@ -3992,6 +4204,7 @@ def set_combatant_control_mode(
         )
         if combatant is None:
             raise BattleRefusal(refusal_words().services.no_such_combatant)
+        _refuse_off_the_board(battle, (combatant,))
         was_manual = control.is_manual(battle, combatant)
         combatant.control_mode = mode
         if control.is_manual(battle, combatant) != was_manual:
@@ -4022,26 +4235,52 @@ def set_combatant_control_mode(
     return battle, combatant, event
 
 
+#: Where :func:`_session_of` keeps its answer on the battle it was asked
+#: about, so a page that asks once per seat reads the session once (the #316
+#: review).
+_SESSION_KEPT = "_gm_session_kept"
+#: What :data:`_SESSION_KEPT` reads before the session was asked for: no
+#: session is ``None``, which is an answer.
+_SESSION_UNREAD = object()
+
+
 def _session_of(battle: Battle):
     """The Games Master session whose fight this is now, or None.
 
     A session holds one fight, so once it has started another, or is deleted,
     this one has no session. Read through the reverse relation, so the battle
-    app needs no import of the Games Master app.
+    app needs no import of the Games Master app. Its owner comes with it,
+    for :func:`battle_runner`.
+
+    Read once for each battle instance and kept on it: an instance lives for
+    one request or one transaction, and every seat a page summarises asks
+    who runs the fight.
     """
-    return battle.gm_sessions.order_by("pk").first()
+    session = getattr(battle, _SESSION_KEPT, _SESSION_UNREAD)
+    if session is _SESSION_UNREAD:
+        session = battle.gm_sessions.select_related("user").order_by("pk").first()
+        setattr(battle, _SESSION_KEPT, session)
+    return session
 
 
-def battle_runner_id(battle: Battle) -> int | None:
+def battle_runner(battle: Battle) -> User | None:
     """Whose fight this is, for standing in at a seat (issue #853 review).
 
     A Games Master session's fight is its session owner's; any other battle
-    is its maker's (``created_by``).
+    is its maker's (``created_by``). The one place that says so, for
+    :func:`battle_runner_id` and :func:`take_up_refusal` alike (the #316
+    review).
     """
     session = _session_of(battle)
     if session is not None:
-        return session.user_id
-    return battle.created_by_id
+        return session.user
+    return battle.created_by
+
+
+def battle_runner_id(battle: Battle) -> int | None:
+    """The pk of :func:`battle_runner`'s account, or None without one."""
+    runner = battle_runner(battle)
+    return runner.pk if runner is not None else None
 
 
 def runs_the_seats(battle: Battle, user) -> bool:
@@ -4147,8 +4386,8 @@ def take_seat(
 
     Raises:
         ValueError: Not this fight's Game Master, the battle is over, not a
-            saved character, withdrawn, nobody holds the seat (#60), or the
-            seat is already his.
+            saved character, withdrawn, off the board (tarmar-studio #412),
+            nobody holds the seat (#60), or the seat is already his.
     """
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
@@ -4159,6 +4398,7 @@ def take_seat(
             raise BattleRefusal(
                 refusal_words().services.withdrawn_seat.format(name=seat.display_name)
             )
+        _refuse_off_the_board(battle, (seat,))
         if not seat_is_held(seat):
             raise BattleRefusal(
                 refusal_words().services.no_seat_to_take.format(name=seat.display_name)
@@ -4235,6 +4475,118 @@ def return_seat(
             ),
             {
                 "seat": "returned",
+                "combatant_id": seat.pk,
+                "owner": owner.username,
+                "by": user.username,
+            },
+        )
+        battle.save()
+    return seat, event
+
+
+def take_up_refusal(
+    battle: Battle, seat: BattleCombatant, user, *, on_the_board: bool
+) -> str | None:
+    """Why ``user`` may not hand ``seat`` to its owner now, or None (#316).
+
+    Spencer's #252 ruling 3 keeps another player's character in a player's
+    battle unplayed by anyone "until their owner joins": the owner takes it
+    up when they come. Players are held to the rules and a Game Master may
+    override: in a Game Master's battle he chose who plays each of his
+    players' characters (2026-12-15), so the owner waits for him, and the
+    battle's runner, if a Game Master, may hand any such figure to its owner.
+    Nobody else may, and there is nothing to take up in the runner's own
+    figures, which he plays unseated. The battle keeps its control mode
+    either way (ruling 2).
+
+    The one rule for :func:`take_up_seat` and the page's button
+    (:func:`battle.views.seat_hand_offs`), which reads nothing else. What the
+    seat needs before it is asked -- a live battle, a saved character with an
+    owner -- is :func:`_owned_seat`'s.
+
+    Args:
+        battle: The battle.
+        seat: A saved character's seat (``seat.character`` is set).
+        user: Who asks; None for a guest.
+        on_the_board: Whether the figure stands on the board: nobody takes
+            up one that has left it (tarmar-studio #412). The caller reads
+            the board once, for every seat it asks about.
+
+    Returns:
+        The refusal, in its configured words, or None when ``user`` may.
+    """
+    said = refusal_words().services
+    if battle.status == Battle.STATUS_LOBBY:
+        return said.still_in_lobby
+    if not on_the_board:
+        return said.left_the_board.format(name=seat.display_name)
+    owner_id = seat.character.user_id
+    runner = runs_the_seats(battle, user)
+    if user is None or not (runner or user.pk == owner_id):
+        return said.take_up_owner_only.format(name=seat.display_name)
+    account = battle_runner(battle)
+    # The runner's own figures -- a fighter generated for the fight, a Game
+    # Master's foes -- are his to play unseated already (#308).
+    if account is not None and owner_id == account.pk:
+        return said.own_fight_figure.format(name=seat.display_name)
+    # In a Game Master's battle he chose who plays each of his players'
+    # characters (Spencer's ruling of 2026-12-15, #252).
+    if not runner and account is not None and is_dm(account):
+        return said.game_master_chose_player.format(name=seat.display_name)
+    if seat.player_id == owner_id:
+        if user.pk == owner_id:
+            return said.already_play_seat.format(name=seat.display_name)
+        return said.owner_already_plays.format(
+            owner=seat.character.user.username, name=seat.display_name
+        )
+    if seat_is_held(seat):
+        return said.taken_over_give_back.format(name=seat.display_name)
+    return None
+
+
+def take_up_seat(
+    battle_id: int, combatant_id: int, *, user
+) -> tuple[BattleCombatant, BattleEvent | None]:
+    """A character nobody plays goes to its owner (tarmar-studio #316).
+
+    The owner takes it up when they open the battle, or the Game Master
+    running it hands it to them (:func:`take_up_refusal`). Only the seat
+    moves: the figure keeps its control mode, its team and a choice already
+    recorded this turn, and the battle log says who plays it now. The seat's
+    row is locked with the battle's, so two presses at once seat the owner
+    once and the second is told they already play it.
+
+    Raises:
+        BattleRefusal: The battle is over or in its lobby, not a saved
+            character, off the board (tarmar-studio #412), someone else
+            asked, a Game Master chose who plays it, or someone plays it.
+    """
+    with transaction.atomic():
+        battle = Battle.objects.select_for_update().get(pk=battle_id)
+        # The row itself, before it is read: nothing else writes its seat
+        # meanwhile.
+        battle.combatants.select_for_update().filter(pk=combatant_id).first()
+        seat = _owned_seat(battle, combatant_id)
+        on_the_board = profiles.figures_on_the_board(battle)
+        refusal = take_up_refusal(
+            battle,
+            seat,
+            user,
+            on_the_board=on_the_board is None or seat.pk in on_the_board,
+        )
+        if refusal is not None:
+            raise BattleRefusal(refusal)
+        owner = seat.character.user
+        seat.player = owner
+        seat.guest_key = ""
+        seat.save(update_fields=["player", "guest_key"])
+        event = _control_event(
+            battle,
+            words().services.seat_taken_up.format(
+                name=seat.display_name, owner=owner.username
+            ),
+            {
+                "seat": "taken_up",
                 "combatant_id": seat.pk,
                 "owner": owner.username,
                 "by": user.username,
@@ -4589,8 +4941,7 @@ def unarmed_line(names: list[str]) -> str:
         names: The characters' names, at least one.
     """
     said = words().services
-    line = said.unarmed if len(names) > 1 else said.unarmed_one
-    return line.format(names=", ".join(names))
+    return named_in(names, said.unarmed_one, said.unarmed)
 
 
 #: The key the bare-handed line travels under: in the board's payload, and in
@@ -4615,8 +4966,7 @@ def bare_handed_line(battle: Battle) -> str:
     if not names:
         return ""
     said = words().services
-    line = said.bare_handed if len(names) > 1 else said.bare_handed_one
-    return line.format(names=", ".join(names))
+    return named_in(names, said.bare_handed_one, said.bare_handed)
 
 
 def _human_decider(profile, controllers: dict, inputs: dict):
@@ -4648,9 +4998,19 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         # every target, its AI pick marked, described, built here from the
         # live state because the rolled-back turn does not keep it.
         menu = turn_menu.player_menu(profile.name, state, actor)
+
+        def ask(*, stale: bool = False) -> PlayerInputNeeded:
+            # The menu a pause stores reads each Shift's hex (#382); a choice
+            # replayed against it needs none of that, so only a pause pays.
+            return PlayerInputNeeded(
+                combatant_id,
+                _with_shift_readings(profile.name, state, actor, menu),
+                stale=stale,
+            )
+
         recorded = inputs.get(str(combatant_id))
         if recorded is None:
-            raise PlayerInputNeeded(combatant_id, menu)
+            raise ask()
         named = turn_menu.naming_the_caster(recorded, combatant_id)
         chosen = _match_candidate(menu, named)
         # A choice of another weapon that would now take up a mounted-only one
@@ -4659,7 +5019,7 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         if chosen is None or (
             chosen.mounted_only_weapon and not recorded.get(turn_menu.MOUNTED_ONLY_KEY)
         ):
-            raise PlayerInputNeeded(combatant_id, menu, stale=True)
+            raise ask(stale=True)
         # The hex the person picked (#819, #866), checked against the menu
         # when it was recorded; the engine checks it again on the board as
         # it stands when the move is made, and logs a refusal. With no hex
@@ -4675,17 +5035,23 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         if target_hex is not None:
             chosen = _cast_at_hex(state, actor, chosen, target_hex)
             if chosen is None:
-                raise PlayerInputNeeded(combatant_id, menu, stale=True)
+                raise ask(stale=True)
         else:
             chosen = _forecast_after_the_shift(
                 profile.name, state, actor, chosen, named
             )
-        picked = replace(
-            chosen,
-            rationale=words().services.chosen_by.format(
-                owner=owner, rationale=chosen.rationale
-            ),
-        )
+        said = words().services
+        if destination is not None and base_option(chosen.letter) not in SHIFT_OPTIONS:
+            # A move to a hex the person picked (#367): the engine prices
+            # the option by the move it would make itself, so its working
+            # would tell of another move; the line says whose the score is.
+            rationale = said.chosen_hex.format(
+                owner=owner,
+                picked=profiles.tarmar_hex_bearing(actor.position, tuple(destination)),
+            )
+        else:
+            rationale = said.chosen_by.format(owner=owner, rationale=chosen.rationale)
+        picked = replace(chosen, rationale=rationale)
         return policy.Decision(chosen=picked, candidates=menu)
 
     return decide
@@ -4829,7 +5195,8 @@ def _victory_lines(
             "winners": [profile.actor_id(figure) for figure in survivors],
         }
         message = said.team_victorious.format(
-            team=team, names=", ".join(map(profile.actor_name, survivors))
+            team=team,
+            names=listed([profile.actor_name(figure) for figure in survivors]),
         )
     else:
         actor = profile.actor_name(winner)
@@ -4913,7 +5280,7 @@ def _advance_turn_once(
                 battle.turns_without_progress += 1
             if battle.turns_without_progress >= STALEMATE_TURNS:
                 battle.status = Battle.STATUS_STALEMATE
-                names = ", ".join(profile.actor_name(actor) for actor in survivors)
+                names = listed([profile.actor_name(actor) for actor in survivors])
                 raw_events.append(
                     profile.mint_event(
                         state,

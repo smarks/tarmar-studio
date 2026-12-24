@@ -87,44 +87,6 @@ function fixedParts(sentence) {
 }
 
 /**
- * ``sentence`` with only its role fields ({game_master}, {dm},
- * {ai_game_master}) filled from ``roles``, every other piece left as written:
- * what a page shows of a sentence whose other {names} a spec cannot know. A
- * brace in a role's name is escaped, so the result is still a sentence.
- * @param {string} sentence
- * @param {Object<string, string>} roles - each role placeholder's name
- *   (common.roles.ROLE_PLACEHOLDER_VALUES)
- * @returns {string}
- */
-function withRolesFilled(sentence, roles) {
-    return sentencePieces(sentence).map((piece) => {
-        const name = fieldName(piece);
-        if (name === null || !Object.hasOwn(roles, name)) {
-            return piece;
-        }
-        return roles[name].replace(/[{}]/g, (brace) => brace + brace);
-    }).join('');
-}
-
-/**
- * ``sentence`` filled as common.roles.with_role_names fills it: its role
- * fields from ``roles``, the rest from ``fields``. A field given under a
- * role's name is refused, as it is there, since a role's name comes from the
- * configuration, never from the caller.
- * @param {string} sentence
- * @param {Object<string, string|number>} fields
- * @param {Object<string, string>} roles
- * @returns {string}
- */
-function filledWithRoles(sentence, fields, roles) {
-    const clash = Object.keys(fields).find((name) => Object.hasOwn(roles, name));
-    if (clash !== undefined) {
-        throw new TypeError(`{${clash}} is a role's name, filled from the configuration, not by the caller`);
-    }
-    return filledSentence(sentence, { ...roles, ...fields });
-}
-
-/**
  * One sentence of a words table read by ``readTables``.
  * @param {Object<string, Object<string, string>>} tables
  * @param {string} table
@@ -140,5 +102,5 @@ function sentenceIn(tables, table, key) {
 }
 
 module.exports = {
-    sentencePieces, fieldName, filledSentence, fixedParts, withRolesFilled, filledWithRoles, sentenceIn,
+    sentencePieces, fieldName, filledSentence, fixedParts, sentenceIn,
 };

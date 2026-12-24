@@ -22,10 +22,9 @@ from tarmar_engine.dice import parse_dice_expression
 from tarmar_engine.state import WeaponState
 
 from common.number_words import number_in_words
-from common.prose_list import listed_in_words
 
 from .models import BattleEvent
-from .wording import words
+from .wording import listed, words
 
 #: The payload keys a roll's sentence is built from, as the engine's
 #: ``emit_roll`` writes them.
@@ -141,7 +140,7 @@ def _dice_line(payload: Mapping[str, Any]) -> str:
         line = said.several_dice.format(
             count=number_in_words(len(faces)),
             sides=number_in_words(sides),
-            faces=listed_in_words(faces, and_word=words().common.and_word),
+            faces=listed(faces),
         )
     modifier, total = payload[MODIFIER_KEY], payload[TOTAL_KEY]
     if modifier:

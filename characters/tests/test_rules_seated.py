@@ -174,7 +174,8 @@ class RollsTest(SeatedRulesTestCase):
             validate_fatigue_roll(10)
         character = Character()
         self.assertEqual(
-            apply_fatigue_roll(character, 9), "Fatigue roll (1d8+1) set to 9"
+            apply_fatigue_roll(character, 9),
+            refusal_words().history.fatigue_roll_set.format(dice="1d8+1", value=9),
         )
 
     def test_the_fatigue_sum_reads_the_canons_attributes(self) -> None:
@@ -267,10 +268,10 @@ class TablesTest(SeatedRulesTestCase):
         skills, log = location_effects("Port")
         self.assertEqual(skills, {"sailing": 2})
         self.assertEqual(
-            log, "Location effects: Sailing 2 point, Literacy check INT - 1"
+            log, "Location effects: Sailing 2 point, Literacy check INT − 1"
         )
         self.assertEqual(location_effects("Ask the GM")[0], {})
-        self.assertEqual(literacy_check_text("Port"), "Literacy check INT - 1")
+        self.assertEqual(literacy_check_text("Port"), "Literacy check INT − 1")
 
     def test_the_starting_coin_is_the_canons(self) -> None:
         self.assertEqual(starting_coin_for_wealth("Poor"), (5, "5"))
@@ -607,7 +608,7 @@ class OriginSkillTest(SimpleTestCase):
             apply_origin_roll(character, is_game_master=True)
         self.assertIn(
             "Location effects: sailing 2 point kept from before, Literacy check "
-            "INT - 1",
+            "INT − 1",
             character.dice_log,
         )
 

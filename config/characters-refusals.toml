@@ -11,14 +11,22 @@
 [common]
 # Ends a history line when a Game Master set what a player may not: "strength
 # recorded as 22 (outside the 3-18 a player may set: the Game Master's call)".
-the_game_masters_call = "the Game Master's call"
+the_game_masters_call = "the {game_master}'s call"
 # Marks a check's line ("(a Game Master's call: unconscious)") and the skill
 # check's option for a skill only a Game Master calls for.
-a_game_masters_call = "a Game Master's call"
+a_game_masters_call = "a {game_master}'s call"
 # Why a weapon used mounted only (the Cavalry Lance) is not taken in hand, on
 # the sheet, in its Attack panel and on the battle board (Spencer's ruling of
 # 2026-12-15, #372). {weapon}: its name.
 mounted_only = "The {weapon} is for use mounted: on foot, only a {game_master} can put it in hand"
+# Why a character missing part of its record cannot be fought with, as the
+# model raises it and the Attack panel answers it (tarmar-studio #246).
+# {name}: the character; {missing}: the parts still missing, listed.
+not_complete = "{name} is not complete: {missing}."
+# A number asked for that is not a whole number: a defender's stops or dodge,
+# or the situational modifier, in the Attack panel; a value or the coin moved
+# on the sheet's mechanics. {field}: its name.
+invalid_number = "Invalid {field}"
 
 [services]
 # Why a player may not add prior experience to a character in play (#803):
@@ -28,53 +36,52 @@ in_play = "This character has entered play (taken into a battle, or played in an
 # What the sheet prints beside a value only a Game Master sets, for a player,
 # and what a player's update of it is told (issue #748).
 # {dice}: the canon's attribute dice; {points}: its point-buy total (#68).
-field_attribute = "Rolled ({dice}) or bought ({points} points); only a Game Master can change a recorded score."
-field_appearance_roll = "Rolled (1d6); only a Game Master can change it or qualify a 1 or a 6."
+field_attribute = "Rolled ({dice}) or bought ({points} points); only a {game_master} can change a recorded score."
+field_appearance_roll = "Rolled (1d6); only a {game_master} can change it or qualify a 1 or a 6."
 # {dice}: the canon's Fatigue roll.
-field_fatigue_roll = "Rolled ({dice}) once; only a Game Master can change it."
+field_fatigue_roll = "Rolled ({dice}) once; only a {game_master} can change it."
 # {dice}: the canon's literacy roll.
-field_literacy_roll = "Rolled ({dice}) once; only a Game Master can have it rolled again."
+field_literacy_roll = "Rolled ({dice}) once; only a {game_master} can have it rolled again."
 # A literacy ruling at the origin the rules leave to the Game Master, the
 # location row with no literacy check (issue #743).
-literacy_ruling_game_master_only = "Only a Game Master rules on whether a character can read; a player's literacy is rolled"
+literacy_ruling_game_master_only = "Only a {game_master} rules on whether a character can read; a player's literacy is rolled"
 # What an origin the rules leave to the Game Master is (issue #801).
 # {origin}: that origin's name as the canon's location table gives it
 # ("Consult DM"), read from the table (issue #151).
-origin_ruling_game_master_only = "Only a Game Master rules what an origin of {origin} is"
+origin_ruling_game_master_only = "Only a {game_master} rules what an origin of {origin} is"
 # The same, under a canon whose every origin has a literacy check, so none is
 # left to the Game Master (issue #151).
-origin_ruling_no_origin = "Only a Game Master rules what an origin is, and every origin here has a literacy check"
+origin_ruling_no_origin = "Only a {game_master} rules what an origin is, and every origin here has a literacy check"
 # The Dragonborn secret (issue #810).
-dragonborn_game_master_only = "Only a Game Master can set this."
-field_provenance = "Rolled on the provenance table; only a Game Master can change it."
-field_wealth_level = "Rolled on the wealth table; only a Game Master can change it."
-field_starting_coin = "Set once by the wealth roll; only a Game Master can change it."
-field_total_xp = "Earned in play or prior experience; only a Game Master can award it."
-field_age = "Moves with years of prior experience; only a Game Master can change it."
-field_free_skill_points = "Earned with XP; only a Game Master can grant more."
-field_death = "Only a Game Master can mark a death or revive."
+dragonborn_game_master_only = "Only a {game_master} can set this."
+field_provenance = "Rolled on the provenance table; only a {game_master} can change it."
+field_wealth_level = "Rolled on the wealth table; only a {game_master} can change it."
+field_starting_coin = "Set once by the wealth roll; only a {game_master} can change it."
+field_total_xp = "Earned in play or prior experience; only a {game_master} can award it."
+field_age = "Moves with years of prior experience; only a {game_master} can change it."
+field_free_skill_points = "Earned with XP; only a {game_master} can grant more."
+field_death = "Only a {game_master} can mark a death or revive."
 # Current Fatigue, Body and Mana and the mana owed (issue #751).
-pools_game_master_only = "Only a Game Master can set current Fatigue, Body and Mana and the mana owed; a fight on the board records them on its own"
-field_free_spell_points = "Spell Points from the Magic track; only a Game Master grants mana."
+pools_game_master_only = "Only a {game_master} can set current Fatigue, Body and Mana and the mana owed; a fight on the board records them on its own"
+field_free_spell_points = "Spell Points from the Magic track; only a {game_master} grants mana."
 # The caster's school of magic and its roll (issue #18).
-field_magic_school_roll = "Rolled (d100) once on the schools of magic; only a Game Master can roll it again."
-field_magic_school = "Chosen once from the schools the school roll opens; only a Game Master can change it."
-field_coin_adjustment = "Moves with purchases; only a Game Master gives or takes coin."
+field_magic_school_roll = "Rolled (d100) once on the schools of magic; only a {game_master} can roll it again."
+field_magic_school = "Chosen once from the schools the school roll opens; only a {game_master} can change it."
+field_coin_adjustment = "Moves with purchases; only a {game_master} gives or takes coin."
 # An equipment item's modifiers (issue #752).
-field_item_modifiers = "Item modifiers are a Game Master's grant; the rules give equipment none."
+field_item_modifiers = "Item modifiers are a {game_master}'s grant; the rules give equipment none."
 # A player's own choice once it was rolled: a roll is final (issues #948, #970).
-roll_fixed_height = "Height was rolled, and a roll is final; only a Game Master can change it."
-roll_fixed_weight = "Weight was rolled, and a roll is final; only a Game Master can change it."
-roll_fixed_origin = "The Origin was rolled, and a roll is final; only a Game Master can change it."
+roll_fixed_height = "Height was rolled, and a roll is final; only a {game_master} can change it."
+roll_fixed_weight = "Weight was rolled, and a roll is final; only a {game_master} can change it."
+roll_fixed_origin = "The Origin was rolled, and a roll is final; only a {game_master} can change it."
 # A field nobody sets by hand; {field}: its name.
 nobody_sets = "{field} is not something anyone sets by hand."
 # A skill only a Game Master starts (tarmar-studio #208): the canon's
 # skill-rules.json lists them under game_master_started, and on the public
 # pages that is Arcane. What a player whose character does not hold the skill
 # is told. {skill}: the skill, as the record stores it.
-game_master_started_skill = "Only a Game Master can start {skill}, which is learned by invitation; a character who holds it raises it with their own points"
-# The survival save off the board (issue #839 and its review). Each may name the
-# roles: {game_master}, {dm}, {ai_game_master} (common.role_names).
+game_master_started_skill = "Only a {game_master} can start {skill}, which is learned by invitation; a character who holds it raises it with their own points"
+# The survival save off the board (issue #839 and its review).
 # Why there is no save to roll: the character is not down far enough.
 no_survival_save_due = "No survival save is due: that is rolled only while a pool is at or below minus half its starting value"
 # Why a player rolls no second save against the same wounds.
@@ -82,6 +89,40 @@ survival_save_already_rolled = "The survival save for these wounds is already ro
 # Why the sheet rolls no save for a character on a live board, whose own turn
 # rolls it. {name}: the character's name.
 survival_save_on_the_board = "{name} is fighting on the board, which rolls the survival save each turn itself"
+# Why a player may not roll literacy before the Origin: the roll fixes the
+# Origin, so it is made against one rolled or chosen (the #754 review).
+literacy_before_origin = "The Origin is not rolled or chosen yet; roll or choose the Origin first, since the literacy check is made against it"
+# Why a player's Origin stops being editable (#741): the field's refusal and
+# the sheet's note beside the Origin both say it.
+origin_fixed = "The Origin is fixed once literacy is rolled or ruled; only a {game_master} can change it."
+# Why a player may not start a skill the rules do not name (#862).
+allocation_refused = "A free point goes into a skill the skills glossary names, or one the character already holds; only a {game_master} may start another skill"
+# Why a player may not start a Knowledge field (#862).
+knowledge_field_refused = "Only a {game_master} may focus Knowledge on a field; a player's free point goes into Knowledge itself"
+# What the history and the Games Master ledger record when a Game Master
+# starts a skill a player could not (#902), after the skill's name. Worded to
+# hold for every reason a player is refused one.
+game_master_started_skill_note = "started by the {game_master}: a skill only a {game_master} may start"
+# A player's rename that would move points to another skill (#768).
+rename_refused = "A rename may not move points to another skill. A player may name a Maker Skill's craft once, or move a Village origin's point between Street Smarts and Survival; only a {game_master} may focus Knowledge or move points between skills"
+# Why a player may not roll the school of magic a Game Master set (#18).
+school_set_by_game_master = "A {game_master} set this character's school of magic; only a {game_master} can roll it again"
+# Why a player's second background roll is refused (#754, #636, #749).
+background_already_rolled = "The background (origin, provenance and wealth) is already recorded; only a {game_master} can roll it again"
+# What the history records in place of a change to a field no player may
+# read, even there (#810).
+secret_history_note = "a {game_master}'s note"
+# The starting coin, rolled with the wealth (issue #749): why a player may not
+# roll it again, and why nobody rolls it for a level whose coin the wealth
+# table leaves to the Game Master (tarmar-studio #258). {wealth}: the level;
+# {undecided_coin}: purse.undecided_coin, filled.
+starting_coin_rolled_once = "The starting coin is rolled once with the wealth; only a {game_master} can have it rolled again"
+starting_coin_not_in_table = "The wealth table gives {wealth} no coin to roll ({undecided_coin}); type the {game_master}'s figure instead"
+# A history line for a value set; {field}: its name, {value}: what it was set
+# to, {beyond}: the note a Game Master's call past the rules adds, or nothing.
+set_to = "{field} set to {value}{beyond}"
+# What the Fatigue roll is called when its value is refused.
+fatigue_roll_name = "The Fatigue roll"
 
 # The purse (issue #136): how it prints, the history lines a coin movement
 # writes, and why a purchase is refused. {coin} is an amount already printed
@@ -90,15 +131,21 @@ survival_save_on_the_board = "{name} is fighting on the board, which rolls the s
 held = "{coin} gp"
 # A Rich character's starting coin until a Game Master records it (wealth.md):
 # the sheet, the purse, the export, the dice log and the Games Master's panel
-# all print this one phrase (issue #160). {dm} is the role's informal name
-# (config/role-names.toml).
-consult_gm = "Consult {dm}"
-# Coin held while the starting coin is still consult_gm.
+# all print this one phrase (issue #160), and the sentences below that name
+# it take it as {undecided_coin} (tarmar-studio #258). {dm} is the role's
+# informal name (config/role-names.toml).
+undecided_coin = "Consult {dm}"
+# The starting coin on one line, as a character's background and the Games
+# Master's Characters pane print it: the first with {coin}, the recorded
+# figure; the second while the coin is still undecided_coin, filled.
+starting_coin_summary = "{coin} starting coin"
+undecided_starting_coin_summary = "{undecided_coin} for starting coin"
+# Coin held while the starting coin is still undecided_coin.
 held_and_unknown = "{held} + {unknown}"
 # {held} is what the purse holds; {unknown} is starting_coin_unknown, or nothing.
 not_enough = "Not enough coin: {reason} costs {cost} gp and the purse holds {held} gp{unknown}"
-# {consult_gm} is the phrase above, filled.
-starting_coin_unknown = " (the starting coin is {consult_gm} until a {game_master} records it)"
+# {undecided_coin} is the phrase above, filled.
+starting_coin_unknown = " (the starting coin is {undecided_coin} until a {game_master} records it)"
 paid = "paid {coin} gp ({reason}); purse {purse}"
 received = "received {coin} gp ({reason}); purse {purse}"
 # How the length refusal names a coin movement's reason.
@@ -110,11 +157,11 @@ before_wealth_note = "Bought before the wealth roll, from the placeholder starti
 # An item and how many, as a history line names them.
 quantity_of = "{quantity} × {name}"
 # A Game Master's gift; {item} is quantity_of.
-given_by_game_master = "{item} given by a Game Master"
+given_by_game_master = "{item} given by a {game_master}"
 # A custom item a player may not add (issues #845, #927).
-custom_combat_item = "A custom weapon, armour or shield is a Game Master's to add: the catalog publishes every item's numbers, and nothing lets a player invent better ones"
-custom_item_price = "An item the catalog does not sell is bought at the price stated for it, and none was stated; only a Game Master gives one for nothing"
-custom_item_more = "This item is carried at no cost, so more of it is a Game Master's to give"
+custom_combat_item = "A custom weapon, armour or shield is a {game_master}'s to add: the catalog publishes every item's numbers, and nothing lets a player invent better ones"
+custom_item_price = "An item the catalog does not sell is bought at the price stated for it, and none was stated; only a {game_master} gives one for nothing"
+custom_item_more = "This item is carried at no cost, so more of it is a {game_master}'s to give"
 # A carried item stored with no name.
 an_item = "item"
 
@@ -134,7 +181,131 @@ not_found = "Character not found"
 # What the history records when a Game Master's import keeps a skill only a
 # Game Master starts, which a player's import drops. {skill}: the skill, as
 # the record stores it; {points}: the points the file gives it.
-game_master_kept_skill = "import kept {skill} ({points} points): a skill only a Game Master may start, kept because a Game Master imported it"
+game_master_kept_skill = "import kept {skill} ({points} points): a skill only a {game_master} may start, kept because a {game_master} imported it"
+# The notice a player's import answers with (issues #744, #941; tarmar-studio
+# #249), one sentence each, the second after the first when both apply.
+# {dropped}: each value the file stated that was not kept, and each thing it
+# carried that was left out, joined "a; b; and c".
+player_import_dropped = "Imported by a player, so this is a new, living character: what the file said was rolled, earned or ruled was not kept: {dropped}. Attributes and rolls are set again on this sheet, and experience is earned here."
+# {kept}: each roll kept because the file is an export of the importer's own
+# character, joined as {dropped} is.
+own_export_kept = "Kept, since this file is an export of your own character, whose record holds it: {kept}."
+# Why a player's import brings in no catalog gear, in parentheses after each
+# item left out: the background arrives unrolled (the #744 review).
+unrolled_wealth_buys_nothing = "bought on the sheet once wealth is rolled"
+# Why an import file is refused (tarmar-studio #246). {index} counts an
+# equipment item or a log entry from 0; {field} is the field as the file
+# names it; {refusal} is what the add path answers the item.
+not_an_object = "Import file must be a JSON object"
+not_an_export = "File is not a Tarmar character export"
+missing_data = "Import file is missing the 'data' object"
+equipment_not_a_list = "Imported equipment must be a list of item objects"
+dead_without_cause = "Imported dead character is missing a death cause"
+equipment_item_not_an_object = "Equipment item {index} is not an object"
+equipment_item_invalid = "Equipment item {index} has an invalid {field}"
+equipment_item_control_characters = "Equipment item {index} has control characters in its {field}"
+equipment_item_refused = "Equipment item {index}: {refusal}"
+log_entry_not_an_object = "Experience log entry {index} is not an object"
+log_entry_not_text = "Experience log entry {index} has a non-string {field}"
+log_entry_not_a_number = "Experience log entry {index} has a non-numeric {field}"
+log_entry_invalid = "Experience log entry {index} has an invalid {field}"
+log_entry_invalid_skill_gained = "Experience log entry {index} has an invalid skills_gained entry"
+skills_not_a_mapping = "Imported skills must be an object mapping skill to points"
+log_not_a_list = "Imported experience log must be a list of term entries"
+skill_control_characters = "Imported skill name contains disallowed control characters"
+# {maximum}: the most points a skill holds.
+skill_points_invalid = "Imported skill '{skill}' has invalid points (must be 0-{maximum})"
+# {reason}: why the record could not be saved; {field}: the field at fault.
+failed = "Import failed: {reason}"
+failed_on_field = "Import failed: {field}: {reason}"
+
+# The lines characters.services writes to a character's history (tarmar-studio
+# #249). The Fatigue roll: {dice} is the canon's dice for it; {value} a roll
+# a Game Master stated; {faces} the dice as rolled, joined by the battle page's
+# list word ("3 and 4"); {total} their sum.
+[history]
+fatigue_roll_set = "Fatigue roll ({dice}) set to {value}"
+fatigue_roll_rolled = "Fatigue roll ({dice}) rolled {faces} = {total}"
+
+# The equipment endpoints' refusals (tarmar-studio #246): the add path's and
+# the update path's, which share the quantity sentences. {item}: the catalog
+# id asked for; {maximum}: the heaviest weight the list takes.
+[equipment]
+index_required = "Item index required"
+item_id_required = "Item ID required"
+custom_name_required = "Custom item name required"
+invalid_index = "Invalid index"
+invalid_item_index = "Invalid item index"
+indices_not_a_list = "indices must be a non-empty list"
+unknown_item = "Unknown item: {item}"
+quantity_at_least_one = "Quantity must be at least 1"
+quantity_too_large = "Quantity too large"
+invalid_quantity = "Invalid quantity"
+invalid_category = "Invalid category"
+invalid_weight = "Invalid weight"
+weight_out_of_range = "Weight must be 0-{maximum} lbs"
+damage_dice = "Damage must look like '1d6', '2d8+1', or '1d10-2'"
+# {maximum}: the most Stops an armour or shield may have.
+stops_out_of_range = "Stops must be 0-{maximum}"
+# {lowest}: the largest DEX penalty, with its minus sign.
+dex_penalty_out_of_range = "DEX penalty must be 0 to {lowest}"
+invalid_cost = "Invalid cost"
+negative_cost = "Cost cannot be negative"
+in_dropped_pack = "It is in the dropped pack: pick the pack up first"
+both_hands_full = "The weapon in hand takes both hands: ready a one-handed weapon first"
+
+# Prior experience's refusals, on the endpoint and in the service alike
+# (tarmar-studio #246). {maximum}: the most years one run takes; {track}: the
+# track asked for.
+[experience]
+years_not_whole = "Years must be a whole number"
+years_out_of_range = "Years must be between 1 and {maximum}"
+unknown_track = "Unknown track: {track}"
+
+# characters.views.characters' refusals (tarmar-studio #246). {field}: the
+# value asked for, by name.
+[views_characters]
+no_file = "No file uploaded"
+file_too_large = "File is too large to import"
+file_not_json = "File is not valid JSON"
+no_character_ids = "No character IDs provided"
+public_not_boolean = "is_public must be true or false"
+literate_not_boolean = "literate must be true, false or null"
+# Also what the sheet says before it sends a death with no cause.
+cause_of_death_required = "Cause of death is required"
+already_alive = "Character is already alive"
+not_whole_number = "{field} must be a whole number"
+
+# characters.views.mechanics' refusals (tarmar-studio #246). {field}: the value
+# asked for, by name; {lowest} and {highest}: the most coin one movement
+# takes and gives, each with its sign.
+[mechanics]
+value_required = "{field} is required"
+coin_game_master_only = "Only a {game_master} can give or take coin; buy gear from the catalog"
+coin_out_of_range = "Move between {lowest} and {highest} gp, not 0"
+
+# Words the character pages print and their scripts repaint (tarmar-studio
+# #246): who can see a character, as a badge (the sheet, the character list,
+# a party's roster, the journal) and as the choice on both pages; the note a
+# viewer who cannot edit the sheet reads; and the sheet's equipment and
+# experience text. The way back to the page that sent the reader (the battle
+# setup, a battle, the adventure dashboard) is in that page's own file:
+# battle-refusals.toml's [return_link], expeditions.toml, and
+# common-refusals.toml's [return_link] for any other page. {dice}: the survival save's dice;
+# {target}: the track's survival target; {owner}: the character's owner;
+# {dms}: the human role's informal plural.
+[pages]
+visibility_public = "Public"
+visibility_private = "Private"
+# The creation page's question above the Public and Private choices.
+visibility_question = "Who can see this character?"
+public_choice = "Public — any registered user can view this character"
+private_choice = "Private — only you and the {dms} can see it"
+viewing_someone_elses = "You are viewing {owner}’s character. Only the owner and {dms} can edit it."
+no_equipment = "No equipment. Add items from the catalog below."
+select_item = "Select item..."
+survival_target = "{dice} + best attribute modifier ≥ {target}"
+survival_target_varies = "{dice} + best attribute modifier (target varies by track)"
 
 # characters.help_text's configured words: every sentence of the character
 # sheet's help (tarmar-studio #230, #208, #201). The help fills the canon's
@@ -142,7 +313,7 @@ game_master_kept_skill = "import kept {skill} ({points} points): a skill only a 
 [help_text]
 # Ends the help beside the free skill points when the canon names skills only
 # a Game Master starts. {skills}: those skills, by name.
-game_master_started_skills = "By invitation only: {skills}. A Game Master starts such a skill, and once you hold it you raise it with your own points."
+game_master_started_skills = "By invitation only: {skills}. A {game_master} starts such a skill, and once you hold it you raise it with your own points."
 # Each core attribute's help on the sheet and the creation page (#201): what
 # the public Attributes rules page says it governs. Say nothing the rules
 # pages do not.
@@ -171,17 +342,14 @@ any_attribute = "an attribute"
 
 # Every other entry of the sheet's help, in whole (#230). A key ending _help
 # is one entry as written, named for its help key without the ending
-# ("body_help" is the help beside Body). Each may name the roles: {game_master},
-# {dm}, {ai_game_master}. These are role names (common.role_names), filled from
-# config/role-names.toml; they are not usernames, which is what
-# {game_master} is in config/battle-rulings.toml. The numbers the entries state
+# ("body_help" is the help beside Body). The numbers the entries state
 # (the injury bands, the cost ladder 1, 3, 6, ...) are no rules file's, so they
 # stay in the words. The dice are the engine's, filled in where an entry names
 # them (#168): {survival_save_dice} in injury_thresholds_help and
 # survival_save_help, {casting_dice} in free_spell_points_help.
 body_help = "Hit-point pool that absorbs physical damage. 2/3 of Fatigue, rounded up. At zero Body you are unconscious; dying starts once you pass minus half your starting Body (see Injury Thresholds)."
-injury_thresholds_help = "Breakpoints for either pool as it drops: -1 to most rolls at or below half its starting value, -2 from 5 down to 1 (the note under the table says which rolls), unconscious at 0, a survival save ({survival_save_dice} ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
-survival_save_help = "Roll {survival_save_dice} each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at -35 with a starting 30 you need {survival_save_dice} ≤ CON - 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
+injury_thresholds_help = "Breakpoints for either pool as it drops: −1 to most rolls at or below half its starting value, −2 from 5 down to 1 (the note under the table says which rolls), unconscious at 0, a survival save ({survival_save_dice} ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
+survival_save_help = "Roll {survival_save_dice} each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at −35 with a starting 30 you need {survival_save_dice} ≤ CON − 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
 physical_help = "Composite of bodily prowess. Half the sum of effective STR, DEX, and CON, rounded up."
 mental_help = "Composite of mental acuity. Half the sum of effective WIS, INT, and CHA, rounded up."
 appearance_help = "Roll 1d6: 1 is pretty, 6 is ugly, 2-5 unremarkable. A 1 or 6 stands as rolled — ask the {game_master} to further qualify what it means."
@@ -293,6 +461,8 @@ score_guide = "Higher is better. A score from {average_low} to {average_high} is
 # character that form creates, and the other form asks for its own.
 visibility_note_roll = "This applies to the character you roll here. The points form below asks for its own answer."
 visibility_note_point_buy = "This applies to the character you build from points here. The roll above asks for its own answer."
+# What the page says when a player leaves the character's name blank (#786).
+name_required = "Give your character a name."
 
 # characters.magic's words (and the school and spell checks of
 # characters.models): learning a spell, choosing a school, granting mana and
@@ -309,15 +479,15 @@ visibility_note_point_buy = "This applies to the character you build from points
 # What a player with no school yet is told.
 school_first = "Roll and choose a school of magic first; a player learns only the spells of their school"
 # What a player learning a spell of another school is told.
-outside_school = "{spell} is of the {spell_school} school and this character's is {school}; only a Game Master can teach a spell of another school"
+outside_school = "{spell} is of the {spell_school} school and this character's is {school}; only a {game_master} can teach a spell of another school"
 # Ends the history line when a Game Master teaches a spell of another school,
 # inside the line's parentheses.
-game_master_outside_school = "Game Master, outside the caster's school: {school}"
+game_master_outside_school = "{game_master}, outside the caster's school: {school}"
 # What a player putting a point into a spell above an unknown rung is told.
-lower_rung_first = "Learn {rung_below} first: a ladder of spells is climbed rung by rung, and {spell} is the rung above it. Only a Game Master can teach a spell past its rung."
+lower_rung_first = "Learn {rung_below} first: a ladder of spells is climbed rung by rung, and {spell} is the rung above it. Only a {game_master} can teach a spell past its rung."
 # Ends the history line when a Game Master teaches such a spell, inside the
 # line's parentheses: "Fire Bolt: 0 → 1 points, mastery I (Game Master, ...)".
-game_master_past_the_rung = "Game Master, past the ladder: {rung_below} not held"
+game_master_past_the_rung = "{game_master}, past the ladder: {rung_below} not held"
 # What anyone asking to cast a Counter off the board is told (tarmar-studio
 # #208): it is learned and never cast, so a Game Master has no cast to make.
 never_cast = "{spell} is learned and never cast"
@@ -338,15 +508,15 @@ school_already_held = "The school of magic is already {school}"
 # What a player choosing a school before the roll is told.
 school_roll_first = "Roll the school of magic first; the roll opens the list a school is chosen from"
 # What a player choosing again after choosing is told.
-school_already_chosen = "The {held} school is chosen; only a Game Master can change it"
+school_already_chosen = "The {held} school is chosen; only a {game_master} can change it"
 # What a player naming a school the roll did not open is told.
-school_not_opened = "The school roll ({roll}, {label}) opens {schools}; only a Game Master can set another school"
+school_not_opened = "The school roll ({roll}, {label}) opens {schools}; only a {game_master} can set another school"
 # The history line of a school choice; {held} is "unchosen" before the first.
 school_change_line = "school of magic {held} → {school}"
 # End the history line when a Game Master chooses a school, inside the line's
 # parentheses: with no roll to open a list, and outside the list a roll opened.
-game_master_school_no_roll = "Game Master's choice, with no school roll"
-game_master_school_outside_roll = "Game Master's choice, outside the {label} schools the roll opened"
+game_master_school_no_roll = "{game_master}'s choice, with no school roll"
+game_master_school_outside_roll = "{game_master}'s choice, outside the {label} schools the roll opened"
 # Why the loaded canon offers no school to hold, and why it does not offer
 # {school}; {schools} lists the ones it names, with commas. Read as well by
 # the record's own check of a school.
@@ -378,19 +548,20 @@ spells_not_a_table = "Spells must be an object mapping spell to points"
 spell_points_not_whole = "Points for {spell_key} must be a whole number"
 spell_points_out_of_range = "Points for {spell_key} must be between 0 and {max_points}"
 
-# Granting mana (issue #774). {limit}: the most one grant moves; {before}: the
+# Granting mana (issue #774). {lowest} and {highest}: the most one grant
+# moves down and up, each signed (common.signed_numbers, #342); {before}: the
 # Mana Pool before; {after}: what the grant would make it; {spent}: the mana
 # already spent from it.
 # What a player asking for a grant is told.
-grant_game_master_only = "Only a Game Master can grant mana"
+grant_game_master_only = "Only a {game_master} can grant mana"
 # What a Game Master granting nothing, or too much at once, is told.
-grant_out_of_range = "Grant between -{limit} and {limit} mana, not 0"
+grant_out_of_range = "Grant between {lowest} and {highest} mana, not 0"
 # What a Game Master making the Pool negative or past the most it holds is told.
 pool_cannot_go = "The Mana Pool holds {before}; it cannot go to {after}"
 # What a Game Master lowering the Pool below the mana spent from it is told.
 pool_below_spent = "The Mana Pool holds {before} with {spent} spent; it cannot go to {after}, below the mana spent"
 # The history line of a grant.
-grant_line = "Mana Pool {before} → {after} (Game Master grant)"
+grant_line = "Mana Pool {before} → {after} ({game_master} grant)"
 
 # Casting off the board (issue #18). {spell}: the spell's name; {cost}: its
 # cost in mana; {pool}: the mana in the Pool; {name}: the character's name.
@@ -399,7 +570,7 @@ cast_on_the_board = "{name} is fighting on the board, which casts on its own tur
 # What a player casting a spell the record does not hold is told.
 spell_not_castable = "{spell} is not a spell this character can cast; learn it first"
 # What a player stating the casting total is told.
-stated_dice_game_master_only = "Only a Game Master can state the dice"
+stated_dice_game_master_only = "Only a {game_master} can state the dice"
 # What a player whose Pool holds less than the cost is told.
 pool_short = "{spell} costs {cost} mana and the Pool holds {pool}"
 # What the history line names a Game Master's call as, inside "(Game Master's
@@ -413,7 +584,7 @@ cast_call_past_the_pool = "{short} mana past the Pool, not spent"
 # The cast's history line is these pieces in order: the line, the tier, the mana,
 # the Runaway and the roll to hit, each only when it applies. {attribute}: the
 # attribute rolled under; {score}: its effective score; {penalty}: the injury
-# table's -1 or -2, signed (with the injured form only); {against}: one of the
+# table's −1 or −2, signed (with the injured form only); {against}: one of the
 # first two sentences; {dice}: the dice as printed; {ceiling}: the highest total
 # that succeeds; {tier}: the success tier's label; {spent}: the mana spent;
 # {refund}: the mana a tier gave back; {left}: the mana left in the Pool; {hit}:
@@ -426,7 +597,7 @@ cast_tier = ", {tier}"
 cast_mana_spent = "; {spent} mana spent, {left} left"
 cast_mana_spent_after_refund = "; {spent} mana spent after {refund} back, {left} left"
 # Added when the total starts a Runaway.
-cast_runaway = "; a Runaway starts, which the Game Master runs"
+cast_runaway = "; a Runaway starts, which the {game_master} runs"
 # Added when the spell must hit and the cast succeeded.
 cast_hit = "; {hit}"
 # The roll to hit (casting-spells.md). {rolled_by} is the next sentence when a
@@ -459,14 +630,33 @@ stated_total_range = "A {dice} total is between {minimum} and {maximum}"
 # neither this nor the next, which the behaviour check reads off a player's
 # line (#843); the sheet's script writes this sentence too, so it is sent
 # to it with the page.
-stated_dice = "{dice} stated by a Game Master = {total}"
+stated_dice = "{dice} stated by a {game_master} = {total}"
 # What a skill check's line says of the attribute a Game Master named for the
 # skill's own, inside the line's parentheses: {attribute} is the attribute's
 # short name.
-named_by = "{attribute} named by a Game Master"
+named_by = "{attribute} named by a {game_master}"
 # What an attribute check's line says of the modifier a Game Master set on the
-# target: {modifier} is the modifier, signed (+2, -1). A player sets none.
-modifier_set_by = "{modifier} modifier set by a Game Master"
+# target: {modifier} is the modifier, signed (+2, −1). A player sets none.
+modifier_set_by = "{modifier} modifier set by a {game_master}"
+# A check's refusals (tarmar-studio #246). {skill}: the skill asked for;
+# {attribute}: the attribute asked for; {maximum}: the hardest difficulty;
+# {lowest} and {highest}: the modifier a Game Master may set at either end,
+# each with its sign.
+unknown_skill = "Unknown skill: {skill}"
+luck_is_not_a_check = "Luck is not rolled as a check: once per session per level, after seeing a roll, add its level to that roll"
+game_master_sets_the_check = "Only a {game_master} can set the difficulty, name the attribute or state the dice"
+unknown_attribute = "Unknown attribute: {attribute}"
+no_governing_attribute = "No rule names the attribute {skill} rides on; a {game_master} names one for the check"
+difficulty_out_of_range = "Difficulty must be between 0 and {maximum}"
+game_master_sets_the_modifier = "Only a {game_master} can set a modifier or state the dice"
+modifier_out_of_range = "modifier must be a whole number from {lowest} to {highest}"
+# Why a player rolls no Literacy check for a character who cannot read, or
+# whose literacy nobody settled (issue #863). {ruled}: literacy_ruled_at, or
+# nothing when the canon leaves no origin to the Game Master; {origins}: those
+# origins, listed.
+illiterate = "This character failed the literacy check, the check to be literate at all, and cannot read; only a {game_master} can call for a Literacy check"
+literacy_unsettled = "This character's literacy check has not been rolled{ruled}, so nothing says they can read; only a {game_master} can call for a Literacy check until it is"
+literacy_ruled_at = " (or, at {origins}, ruled)"
 
 # What the character sheet says about its own records (issue #157).
 [sheet]
@@ -489,7 +679,7 @@ deleted_in_panel = "{name} was deleted. It can be restored from the character li
 # reads these.
 [attack]
 # The weapon's damage is not dice the panel can roll.
-damage_not_rollable = "This weapon's damage is the Game Master's to adjudicate, so it cannot be resolved here."
+damage_not_rollable = "This weapon's damage is the {game_master}'s to adjudicate, so it cannot be resolved here."
 # The words the panel's damage line and the dice log name a blow's attribute
 # bonus by (issue #293): STR for most weapons, finesse when a dagger or rapier
 # took the larger combat DEX value instead.
@@ -511,17 +701,17 @@ unknown_armour_tier = "Unknown armour tier: {tier}"
 unknown_shield = "Unknown shield"
 # {shield}: the shield the request named.
 unknown_named_shield = "Unknown shield: {shield}"
-# A defender's stops or dodge, or the situational modifier, that is not a
-# whole number, or is outside its band: {field} is the field's name (the
-# defender's go by [attack_panel]'s labels), {minimum} and {maximum} the band.
-invalid_number = "Invalid {field}"
+# A defender's stops or dodge, or the situational modifier, that is outside
+# its band ([common] invalid_number says one is not a whole number): {field}
+# is the field's name (the defender's go by [attack_panel]'s labels),
+# {minimum} and {maximum} the band.
 out_of_range = "{field} must be between {minimum} and {maximum}"
 # The situational modifier's name in those two.
 situational_modifier = "Situational modifier"
 
 # The dice lines under a resolved attack in the panel, which the server
 # writes (issue #297). {dice} is the die thrown (1d20, 1d6) and {face} what it
-# showed; a {modifier} or {bonus} is signed (+2, -1).
+# showed; a {modifier} or {bonus} is signed (+2, −1).
 [attack_dice_log]
 # {target}: the Target Number; {outcome}: the attack's result. {injured} is
 # injured after a space, or nothing when injuries cost the roll nothing.
@@ -539,13 +729,12 @@ damage_dice_only = "{label} {roll} (dice only: the modifier counts once)"
 weapon_modifier = "weapon damage modifier: {modifier}"
 # {term}: [attack]'s strength_damage_term or finesse_damage_term.
 strength_bonus = "{term} damage bonus: {bonus}"
-# {raw_total}: the damage rolled; {applied}: the stops that applied.
-armour = "armour: {raw_total} - {applied} stops = {final}"
+# {raw_total}: the damage rolled; {applied}: the stops that applied, the
+# defender's armour and shield together, so the line names neither (#361).
+armour = "stops: {raw_total} - {applied} = {final}"
 
 # The sheet's Attack Resolution panel (issue #297): its heading, the form's
-# labels and the sentences around it. A sentence may name the roles:
-# {game_master}, {dm}, {ai_game_master} (config/role-names.toml), filled in by
-# the page.
+# labels and the sentences around it.
 [attack_panel]
 heading = "Attack Resolution"
 # A weapon in the Weapon select, as the sheet writes it and as an equipment
@@ -586,7 +775,7 @@ log_damage = "{damage} damage"
 
 # The breakdown the Attack Resolution panel prints for a resolved attack
 # (issue #297), each row a label and a line. Every number in a line is the
-# server's; a signed one is written +2 or -1.
+# server's; a signed one is written +2 or −1.
 [attack_breakdown]
 skill_label = "Skill"
 # The skill the server applied: {skill} its name, {level} its level, {rule}
@@ -619,14 +808,15 @@ damage_dice_label = "Damage dice"
 # {rolls} the dice rolled, {multiplier} how many times; the weapon's modifier
 # and the STR (or finesse) bonus, each with the word [attack] names it by.
 damage_dice_line = "[{rolls}] × {multiplier} roll(s) {weapon_modifier} {weapon_term} {strength_bonus} {strength_term} = {total}"
-armour_label = "Armour"
+# The defender's stops are typed as one figure, armour and shield together,
+# so the row names neither (#361).
+armour_label = "Stops"
 armour_line = "{applied} of {stops} stops applied"
 armour_hybrid_line = "{applied} of {stops} stops applied (hybrid bypass)"
 damage_through_label = "Damage through"
 severe_label = "Severe"
 severe_line = "Confirmed severe critical"
 bleeding_label = "Bleeding"
-# May name the roles: {game_master}, {dm}, {ai_game_master}.
 bleeding_line = "Reported for the {dm} to adjudicate"
 reaches_body_label = "Reaches Body"
 reaches_body_yes = "yes"
@@ -659,7 +849,7 @@ weapon_critical_detail = "Critical modifier"
 
 # What being hurt costs a character's rolls (Spencer's ruling of 2026-12-15,
 # #372): the sheet's Injury Thresholds readout, its history lines and its
-# export. {penalty} is the injury table's -1 or -2.
+# export. {penalty} is the injury table's −1 or −2.
 [injury_table]
 # Where the pools stand now, while a penalty applies.
 roll_penalty = "{penalty} to most rolls"
@@ -683,3 +873,6 @@ rolled_fields_not_list = "Rolled fields must be a list of field names."
 rolled_fields_unknown = "Rolled fields may name only {allowed}; {given} given."
 # The record names a field twice.
 rolled_fields_repeated = "Rolled fields must name each field once."
+# Why a carried shield is not the one in use, when the weapon in hand is the
+# reason (#804).
+shield_beside_two_handed = "Not in use: the weapon in hand takes both hands, so no shield counts"

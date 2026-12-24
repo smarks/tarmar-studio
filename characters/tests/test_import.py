@@ -1064,11 +1064,13 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
         data, character = self._import(self.create_user("notice-player"))
 
         notice = character.import_notice
+        # The configured sentence around the list (#249), whatever its words.
+        before, after = refusal_words().import_service.player_import_dropped.split(
+            "{dropped}"
+        )
         self.assertTrue(
             notice.startswith(
-                "Imported by a player, so this is a new, living character: what "
-                "the file said was rolled, earned or ruled was not kept: STR 12; "
-                "DEX 11; INT 14; WIS 10; CON 13; CHR 9; "
+                f"{before}STR 12; DEX 11; INT 14; WIS 10; CON 13; CHR 9; "
             ),
             notice,
         )
@@ -1095,7 +1097,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
         ):
             with self.subTest(named=named):
                 self.assertIn(named, notice)
-        self.assertTrue(notice.endswith("and experience is earned here."))
+        self.assertTrue(notice.endswith(after), notice)
         self.assertEqual(data[IMPORT_NOTICE_KEY], notice)
 
     def test_aging_and_a_ruling_are_named_too(self):
@@ -1108,7 +1110,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
 
         notice = player_import_notice(stated, fresh)
 
-        self.assertIn("the aging penalty on STR (-2)", notice)
+        self.assertIn("the aging penalty on STR (−2)", notice)
         self.assertIn("the Game Master's literacy ruling (literate)", notice)
         self.assertEqual(fresh["skills"], {}, "Consult DM grants no skill")
 

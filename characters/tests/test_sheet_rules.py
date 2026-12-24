@@ -687,7 +687,7 @@ class ChosenPartTest(BaseTestCase):
             self.create_user("nested-scholar"), free_skill_points=1
         )
         with self.assertRaisesMessage(
-            services.CharacterChangeError, services.KNOWLEDGE_FIELD_REFUSED_REASON
+            services.CharacterChangeError, services.knowledge_field_refused_reason()
         ):
             services.apply_skill_points(
                 player_character,

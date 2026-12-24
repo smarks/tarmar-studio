@@ -54,7 +54,6 @@ from common.mixins import DMToolsAccessMixin
 from common.pagination import PAGE_SIZE
 from common.pickers import asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
-from common.roles import with_role_names
 from common.wording import fill_with_markup, link_markup
 from encounters.generation import TERRAINS
 from gm.character_sheet import CharacterSheet
@@ -462,7 +461,7 @@ def game_master_endpoint(
     @internal_errors_logged(json_only=True)
     @functools.wraps(view)
     def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
-        denied = with_role_names(words().refusals.game_master_only)
+        denied = words().refusals.game_master_only
         if not request.user.can_manage_users:
             return _json_error(denied, status=403)
         if not _ids_held(kwargs):

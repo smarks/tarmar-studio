@@ -22,6 +22,7 @@ from battle.services import (
     set_entry_team,
     start_draft,
 )
+from battle.views import ROSTER_VERSION_FIELD
 from common.test_helpers import BaseTestCase, create_character
 from parties.models import Party, PartyMembership
 
@@ -67,10 +68,13 @@ class DraftRaceTest(BaseTestCase):
         stored = BattleDraft.objects.get(pk=first.pk).roster_json
         self.assertEqual([entry["archetype"] for entry in stored], ["archer", "wizard"])
 
-    def test_a_removal_strikes_the_entry_at_that_position_now(self):
+    def test_a_removal_from_a_page_drawn_after_an_add_strikes_that_line(self):
+        """The version is read off the locked row, not the caller's copy:
+        ``second`` was loaded before the add, but its page (version 1) was
+        drawn after it, so position 2 is the wizard it saw."""
         first, second = self.two_loads(name="Strike", roster_json=TWO_ARCHERS)
         add_draft_entry(first, self.dm, kind="fighter", archetype="wizard")
-        remove_draft_entry(second, 2)
+        remove_draft_entry(second, 2, roster_version=first.roster_version)
         stored = BattleDraft.objects.get(pk=first.pk).roster_json
         self.assertEqual([entry["archetype"] for entry in stored], ["archer", "archer"])
 
@@ -85,7 +89,7 @@ class DraftRaceTest(BaseTestCase):
         first, second = self.two_loads(name="Move", roster_json=TWO_ARCHERS)
         add_draft_team(first, "Red")
         add_draft_entry(first, self.dm, kind="fighter", archetype="wizard")
-        set_entry_team(second, 0, "Red")
+        set_entry_team(second, 0, "Red", roster_version=first.roster_version)
         stored = BattleDraft.objects.get(pk=first.pk).roster_json
         self.assertEqual(len(stored), 3)
         self.assertEqual(stored[0]["team"], "Red")
@@ -118,7 +122,7 @@ class DraftRaceTest(BaseTestCase):
         start_draft(first)
         for label, change in [
             ("add", lambda: add_draft_entry(second, self.dm, kind="open_seat")),
-            ("remove", lambda: remove_draft_entry(second, 0)),
+            ("remove", lambda: remove_draft_entry(second, 0, roster_version=0)),
             ("team", lambda: add_draft_team(second, "Red")),
         ]:
             with self.subTest(label), self.assertRaises(BattleDraft.DoesNotExist):
@@ -175,10 +179,18 @@ class DraftRaceViewTest(BaseTestCase):
         start_draft(BattleDraft.objects.get(pk=self.draft.pk))
         for label, name, body in [
             ("add", "battle:setup-add", {"kind": "open_seat"}),
-            ("remove", "battle:setup-remove", {"index": "0"}),
+            (
+                "remove",
+                "battle:setup-remove",
+                {"index": "0", ROSTER_VERSION_FIELD: "0"},
+            ),
             ("team add", "battle:setup-team-add", {"name": "Red"}),
             ("team remove", "battle:setup-team-remove", {"name": "Red"}),
-            ("entry team", "battle:setup-entry-team", {"index": "0", "team": ""}),
+            (
+                "entry team",
+                "battle:setup-entry-team",
+                {"index": "0", ROSTER_VERSION_FIELD: "0", "team": ""},
+            ),
             (
                 "import party",
                 "battle:setup-import-party",

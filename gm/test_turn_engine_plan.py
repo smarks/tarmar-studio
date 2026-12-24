@@ -877,9 +877,9 @@ class FencedPlanTest(SimpleTestCase):
         }
         for label, text in crafted.items():
             with self.subTest(input=label, pattern="fence"):
-                started = time.perf_counter()
+                started = time.process_time()
                 _FENCE.fullmatch(text)
-                self.assertLess(time.perf_counter() - started, 1.0)
+                self.assertLess(time.process_time() - started, 1.0)
 
 
 class DicePatternTest(SimpleTestCase):
@@ -947,9 +947,9 @@ class DicePatternTest(SimpleTestCase):
         }
         for label, dice in crafted.items():
             with self.subTest(input=label, pattern="dice"):
-                started = time.perf_counter()
+                started = time.process_time()
                 DICE_PATTERN.match(dice)
-                self.assertLess(time.perf_counter() - started, 1.0)
+                self.assertLess(time.process_time() - started, 1.0)
 
 
 class CheckWordsTest(SimpleTestCase):
@@ -1000,9 +1000,9 @@ class CheckWordsTest(SimpleTestCase):
         }
         for label, message in crafted.items():
             with self.subTest(input=label, pattern="check words"):
-                started = time.perf_counter()
+                started = time.process_time()
                 _check_words().search(message)
-                self.assertLess(time.perf_counter() - started, 1.0)
+                self.assertLess(time.process_time() - started, 1.0)
 
 
 class TurnMessagesTest(SimpleTestCase):

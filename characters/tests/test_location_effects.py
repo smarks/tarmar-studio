@@ -62,14 +62,14 @@ class LocationEffectsTableTest(SimpleTestCase):
         self.assertEqual(
             skills, {"street smarts": character_rules().location.skill_points}
         )
-        self.assertIn("Literacy check INT - 2", log)
+        self.assertIn("Literacy check INT − 2", log)
 
     def test_rural_grants_survival_and_plus_four(self):
         skills, log = location_effects("Rural")
 
         self.assertEqual(skills, {"survival": character_rules().location.skill_points})
         self.assertIn("Survival", log)
-        self.assertIn("Literacy check INT - 4", log)
+        self.assertIn("Literacy check INT − 4", log)
 
     def test_consult_dm_grants_nothing(self):
         skills, log = location_effects("Consult DM")

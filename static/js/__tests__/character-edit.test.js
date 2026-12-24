@@ -49,6 +49,17 @@ const CONFIG_DEFAULTS = {
     // What an unset starting coin reads as (#160): the server's configured
     // phrase, here a test's own.
     unknownStartingCoin: 'Coin not yet set (test words)',
+    // The survival preview, the equipment list's empty state and item picker,
+    // and the missing cause of death (#246): the server's configured words,
+    // here a test's own.
+    survivalTarget: 'Survival (test words): {dice} against {target}',
+    survivalTargetVaries: 'Survival (test words): {dice}, target by track',
+    noEquipment: 'Nothing carried (test words).',
+    selectItem: 'Pick an item (test words)',
+    causeOfDeathRequired: 'Say how they died (test words)',
+    // The visibility badge's two words (#246), here a test's own.
+    visibilityPublic: 'Seen by all (test words)',
+    visibilityPrivate: 'Kept close (test words)',
     updateFieldUrl: '/tarmar/characters/7/update-field/',
     addYearsUrl: '/tarmar/characters/7/add-years/',
     trackLabels: { civil_service: 'Civil Service', merchant: 'Merchant', hunter_gatherer: 'Hunter/Gatherer' },
@@ -137,7 +148,7 @@ function pageHtml(config) {
         </p>
 
         <p class="visibility-control">
-            <span id="visibility-badge" class="status-badge visibility-private">Private</span>
+            <span id="visibility-badge" class="status-badge visibility-private">${config.visibilityPrivate}</span>
             <label class="visibility-toggle">
                 <input type="checkbox" id="visibility-toggle">
                 Public — any registered user can view this character
@@ -210,7 +221,7 @@ function pageHtml(config) {
                 <dl class="workbench-preview">
                     <div class="workbench-preview-row"><dt>Age</dt><dd id="workbench-age-preview">20 → 21</dd></div>
                     <div class="workbench-preview-row"><dt>Survival</dt><dd id="workbench-survival-preview">3d6 + best attribute modifier ≥ 4</dd></div>
-                    <div class="workbench-preview-row"><dt>Aging</dt><dd id="workbench-aging-preview">STR -1, DEX -1 at age 36</dd></div>
+                    <div class="workbench-preview-row"><dt>Aging</dt><dd id="workbench-aging-preview">STR \u22121, DEX \u22121 at age 36</dd></div>
                 </dl>
                 <button id="roll-years-btn" class="button workbench-roll-btn">Roll 1 year</button>
             </div>
@@ -286,7 +297,7 @@ function pageHtml(config) {
                 <option value="weapons">Weapons</option>
                 <option value="gear">Gear</option>
             </select>
-            <select id="equipment-item" disabled><option value="">Select item...</option></select>
+            <select id="equipment-item" disabled><option value="">${config.selectItem}</option></select>
             <input type="checkbox" id="add-in-pack">
             <button id="add-equipment-btn" disabled>Add Item</button>
             <button id="add-custom-btn">Add Custom...</button>
@@ -464,7 +475,9 @@ describe('page load', () => {
 
     test('shows the empty-state message when there is no equipment', async () => {
         await loadPage({ initialEquipment: [] });
-        expect(document.querySelector('#equipment-list .no-equipment')).not.toBeNull();
+        // In the configured words the page hands the script (#246).
+        expect(document.querySelector('#equipment-list .no-equipment').textContent)
+            .toBe(CONFIG_DEFAULTS.noEquipment);
     });
 
     test('escapes a hostile catalog name everywhere it lands in the row', async () => {
@@ -643,12 +656,13 @@ describe('findItemInCatalog and formatSigned', () => {
         expect(characterEdit.findItemInCatalog({}, 'dagger')).toBeNull();
     });
 
-    test('signs a modifier, and leaves zero unsigned', () => {
+    test('signs a modifier, zero with a plus', () => {
         // character-edit.js's own formatMod wrote zero as "0" while the
         // server-rendered tiles said "+0"; api.js's formatSigned is the one
-        // formatter now, matching the page (#338 item 22).
+        // formatter now, matching the page (#338 item 22) and its typographic
+        // minus (#342).
         expect(formatSigned(2)).toBe('+2');
-        expect(formatSigned(-2)).toBe('-2');
+        expect(formatSigned(-2)).toBe('\u22122');
         expect(formatSigned(0)).toBe('+0');
         expect(formatSigned(undefined)).toBe('+0');
     });
@@ -700,7 +714,7 @@ describe('updateEquipmentDisplay', () => {
         expect(badge.textContent).toBe('Half Laden');
         // The classes are the server's, by the level's place (issue #75).
         expect(badge.className).toBe('level-badge load-3');
-        expect(document.getElementById('movement-penalty').textContent).toBe('-2 movement');
+        expect(document.getElementById('movement-penalty').textContent).toBe('\u22122 movement');
         expect(document.getElementById('movement-penalty').style.display).toBe('');
         expect(document.getElementById('movement-restriction').textContent).toBe('No running');
     });
@@ -720,7 +734,7 @@ describe('updateEquipmentDisplay', () => {
         characterEdit.updateEquipmentDisplay(RESPONSE);
         await flush();
 
-        expect(document.getElementById('movement-modifier').textContent).toBe('-1');
+        expect(document.getElementById('movement-modifier').textContent).toBe('−1');
         const walk = document.getElementById('gait-walk');
         expect(walk.querySelector('.gait-value').textContent).toBe('8');
         expect(walk.classList.contains('gait-na')).toBe(false);
@@ -734,13 +748,14 @@ describe('updateEquipmentDisplay', () => {
         await flush();
 
         expect(document.getElementById('armor-stops').textContent).toBe('2');
+        expect(document.getElementById('armor-dex-penalty').textContent).toBe('\u22121');
         expect(document.getElementById('armor-dex-penalty').className).toBe('value negative');
         expect(document.getElementById('weapon-to-hit').textContent).toBe('+1');
         expect(document.getElementById('weapon-to-hit').className).toBe('value positive');
         // A zero modifier keeps the "+0" the page loaded with (#338 item 22).
         expect(document.getElementById('weapon-damage').textContent).toBe('+0');
         expect(document.getElementById('weapon-damage').className).toBe('value');
-        expect(document.getElementById('weapon-critical').textContent).toBe('-1');
+        expect(document.getElementById('weapon-critical').textContent).toBe('−1');
         expect(document.getElementById('weapon-critical').className).toBe('value negative');
     });
 
@@ -775,7 +790,7 @@ describe('updateEquipmentDisplay', () => {
 
         characterEdit.updateEquipmentDisplay({ ...RESPONSE, weapon_strength_damage_bonus: -1 });
         await flush();
-        expect(document.getElementById('strength-damage-bonus').textContent).toBe('-1');
+        expect(document.getElementById('strength-damage-bonus').textContent).toBe('−1');
         expect(document.getElementById('strength-damage-bonus').className).toBe('value negative');
     });
 
@@ -894,7 +909,7 @@ describe('equipment mutations', () => {
         const itemSelect = document.getElementById('equipment-item');
         expect(itemSelect.disabled).toBe(false);
         expect([...itemSelect.options].map((o) => o.textContent)).toEqual([
-            'Select item...', 'Dagger (1 lbs)', 'Sword (5 lbs)',
+            CONFIG_DEFAULTS.selectItem, 'Dagger (1 lbs)', 'Sword (5 lbs)',
         ]);
     });
 
@@ -1781,7 +1796,7 @@ describe('the experience workbench', () => {
             expect(document.getElementById('workbench-age-preview').textContent).toBe('20 → 21');
             // Campaigner's survival target from the config's rules table.
             expect(document.getElementById('workbench-survival-preview').textContent).toBe(
-                '3d6 + best attribute modifier ≥ 6'
+                'Survival (test words): 3d6 against 6'
             );
         });
 
@@ -1792,7 +1807,7 @@ describe('the experience workbench', () => {
             select.dispatchEvent(new Event('change'));
 
             expect(document.getElementById('workbench-survival-preview').textContent).toBe(
-                '3d6 + best attribute modifier (target varies by track)'
+                'Survival (test words): 3d6, target by track'
             );
         });
 
@@ -1801,7 +1816,7 @@ describe('the experience workbench', () => {
             document.getElementById('track-select').dispatchEvent(new Event('change'));
             // agingByAge from CONFIG_DEFAULTS: the first change past age 20.
             expect(document.getElementById('workbench-aging-preview').textContent).toBe(
-                'STR -1, DEX -1 at age 36'
+                'STR \u22121, DEX \u22121 at age 36'
             );
         });
 
@@ -1810,7 +1825,7 @@ describe('the experience workbench', () => {
             document.getElementById('track-select').dispatchEvent(new Event('change'));
 
             expect(document.getElementById('workbench-aging-preview').textContent).toBe(
-                'STR -1, DEX -1, CON -1 at age 40'
+                'STR \u22121, DEX \u22121, CON \u22121 at age 40'
             );
         });
 
@@ -2059,7 +2074,7 @@ describe('the experience workbench', () => {
         expect(document.getElementById('carried-weight').textContent).toBe('22');
         const badge = document.getElementById('encumbrance-level');
         expect(badge.textContent).toBe('Medium');
-        expect(document.getElementById('movement-penalty').textContent).toBe('-2 movement');
+        expect(document.getElementById('movement-penalty').textContent).toBe('\u22122 movement');
     });
 
     test('the movement payload, which carries no repaint, leaves the sheet as the response painted it', async () => {
@@ -2307,7 +2322,7 @@ describe('the visibility toggle (issue #273)', () => {
             body: JSON.stringify({ is_public: true }),
         });
         const badge = document.getElementById('visibility-badge');
-        expect(badge.textContent).toBe('Public');
+        expect(badge.textContent).toBe(CONFIG_DEFAULTS.visibilityPublic);
         expect(badge.classList.contains('visibility-public')).toBe(true);
         expect(badge.classList.contains('visibility-private')).toBe(false);
         // State-driven update, not a reload.
@@ -2318,14 +2333,14 @@ describe('the visibility toggle (issue #273)', () => {
     test('unchecking it posts is_public false and flips the badge back', async () => {
         await loadPage({}, [jsonResponse({ success: true, is_public: false })]);
         const badge = document.getElementById('visibility-badge');
-        badge.textContent = 'Public';
+        badge.textContent = CONFIG_DEFAULTS.visibilityPublic;
         badge.className = 'status-badge visibility-public';
         const toggle = document.getElementById('visibility-toggle');
         toggle.checked = false;
         toggle.dispatchEvent(new Event('change'));
         await flush();
 
-        expect(badge.textContent).toBe('Private');
+        expect(badge.textContent).toBe(CONFIG_DEFAULTS.visibilityPrivate);
         expect(badge.classList.contains('visibility-private')).toBe(true);
     });
 
@@ -2343,7 +2358,7 @@ describe('the visibility toggle (issue #273)', () => {
         expect(toggle.checked).toBe(false);
         expect(toggle.disabled).toBe(false);
         expect(alert).toHaveBeenCalledWith('Network error — try again');
-        expect(document.getElementById('visibility-badge').textContent).toBe('Private');
+        expect(document.getElementById('visibility-badge').textContent).toBe(CONFIG_DEFAULTS.visibilityPrivate);
     });
 
     test('a refused flip reverts the checkbox and says why', async () => {
@@ -2355,7 +2370,7 @@ describe('the visibility toggle (issue #273)', () => {
 
         expect(toggle.checked).toBe(false);
         expect(alert).toHaveBeenCalledWith('Permission denied');
-        expect(document.getElementById('visibility-badge').textContent).toBe('Private');
+        expect(document.getElementById('visibility-badge').textContent).toBe(CONFIG_DEFAULTS.visibilityPrivate);
     });
 });
 
@@ -2504,7 +2519,7 @@ describe('DM mark dead and revive', () => {
         document.getElementById('mark-dead-btn').click();
         await flush();
 
-        expect(alert).toHaveBeenCalledWith('Cause of death is required');
+        expect(alert).toHaveBeenCalledWith(CONFIG_DEFAULTS.causeOfDeathRequired);
         expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -3420,7 +3435,7 @@ describe("a player's sheet: rolled and awarded values (issues #748, #749, #752)"
             expect(document.querySelector(`[data-field="${field}"]`)).toBeNull();
         }
         expect(sword.querySelector('.item-mods-granted').textContent)
-            .toBe(`Hit +2, Dmg -1 (set by gm-one, a ${TEST_ROLE_NAMES.human.formal})`);
+            .toBe(`Hit +2, Dmg −1 (set by gm-one, a ${TEST_ROLE_NAMES.human.formal})`);
         expect(leather.querySelector('.item-mods-granted').textContent)
             .toBe('Stops +1 (not recorded who set them)');
         // The player still equips their own armour.
@@ -3620,7 +3635,7 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
 
         expect(document.getElementById('max-unencumbered').textContent).toBe('14');
         expect(document.getElementById('encumbrance-level').textContent).toBe('Medium');
-        expect(document.getElementById('movement-penalty').textContent).toBe('-2 movement');
+        expect(document.getElementById('movement-penalty').textContent).toBe('\u22122 movement');
         expect(document.getElementById('movement-restriction').textContent).toBe('Cannot Sprint');
         expect(document.getElementById('movement-modifier').textContent).toBe('+2');
         expect(document.querySelector('#gait-walk .gait-value').textContent).toBe('7');

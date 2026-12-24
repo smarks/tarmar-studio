@@ -178,8 +178,14 @@ class TarmarStalemateTest(BaseTestCase):
 
         final = final_event(battle)
         self.assertIn("Stalemate", final.message)
-        self.assertIn("Beetle A", final.message)
-        self.assertIn("Beetle B", final.message)
+        # The two named as a sentence lists them (tarmar-studio #390).
+        self.assertEqual(
+            final.message,
+            words().services.stalemate.format(
+                turns=STALEMATE_TURNS,
+                names=f"Beetle A {words().common.and_word} Beetle B",
+            ),
+        )
 
     def test_stalemate_counts_consecutive_turns_only(self):
         """The window asks for *consecutive* quiet turns: progress resets it."""
@@ -367,10 +373,16 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # followed; with a dagger the AI now stays in close with an enemy whose
         # weapon is longer, and "does not push Yaria Hawkridge back". Yaria
         # Hawkridge still wins at 23, in 531 lines.
+        #
+        # Re-pinned for tarmar-studio #390, which changed the app's victory
+        # line alone: a winner may be kneeling or prone, so it "is
+        # victorious" rather than "stands victorious". With that line worded
+        # the old way the stream hashes to the earlier pin, 99de32ff4a6db03e
+        # b4b2a600ec7c95ef0d5f0a64c2ef7758c03267918a538184.
         self.assertEqual(battle.turn_number, 23)
         self.assertEqual(
             stream_hash(battle),
-            "99de32ff4a6db03eb4b2a600ec7c95ef0d5f0a64c2ef7758c03267918a538184",
+            "289b60fbc89969ef796310500dbb2602c31017e2bf04ef403cdd4e3115b2aefe",
         )
 
     def test_classic_golden_seed_unchanged(self):
@@ -395,10 +407,15 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # else: turn 1's "closing a hex while it looses" reads "while they
         # loose", and the two "swap to a weapon it can actually fight with",
         # turns 3 and 35, read "a weapon they can".
+        # Re-pinned for tarmar-studio #390, which changed the app's last line
+        # alone: a winner may be kneeling or prone, so it "is victorious"
+        # rather than "stands victorious". With that one line read the old
+        # way, the stream hashes to the earlier pin, 7044d0d54ff1de7895ee6a76
+        # edc41acf7a8f484430b25dfc161be6ec3c9157c9.
         lines = ["|".join(str(field) for field in row) for row in event_stream(battle)]
         self.assertEqual(
             hashlib.sha256("\n".join(lines[1:]).encode()).hexdigest(),
-            "7044d0d54ff1de7895ee6a76edc41acf7a8f484430b25dfc161be6ec3c9157c9",
+            "fd10adf530d29326829399fe63cfd49ec4bfa05077b92cd5ec203419b4a2c050",
         )
         # The ending, checked as text and not only hashed (#909): the engine's
         # victory line names the winning figure, then the app's own.
@@ -407,7 +424,7 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
             [
                 "37|0|291|info||🏆 Yaria Hawkridge holds the field — victory!",
                 "37|0|292|info||— Turn 38 —",
-                "37|6|293|info|Yaria Hawkridge|Yaria Hawkridge stands victorious",
+                "37|6|293|info|Yaria Hawkridge|Yaria Hawkridge is victorious",
             ],
         )
         # The crossing note alone changed, for #867: the brawler now brings
@@ -417,15 +434,19 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # turn 1: with its turn read as 1 again the stream hashes to the
         # earlier pin, 7d4f6ae6e5477d315c240fe6e9eb453fea983b44cf288d23c6a0bc
         # 501cbaf2cb, so nothing else in it moved. It moved again for the three
-        # lines v0.9.34 reworded, above; the crossing note is as it was.
+        # lines v0.9.34 reworded, above; the crossing note is as it was, but
+        # for its names, now listed with "and" (tarmar-studio #390). The hash
+        # above leaves the note out and did not move for that; the whole
+        # stream's, below, was re-pinned for it, and again for the victory
+        # line (#390), which moved both hashes.
         self.assertEqual(
             lines[0],
-            "0|0|0|info||Re-armed from the classic weapon table: Ulfan Ashvale, "
-            "Dorra Redfen.",
+            "0|0|0|info||Re-armed from the classic weapon table: Ulfan Ashvale "
+            "and Dorra Redfen.",
         )
         self.assertEqual(
             stream_hash(battle),
-            "013baa077a885f2eba5178d5cca65d5e7dc893ddbfcc7df92b91c93d56770788",
+            "c23c8f57262738b5de6c7909fbc5bb253ffb7baac5aba81f80f336122f58a5d0",
         )
 
 

@@ -19,7 +19,6 @@ from django.utils.safestring import SafeString
 
 from accounts.wording import pages_words
 from battle.wording import battle_list_lede
-from common.roles import with_role_names
 from common.wording import fill_with_markup, link_markup
 from reference.nav import INTRODUCTION_PAGE, WORLD_PAGE
 
@@ -154,7 +153,7 @@ def _line(entry: GuideEntry) -> str:
     """What the guide says ``entry`` is, with any role it names filled in."""
     if entry.key == BATTLES_KEY:
         return battle_list_lede()
-    return with_role_names(getattr(pages_words().guide_lines, entry.key))
+    return getattr(pages_words().guide_lines, entry.key)
 
 
 def guide_rows() -> list[GuideRow]:

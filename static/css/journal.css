@@ -68,13 +68,19 @@
     font-size: 1.15rem;
     font-weight: 600;
 }
+/* A row of the canon's attributes, sharing the card's width. With large text
+   six columns of them ran past a phone (issue #377), so they wrap onto a
+   second row instead; at the default text size they fill one. */
 .journal-character-attributes {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     text-align: center;
     background: var(--colour-surface-section);
     border-radius: 4px;
     padding: 0.35rem 0;
+}
+.journal-character-attributes > div {
+    flex: 1 0 auto;
 }
 .journal-character-attributes dt {
     font-size: 0.7rem;
@@ -174,7 +180,7 @@
 /* A phone: less room round the characters, so the first card and the button
    that creates another share the first screen; and a first-character button
    narrow enough to say its words on one line where the font allows. */
-@media (max-width: 600px) {
+@media (max-width: 37.5em) {
     .journal-lead,
     .journal-part {
         padding: 1rem 1.1rem;

@@ -128,7 +128,7 @@ class ABackwardsDirectionIsNoBonusTest(InjuredCharacterTestCase):
         (result,) = outcome.results
         self.assertTrue(result.ran, result.error)
         self.assertIn("constitution check, 3d6: [12] = 12 > 11", result.result)
-        self.assertIn("(CON 12 -1 injured): fails", result.result)
+        self.assertIn("(CON 12 −1 injured): fails", result.result)
 
     def test_a_check_inside_the_lowered_target_passes(self):
         with patch(ROLL_3D6, return_value=three_dice(11)):
@@ -141,7 +141,7 @@ class ABackwardsDirectionIsNoBonusTest(InjuredCharacterTestCase):
             )
         result = outcome.results[0]
         self.assertTrue(result.ran, result.error)
-        self.assertIn("= 11 ≤ 11 (CON 12 -1 injured): passes", result.result)
+        self.assertIn("= 11 ≤ 11 (CON 12 −1 injured): passes", result.result)
         self.dain.refresh_from_db()
         self.assertEqual(self.dain.history[-1]["field"], "attribute_check")
 

@@ -20,7 +20,6 @@ from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
@@ -28,7 +27,7 @@ from common.wording import load_wording, sentence
 class RefusalWords:
     """Why a request to an expedition is refused."""
 
-    game_master_only: str = sentence(*ROLE_PLACEHOLDERS)
+    game_master_only: str = sentence()
     ended: str = sentence()
     no_party: str = sentence()
     has_party: str = sentence()
@@ -76,7 +75,9 @@ class RefusalWords:
     paired_already: str = sentence("attacker", "target")
     unknown_arc: str = sentence()
     range_out_of_range: str = sentence("maximum")
-    modifier_out_of_range: str = sentence("maximum")
+    modifier_out_of_range: str = sentence(
+        "lowest", "highest", required=("lowest", "highest")
+    )
     unknown_stance: str = sentence()
     not_seated: str = sentence("name")
     stance_while_down: str = sentence("name")

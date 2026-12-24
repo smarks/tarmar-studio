@@ -14,7 +14,7 @@ from battle.access import Actor, can_control, commands_foes, decides_for
 from battle.models import Battle
 from battle.refusal_words import refusal_words
 from battle.tests.played_by_hand import create_battle_played_by_hand
-from battle.wording import words
+from battle.wording import listed, words
 from common.test_helpers import BaseTestCase, create_character
 
 
@@ -183,9 +183,12 @@ class GameMasterFoesRenameAndCardsTest(BaseTestCase):
         """The whole note is configuration, each figure in bold
         (tarmar-studio #334)."""
         response = self.client.get(f"/tarmar/battles/{self.battle.pk}/")
-        names = ", ".join(
-            f"<strong>{escape(seat['display_name'])}</strong>"
-            for seat in response.context["my_seat_summaries"]
+        # Listed with "and" before the last (tarmar-studio #390).
+        names = listed(
+            [
+                f"<strong>{escape(seat['display_name'])}</strong>"
+                for seat in response.context["my_seat_summaries"]
+            ]
         )
         self.assertContains(
             response,

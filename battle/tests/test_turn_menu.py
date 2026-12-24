@@ -108,6 +108,11 @@ def figure(combatant_id: int, name: str, position: tuple[int, int], **fields):
     )
 
 
+#: A foe whose armour stops every blow a hand-made forecast says it loses:
+#: what :func:`turn_menu._odds` names as stopping it (issue #361).
+ARMOURED_FOE = figure(2, "Foe", (1, 0), stops=18, armour_tier="Heavy")
+
+
 def plain_line_board() -> tuple[BattleState, CombatantState, CombatantState]:
     """Aldwin beside Foe, a dagger and a longbow spare and a mace on the
     ground: the board each letter's plain line is read on."""
@@ -298,7 +303,7 @@ class EveryTargetTest(BaseTestCase):
                 # Under the fixed words: the armoured odds name the stops
                 # last, the unarmoured odds none.
                 odds, armour = (
-                    ("tarmar_menu.odds_armoured", f" {stops}")
+                    ("tarmar_menu.odds_armoured", f" turn_menu.armour_stops {stops}")
                     if stops
                     else ("tarmar_menu.odds", "")
                 )
@@ -369,7 +374,8 @@ class MenuEntryTest(BaseTestCase):
             r"^turn_menu\.with_odds turn_menu\.attack Gray Wolf turn_menu\.the_weapon "
             r"Broadsword tarmar_menu\.odds_armoured "
             # The broadsword's 2d6 with STR 13's +1 folded in (#293).
-            r"(turn_menu\.about \d+|turn_menu\.under_one) 2d6\+1 \d+ 20 1$",
+            r"(turn_menu\.about \d+|turn_menu\.under_one) 2d6\+1 \d+ 20 "
+            r"turn_menu\.armour_stops 1$",
         )
         self.assertEqual(strike["cost"], "")
         # The score and its working are still there for the page to show.
@@ -1059,14 +1065,15 @@ class PlainLineTest(BaseTestCase):
         forecast = d20_forecast("1d6-1", 4, 19)
         self.assertEqual(forecast.expected_damage, 0.44)
         self.assertEqual(
-            turn_menu._odds(forecast),
-            "tarmar_menu.odds_armoured turn_menu.under_one 1d6-1 19 20 4",
+            turn_menu._odds(forecast, ARMOURED_FOE),
+            "tarmar_menu.odds_armoured turn_menu.under_one 1d6-1 19 20 "
+            "turn_menu.armour_stops 4",
         )
         # The same blow with its penalty in the dice and no armour.
         unarmoured = d20_forecast("1d6-5", 0, 19)
         self.assertEqual(unarmoured.expected_damage, forecast.expected_damage)
         self.assertEqual(
-            turn_menu._odds(unarmoured),
+            turn_menu._odds(unarmoured, ARMOURED_FOE),
             "tarmar_menu.odds turn_menu.under_one 1d6-5 19 20",
         )
 
@@ -1080,20 +1087,22 @@ class PlainLineTest(BaseTestCase):
         dagger = d20_forecast("1d6", 6, 1)
         self.assertEqual(dagger.expected_damage, 1.706)
         self.assertEqual(
-            turn_menu._odds(dagger),
-            "tarmar_menu.odds_armoured_natural_only turn_menu.about 2 1d6 1 20 6",
+            turn_menu._odds(dagger, ARMOURED_FOE),
+            "tarmar_menu.odds_armoured_natural_only turn_menu.about 2 1d6 1 20 "
+            "turn_menu.armour_stops 6",
         )
         # Five faces land, and the armour stops all but the 20's critical:
         # 0.462 a hit, under one, and still only on the 20.
         stopped = d20_forecast("1d6-1", 5, 5)
         self.assertEqual(stopped.expected_damage, 0.462)
         self.assertEqual(
-            turn_menu._odds(stopped),
-            "tarmar_menu.odds_armoured_natural_only turn_menu.under_one 1d6-1 5 20 5",
+            turn_menu._odds(stopped, ARMOURED_FOE),
+            "tarmar_menu.odds_armoured_natural_only turn_menu.under_one 1d6-1 5 20 "
+            "turn_menu.armour_stops 5",
         )
         # The same with the penalty in the dice and no armour to name.
         self.assertEqual(
-            turn_menu._odds(d20_forecast("1d6-6", 0, 5)),
+            turn_menu._odds(d20_forecast("1d6-6", 0, 5), ARMOURED_FOE),
             "tarmar_menu.odds_natural_only turn_menu.under_one 1d6-6 5 20",
         )
 
@@ -1102,12 +1111,13 @@ class PlainLineTest(BaseTestCase):
         broadsword's 2d6+1 tops out at 13 and its line reads "about 15 a
         hit" (issue #307)."""
         self.assertEqual(
-            turn_menu._odds(d20_forecast("2d6+1", 0, 1)),
+            turn_menu._odds(d20_forecast("2d6+1", 0, 1), ARMOURED_FOE),
             "tarmar_menu.odds_natural_only turn_menu.about 15 2d6+1 1 20",
         )
         self.assertEqual(
-            turn_menu._odds(d20_forecast("2d6+1", 1, 1)),
-            "tarmar_menu.odds_armoured_natural_only turn_menu.about 14 2d6+1 1 20 1",
+            turn_menu._odds(d20_forecast("2d6+1", 1, 1), ARMOURED_FOE),
+            "tarmar_menu.odds_armoured_natural_only turn_menu.about 14 2d6+1 1 20 "
+            "turn_menu.armour_stops 1",
         )
 
     def test_a_blow_whose_ordinary_hits_get_through_reads_as_it_did(self):
@@ -1117,8 +1127,9 @@ class PlainLineTest(BaseTestCase):
         longbow = d20_forecast("1d6+3", 6, 3)
         self.assertEqual(longbow.expected_damage, 2.183)
         self.assertEqual(
-            turn_menu._odds(longbow),
-            "tarmar_menu.odds_armoured turn_menu.about 2 1d6+3 3 20 6",
+            turn_menu._odds(longbow, ARMOURED_FOE),
+            "tarmar_menu.odds_armoured turn_menu.about 2 1d6+3 3 20 "
+            "turn_menu.armour_stops 6",
         )
 
     def test_a_blow_nothing_gets_through_names_no_natural_twenty(self):
@@ -1127,8 +1138,9 @@ class PlainLineTest(BaseTestCase):
         hopeless = d20_forecast("1d6", 18, 5)
         self.assertEqual(hopeless.expected_damage, 0)
         self.assertEqual(
-            turn_menu._odds(hopeless),
-            "tarmar_menu.odds_armoured turn_menu.under_one 1d6 5 20 18",
+            turn_menu._odds(hopeless, ARMOURED_FOE),
+            "tarmar_menu.odds_armoured turn_menu.under_one 1d6 5 20 "
+            "turn_menu.armour_stops 18",
         )
 
     def test_a_cast_forecast_carries_no_d20_odds(self):
@@ -1139,8 +1151,8 @@ class PlainLineTest(BaseTestCase):
             armour_stops=0,
             expected_damage=3.5,
         )
-        self.assertEqual(turn_menu._odds(cast), "")
-        self.assertEqual(turn_menu._odds(None), "")
+        self.assertEqual(turn_menu._odds(cast, ARMOURED_FOE), "")
+        self.assertEqual(turn_menu._odds(None, None), "")
 
 
 @with_fixed_words
@@ -1404,7 +1416,7 @@ class EveryPlainLineCarriesItsOddsTest(BaseTestCase):
 
     ODDS = (
         r" tarmar_menu\.odds(_armoured)? (turn_menu\.about \d+|turn_menu\.under_one)"
-        r" \S+ \d+ 20( \d+)?"
+        r" \S+ \d+ 20( turn_menu\.armour_stops \d+)?"
     )
     WITH_ODDS = r"^turn_menu\.with_odds "
 

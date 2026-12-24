@@ -18,7 +18,7 @@
  */
 
 const { expect, seedCharacterFromExport, searchPicker } = require('./fixtures');
-const { readDjangoJson, runDjangoShell } = require('./django');
+const { readDjangoJson, readDjangoJsonOnce, runDjangoShell } = require('./django');
 const { battleWord } = require('./rulings');
 
 /** The True level a seeded mage holds, and the spell it knows by its recipe. */
@@ -28,7 +28,9 @@ const KNOWN_SPELL = 'fire_missile';
 const MAGE_MANA = 10;
 
 /**
- * The loaded canon's True Magic, or null under a canon with none.
+ * The loaded canon's True Magic, or null under a canon with none. Read once
+ * per worker (readDjangoJsonOnce): it is the canon's, fixed for the run, and
+ * six specs ask for it test after test (issue #449).
  *
  * ``skill`` is the True skill's key, ``skillPoints`` what TRUE_LEVEL costs
  * in it and ``tierCap`` the highest tier it crafts; ``spellPoints`` what
@@ -49,7 +51,7 @@ const MAGE_MANA = 10;
  *         tier: number, turns: number, mana: number} | null} | null}
  */
 function trueMagicFacts() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from tarmar_engine.magic import SpellEffectKind
 from tarmar_engine.spells import element_siblings, get_spell

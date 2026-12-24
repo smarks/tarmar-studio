@@ -10,7 +10,7 @@
 [models]
 # A disbanded party chosen by hand, on the battle setup, the hook generator or
 # its command (issue #971). {party}: the party's name.
-disbanded = "{party} was disbanded; its owner or a Game Master can restore it from the Parties page"
+disbanded = "{party} was disbanded; its owner or a {game_master} can restore it from the Parties page"
 
 [views]
 # The roster's controls on the party page.

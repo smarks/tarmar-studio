@@ -269,20 +269,69 @@ const settled = (page) => page.evaluate(() => new Promise((resolve) => {
 }));
 
 /**
- * Whether the whole of ``locator`` is drawn in the window, once the page has
- * settled, with nothing over its middle. What is hidden, or is no longer on
- * the page, has no box and is not.
+ * Where each element ``locator`` matches is drawn, once the page has settled:
+ * whether it lies wholly within the window's height, and whether its middle,
+ * where a press lands, is its own with nothing over it. One settle and one
+ * read of the page for them all, however many there are (#462). What is
+ * hidden has no box and is neither.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<Array<{inWindow: boolean, middleClear: boolean}>>} in page order
+ */
+async function screenPlaces(locator) {
+    await settled(locator.page());
+    return locator.evaluateAll((nodes) => nodes.map((node) => {
+        const { top, bottom, left, right } = node.getBoundingClientRect();
+        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return {
+            inWindow: bottom > top && top >= 0 && bottom <= window.innerHeight,
+            middleClear: Boolean(there) && (node.contains(there) || there.contains(node)),
+        };
+    }));
+}
+
+/**
+ * Whether each element ``locator`` matches is wholly drawn in the window
+ * with nothing over its middle (screenPlaces).
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean[]>} one verdict per element, in page order
+ */
+async function eachWhollyOnScreen(locator) {
+    return (await screenPlaces(locator)).map((place) => place.inWindow && place.middleClear);
+}
+
+/**
+ * The one place of ``locator``, one element, once it is on the page; or none
+ * when it is gone again by the time it is read.
+ * @param {import('@playwright/test').Locator} locator
+ */
+async function placeOfOne(locator) {
+    await locator.waitFor({ state: 'attached' });
+    const [place = { inWindow: false, middleClear: false }] = await screenPlaces(locator);
+    return place;
+}
+
+/**
+ * Whether the whole of ``locator``, one element, is drawn in the window, once
+ * the page has settled, with nothing over its middle. It waits for the
+ * element to be on the page; what is hidden, or is gone again by the time it
+ * is read, has no box and is not.
  * @param {import('@playwright/test').Locator} locator
  * @returns {Promise<boolean>}
  */
 async function whollyOnScreen(locator) {
-    await settled(locator.page());
-    return locator.evaluate((node) => {
-        const { top, bottom, left, right } = node.getBoundingClientRect();
-        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-        return bottom > top && top >= 0 && bottom <= window.innerHeight
-            && Boolean(there) && (node.contains(there) || there.contains(node));
-    });
+    const { inWindow, middleClear } = await placeOfOne(locator);
+    return inWindow && middleClear;
+}
+
+/**
+ * Whether a press on the middle of ``locator``, one element, lands on it,
+ * once the page has settled: its middle is in the window with nothing over
+ * it, however much of the rest is off the screen or covered.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean>}
+ */
+async function middleIsPressable(locator) {
+    return (await placeOfOne(locator)).middleClear;
 }
 
 /**
@@ -325,11 +374,60 @@ print("seeded " + json.dumps({"battle": battle.pk, "session": session.pk}))
 `, 'seeded');
 }
 
+/**
+ * Rename figure ``combatantId`` from another of this account's tabs, and hand
+ * it back to the person (``manual``), as a reader elsewhere would: posts sent
+ * from ``page``'s session but not through its roster, so an edit open there
+ * stays open. Then wait for the page's next poll asked after the rename,
+ * which carries it, to be answered; the redraw is the page's own work after
+ * that, and an expectation on it times the page alone, as untilAnswered's do.
+ *
+ * Issue #462: a Django shell did the rename, and its boot spent most of the
+ * test's time budget under load, and the wait for the redraw was a guess at
+ * the poll's interval, which the same load stretched past it.
+ * @param {import('@playwright/test').Page} page - a DM's battle page that
+ *     polls (the turn awaits them)
+ * @param {number} battleId
+ * @param {number|string} combatantId
+ * @param {string} name
+ */
+async function renameElsewhereAndAwaitPoll(page, battleId, combatantId, name) {
+    const statePath = new URL(
+        await page.locator('[data-state-url]').first().getAttribute('data-state-url'),
+        page.url(),
+    ).pathname;
+    const statuses = await page.evaluate(async ({ battle, combatant, newName }) => {
+        // The CSRF cookie is HttpOnly; base.html's meta tag carries it.
+        const token = document.querySelector('meta[name="csrf-token"]').content;
+        const post = async (url, body) => (await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+            body: JSON.stringify(body),
+        })).status;
+        return [
+            await post(`/tarmar/battles/${battle}/rename/`, {
+                combatant_id: combatant, name: newName,
+            }),
+            await post(`/tarmar/battles/${battle}/combatants/${combatant}/control/`, {
+                control_mode: 'manual',
+            }),
+        ];
+    }, { battle: battleId, combatant: Number(combatantId), newName: name });
+    expect(statuses).toEqual([200, 200]);
+    // Only a poll asked from here on can carry the rename.
+    const poll = await page.waitForRequest((request) => request.method() === 'GET'
+        && new URL(request.url()).pathname === statePath);
+    await poll.response();
+}
+
 module.exports = {
+    renameElsewhereAndAwaitPoll,
     seedLongFight,
     confirmThroughAPush,
     settled,
+    eachWhollyOnScreen,
     whollyOnScreen,
+    middleIsPressable,
     asPlayed,
     newestRuling,
     battleIdFromUrl,

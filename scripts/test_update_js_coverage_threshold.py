@@ -296,6 +296,6 @@ def test_the_statements_pattern_stays_fast_on_a_long_run_of_digits():
     # The old pattern split a run of digits between "\d+" and "\d*": about 10 s
     # on this (measured on one machine, 2026-10-18), so code that backtracks
     # again fails here.
-    started = time.perf_counter()
+    started = time.process_time()
     assert hook.coverage_from_summary_text("Statements : " + "1" * 55_000) is None
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0

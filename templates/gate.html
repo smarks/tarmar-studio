@@ -148,12 +148,12 @@
         .pictured-door .hint, .pictured-door .help { margin-top: 0.35rem; line-height: 1.45; font-size: 0.9rem; }
         .pictured-door .help { color: #595959; }
         .pictured-door .help a { padding: 1rem 0; color: #333; overflow-wrap: anywhere; }
-        @media (max-width: 600px) {
+        @media (max-width: 37.5em) {
             .pictured-door { --door-margin: 0.75rem; }
             .door-card { margin-top: 0.6rem; padding: 0.6rem 1rem 0.9rem; }
             .pictured-door .about { margin-bottom: 0.65rem; }
         }
-        @media (orientation: landscape) and (max-height: 500px) {
+        @media (orientation: landscape) and (max-height: 31.25em) {
             /* A short, wide screen: a wider card is fewer lines, and its own
                spacing gives way with the page's margin. */
             .pictured-door { --door-margin: 0.5rem; }
@@ -162,7 +162,7 @@
             .pictured-door .prompt { margin-bottom: 0.5rem; }
             .pictured-door .error { margin-top: 0.6rem; }
         }
-        @media (orientation: landscape) and (max-height: 500px) and (min-width: 620px) {
+        @media (orientation: landscape) and (max-height: 31.25em) and (min-width: 38.75em) {
             /* Wide enough for that card and a picture worth drawing beside
                it (30rem, 6rem, and the space round them): the two stand side
                by side. */
@@ -208,7 +208,7 @@
     <h1>{{ theme.site_name }}</h1>
     {% comment %} What the site is: [gate] about in config/common-refusals.toml, with
        any role it names filled from the configured role names. {% endcomment %}
-    {% if theme.door_picture %}<p class="about">{% filled gate_words.about %}</p>{% endif %}
+    {% if theme.door_picture %}<p class="about">{{ gate_words.about }}</p>{% endif %}
     <p class="prompt">{% if theme.tagline %}{{ theme.tagline }} &mdash; s{% else %}S{% endif %}peak, friend, and enter.</p>
     <form method="post" action="{{ gate_path }}">
         {% csrf_token %}

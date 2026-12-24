@@ -184,6 +184,238 @@ if (typeof module !== 'undefined' && module.exports) {
         return TEAM_TINTS[index % TEAM_TINTS.length];
     }
 
+    /*
+     * Where a figure's marks sit around its centre (#400, #362), in SVG
+     * units: the token, its name above, its state word across it, its pool
+     * bars below, and its facing wedge. Every mark but the words lies in one
+     * band, BLOCK_TOP to BLOCK_BOTTOM, narrower than the height between two
+     * rows of hexes; so figures whose bands do not share a row never touch,
+     * whatever their direction, and the words of figures that do are held to
+     * the room between them (labelRooms). renderArena draws from
+     * figureMarks, and the tests check figureMarks, so the rule is stated
+     * once.
+     */
+    const TOKEN_RADIUS = HEX_SIZE * 0.42;
+    /**
+     * The words' size, and the share of it a browser's box for them takes
+     * above and below the baseline: the system faces measure up to 0.98 and
+     * 0.23 of it, and Verdana 1.02 (#400).
+     */
+    const LABEL_FONT_SIZE = 3.2;
+    const FONT_ASCENT = 1.05;
+    const FONT_DESCENT = 0.25;
+    const NAME_BASELINE = -(TOKEN_RADIUS + 0.6);
+    const STATE_BASELINE = HEX_SIZE * 0.1;
+    const BAR_WIDTH = HEX_SIZE * 1.4;
+    const BAR_TOP = TOKEN_RADIUS + 0.3;
+    const BAR_HEIGHT = 0.8;
+    const BAR_STEP = 0.95;
+    /** The most bars a figure carries: a Tarmar figure's fatigue and body. */
+    const MOST_BARS = 2;
+    /**
+     * The wedge's tip and shoulders, from the centre, and its half-angle.
+     * A tip pointing up or down is drawn short enough to stay in the band.
+     */
+    const WEDGE_TIP = HEX_SIZE * 0.88;
+    const WEDGE_SHOULDER = HEX_SIZE * 0.55;
+    const WEDGE_SPREAD = 0.5;
+    const BLOCK_TOP = NAME_BASELINE - LABEL_FONT_SIZE * FONT_ASCENT;
+    const BLOCK_BOTTOM = BAR_TOP + (MOST_BARS - 1) * BAR_STEP + BAR_HEIGHT;
+    /** The space kept between one figure's words and the next figure. */
+    const LABEL_GAP = 1;
+    /**
+     * The widest letter, as a share of the words' size: a W in Verdana is
+     * about 1.0 of it. Where nothing is laid out to measure the words, each
+     * letter is reckoned this wide, so a guessed width is never too narrow
+     * (#400).
+     */
+    const WIDEST_LETTER = 1.0;
+
+    /**
+     * How wide each figure's words may be (#400): the horizontal distance
+     * to the nearest other figure whose band shares rows with its own, less
+     * LABEL_GAP, or Infinity when no figure does. Each of two such
+     * figures' words, centred, then keeps to its half of the space between
+     * them, clear of the other's words, token and bars.
+     * @param {Array<{id: string, x: number, y: number}>} centres
+     * @returns {Map<string, number>} room by id
+     */
+    function labelRooms(centres) {
+        const rooms = new Map();
+        centres.forEach((figure) => {
+            let room = Infinity;
+            centres.forEach((other) => {
+                // Two figures share a hex: one standing where another fell,
+                // or two living in a classic hand-to-hand, where the
+                // attacker takes the defender's hex (the engine's
+                // _link_hth). No room between them parts the two; their
+                // overlap is #454's.
+                if (other.x === figure.x && other.y === figure.y) { return; }
+                if (Math.abs(other.y - figure.y) >= BLOCK_BOTTOM - BLOCK_TOP) { return; }
+                room = Math.min(room, Math.abs(other.x - figure.x) - LABEL_GAP);
+            });
+            rooms.set(figure.id, room);
+        });
+        return rooms;
+    }
+
+    /**
+     * The words to draw in ``room``, and the width to squeeze them to: the
+     * whole text when it fits; else its first word, when the text has more
+     * than one and the first has a letter in it ("Brana" for "Brana
+     * Duskmere", never "3" for "3 Archer"); else the shorter of those
+     * squeezed to the room. The whole text stays the figure's title.
+     * @param {string} text
+     * @param {number} room
+     * @param {(text: string) => number} measure - drawn width of a text
+     * @returns {{text: string, squeezeTo: number|null}}
+     */
+    function fittedLabel(text, room, measure) {
+        if (measure(text) <= room) { return { text, squeezeTo: null }; }
+        const words = text.trim().split(/\s+/);
+        const first = words.length > 1 && /\p{L}/u.test(words[0]) ? words[0] : null;
+        if (first && measure(first) <= room) { return { text: first, squeezeTo: null }; }
+        return { text: first || text, squeezeTo: room };
+    }
+
+    /**
+     * Each of a figure's marks around (x, y) as figureMarks places them,
+     * with the words ``nameWidth`` and ``stateWidth`` wide (0: none) and
+     * the wedge facing ``angle``. Every mark carries its bounding box.
+     * @returns {{token: object, name: object|null, state: object|null,
+     *     bars: object[], wedge: object}}
+     */
+    function figureMarks(x, y, { nameWidth = 0, stateWidth = 0, bars = 0, angle = 0 } = {}) {
+        const words = (width, baseline) => (width ? {
+            x, y: y + baseline, width,
+            box: {
+                left: x - width / 2, right: x + width / 2,
+                top: y + baseline - LABEL_FONT_SIZE * FONT_ASCENT,
+                bottom: y + baseline + LABEL_FONT_SIZE * FONT_DESCENT,
+            },
+        } : null);
+        const point = (reach, turn) => ({
+            x: x + Math.cos(angle + turn) * reach,
+            y: y + Math.sin(angle + turn) * reach,
+        });
+        const upright = Math.sin(angle);
+        const bandEdge = upright > 0 ? BLOCK_BOTTOM : -BLOCK_TOP;
+        const tip = upright === 0
+            ? WEDGE_TIP
+            : Math.min(WEDGE_TIP, bandEdge / Math.abs(upright));
+        const wedgePoints = [
+            point(tip, 0),
+            point(WEDGE_SHOULDER, WEDGE_SPREAD),
+            point(WEDGE_SHOULDER, -WEDGE_SPREAD),
+        ];
+        return {
+            token: {
+                cx: x, cy: y, r: TOKEN_RADIUS,
+                box: {
+                    left: x - TOKEN_RADIUS, right: x + TOKEN_RADIUS,
+                    top: y - TOKEN_RADIUS, bottom: y + TOKEN_RADIUS,
+                },
+            },
+            name: words(nameWidth, NAME_BASELINE),
+            state: words(stateWidth, STATE_BASELINE),
+            bars: Array.from({ length: bars }, (_unused, index) => {
+                const top = y + BAR_TOP + index * BAR_STEP;
+                return {
+                    x: x - BAR_WIDTH / 2, y: top, width: BAR_WIDTH, height: BAR_HEIGHT,
+                    box: {
+                        left: x - BAR_WIDTH / 2, right: x + BAR_WIDTH / 2,
+                        top, bottom: top + BAR_HEIGHT,
+                    },
+                };
+            }),
+            wedge: {
+                points: wedgePoints,
+                box: {
+                    left: Math.min(...wedgePoints.map((corner) => corner.x)),
+                    right: Math.max(...wedgePoints.map((corner) => corner.x)),
+                    top: Math.min(...wedgePoints.map((corner) => corner.y)),
+                    bottom: Math.max(...wedgePoints.map((corner) => corner.y)),
+                },
+            },
+        };
+    }
+
+    /**
+     * The drawn width of an SVG text, in the arena's units. A browser
+     * measures it; where nothing is laid out (an arena in a hidden tab, such
+     * as the Game Master's Battle tab redrawn by a poll, measures 0, and
+     * Node's DOM has no layout at all) every letter is reckoned as wide as
+     * the widest, and ``guessed.any`` is set for the words to be fitted
+     * again once they can be measured.
+     * @param {SVGTextElement} node - the text, in the arena, to measure in
+     * @param {{any: boolean}} guessed - set when a width was reckoned
+     * @returns {(text: string) => number}
+     */
+    function textMeasure(node, guessed) {
+        return (text) => {
+            node.textContent = text;
+            const measured = typeof node.getComputedTextLength === 'function'
+                ? node.getComputedTextLength()
+                : 0;
+            if (measured || !text) { return measured; }
+            guessed.any = true;
+            return text.length * LABEL_FONT_SIZE * WIDEST_LETTER;
+        };
+    }
+
+    /**
+     * Draw ``text`` in the text ``node``, fitted to ``room`` (#400). Any
+     * squeeze an earlier fitting left is dropped before the words are
+     * measured: a browser measures a squeezed text at its squeezed width,
+     * so a refit would otherwise take the old squeeze for a fit.
+     * @returns {boolean} whether every width it took was measured
+     */
+    function fitLabel(node, text, room) {
+        node.removeAttribute('textLength');
+        node.removeAttribute('lengthAdjust');
+        const guessed = { any: false };
+        const fitted = fittedLabel(text, room, textMeasure(node, guessed));
+        node.textContent = fitted.text;
+        if (fitted.squeezeTo !== null) {
+            node.setAttribute('textLength', fitted.squeezeTo.toFixed(2));
+            node.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+        }
+        return !guessed.any;
+    }
+
+    /** Fit every label; whether every width was measured. */
+    function fitLabels(labels) {
+        return labels
+            .map(([node, text, room]) => fitLabel(node, text, room))
+            .every(Boolean);
+    }
+
+    /** Stop waiting to refit an arena's labels, as a redraw replaces them. */
+    function forgetRefit(svg) {
+        if (svg.labelRefit) {
+            svg.labelRefit.disconnect();
+            svg.labelRefit = null;
+        }
+    }
+
+    /**
+     * Fit the arena's labels, and where any width had to be reckoned (the
+     * arena is hidden), mark the arena to fit them again when it is shown:
+     * an IntersectionObserver hears it come into view, and the labels are
+     * fitted to what the browser then measures (#400).
+     * @param {SVGSVGElement} svg - the arena
+     * @param {Array<[SVGTextElement, string, number]>} labels
+     */
+    function fitLabelsWhenShown(svg, labels) {
+        forgetRefit(svg);
+        if (fitLabels(labels) || typeof root.IntersectionObserver !== 'function') { return; }
+        const refit = new root.IntersectionObserver(() => {
+            if (fitLabels(labels)) { forgetRefit(svg); }
+        });
+        svg.labelRefit = refit;
+        refit.observe(svg);
+    }
+
     /**
      * Render the hex arena from the server's view model: the cells it sent,
      * then one marker per living combatant — a facing wedge, a body circle,
@@ -209,6 +441,7 @@ if (typeof module !== 'undefined' && module.exports) {
      * what is chosen of it shows, and nothing of it can be pressed or focused.
      */
     function renderArena(svg, view, picker, showDead = false, aim = null, yours = null) {
+        forgetRefit(svg);
         svg.textContent = '';
         // A picture has no parts to a screen reader, so a board with
         // buttons on it is a group.
@@ -233,7 +466,13 @@ if (typeof module !== 'undefined' && module.exports) {
         const combatants = view.combatants || [];
         const dead = combatants.filter((combatant) => !combatant.alive);
         const living = combatants.filter((combatant) => combatant.alive);
-        (showDead ? dead : []).concat(living).forEach((combatant) => {
+        const drawn = (showDead ? dead : []).concat(living);
+        const rooms = labelRooms(drawn.map((combatant) => ({
+            id: String(combatant.combatant_id),
+            ...axialToPixel(combatant.q, combatant.r, orientation),
+        })));
+        const labels = [];
+        drawn.forEach((combatant) => {
             const isDown = isFallen(combatant);
             const { x, y } = axialToPixel(combatant.q, combatant.r, orientation);
             const figureId = String(combatant.combatant_id);
@@ -273,20 +512,19 @@ if (typeof module !== 'undefined' && module.exports) {
             const faced = axialToPixel(
                 combatant.q + stepQ, combatant.r + stepR, orientation
             );
-            const angle = Math.atan2(faced.y - y, faced.x - x);
-            const tipX = x + Math.cos(angle) * HEX_SIZE * 0.95;
-            const tipY = y + Math.sin(angle) * HEX_SIZE * 0.95;
-            const leftX = x + Math.cos(angle + 0.5) * HEX_SIZE * 0.55;
-            const leftY = y + Math.sin(angle + 0.5) * HEX_SIZE * 0.55;
-            const rightX = x + Math.cos(angle - 0.5) * HEX_SIZE * 0.55;
-            const rightY = y + Math.sin(angle - 0.5) * HEX_SIZE * 0.55;
+            const marks = figureMarks(x, y, {
+                bars: (combatant.pools || []).length,
+                angle: Math.atan2(faced.y - y, faced.x - x),
+            });
             group.appendChild(svgElement('polygon', {
                 class: 'facing-wedge',
-                points: `${tipX.toFixed(2)},${tipY.toFixed(2)} ${leftX.toFixed(2)},${leftY.toFixed(2)} ${rightX.toFixed(2)},${rightY.toFixed(2)}`,
+                points: marks.wedge.points
+                    .map((corner) => `${corner.x.toFixed(2)},${corner.y.toFixed(2)}`)
+                    .join(' '),
                 fill: cssToken('--colour-accent-gold'),
             }));
             group.appendChild(svgElement('circle', {
-                cx: x, cy: y, r: HEX_SIZE * 0.5,
+                cx: marks.token.cx, cy: marks.token.cy, r: marks.token.r,
                 fill: bodyColour,
                 stroke: '#222', 'stroke-width': '0.5',
             }));
@@ -305,38 +543,47 @@ if (typeof module !== 'undefined' && module.exports) {
                     cx: x, cy: y, r: HEX_SIZE * 0.17, fill: '#fff',
                 }));
             }
-            group.appendChild(Object.assign(svgElement('text', {
-                x, y: y - HEX_SIZE * 0.85,
+            // The whole name, whatever the board has room to print (#400).
+            const name = shortName(combatant.name);
+            group.appendChild(Object.assign(svgElement('title', {}), { textContent: name }));
+            const nameNode = svgElement('text', {
+                class: 'arena-name',
+                x, y: y + NAME_BASELINE,
                 'text-anchor': 'middle',
-                'font-size': '3.4',
+                'font-size': String(LABEL_FONT_SIZE),
                 fill: 'currentColor',
-            }), { textContent: shortName(combatant.name) }));
-            // One bar per pool, stacked under the name — two for a Tarmar
+            });
+            group.appendChild(nameNode);
+            labels.push([nameNode, name, rooms.get(figureId)]);
+            // One bar per pool, stacked under the token — two for a Tarmar
             // combatant (fatigue, body), one for a classic figure (ST).
             (combatant.pools || []).forEach((pool, index) => {
-                const width = HEX_SIZE * 1.4;
+                const bar = marks.bars[index];
                 group.appendChild(svgElement('rect', {
                     class: `pool-${pool.key}`,
-                    x: x - width / 2,
-                    y: y + HEX_SIZE * (0.5 + index * 0.12),
-                    width: (
-                        width * poolFraction(pool.current, pool.maximum)
-                    ).toFixed(2),
-                    height: 1.1,
+                    x: bar.x,
+                    y: bar.y,
+                    width: (bar.width * poolFraction(pool.current, pool.maximum)).toFixed(2),
+                    height: bar.height,
                     fill: POOL_COLOURS[pool.key] || DEFAULT_POOL_COLOUR,
                 }));
             });
             if (isDown) {
                 // The roster card's own word: the server's, for both rules.
-                group.appendChild(Object.assign(svgElement('text', {
+                const stateNode = svgElement('text', {
                     class: 'arena-state',
-                    x, y: y + HEX_SIZE * 0.12,
+                    x, y: y + STATE_BASELINE,
                     'text-anchor': 'middle',
-                    'font-size': '3.4',
-                }), { textContent: combatant.status }));
+                    'font-size': String(LABEL_FONT_SIZE),
+                });
+                group.appendChild(stateNode);
+                labels.push([stateNode, combatant.status, rooms.get(figureId)]);
             }
             svg.appendChild(group);
         });
+        // Fitted once they are in the arena, where a browser can measure
+        // them, and again when a hidden arena is shown.
+        fitLabelsWhenShown(svg, labels);
         renderGroundWeapons(svg, view, orientation);
         // What takes the press is drawn last, over the other's marks.
         const drawPicker = () => {
@@ -1250,13 +1497,18 @@ if (typeof module !== 'undefined' && module.exports) {
             card.appendChild(controller);
         }
         // Who plays a saved character (#853): its owner, unless a Game
-        // Master plays it while the owner is absent. The server says which of
-        // the two hand-offs this viewer may make; the buttons' words are the
-        // turn panel's (tarmar-studio #334). initBattlePage posts them.
+        // Master plays it while the owner is absent, and its owner takes up
+        // one nobody plays (#316). The server says which of the hand-offs
+        // this viewer may make; the buttons' words are the turn panel's
+        // (tarmar-studio #334). initBattlePage posts them.
         if (seat) {
             [
                 ['take_seat_url', 'take_for_owner', 'taking_over', 'take'],
                 ['return_seat_url', 'give_back', 'giving_back', 'return'],
+                // A character nobody plays, taken up by its owner or handed
+                // to them by the fight's Game Master (#316).
+                ['take_up_url', 'take_up', 'taking_up', 'take-up'],
+                ['hand_over_url', 'hand_over', 'handing_over', 'hand-over'],
             ].forEach(([key, labelKey, actionKey, kind]) => {
                 if (!seat[key]) { return; }
                 if (!panelWords) {
@@ -1725,7 +1977,8 @@ if (typeof module !== 'undefined' && module.exports) {
             ? filledWords(words.push_label)
             : filledWords(words.push_label_channel, { channel: spell.channel });
         const choices = [{ entry, text: filledWords(words.push_none) }].concat(copies.map((copy) => ({
-            entry: copy, text: filledWords(words.push_amount, { mana: copy.candidate.push_mana }),
+            entry: copy,
+            text: filledWords(words.push_amount, { mana: formatSigned(copy.candidate.push_mana) }),
         })));
         return buildCopyControl(
             words, 'push', label, filledWords(words.push_group, { spell: spell.name }),
@@ -1753,7 +2006,8 @@ if (typeof module !== 'undefined' && module.exports) {
             entry: copy,
             text: copy.candidate.push_mana
                 ? filledWords(words.borrow_pushed, {
-                    pushed: copy.candidate.push_mana, borrowed: copy.candidate.borrowed,
+                    pushed: formatSigned(copy.candidate.push_mana),
+                    borrowed: copy.candidate.borrowed,
                 })
                 : filledWords(words.borrow_amount, { borrowed: copy.candidate.borrowed }),
         }));
@@ -1955,6 +2209,22 @@ if (typeof module !== 'undefined' && module.exports) {
             }
         }
         return NO_CAST_PICK;
+    }
+
+    /**
+     * An option as it reads from the hex picked for its Shift (#382): the
+     * server's line, cost and scoring of it from there, since the Shift comes
+     * before the blow. The option itself with no hex picked, or for a hex it
+     * has no reading of, as the log prices it there.
+     *
+     * @param {object} candidate - a menu option
+     * @param {number[]|null} destination - the hex picked, or null
+     * @returns {object}
+     */
+    function readFrom(candidate, destination) {
+        const readings = candidate.shift_readings;
+        const reading = destination && readings ? readings[hexKey(destination)] : undefined;
+        return reading ? { ...candidate, ...reading } : candidate;
     }
 
     /**
@@ -3081,6 +3351,9 @@ if (typeof module !== 'undefined' && module.exports) {
         return room;
     }
 
+    /** The id of the line beneath the aim's steps that says why one is dimmed. */
+    const AIM_CLOSED_ID = 'arena-aim-closed';
+
     /**
      * Beneath the board while a spell is aimed (#365), for a screen that has
      * no room for the board and the menu at once and a finger wider than a
@@ -3127,15 +3400,24 @@ if (typeof module !== 'undefined' && module.exports) {
             const next = [fromQ + q, fromR + r];
             const entry = aiming.aim.hexes.find(({ hex }) => sameHex(hex, next));
             // At the board's edge it keeps the keyboard, which it would lose
-            // if it were disabled.
+            // if it were disabled, and is described by the line that says why
+            // it moves nothing (#405).
             if (entry) {
                 button.addEventListener('click', () => onAim(entry));
             } else {
                 button.setAttribute('aria-disabled', 'true');
+                button.setAttribute('aria-describedby', AIM_CLOSED_ID);
             }
             steps.appendChild(button);
         });
         bar.appendChild(steps);
+        if (steps.querySelector('[aria-disabled="true"]')) {
+            const closed = document.createElement('p');
+            closed.className = 'arena-aim-closed';
+            closed.id = AIM_CLOSED_ID;
+            closed.textContent = filledWords(words.aim_step_closed);
+            bar.appendChild(closed);
+        }
         const again = held ? elementByFocusKey(bar, held) : null;
         if (again) { again.focus({ preventScroll: true }); }
     }
@@ -3343,7 +3625,11 @@ if (typeof module !== 'undefined' && module.exports) {
                 aiButton.type = 'button';
                 aiButton.className = 'battle-button battle-button-outline turn-ai-choose';
                 aiButton.dataset.focusKey = 'ai-choose';
-                aiButton.textContent = filledWords(words.ai_choose);
+                // While its choice is on its way it says so, as "Take this
+                // action" does (#401, #405).
+                aiButton.textContent = filledWords(
+                    opts.busy ? words.ai_choose_busy : words.ai_choose
+                );
                 aiButton.disabled = Boolean(opts.busy);
                 aiButton.addEventListener('click', () => {
                     if (opts.onAiChoose) { opts.onAiChoose(); }
@@ -3360,6 +3646,16 @@ if (typeof module !== 'undefined' && module.exports) {
         name.textContent = pending.display_name;
         appendFilledWords(heading, words.your_move, { name, turn: pending.turn });
         panel.appendChild(heading);
+        // Who engages the figure, which is why its menu offers no run
+        // (tarmar-studio #360): the server's line, said over the options and
+        // describing them.
+        if (pending.engaged) {
+            const engaged = document.createElement('p');
+            engaged.className = 'turn-engaged';
+            engaged.id = ENGAGED_ID;
+            engaged.textContent = pending.engaged;
+            panel.appendChild(engaged);
+        }
         // What there is to choose from, and the footer that takes it: where
         // the panel is pinned the first scrolls and the second never does,
         // so "Take this action" is always on the screen (#359).
@@ -3373,6 +3669,7 @@ if (typeof module !== 'undefined' && module.exports) {
         menu.className = 'turn-options';
         menu.setAttribute('role', 'group');
         menu.setAttribute('aria-label', filledWords(words.options_group));
+        if (pending.engaged) { menu.setAttribute('aria-describedby', ENGAGED_ID); }
         const aiPick = topCandidateIndex(pending.candidates);
         const split = splitCastCandidates(pending.candidates, pending.magic);
         const {
@@ -3453,15 +3750,24 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         plain.forEach(({ candidate, index }) => {
+            const selected = index === opts.selectedIndex;
+            const shown = selected ? readFrom(candidate, opts.destination) : candidate;
+            // An option that Shifts first carries its readings (#382), and
+            // at a hex with none reads as offered, as the log then prices
+            // it; for a move to a picked hex the AI's score is for its own
+            // move (#367).
+            const ownMove = selected && opts.destination && !candidate.shift_readings;
             const option = buildOption(
                 candidate,
                 candidate.name,
-                filledWords(words.advice, {
-                    score: scoreText(candidate), rationale: candidate.rationale,
-                }),
-                index === opts.selectedIndex,
+                ownMove
+                    ? filledWords(words.advice_own_move, { score: scoreText(candidate) })
+                    : filledWords(words.advice, {
+                        score: scoreText(shown), rationale: shown.rationale,
+                    }),
+                selected,
                 `option-${index}`,
-                candidate
+                shown
             );
             if (index === aiPick) { tagAiPick(option); }
             // An anchor (tarmar-engine #30) is a plain row like any other:
@@ -3660,6 +3966,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const CAST_SAID_ID = 'turn-cast-said';
     /** And of the line that says what the choice still waits for (#401). */
     const NEEDS_ID = 'turn-needs';
+    /** And of the line that names who engages the figure (#360). */
+    const ENGAGED_ID = 'turn-engaged';
 
     /** The id of the no-turns notice (battle/_log_empty.html). */
     const LOG_EMPTY_ID = 'battle-log-empty';
@@ -4189,8 +4497,9 @@ if (typeof module !== 'undefined' && module.exports) {
      *
      * The server renders each Game Master's ruling panel with its own
      * partial and keys it by the panel's element id (views.ruling_panels_html);
-     * a panel counts as changed when its ``data-record`` (the stored ruling)
-     * differs from the one on the page, so the CSRF token a fresh render
+     * a panel counts as changed when its ``data-record`` (the stored ruling
+     * and the figures it offers, tarmar-studio #412) differs from the one on
+     * the page, so the CSRF token a fresh render
      * carries never counts. An empty string means the battle shows no such
      * panel. Panels are looked up by id within ``scope``, as everything
      * ``initBattlePage`` wires is; panels it does not carry are left alone.
@@ -4436,9 +4745,10 @@ if (typeof module !== 'undefined' && module.exports) {
         const pendingScript = byId('battle-pending');
         // The turn panel's own words (#94), the server's, once per page.
         const panelWordsScript = byId('battle-turn-panel-words');
-        if (panel && !panelWordsScript) {
+        if ((panel || button || byId('restart-group')) && !panelWordsScript) {
             // battle/_arena.html renders it beside the panel; a page that
             // lost it would fail at the first word, with no name for why.
+            // Advance and Restart say their requests in its words (#405).
             throw new Error('the turn panel has no #battle-turn-panel-words block (#94)');
         }
         const panelWords = panelWordsScript ? JSON.parse(panelWordsScript.textContent) : null;
@@ -4615,6 +4925,17 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
+         * CAST SPELL and the spells it opened beneath it, while they are
+         * open (tarmar-studio #391); null while they are shut.
+         * @returns {{control: HTMLElement, opened: HTMLElement}|null}
+         */
+        function castOpened() {
+            const control = panel.querySelector('.turn-option-cast[aria-expanded="true"]');
+            const stage = control && panel.querySelector(STAGE_SELECTOR);
+            return stage ? { control, opened: stage } : null;
+        }
+
+        /**
          * Scroll what is chosen on the menu into sight with what it opened,
          * above what keeps to the bottom edge there: its own button first,
          * where there is not the room for both. What is in sight stays put.
@@ -4674,8 +4995,10 @@ if (typeof module !== 'undefined' && module.exports) {
          * finger while a row above it closes, as far as there is room.
          * Pinned, the choices keep their own place (:func:`showOpenSpell`).
          * @param {function} choose
+         * @param {function(): ?{control: HTMLElement, opened: HTMLElement}}
+         *     [chosenAfter] - what the press chose, read once it is made
          */
-        function keepingTheChoice(choose) {
+        function keepingTheChoice(choose, chosenAfter = chosenOnMenu) {
             const pressed = () => elementByFocusKey(panel, pressedKey);
             const before = pressed();
             const was = before && before.getBoundingClientRect().top;
@@ -4685,10 +5008,14 @@ if (typeof module !== 'undefined' && module.exports) {
             if (before && held) {
                 scrollerOf(panel).scrollTop += held.getBoundingClientRect().top - was;
             }
-            const chosen = chosenOnMenu();
+            const chosen = chosenAfter();
+            if (!chosen) { return; }
             // With a spell closed again nothing is chosen but to cast one,
-            // and the reader is among the spells.
-            if (!chosen || chosen.control.matches('.turn-option-cast')) { return; }
+            // and the reader is among the spells. CAST SPELL pressed itself
+            // asks for :func:`castOpened` instead.
+            if (chosenAfter === chosenOnMenu && chosen.control.matches('.turn-option-cast')) {
+                return;
+            }
             showChosen(chosen, held && chosen.opened.contains(held) ? held : chosen.control);
         }
 
@@ -5280,10 +5607,14 @@ if (typeof module !== 'undefined' && module.exports) {
                         renderPanel();
                     });
                 },
+                // The spells come clear of the footer with CAST SPELL, as a
+                // spell pressed does with what it opened (#365, #391).
                 onCastOpen: () => {
-                    if (castOpen) { closeCastStage(); } else { castOpen = true; }
-                    drawArena();
-                    renderPanel();
+                    keepingTheChoice(() => {
+                        if (castOpen) { closeCastStage(); } else { castOpen = true; }
+                        drawArena();
+                        renderPanel();
+                    }, castOpened);
                 },
                 onCastClose: () => {
                     closeCastStage();
@@ -5466,11 +5797,29 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
+         * Grey ``button`` while its request is on its way, saying so on it
+         * (#405), as "Take this action" says "Sending your move" (#401).
+         * @param {HTMLButtonElement} button
+         * @param {string} busy - what the button says meanwhile
+         * @returns {function(): void} puts back what the button said
+         */
+        function sayBusy(button, busy) {
+            const said = button.textContent;
+            button.disabled = true;
+            button.textContent = busy;
+            return () => { button.textContent = said; };
+        }
+
+        /**
          * POST an action endpoint and hand the parsed body back, or null
-         * after leaving a persistent notice describing the failure.
+         * after leaving a persistent notice describing the failure, in the
+         * turn panel's ``action_failed`` words (the #405 review).
          * ``action`` names the attempt in that notice ("Advancing the turn").
          */
         async function postAction(url, action, body, onRefused) {
+            const failed = (detail) => uiNotify(
+                filledWords(panelWords.action_failed, { action, detail })
+            );
             try {
                 const { ok, status, data, parseError } = await postJson(url, body);
                 if (!ok && onRefused && onRefused(data, status)) {
@@ -5483,7 +5832,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     const detail = data.error
                         ? `HTTP ${status}: ${data.error}`
                         : `HTTP ${status}`;
-                    uiNotify(`${action} failed (${detail}).`);
+                    failed(detail);
                     return null;
                 }
                 if (parseError) {
@@ -5492,7 +5841,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 }
                 return data;
             } catch (error) {
-                uiNotify(`${action} failed (${error.message}).`);
+                failed(error.message);
                 return null;
             }
         }
@@ -5502,7 +5851,7 @@ if (typeof module !== 'undefined' && module.exports) {
             actionBusy = true;
             renderPanel();
             const data = await postAction(
-                panel.dataset.actUrl, 'Sending the action', body, showStale
+                panel.dataset.actUrl, panelWords.sending_action, body, showStale
             );
             actionBusy = false;
             if (!data) {
@@ -5671,15 +6020,18 @@ if (typeof module !== 'undefined' && module.exports) {
                     goToResult();
                     return;
                 }
-                button.disabled = true;
+                sayBusy(button, panelWords.advancing);
                 refusedAsStale = false;
                 const data = await postAction(
-                    button.dataset.url, 'Advancing the turn', undefined,
+                    button.dataset.url, panelWords.advancing, undefined,
                     (body, status) => {
                         refusedAsStale = showStale(body, status);
                         return refusedAsStale;
                     }
                 );
+                // What it says is the readout's again, which a refusal may
+                // have changed meanwhile (showStale).
+                paintAdvance(advance);
                 if (!data) {
                     button.disabled = refusedAsStale;
                     return;
@@ -5695,11 +6047,12 @@ if (typeof module !== 'undefined' && module.exports) {
             const handOff = event.target.closest
                 && event.target.closest('[data-seat-url]');
             if (!handOff) { return; }
-            handOff.disabled = true;
+            const unsay = sayBusy(handOff, handOff.dataset.seatAction);
             const data = await postAction(
                 handOff.dataset.seatUrl, handOff.dataset.seatAction
             );
             if (!data) {
+                unsay();
                 handOff.disabled = false;
                 return;
             }
@@ -5726,11 +6079,11 @@ if (typeof module !== 'undefined' && module.exports) {
                 restartButton.focus();
             });
             restartConfirm.addEventListener('click', async () => {
-                restartConfirm.disabled = true;
+                const unsay = sayBusy(restartConfirm, panelWords.restarting);
                 const data = await postAction(
-                    restartButton.dataset.url,
-                    'Restarting the battle'
+                    restartButton.dataset.url, panelWords.restarting
                 );
+                unsay();
                 restartConfirm.disabled = false;
                 setConfirming(false);
                 if (!data) { return; }
@@ -5794,6 +6147,11 @@ if (typeof module !== 'undefined' && module.exports) {
             arenaViewBox,
             poolFraction,
             shortName,
+            labelRooms,
+            fittedLabel,
+            figureMarks,
+            LABEL_FONT_SIZE,
+            WIDEST_LETTER,
             groundWeaponLabel,
             optionLetter,
             statusLabel,
@@ -5802,6 +6160,7 @@ if (typeof module !== 'undefined' && module.exports) {
             refusedMoveNotices,
             sameHex,
             hexBearing,
+            readFrom,
             destinationPicker,
             castStillHeld,
             teamOrderOf,

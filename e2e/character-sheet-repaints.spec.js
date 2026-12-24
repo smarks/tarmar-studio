@@ -17,35 +17,74 @@ const {
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { readDjangoShell } = require('./django');
+const { readDjangoShellParts, taggedJson } = require('./django');
 const { refusal } = require('./refusals');
 const { pinDice } = require('./dice');
 const {
-    loadedEquipment, group, item, movementCostingLoad, sheetValues,
+    loadedEquipment, group, item, movementCostingLoad, readEquipmentRules, sheetValues,
+    SHEET_VALUES_IMPORT, SHEET_VALUES_OF_CHARACTER,
 } = require('./equipment-rules');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /**
- * Seed a character for the test user and return its id.
- * @param {string} name
- * @param {string} fields - Python keyword arguments, spliced into the
- *   seeding script as written (it reaches Django as one argument, through no
- *   shell, so any quote is safe).
- * @returns {number}
+ * Seed every test's own character for the test user, and read what the server
+ * says the sheet shows for those that ask, in one Django shell (issue #462).
+ * A shell's boot takes a second on a quiet machine and five to nine under
+ * load; spent in each test, it ran a loaded machine's tests out of their time
+ * budget before the page was checked, so the spec pays it once, in
+ * ``beforeAll``. Each test has a character of its own, which no other test
+ * reads or changes, so the tests stay independent and run in any order.
+ * @param {Object<string, {name: string, fields: string, then?: string,
+ *   sheet?: boolean}>} seeds - by key: the name; ``fields``, Python keyword
+ *   arguments spliced into the script as written (it reaches Django as one
+ *   argument, through no shell, so any quote is safe); ``then``, Python run
+ *   with ``character`` bound once it is created; and whether to read its
+ *   sheet (``sheetValues``)
+ * @returns {Object<string, {characterId: number, sheet: object|null}>} by key
  */
-function seedCharacter(name, fields) {
-    const output = readDjangoShell(`
+function seedCharacters(seeds) {
+    const parts = Object.entries(seeds).map(([key, seed]) => ({
+        label: `the ${key} seed`,
+        script: `
+values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(seed.name)})
+values.update(dict(${seed.fields}))
+character = Character.objects.create(user=user, **values)
+${seed.then || ''}
+character = Character.objects.get(pk=character.pk)
+seeded[${JSON.stringify(key)}] = {
+    "characterId": character.pk,
+    "sheet": ${seed.sheet ? SHEET_VALUES_OF_CHARACTER : 'None'},
+}`,
+    }));
+    const output = readDjangoShellParts([
+        {
+            label: 'the seeding\'s setup',
+            script: `
+import json
 from django.contrib.auth import get_user_model
 from characters.models import Character
 from common.test_helpers import CHARACTER_DEFAULTS
-user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
-values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(name)})
-values.update(dict(${fields}))
-print('CHARACTER', Character.objects.create(user=user, **values).pk)
-`.trim().replace(/\n/g, '; '));
-    const match = output.match(/CHARACTER (\d+)/);
-    expect(match, `no character id in: ${output}`).not.toBeNull();
-    return Number(match[1]);
+from gm.models import GMSession
+${SHEET_VALUES_IMPORT}
+users = get_user_model().objects
+user = users.get(username=${JSON.stringify(TEST_USER.username)})
+seeded = {}`,
+        },
+        ...parts,
+        { label: 'the seeding\'s report', script: 'print("SEEDED " + json.dumps(seeded))' },
+    ]);
+    return taggedJson(output, 'SEEDED');
+}
+
+/**
+ * The loaded armours whose restriction code forbids a gait, lightest first.
+ * @returns {object[]}
+ */
+function restrictingArmours() {
+    const codes = loadedEquipment().armour_restriction_codes;
+    return group('armor').items
+        .filter((entry) => entry.movement_restriction && (codes[entry.movement_restriction] || []).length)
+        .sort((first, second) => first.weight - second.weight);
 }
 
 /**
@@ -56,10 +95,11 @@ print('CHARACTER', Character.objects.create(user=user, **values).pk)
  * loaded rules is the Python tests' business.
  * @param {import('@playwright/test').Page} page
  * @param {number} characterId
+ * @param {object} [sheet] - the server's values for it, when the seeding
+ *   shell has read them already; otherwise read now (``sheetValues``)
  * @returns {Promise<object>} the server's values (``sheetValues``)
  */
-async function expectTheServersLoadAndGaits(page, characterId) {
-    const sheet = sheetValues(characterId);
+async function expectTheServersLoadAndGaits(page, characterId, sheet = sheetValues(characterId)) {
     // The server prints 16.0 where the painter prints 16, so compare numbers.
     await expect.poll(async () => Number(await page.locator('#carried-weight').textContent()))
         .toBe(sheet.carried_weight);
@@ -68,7 +108,8 @@ async function expectTheServersLoadAndGaits(page, characterId) {
     if (sheet.movement_penalty === 0) {
         await expect(page.locator('#movement-penalty')).toBeHidden();
     } else {
-        await expect(page.locator('#movement-penalty')).toHaveText(`${sheet.movement_penalty} movement`);
+        // A penalty, signed with the typographic minus (#342).
+        await expect(page.locator('#movement-penalty')).toHaveText(`${String(sheet.movement_penalty).replace('-', '\u2212')} movement`);
     }
     if (sheet.movement_restriction_label) {
         await expect(page.locator('#movement-restriction')).toHaveText(sheet.movement_restriction_label);
@@ -85,9 +126,91 @@ async function expectTheServersLoadAndGaits(page, characterId) {
 }
 
 test.describe('The sheet repaints without a reload', () => {
+    // The canon's catalog and rules are fixed for the run, and each test's
+    // character is its own: all read and seeded here, in two Django shells,
+    // outside any test's time budget (issue #462). A test boots Django only
+    // to read what the server says after an edit it made.
+    let characters;
+    test.beforeAll(() => {
+        readEquipmentRules();
+        const { strength } = movementCostingLoad();
+        const [armour] = restrictingArmours();
+        characters = seedCharacters({
+            nearly: {
+                name: uniqueName('Nearly'),
+                fields: "strength=None, equipment=[{'item_id': 'dagger', 'quantity': 1}], history=[]",
+            },
+            laden: {
+                name: uniqueName('Laden'),
+                fields: "equipment=[{'item_id': 'tower_shield', 'quantity': 1}]",
+                sheet: true,
+            },
+            // The tests say why when the canon offers no such load or armour.
+            loader: {
+                name: uniqueName('Loader'),
+                fields: `strength=${strength ?? 'None'}, equipment=[]`,
+                sheet: true,
+            },
+            armoured: {
+                name: uniqueName('Armoured'),
+                fields: armour
+                    ? `equipment=[{'item_id': ${JSON.stringify(armour.id)}, 'quantity': 1, 'equipped': True}]`
+                    : 'equipment=[]',
+                sheet: true,
+            },
+            herbalist: { name: uniqueName('Herbalist'), fields: "skills={'herbalism': 3}" },
+            unfinished: {
+                name: uniqueName('Unfinished'),
+                fields: 'strength=None, dexterity=None, constitution=None, fatigue_roll=None',
+            },
+            offline: { name: uniqueName('Offline'), fields: "equipment=[{'item_id': 'backpack', 'quantity': 1}]" },
+            keeper: { name: uniqueName('Keeper'), fields: 'free_skill_points=1' },
+            armed: {
+                name: uniqueName('Armed'),
+                fields: `equipment=[
+                    {'item_id': 'broadsword', 'quantity': 1, 'to_hit_mod': 2},
+                    {'item_id': 'dagger', 'quantity': 1, 'to_hit_mod': 1},
+                    {'item_id': 'small_shield', 'quantity': 1},
+                    {'item_id': 'tower_shield', 'quantity': 1}]`.replace(/\n\s*/g, ' '),
+            },
+            unrolledPurse: { name: uniqueName('Unrolled Purse'), fields: 'wealth_recorded=False' },
+            measured: { name: uniqueName('Measured'), fields: '' },
+            picker: {
+                name: uniqueName('Picker'),
+                fields: "equipment=[{'item_id': 'saber', 'quantity': 1}, {'item_id': 'dagger', 'quantity': 1}, {'item_id': 'torch', 'quantity': 1}]",
+            },
+            zoned: { name: uniqueName('Zoned'), fields: 'history=[]' },
+            firstname: { name: uniqueName('Firstname'), fields: '' },
+            packedMail: {
+                name: uniqueName('Packed Mail'),
+                fields: "equipment=[{'item_id': 'chainmail', 'quantity': 1, 'equipped': True}]",
+            },
+            // Every score 3: see the fatal run's test.
+            doomed: {
+                name: uniqueName('Doomed'),
+                fields: 'strength=3, dexterity=3, intelligence=3, wisdom=3, constitution=3, charisma=3',
+            },
+            // The player's own character, dying (the survival save offered)
+            // and held at a Game Master's table (the sessions holding it
+            // listed).
+            wounded: {
+                name: uniqueName('Wounded'),
+                fields: '',
+                then: `character.body_damage = character.body + (character.body + 1) // 2
+character.save()
+session = GMSession.objects.create(user=users.get(username=${JSON.stringify(TEST_ADMIN.username)}), name='Kell table')
+session.characters.add(character)`,
+            },
+            brawler: { name: uniqueName('Brawler'), fields: 'free_skill_points=1' },
+            villager: {
+                name: uniqueName('Villager'),
+                fields: "location='Village', origin_skill='street smarts', skills={'street smarts': 1}",
+            },
+        });
+    });
+
     test('recording the last score completes the character: exports, attacks, movement (#763, #764)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Nearly'),
-            "strength=None, equipment=[{'item_id': 'dagger', 'quantity': 1}], history=[]");
+        const { characterId } = characters.nearly;
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
         await expect(page.locator('#incomplete-marks')).toContainText('needs attributes');
@@ -127,11 +250,10 @@ test.describe('The sheet repaints without a reload', () => {
         // A tower shield against STR 14, then against STR 3: the server says
         // which level each is, and the two must differ for the test to mean
         // anything.
-        const characterId = seedCharacter(uniqueName('Laden'),
-            "equipment=[{'item_id': 'tower_shield', 'quantity': 1}]");
+        const { characterId, sheet: seeded } = characters.laden;
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
-        const before = await expectTheServersLoadAndGaits(page, characterId);
+        const before = await expectTheServersLoadAndGaits(page, characterId, seeded);
 
         await saveCell(page, 'strength', 3);
 
@@ -148,11 +270,10 @@ test.describe('The sheet repaints without a reload', () => {
         expect(strength, `no STR puts ${heaviest.id} at a level that forbids a gait`).not.toBeNull();
         const equipment = loadedEquipment();
 
-        const characterId = seedCharacter(uniqueName('Loader'),
-            `strength=${strength}, equipment=[]`);
+        const { characterId, sheet: seeded } = characters.loader;
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
-        await expectTheServersLoadAndGaits(page, characterId);
+        await expectTheServersLoadAndGaits(page, characterId, seeded);
 
         // The groups, in order, with their labels; and each group's items by
         // name, with their loaded weights.
@@ -177,20 +298,15 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('worn armour forbids the gaits its loaded restriction code names (#75)', async ({ page }) => {
-        // The lightest loaded armour whose restriction code forbids a gait.
-        const codes = loadedEquipment().armour_restriction_codes;
-        const restricting = group('armor').items.filter(
-            (entry) => entry.movement_restriction && (codes[entry.movement_restriction] || []).length
-        );
-        expect(restricting.length, 'the loaded catalog has no armour that restricts movement')
-            .toBeGreaterThan(0);
-        const armour = [...restricting].sort((first, second) => first.weight - second.weight)[0];
-        const forbidden = codes[armour.movement_restriction];
-        const characterId = seedCharacter(uniqueName('Armoured'),
-            `equipment=[{'item_id': ${JSON.stringify(armour.id)}, 'quantity': 1, 'equipped': True}]`);
+        // The lightest loaded armour whose restriction code forbids a gait,
+        // which the character was seeded wearing.
+        const [armour] = restrictingArmours();
+        expect(armour, 'the loaded catalog has no armour that restricts movement').toBeDefined();
+        const forbidden = loadedEquipment().armour_restriction_codes[armour.movement_restriction];
+        const { characterId, sheet: seeded } = characters.armoured;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
-        const sheet = await expectTheServersLoadAndGaits(page, characterId);
+        const sheet = await expectTheServersLoadAndGaits(page, characterId, seeded);
         // Every gait the code forbids is n/a, and the label names the armour.
         expect(sheet.movement_restriction_label).toContain(`(${armour.name})`);
         for (const gait of forbidden) {
@@ -199,7 +315,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('a renamed skill is offered by the skill check under its new name (#765)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Herbalist'), "skills={'herbalism': 3}");
+        const { characterId } = characters.herbalist;
         // A Game Master renames: the sheetrules batch holds a player's rename
         // to rules this repaint does not depend on (#768).
         await loginAs(page, TEST_ADMIN);
@@ -219,8 +335,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('an item added to an incomplete character lists at once with no error (#766)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Unfinished'),
-            'strength=None, dexterity=None, constitution=None, fatigue_roll=None');
+        const { characterId } = characters.unfinished;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
 
@@ -235,8 +350,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('a failed catalog load says so, keeps the items listed, and retries (#797)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Offline'),
-            "equipment=[{'item_id': 'backpack', 'quantity': 1}]");
+        const { characterId } = characters.offline;
         await loginAs(page, TEST_USER);
         const catalog = '**/characters/equipment/catalog/';
         await page.route(catalog, (route) => route.abort());
@@ -257,7 +371,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('a refused new skill keeps the name the player typed (#798)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Keeper'), 'free_skill_points=1');
+        const { characterId } = characters.keeper;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
         await page.route('**/allocate-skill/', (route) => route.fulfill({
@@ -273,11 +387,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('the weapon in hand drives the tiles and the Attack panel, and one shield counts (#804, #846)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Armed'), `equipment=[
-            {'item_id': 'broadsword', 'quantity': 1, 'to_hit_mod': 2},
-            {'item_id': 'dagger', 'quantity': 1, 'to_hit_mod': 1},
-            {'item_id': 'small_shield', 'quantity': 1},
-            {'item_id': 'tower_shield', 'quantity': 1}]`.replace(/\n\s*/g, ' '));
+        const { characterId } = characters.armed;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
 
@@ -301,7 +411,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('a player buys nothing before the wealth roll (#851)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Unrolled Purse'), 'wealth_recorded=False');
+        const { characterId } = characters.unrolledPurse;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
 
@@ -314,7 +424,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('nonsense in Height is refused and the height stays as it was (#805)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Measured'), '');
+        const { characterId } = characters.measured;
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
         const before = await page.locator('#height_display').textContent();
@@ -328,8 +438,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('an equipment edit keeps the weapon picked in the Attack panel (#846 review)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Picker'),
-            "equipment=[{'item_id': 'saber', 'quantity': 1}, {'item_id': 'dagger', 'quantity': 1}, {'item_id': 'torch', 'quantity': 1}]");
+        const { characterId } = characters.picker;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
         const select = page.locator('#attack-weapon');
@@ -352,7 +461,7 @@ test.describe('The sheet repaints without a reload', () => {
         test.use({ timezoneId: 'America/New_York' });
 
         test('Recent Changes rows added live read in the viewer\'s zone (#700 kept)', async ({ page }) => {
-            const characterId = seedCharacter(uniqueName('Zoned'), 'history=[]');
+            const { characterId } = characters.zoned;
             await loginAs(page, TEST_ADMIN);
             await page.goto(`/tarmar/characters/${characterId}/`);
             await saveCell(page, 'charisma', 11);
@@ -363,7 +472,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('renaming the character renames the breadcrumb and the title (#792)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Firstname'), '');
+        const { characterId } = characters.firstname;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
         const renamed = uniqueName('Secondname');
@@ -377,8 +486,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('packing worn armour takes it off, and it stops counting (#869)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Packed Mail'),
-            "equipment=[{'item_id': 'chainmail', 'quantity': 1, 'equipped': True}]");
+        const { characterId } = characters.packedMail;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
         const stops = String(item('chainmail').stops);
@@ -399,8 +507,7 @@ test.describe('The sheet repaints without a reload', () => {
         // The year's dice are pinned (issue #959): seed 3 rolls a d20 of 8,
         // then 3d6 of [5, 5, 2], and 12 - 5 = 7 misses the 9, so the first
         // year kills -- no longer a bet that twenty real years cannot all pass.
-        const characterId = seedCharacter(uniqueName('Doomed'),
-            'strength=3, dexterity=3, intelligence=3, wisdom=3, constitution=3, charisma=3');
+        const { characterId } = characters.doomed;
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
         const playForm = page.locator(`#play-with-gm-${characterId} form.play-with-gm`);
@@ -419,7 +526,7 @@ test.describe('The sheet repaints without a reload', () => {
         const yearEntries = page.locator('#experience-log .term-entry');
         await expect(yearEntries).toHaveCount(1);
         await expect(yearEntries.first()).toContainText(
-            '(rolled 8) — survival 3d6 [5, 5, 2] - 5 = 7 vs 9: died'
+            '(rolled 8) — survival 3d6 [5, 5, 2] \u2212 5 = 7 vs 9: died'
         );
         await expect(page.locator('#mark-dead-btn')).toBeHidden();
         await expect(page.locator('#revive-btn')).toBeVisible();
@@ -435,25 +542,7 @@ test.describe('The sheet repaints without a reload', () => {
     });
 
     test('a rename names the character in every place the sheet prints it (#903)', async ({ page }) => {
-        // The player's own character, dying (the survival save offered) and
-        // held at a Game Master's table (the sessions holding it listed).
-        const output = readDjangoShell(`
-from django.contrib.auth import get_user_model
-from characters.models import Character
-from common.test_helpers import CHARACTER_DEFAULTS
-from gm.models import GMSession
-users = get_user_model().objects
-values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(uniqueName('Wounded'))})
-character = Character.objects.create(user=users.get(username=${JSON.stringify(TEST_USER.username)}), **values)
-character.body_damage = character.body + (character.body + 1) // 2
-character.save()
-session = GMSession.objects.create(user=users.get(username=${JSON.stringify(TEST_ADMIN.username)}), name='Kell table')
-session.characters.add(character)
-print('CHARACTER', character.pk)
-`.trim().replace(/\n/g, '; '));
-        const match = output.match(/CHARACTER (\d+)/);
-        expect(match, `no character id in: ${output}`).not.toBeNull();
-        const characterId = match[1];
+        const { characterId } = characters.wounded;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
         await expect(page.locator('#roll-survival-save-btn')).toBeVisible();
@@ -484,7 +573,7 @@ print('CHARACTER', character.pk)
     });
 
     test('a player cannot start a skill no rule names (#862)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Brawler'), 'free_skill_points=1');
+        const { characterId } = characters.brawler;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
 
@@ -502,8 +591,7 @@ print('CHARACTER', character.pk)
     });
 
     test('a Village player\'s choice of Survival is recorded as theirs, not a Game Master\'s call (#67)', async ({ page }) => {
-        const characterId = seedCharacter(uniqueName('Villager'),
-            "location='Village', origin_skill='street smarts', skills={'street smarts': 1}");
+        const { characterId } = characters.villager;
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
 

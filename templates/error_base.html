@@ -22,7 +22,10 @@
             padding: 2rem;
         }
         .code {
-            font-size: 6rem;
+            /* A quarter of the window at most: three 6rem digits, spaced,
+               are wider than a phone with large text (issue #377). The
+               6rem stands wherever the window is at least 24rem wide. */
+            font-size: min(6rem, 25vw);
             font-weight: 200;
             letter-spacing: 0.2em;
             /* 2.01:1 before; the numeral is 96px text, so AA asks 3:1 (issue #709). */

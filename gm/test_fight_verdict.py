@@ -369,7 +369,7 @@ class TheNoticeNeverReachesTheModelTest(BaseTestCase):
     NOTICE = {
         "role": "assistant",
         "kind": FIGHT_VERDICT_KIND,
-        "content": "The fight is over: The foes stand victorious.",
+        "content": "The fight is over: The foes are victorious.",
         "battle_id": 1,
     }
 

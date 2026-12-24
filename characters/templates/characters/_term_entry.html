@@ -1,4 +1,4 @@
-{% load dice_display %}{% comment %}
+{% load dice_display signed_numbers %}{% comment %}
 One run in the Experience History (issue #338 item 4): the page's log and the
 add-years response both render this from the stored log entry, and
 character-edit.js prepends what the server sent. Needs `run`; `open` expands
@@ -15,11 +15,11 @@ it (the newest entry).
                             {% if run.aging %}
                             <p class="aging-warning">Aging penalties applied:
                                 {% for attr, penalty in run.aging|in_aging_order %}
-                                {% if penalty != 0 %}{{ attr|upper|slice:":3" }} {{ penalty }}{% if not forloop.last %}, {% endif %}{% endif %}
+                                {% if penalty != 0 %}{{ attr|upper|slice:":3" }} {{ penalty|signed }}{% if not forloop.last %}, {% endif %}{% endif %}
                                 {% endfor %}
                             </p>
                             {% endif %}
-                            <p>+{{ run.xp_awarded }} XP, +{{ run.free_points_awarded }} free skill points</p>
+                            <p>{{ run.xp_awarded|signed }} XP, {{ run.free_points_awarded|signed }} free skill points</p>
                         </div>
                     </details>
                     {% endwith %}

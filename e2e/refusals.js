@@ -11,8 +11,8 @@
  * pattern is e2e/rulings.js's.
  */
 
-const { readDjangoJson } = require('./django');
-const { filledWithRoles, fixedParts, sentenceIn, withRolesFilled } = require('./sentences');
+const { readDjangoJson, readDjangoJsonOnce } = require('./django');
+const { filledSentence, fixedParts, sentenceIn } = require('./sentences');
 
 /** The settings each app's refusal words are loaded into, by app. */
 const REFUSAL_WORDS_MODULES = {
@@ -23,57 +23,30 @@ const REFUSAL_WORDS_MODULES = {
     parties: 'parties.refusal_words',
 };
 
-/** Each app's refusal words once read, for every later call in this process. */
-const readRefusalWords = new Map();
-/** Each role placeholder's configured name, read with the first app's words. */
-let readRolePlaceholders = null;
-
 /**
  * Every table of an app's refusal words. Read through the Django shell on
- * the app's first call only: the settings load the words once at startup, so
- * they cannot change under a running suite, and a shell per sentence cost
- * seconds apiece on a loaded machine (#156). The same call reads the role
- * names a sentence's {game_master}, {dm} and {ai_game_master} take
- * (common.roles.ROLE_PLACEHOLDER_VALUES), as fixed for the run as the words.
+ * the app's first call in a worker only (readDjangoJsonOnce): the settings
+ * load the words once at startup, so they cannot change under a running
+ * suite, and a shell per sentence cost seconds apiece on a loaded machine
+ * (#156). A role a sentence names was filled as the words loaded
+ * (common.wording.load_wording, #321).
  * @param {'battle'|'gm'|'characters'|'parties'|'common'} app
  * @returns {Object<string, Object<string, string>>}
  */
 function refusalWords(app) {
-    if (!readRefusalWords.has(app)) {
-        if (!Object.hasOwn(REFUSAL_WORDS_MODULES, app)) {
-            throw new Error(`no refusal words for the app ${JSON.stringify(app)}`);
-        }
-        const { words, roles } = readDjangoJson(`
-import dataclasses, json
-from common.roles import ROLE_PLACEHOLDER_VALUES
-from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
-print('REFUSAL_WORDS', json.dumps({"words": dataclasses.asdict(refusal_words()), "roles": ROLE_PLACEHOLDER_VALUES}))
-`, 'REFUSAL_WORDS');
-        readRefusalWords.set(app, words);
-        readRolePlaceholders = roles;
+    if (!Object.hasOwn(REFUSAL_WORDS_MODULES, app)) {
+        throw new Error(`no refusal words for the app ${JSON.stringify(app)}`);
     }
-    return readRefusalWords.get(app);
+    return readDjangoJsonOnce(`
+import dataclasses, json
+from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
+print('REFUSAL_WORDS', json.dumps(dataclasses.asdict(refusal_words())))
+`, 'REFUSAL_WORDS');
 }
 
 /**
- * One refusal sentence, with the role names read alongside its app's words.
- * @param {'battle'|'gm'|'characters'|'parties'|'common'} app
- * @param {string} table
- * @param {string} key
- * @returns {{sentence: string, roles: Object<string, string>}}
- */
-function refusalSentence(app, table, key) {
-    const sentence = sentenceIn(refusalWords(app), table, key);
-    return { sentence, roles: readRolePlaceholders };
-}
-
-/**
- * One refusal, as the server would say it. A role a sentence names
- * ({game_master}, {dm}, {ai_game_master}) is filled with the configured role
- * name, as common.roles.with_role_names fills it, and a field given under a
- * role's name is refused (TypeError) as it is there, so the spec fails
- * (e2e/sentences.js's filledWithRoles; e2e/sentences.spec.js holds the two
- * fillings together).
+ * One refusal, as the server would say it: its roles already filled, and
+ * its other {names} from ``fields``.
  * @param {'battle'|'gm'|'characters'|'parties'|'common'} app The app whose file holds it.
  * @param {string} table The file's table (one per module).
  * @param {string} key The sentence's key in that table.
@@ -81,23 +54,20 @@ function refusalSentence(app, table, key) {
  * @returns {string}
  */
 function refusal(app, table, key, fields = {}) {
-    const { sentence, roles } = refusalSentence(app, table, key);
-    return filledWithRoles(sentence, fields, roles);
+    return filledSentence(sentenceIn(refusalWords(app), table, key), fields);
 }
 
 /**
  * The words of a refusal that stay the same whatever fills its {names}, for a
- * page that shows the sentence filled with values the spec cannot know. A
- * role the sentence names is filled first, with the configured role name
- * (common.roles.with_role_names), since the page shows it filled.
+ * page that shows the sentence filled with values the spec cannot know. Its
+ * roles were filled as the words loaded, as the page shows them.
  * @param {'battle'|'gm'|'characters'|'parties'|'common'} app
  * @param {string} table
  * @param {string} key
  * @returns {string[]} The non-empty runs of text between its {names}.
  */
 function refusalFixedParts(app, table, key) {
-    const { sentence, roles } = refusalSentence(app, table, key);
-    return fixedParts(withRolesFilled(sentence, roles));
+    return fixedParts(sentenceIn(refusalWords(app), table, key));
 }
 
 /**

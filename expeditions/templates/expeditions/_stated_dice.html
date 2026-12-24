@@ -6,7 +6,7 @@ asked for can show and resolves the blow when the rules ask for no more.
 Takes exchange (expeditions.combat.Exchange), pairing, expedition and
 combat_words.
 {% endcomment %}
-{% load wording %}
+{% load signed_numbers wording %}
 <div class="expedition-stated" data-stated-count="{{ exchange.stated|length }}">
     {% if exchange.stated %}
     <p class="expedition-stated-so-far">{% filled combat_words.stated_so_far totals=exchange.stated|join:", " %}</p>
@@ -25,7 +25,7 @@ combat_words.
         </label>
         <button type="submit" class="button" data-focus-key="state-{{ pairing.pk }}">{{ combat_words.state_button }}</button>
         {% if owed.modifier or owed.note %}
-        <span class="expedition-saves-note">{% if owed.modifier %}{% filled combat_words.state_adds modifier=owed.modifier|stringformat:"+d" %}{% endif %}{% if owed.note %} {% filled combat_words.state_note note=owed.note %}{% endif %}</span>
+        <span class="expedition-saves-note">{% if owed.modifier %}{% filled combat_words.state_adds modifier=owed.modifier|signed %}{% endif %}{% if owed.note %} {% filled combat_words.state_note note=owed.note %}{% endif %}</span>
         {% endif %}
     </form>
     {% endwith %}

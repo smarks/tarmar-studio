@@ -86,7 +86,7 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         // is rolled. The journal's reasons are read once the turns are done.
         const totalRefusal = `total must be a whole number from ${check.minimum} to ${check.maximum}`;
         const modifierRefusal =
-            `modifier must be a whole number from -${check.modifier_limit} to ${check.modifier_limit}`;
+            `modifier must be a whole number from \u2212${check.modifier_limit} to +${check.modifier_limit}`;
         const refusedChecks = [
             [check.maximum + 1, 0, totalRefusal],
             [check.minimum - 1, 0, totalRefusal],
@@ -103,8 +103,9 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         await expect(checks.last()).toContainText(
             refusal('characters', 'skill_checks', 'stated_dice', { dice: check.dice, total: check.minimum + 1 })
         );
+        // The line signs it with the typographic minus (#342).
         await expect(checks.last()).toContainText(
-            refusal('characters', 'skill_checks', 'modifier_set_by', { modifier: `-${check.modifier_limit}` })
+            refusal('characters', 'skill_checks', 'modifier_set_by', { modifier: `\u2212${check.modifier_limit}` })
         );
 
         // The journal, turn by turn: the first and last plans were taken, and

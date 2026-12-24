@@ -57,7 +57,7 @@ details.help .help-body {
     align-items: baseline;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     /* Help popovers flow inline on phones so they never push past the edge. */
     details.help .help-body {
         position: static;

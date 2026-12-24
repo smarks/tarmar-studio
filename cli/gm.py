@@ -32,15 +32,14 @@ from gm.character_schema import (
 )
 from gm.engine import (
     DEFAULT_RULES_DIR,
-    load_rules_from_dir,
     normalise_mode,
     roll_dice,
     system_prompt_for,
 )
 from gm.messages import (
     build_roll_message,
-    build_rules_lookup_message,
     build_state_request_message,
+    rules_lookup_message,
 )
 from gm.model_config import GMModelConfig, GMRetrievalConfig
 from gm.retrieval import (
@@ -49,6 +48,7 @@ from gm.retrieval import (
     is_canon_message,
     model_messages,
 )
+from gm.rules_pages import RulesPage, load_rules_pages, unfolded_rules_room
 
 from .ui import Spinner
 
@@ -97,10 +97,23 @@ RETRIEVAL_ENABLED = GM_RETRIEVAL_CONFIG.enabled
 console = Console()
 
 
-def load_rules() -> str:
-    """Load all markdown files from the rules directory into a single string."""
-    rules_text = load_rules_from_dir(RULES_DIR)
-    if rules_text is None:
+def rules_turn_message(
+    query: str, rules_pages: list[RulesPage], history: list[dict[str, str]]
+) -> dict[str, str]:
+    """The ``/rules`` message for ``query``, with the pages that fit beside
+    ``history`` as it would go to the model (issue #374)."""
+    sent_before = model_messages(history, num_ctx=GM_CONFIG.num_ctx)
+    return rules_lookup_message(
+        query,
+        rules_pages,
+        room_tokens=unfolded_rules_room(GM_CONFIG.num_ctx, sent_before),
+    )
+
+
+def load_rules() -> list[RulesPage]:
+    """Every markdown page of the rules directory; exits when there are none."""
+    rules_pages = load_rules_pages(RULES_DIR)
+    if rules_pages is None:
         if not RULES_DIR.exists():
             console.print(
                 f"[red]Rules directory not found: {RULES_DIR}[/red]\n"
@@ -113,12 +126,11 @@ def load_rules() -> str:
             )
         sys.exit(1)
 
-    rules_files = sorted(RULES_DIR.rglob("*.md"))
+    characters = sum(len(page.text) for page in rules_pages)
     console.print(
-        f"[dim]Loaded {len(rules_files)} rules files "
-        f"({len(rules_text):,} characters)[/dim]"
+        f"[dim]Loaded {len(rules_pages)} rules files ({characters:,} characters)[/dim]"
     )
-    return rules_text
+    return rules_pages
 
 
 def check_ollama() -> None:
@@ -143,7 +155,7 @@ def visible_message_count(history: list[ChatMessage]) -> int:
     return sum(1 for message in history if not is_canon_message(message))
 
 
-def save_session(name: str, history: list[ChatMessage], rules_text: str) -> Path:
+def save_session(name: str, history: list[ChatMessage]) -> Path:
     """Save conversation history to a JSON file."""
     SAVES_DIR.mkdir(parents=True, exist_ok=True)
     safe_name = re.sub(r"[^\w\-]", "_", name)
@@ -369,19 +381,19 @@ def show_help() -> None:
 | `/reset` | Start a fresh session |
 | `/roll NdN` | Roll dice (e.g., `/roll 3d6`, `/roll 2d6+3`) |
 | `/character [name]` | Write the character the {AI_DM} has been creating as an importable JSON file |
-| `/rules <question>` | Precise rules lookup (slower -- injects full rules text) |
+| `/rules <question>` | Precise rules lookup (slower -- sends the rules pages that bear on it) |
 | `/help` | Show this help message |
 """
     console.print(Markdown(help_text))
 
 
-def build_system_message(rules_text: str) -> dict[str, str]:
+def build_system_message() -> dict[str, str]:
     """Create the system message for the session.
 
     The prompt (gm/engine.py) already carries the full rules digest and world
-    canon, so the raw ``rules_text`` is not sent every turn; the ``/rules``
-    command injects it for one precise lookup when the player wants maximum
-    accuracy at the cost of speed. Which of the four fixed prompts is used
+    canon, so the rules pages are not sent every turn; the ``/rules`` command
+    sends the ones that bear on its question for one precise lookup when the
+    player wants maximum accuracy at the cost of speed. Which of the four fixed prompts is used
     follows :data:`RUNNING_AS_GAME_MASTER` for authority and
     :data:`RUNNING_MODE` for manner (issue #372).
     """
@@ -408,11 +420,11 @@ def main() -> None:
     check_ollama()
 
     # Load rules (available for /rules command)
-    rules_text = load_rules()
+    rules_pages = load_rules()
 
     # Initialize conversation -- the full GM prompt is the system message;
-    # the raw rules text is kept out of every turn for fast responses
-    system_msg = build_system_message(rules_text)
+    # the rules pages are kept out of every turn for fast responses
+    system_msg = build_system_message()
     history: list[ChatMessage] = [system_msg]
 
     console.print(
@@ -441,7 +453,7 @@ def main() -> None:
             if cmd == "/quit":
                 if len(history) > 1:
                     name = arg or f"autosave_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-                    save_session(name, history, rules_text)
+                    save_session(name, history)
                 console.print("[dim]Farewell, adventurer.[/dim]")
                 break
 
@@ -449,7 +461,7 @@ def main() -> None:
                 if not arg:
                     console.print("[red]Usage: /save <name>[/red]")
                     continue
-                save_session(arg, history, rules_text)
+                save_session(arg, history)
                 continue
 
             elif cmd == "/load":
@@ -485,9 +497,11 @@ def main() -> None:
                 continue
 
             elif cmd == "/rules":
-                # Inject full rules text for one precise lookup
+                # The rules pages that bear on the question, for one precise
+                # lookup, as many as the window leaves beside this session,
+                # which nothing folds (#374)
                 query = arg or "Look up the relevant rules for the current situation."
-                history.append(build_rules_lookup_message(query, rules_text))
+                history.append(rules_turn_message(query, rules_pages, history))
                 console.print(Panel("[bold]Rules Lookup[/bold]", border_style="cyan"))
                 response = stream_response(history)
                 if response:

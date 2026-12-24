@@ -54,7 +54,7 @@
         {% endif %}
         {% endif %}
         {% if profile_user.pk == user.pk %}
-        <a href="{% url 'email_change' %}" id="email-change-link">Change email address</a>
+        <a href="{% url 'email_change' %}" id="email-change-link">{{ account_words.email_change.title }}</a>
         {% elif admin_sets_email %}
         <button type="button" class="secondary" id="email-set-button">Set address</button>
         <p class="account-note" id="email-set-note">An address set here is not confirmed: a confirmation link is sent to it, the confirmed address it replaces is told, and password-reset links go to it only once its link is opened.</p>

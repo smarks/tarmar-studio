@@ -9,6 +9,7 @@
  */
 
 const { refusal } = require('./refusals');
+const { battleWord } = require('./rulings');
 const { test, expect, loginAs, TEST_ADMIN, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
@@ -59,7 +60,11 @@ test.describe('Battle page — an internal failure under a choice', () => {
         expect(response.headers()['content-type']).toContain('application/json');
         expect((await response.json()).error).toBe(message);
         await expect(page.locator('#notice-region .notice-text', {
-            hasText: `Sending the action failed (HTTP 500: ${message})`,
+            // The configured notice (the #405 review), the server's error in it.
+            hasText: battleWord('turn_panel', 'action_failed', {
+                action: battleWord('turn_panel', 'sending_action'),
+                detail: `HTTP 500: ${message}`,
+            }),
         })).toBeVisible();
     });
 });

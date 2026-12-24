@@ -40,7 +40,11 @@ from characters.models import (
     character_int_field_maximum,
     character_int_field_minimum,
 )
-from characters.refusal_words import unknown_starting_coin
+from characters.refusal_words import (
+    starting_coin_summary,
+    unknown_starting_coin,
+    visibility_label,
+)
 from characters.rules import character_rules
 from common.helpers import column_length
 
@@ -241,6 +245,19 @@ def unknown_starting_coin_phrase() -> str:
     records it: the configured phrase (issue #160), which the sheet and the
     Games Master's panel print and neither types."""
     return unknown_starting_coin()
+
+
+@register.simple_tag(name="starting_coin_summary")
+def starting_coin_summary_line(coin: int | None) -> str:
+    """The starting coin on one line, the figure or the configured phrase
+    (tarmar-studio #258), as a character's background prints it."""
+    return starting_coin_summary(coin)
+
+
+@register.simple_tag(name="visibility_label")
+def visibility_label_tag(is_public: bool) -> str:
+    """Who can see a character, the badge's configured word (#246)."""
+    return visibility_label(is_public)
 
 
 @register.inclusion_tag("characters/_editable_number.html", takes_context=True)

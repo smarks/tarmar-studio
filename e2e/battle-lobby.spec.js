@@ -169,6 +169,9 @@ test.describe('Battle lobby and remote play', () => {
         await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await playerPage.selectOption('select[name="archetype"]', 'archer');
         await playerPage.click('button:has-text("Join with a generated fighter")');
+        // Wait for the joined lobby before Ready, or the click can land on
+        // the page the join is replacing (issue #493).
+        await expect(playerPage.locator('.lobby-seat.is-you')).toBeVisible();
         await playerPage.click('button:has-text("I\'m ready")');
         await expect(playerPage.locator('.lobby-ready-chip.is-ready')).toBeVisible();
         await expect(playerPage.locator('#battle-status')).toHaveText('Lobby');
@@ -232,7 +235,10 @@ test.describe('Battle lobby and remote play', () => {
                 startsSent.push(request.method());
             }
         });
-        await adminPage.goto(battlePath);
+        // The Game Master's lobby reloads itself once the player's claim
+        // lands; going to it again raced that reload (#452), so wait for it.
+        await expect(adminPage.locator('.lobby-ready-chip:not(.is-ready)'))
+            .toBeVisible({ timeout: 15000 });
         await adminPage.click('.battle-start-form button[type="submit"]');
         await expect(adminPage).toHaveURL(new RegExp(`${battlePath}start/$`));
 
@@ -268,6 +274,9 @@ test.describe('Battle lobby and remote play', () => {
         await adminPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await adminPage.selectOption('select[name="archetype"]', 'archer');
         await adminPage.click('button:has-text("Join with a generated fighter")');
+        // Wait for the joined lobby before Ready, or the click can land on
+        // the page the join is replacing (issue #493).
+        await expect(adminPage.locator('.lobby-seat.is-you')).toBeVisible();
         await adminPage.click('button:has-text("I\'m ready")');
         await expect(adminPage.locator('.lobby-ready-chip.is-ready')).toBeVisible();
         await start.click();

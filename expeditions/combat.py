@@ -48,6 +48,7 @@ from battle.persistence import TARMAR_PROFILE
 from battle.turn_menu import player_menu
 from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
+from common.signed_numbers import signed
 
 from .dice import DieOwed, Owed, StatedDice
 from .encounters import standing_figure
@@ -351,7 +352,9 @@ def _modifier(given: object) -> int:
         ExpeditionRefusal: It is no whole number in that band.
     """
     refusal = ExpeditionRefusal(
-        words().refusals.modifier_out_of_range.format(maximum=MAX_SITUATIONAL)
+        words().refusals.modifier_out_of_range.format(
+            lowest=signed(-MAX_SITUATIONAL), highest=signed(MAX_SITUATIONAL)
+        )
     )
     if given is None or given == "":
         return 0
@@ -1004,7 +1007,7 @@ def _needs(target_number: int, bonus: int) -> tuple[int, str]:
     face = lowest_winning_face(target_number, bonus)
     sentence = said.needs_natural if face == tarmar_rules.DIE_FACES else said.needs
     return face, sentence.format(
-        face=face, target_number=target_number, bonus=f"{bonus:+d}"
+        face=face, target_number=target_number, bonus=signed(bonus)
     )
 
 
@@ -1106,7 +1109,7 @@ def arc_choices() -> list[tuple[str, str]]:
         (
             arc,
             said.arc_option.format(
-                arc=arc_words[arc], bonus=f"{hexes.arc_to_hit_bonus(arc):+d}"
+                arc=arc_words[arc], bonus=signed(hexes.arc_to_hit_bonus(arc))
             ),
         )
         for arc in ARCS
@@ -1284,11 +1287,11 @@ def read_exchange(pairing: Pairing) -> Exchange:
         # The bonus by where it comes from: the attacker's position, the
         # Game Master's modifier, and the rest as the engine counts it.
         breakdown = said.breakdown.format(
-            bonus=f"{bonus:+d}",
-            position=f"{position.bonus:+d}",
+            bonus=signed(bonus),
+            position=signed(position.bonus),
             where=position.words,
-            modifier=f"{pairing.modifier:+d}",
-            rest=f"{forecast.bonus - position.bonus:+d}",
+            modifier=signed(pairing.modifier),
+            rest=signed(forecast.bonus - position.bonus),
         )
     at_the_table = pairing.attacker.member_id is not None
     table_note = ""
@@ -1328,7 +1331,7 @@ def read_exchange(pairing: Pairing) -> Exchange:
         why_not=why_not,
         arc_note="" if laid.arc_placed else said.arc_not_placed,
         arc_moot=(
-            said.arc_moot.format(name=target_name, bonus=f"{position.bonus:+d}")
+            said.arc_moot.format(name=target_name, bonus=signed(position.bonus))
             if position.down
             else ""
         ),

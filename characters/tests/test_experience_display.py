@@ -14,6 +14,7 @@ from django.test import TestCase
 
 from characters.models import Character
 from characters.templatetags.dice_display import survival_roll
+from common.signed_numbers import MINUS_SIGN
 from common.test_helpers import BaseTestCase
 
 CHARACTER_DEFAULTS = {
@@ -261,7 +262,9 @@ class SurvivalRollFilterEdgeTest(TestCase):
     def test_a_negative_modifier_reads_as_a_subtraction(self):
         """Issue #222: a malus used to print as the nonsense "+ -2"."""
         check = _survival_check_3d6([3, 4, 5], -2, 4, True)
-        self.assertEqual(survival_roll(check), "3d6 [3, 4, 5] - 2 = 10 vs 4")
+        self.assertEqual(
+            survival_roll(check), f"3d6 [3, 4, 5] {MINUS_SIGN} 2 = 10 vs 4"
+        )
 
     def test_a_zero_modifier_still_reads_as_a_plus(self):
         check = _survival_check_3d6([3, 4, 5], 0, 4, True)

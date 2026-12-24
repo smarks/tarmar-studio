@@ -27,12 +27,12 @@ from django.urls import reverse
 from character_export.export_utils import generate_character_json
 from characters import services
 from characters.models import Character
-from characters.refusal_words import unknown_starting_coin
+from characters.refusal_words import starting_coin_summary
 from characters.rules import character_rules
 from characters.services import (
-    BACKGROUND_ALREADY_ROLLED,
-    ORIGIN_FIXED_REASON,
     CharacterChangeError,
+    background_already_rolled,
+    origin_fixed_reason,
 )
 from common.test_helpers import BaseTestCase, create_character
 from gm.models import GMSession, SessionCharacter
@@ -341,7 +341,9 @@ class BackgroundRollTest(BaseTestCase):
         with d100(*RURAL_MODERATE_COMMONER):
             services.roll_background(character.pk)
 
-        with self.assertRaisesMessage(CharacterChangeError, BACKGROUND_ALREADY_ROLLED):
+        with self.assertRaisesMessage(
+            CharacterChangeError, background_already_rolled()
+        ):
             services.roll_background(character.pk)
 
     def test_a_player_rolls_only_what_is_not_recorded(self):
@@ -378,7 +380,7 @@ class BackgroundRollTest(BaseTestCase):
         self.assertEqual(character.location, "Village")
         self.assertFalse(character.location_recorded)
         self.assertTrue(character.provenance_recorded and character.wealth_recorded)
-        with self.assertRaisesMessage(CharacterChangeError, ORIGIN_FIXED_REASON):
+        with self.assertRaisesMessage(CharacterChangeError, origin_fixed_reason()):
             services.roll_background(character.pk)
 
     def test_a_game_master_rolls_it_all_again_and_the_history_keeps_it(self):
@@ -458,7 +460,7 @@ class OriginRollLogTest(BaseTestCase):
         self.assertEqual(
             character.dice_log.splitlines()[-1],
             "Location effects: survival 1 point kept from before, Literacy check "
-            "INT - 2",
+            "INT − 2",
         )
 
     def test_a_first_roll_logs_the_creation_pages_effects_line(self):
@@ -555,7 +557,7 @@ class LiteracyWaitsForTheOriginTest(BaseTestCase):
 
         self.assertFalse(services.can_roll_literacy(character, is_game_master=False))
         with self.assertRaisesMessage(
-            CharacterChangeError, services.LITERACY_BEFORE_ORIGIN_REASON
+            CharacterChangeError, services.literacy_before_origin_reason()
         ):
             services.roll_literacy(character.pk)
         self.login_as(self.player)
@@ -695,8 +697,8 @@ class BackgroundSummaryTest(BaseTestCase):
 
         self.assertEqual(
             character.background_summary,
-            f"origin Rural; provenance Merchant (Trader); wealth Rich, {unknown_starting_coin()} "
-            "for starting coin",
+            "origin Rural; provenance Merchant (Trader); wealth Rich, "
+            f"{starting_coin_summary(None)}",
         )
 
     def test_an_unrolled_background_says_so(self):

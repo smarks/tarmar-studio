@@ -31,7 +31,6 @@ from django.utils import timezone
 from characters import services as character_services
 from characters.embedding import embedded_sheet_address
 from characters.models import Character, CurrentCondition, characters_visible_to
-from common.roles import with_role_names
 from parties.models import Party, PartyMembership, live_parties, seat_character
 from parties.refusal_words import refusal_words as parties_refusal_words
 
@@ -112,7 +111,7 @@ def require_game_master(actor: Any) -> None:
         PermissionDenied: ``actor`` has no ``can_manage_users``.
     """
     if not getattr(actor, "can_manage_users", False):
-        raise PermissionDenied(with_role_names(words().refusals.game_master_only))
+        raise PermissionDenied(words().refusals.game_master_only)
 
 
 def live_party(expedition: Expedition) -> Party | None:

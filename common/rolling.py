@@ -73,7 +73,22 @@ def standard_dice_specification(specification: str) -> str:
     Raises:
         ValueError: If the specification does not parse or is out of bounds.
     """
-    count, sides, modifier = parse_dice_specification(specification)
+    return dice_expression(*parse_dice_specification(specification))
+
+
+def dice_expression(count: int, sides: int, modifier: int = 0) -> str:
+    """``2d6``, ``1d6+2``, ``1d6-1``: dice written in standard form.
+
+    The modifier keeps the ASCII sign, unlike a modifier on its own
+    (:func:`common.signed_numbers.signed`): a dice specification is data that
+    :func:`parse_dice_specification` reads back and a canon's rules file
+    compares, and ``+0`` is left off.
+
+    Args:
+        count: How many dice.
+        sides: The faces on each.
+        modifier: What is added to their total.
+    """
     return f"{count}d{sides}{modifier:+d}" if modifier else f"{count}d{sides}"
 
 

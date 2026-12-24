@@ -20,6 +20,7 @@ const { battleWord } = require('./rulings');
 const { uniqueName } = require('./unique-name');
 const {
     awaited, battleIdFromUrl, firstManualTurn, optionRow, secondFigureHolds, waitingOn,
+    eachWhollyOnScreen,
     whollyOnScreen,
 } = require('./battle-turn');
 const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
@@ -134,9 +135,14 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
                         if (!rulesProfile) {
                             const hexes = page.locator('#battle-arena .arena-destination');
                             await expect(hexes.first()).toBeVisible();
-                            for (const hex of await hexes.all()) {
-                                expect(await whollyOnScreen(hex)).toBe(true);
-                            }
+                            // Every hex on offer, read in one pass: a Tarmar
+                            // MOVE offers a hundred (#462).
+                            const shown = await eachWhollyOnScreen(hexes);
+                            const where = await hexes.evaluateAll(
+                                (cells) => cells.map((cell) => cell.dataset.hex)
+                            );
+                            expect(shown.length).toBeGreaterThan(0);
+                            expect(where.filter((_hex, index) => !shown[index])).toEqual([]);
                             await hexes.first().click();
                             const bearing = page.locator('#turn-panel .turn-destination-line');
                             await expect(page.locator('.arena-destination.is-chosen')).toHaveCount(1);

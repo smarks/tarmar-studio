@@ -115,6 +115,7 @@ from typing import Any
 
 from common.roles import DM
 from common.rolling import dice_total_range, standard_dice_specification
+from common.signed_numbers import signed_term
 from reference.paths import CHARACTER_RULES_FILE
 from reference.rules_file import (
     RulesFileError,
@@ -463,7 +464,7 @@ class LiteracyRollRules(DiceRollRules):
             modifier: An origin's literacy modifier.
         """
         check = f"{self.dice} ≤ {LITERACY_ATTRIBUTE}"
-        return f"{check} − {modifier}" if modifier else check
+        return f"{check} {signed_term(-modifier)}" if modifier else check
 
 
 def _check_faces(name: str, values: tuple[int, ...]) -> None:

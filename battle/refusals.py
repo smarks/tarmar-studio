@@ -34,3 +34,9 @@ class BattleRefusal(ValueError):
     refused: the condition in front of the ``raise`` decides that, and a
     Game Master's override sits in that condition, not in the type.
     """
+
+
+class RosterChanged(BattleRefusal):
+    """A setup write naming a roster line by a position that has since moved
+    (issue #349): the page it came from was drawn before an entry was added
+    or removed. The views answer it as a conflict, not a bad request."""

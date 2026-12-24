@@ -12,6 +12,7 @@ from characters.constants import MAX_DEATH_CAUSE_LENGTH
 from characters.models import Character
 from characters.refusal_words import refusal_words
 from common.rolling import Roller
+from common.signed_numbers import signed
 from common.test_helpers import create_character, main_of
 from expeditions import combat, encounters, services
 from expeditions import days as day_count
@@ -233,7 +234,7 @@ class ThePanelTest(CombatPanelTestCase):
                 self.assertIn(
                     f'<option value="{arc}"{chosen}>{escape(label)}</option>', row
                 )
-                self.assertIn(f"{hexes.arc_to_hit_bonus(arc):+d}", label)
+                self.assertIn(signed(hexes.arc_to_hit_bonus(arc)), label)
 
     def test_the_row_breaks_the_bonus_out_under_its_line(self):
         pairing = self.kael_at_the_wolf(arc="side", modifier=2)
@@ -246,7 +247,7 @@ class ThePanelTest(CombatPanelTestCase):
             row,
         )
         said = words().combat_panel
-        self.assertIn(f"{side:+d} {said.from_side}", exchange.breakdown)
+        self.assertIn(f"{signed(side)} {said.from_side}", exchange.breakdown)
 
     def test_a_target_that_is_down_is_offered_no_choice_of_arc(self):
         pairing = self.pairing(
@@ -388,6 +389,10 @@ class ArrangingEndpointsTest(CombatPanelTestCase):
     def test_a_fact_a_pairing_may_not_have_is_refused_in_words(self):
         pairing = self.kael_at_the_wolf()
         refusals = words().refusals
+        out_of_band = refusals.modifier_out_of_range.format(
+            lowest=signed(-combat.MAX_SITUATIONAL),
+            highest=signed(combat.MAX_SITUATIONAL),
+        )
         seen = combat.facts_mark(pairing)
         long_run = "9" * 5000
         for body, refusal in (
@@ -401,14 +406,8 @@ class ArrangingEndpointsTest(CombatPanelTestCase):
                 {"arc": ARC_FRONT, "range": long_run, "modifier": "0"},
                 refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
             ),
-            (
-                {"arc": ARC_FRONT, "range": "", "modifier": "99"},
-                refusals.modifier_out_of_range.format(maximum=combat.MAX_SITUATIONAL),
-            ),
-            (
-                {"arc": ARC_FRONT, "range": "", "modifier": long_run},
-                refusals.modifier_out_of_range.format(maximum=combat.MAX_SITUATIONAL),
-            ),
+            ({"arc": ARC_FRONT, "range": "", "modifier": "99"}, out_of_band),
+            ({"arc": ARC_FRONT, "range": "", "modifier": long_run}, out_of_band),
         ):
             with self.subTest(body=body):
                 response = self.post_json(
@@ -1221,7 +1220,7 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
         self.assertIn('name="total" min="1" max="20" required', box)
         self.assertIn('data-owed-dice="1d20" data-owed-purpose="attack"', box)
         self.assertEqual(
-            escape(said.state_adds.format(modifier=f"{owed.modifier:+d}")) in box,
+            escape(said.state_adds.format(modifier=signed(owed.modifier))) in box,
             bool(owed.modifier),
         )
         self.assertNotIn(f'data-expedition-details="state-{self.mine.pk}"', members)

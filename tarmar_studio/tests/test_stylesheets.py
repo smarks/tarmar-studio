@@ -93,41 +93,45 @@ class ReferenceStylesheetTest(BaseTestCase):
             ],
         )
 
-    def test_reference_pages_main_carries_only_its_own_classes(self):
-        """Why splitting the shared run past the page's ``main`` rule is safe.
+    def test_reference_pages_main_is_laid_out_in_one_sheet(self):
+        """The reference pages' columns are set in one place, which nothing fights.
 
-        The reference pages' ``display: flex; gap: 2rem`` layout sits after the
-        shared sheet, which only matters if some shared rule can win the same
-        property on the same element. Since issue #338 item 24 that rule is
-        scoped to the page's own class (``main.reference-page``,
-        ``main.reference-search-page``) and the width comes from base.css's
-        ``page-width-*`` class. No shared selector names either, so, as when
-        ``<main>`` carried no attributes at all, none can match it.
+        Each page's ``<main>`` carries its own class (``main.reference-page``,
+        ``main.reference-search-page``, issue #338 item 24) and base.css's
+        ``page-width-*`` class for its width. Since issue #253 the two columns
+        and how they fold on a narrow window are one run of rules in the shared
+        sheet: the search page had a copy of the columns without the folding,
+        and scrolled sideways on a phone. So the page classes are named in the
+        shared sheet and in no other, and the width class in base.css only; a
+        rule anywhere else that named either could win a property the shared
+        run sets, by coming later or by being more specific.
         """
-        shared = (
-            Path(__file__).resolve().parents[2]
-            / "static"
-            / "css"
-            / "reference-shared.css"
-        ).read_text()
+        css_directory = Path(__file__).resolve().parents[2] / "static" / "css"
+        sheets = {path.name: path.read_text() for path in css_directory.glob("*.css")}
+        shared_name = "reference-shared.css"
         cases = (
-            ("/tarmar/reference/", "reference-page page-width-1200"),
+            ("/tarmar/reference/", "reference-page", "page-width-1200"),
             (
                 "/tarmar/reference/search/?q=sword",
-                "reference-search-page page-width-1000",
+                "reference-search-page",
+                "page-width-1000",
             ),
         )
-        for url, expected_classes in cases:
+        for url, page_class, width_class in cases:
             with self.subTest(url=url):
                 html = self.client.get(url).content.decode()
                 main_tag = MAIN_TAG_PATTERN.search(html)
                 self.assertIsNotNone(main_tag, "page rendered no <main> element")
                 assert main_tag is not None  # narrows the type for pyright
                 self.assertEqual(
-                    main_tag.group(1).strip(), f'class="{expected_classes}"'
+                    main_tag.group(1).strip(), f'class="{page_class} {width_class}"'
                 )
-                for class_name in expected_classes.split():
-                    self.assertNotIn(class_name, shared)
+                self.assertIn(f"main.{page_class}", sheets[shared_name])
+                self.assertNotIn(width_class, sheets[shared_name])
+                for name, text in sheets.items():
+                    if name != shared_name:
+                        with self.subTest(sheet=name):
+                            self.assertNotIn(page_class, text)
 
 
 class CharacterStylesheetTest(BaseTestCase):

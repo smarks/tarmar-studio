@@ -284,8 +284,20 @@ const MAX_RUN_YEARS = CHARACTER_EDIT_CONFIG.maxRunYears;
 
 
 // The equipment list's empty state, held to character_edit.html's
-// .no-equipment paragraph the same way (issue #338 item 20).
-const NO_EQUIPMENT_TEXT = 'No equipment. Add items from the catalog below.';
+// .no-equipment paragraph the same way (issue #338 item 20): both read the
+// configured words (tarmar-studio #246).
+const NO_EQUIPMENT_TEXT = CHARACTER_EDIT_CONFIG.noEquipment;
+
+/**
+ * The item picker's empty first option, in the configured words (#246).
+ * @returns {string} the option's markup, its text escaped
+ */
+function emptyItemOption() {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = CHARACTER_EDIT_CONFIG.selectItem;
+    return option.outerHTML;
+}
 
 /** Title Case, the way the template's |title filter renders a skill name. */
 function titleCaseSkill(name) {
@@ -716,8 +728,10 @@ function renderWorkbenchPreview(track) {
     if (survivalPreview) {
         const survivalTarget = SURVIVAL_TARGETS[track];
         survivalPreview.textContent = survivalTarget
-            ? `${SURVIVAL_DICE} + best attribute modifier ≥ ${survivalTarget}`
-            : `${SURVIVAL_DICE} + best attribute modifier (target varies by track)`;
+            ? filledWords(CHARACTER_EDIT_CONFIG.survivalTarget, {
+                dice: SURVIVAL_DICE, target: survivalTarget,
+            })
+            : filledWords(CHARACTER_EDIT_CONFIG.survivalTargetVaries, { dice: SURVIVAL_DICE });
     }
 
     const agingPreview = document.getElementById('workbench-aging-preview');
@@ -730,7 +744,7 @@ function renderWorkbenchPreview(track) {
             .sort((a, b) => a - b)[0];
         if (nextChangeAge !== undefined) {
             const penalties = Object.entries(AGING_BY_AGE[nextChangeAge])
-                .map(([attr, val]) => `${attr.toUpperCase()} ${val}`)
+                .map(([attr, val]) => `${attr.toUpperCase()} ${formatSigned(val)}`)
                 .join(', ');
             agingPreview.textContent = `${penalties} at age ${nextChangeAge}`;
         } else if (SKILLS_CONFIG.currentAge >= AGING_HORIZON_AGE) {
@@ -1151,14 +1165,14 @@ function paintModifierTile(tileId, value, format) {
  * equipped, when DEX is edited, and when a run of experience years applies an
  * aging DEX penalty. The template rendered them once and nothing wrote them
  * again, so they contradicted the Armor DEX Penalty tile beside them and the
- * Attack Resolution panel below them (issue #634). Dodge never goes below 0,
- * so it prints with an explicit "+" the way the template does.
+ * Attack Resolution panel below them (issue #634). Both print through
+ * formatSigned, the template's |signed filter's twin (#342).
  *
  * @param {object} data - A response carrying dex_modifier / dodge_modifier.
  */
 function paintCombatDexTiles(data) {
     paintModifierTile('dex-combat-mod', data.dex_modifier, formatSigned);
-    paintModifierTile('dodge-modifier', data.dodge_modifier, (value) => '+' + value);
+    paintModifierTile('dodge-modifier', data.dodge_modifier, formatSigned);
 }
 
 /**
@@ -1268,7 +1282,7 @@ function paintMovement(data) {
     const penaltyEl = document.getElementById('movement-penalty');
     if (penaltyEl && data.movement_penalty !== undefined) {
         if (data.movement_penalty !== 0) {
-            penaltyEl.textContent = `${data.movement_penalty} movement`;
+            penaltyEl.textContent = `${formatSigned(data.movement_penalty)} movement`;
             penaltyEl.style.display = '';
         } else {
             penaltyEl.style.display = 'none';
@@ -1307,7 +1321,7 @@ function paintMovement(data) {
     paintText('armor-stops', data.armor_stops);
     const dexPenalty = document.getElementById('armor-dex-penalty');
     if (dexPenalty && data.armor_dex_penalty !== undefined) {
-        dexPenalty.textContent = data.armor_dex_penalty;
+        dexPenalty.textContent = formatSigned(data.armor_dex_penalty);
         dexPenalty.className = 'value' + (data.armor_dex_penalty < 0 ? ' negative' : '');
     }
 
@@ -1701,7 +1715,7 @@ document.getElementById('equipment-category')?.addEventListener('change', async 
     const addBtn = document.getElementById('add-equipment-btn');
 
     if (!category) {
-        itemSelect.innerHTML = '<option value="">Select item...</option>';
+        itemSelect.innerHTML = emptyItemOption();
         itemSelect.disabled = true;
         addBtn.disabled = true;
         return;
@@ -1710,14 +1724,14 @@ document.getElementById('equipment-category')?.addEventListener('change', async 
     // A failed load says so and leaves the picker empty (issue #797).
     const { catalog, loaded } = await catalogOrNotice();
     if (!loaded) {
-        itemSelect.innerHTML = '<option value="">Select item...</option>';
+        itemSelect.innerHTML = emptyItemOption();
         itemSelect.disabled = true;
         addBtn.disabled = true;
         return;
     }
     const items = catalog[category] || {};
 
-    itemSelect.innerHTML = '<option value="">Select item...</option>' +
+    itemSelect.innerHTML = emptyItemOption() +
         Object.entries(items)
             .sort((a, b) => a[1].name.localeCompare(b[1].name))
             .map(([id, item]) => `<option value="${id}">${escapeHtml(item.name)} (${item.weight} lbs)</option>`)
@@ -1753,7 +1767,7 @@ document.getElementById('add-equipment-btn')?.addEventListener('click', async fu
             updateEquipmentDisplay(data);
             // Reset form
             document.getElementById('equipment-category').value = '';
-            document.getElementById('equipment-item').innerHTML = '<option value="">Select item...</option>';
+            document.getElementById('equipment-item').innerHTML = emptyItemOption();
             document.getElementById('equipment-item').disabled = true;
             document.getElementById('add-in-pack').checked = false;
         } else {
@@ -2041,7 +2055,7 @@ document.getElementById('mark-dead-btn')?.addEventListener('click', async functi
     if (cause === null) return;
     const trimmed = cause.trim();
     if (!trimmed) {
-        uiNotify('Cause of death is required');
+        uiNotify(CHARACTER_EDIT_CONFIG.causeOfDeathRequired);
         return;
     }
     this.disabled = true;
@@ -2269,7 +2283,9 @@ document.getElementById('visibility-toggle')?.addEventListener('change', async f
         ));
         if (ok && data.success) {
             const badge = document.getElementById('visibility-badge');
-            badge.textContent = data.is_public ? 'Public' : 'Private';
+            badge.textContent = data.is_public
+                ? CHARACTER_EDIT_CONFIG.visibilityPublic
+                : CHARACTER_EDIT_CONFIG.visibilityPrivate;
             badge.classList.toggle('visibility-public', data.is_public);
             badge.classList.toggle('visibility-private', !data.is_public);
         } else {

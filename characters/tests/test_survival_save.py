@@ -105,7 +105,7 @@ class SurvivalSaveTest(BaseTestCase):
             self.character.pk, actor=self.player, roller=FacesRoller(3, 3, 3)
         )
         self.assertTrue(result.character.is_alive)
-        self.assertIn("9 ≤ 9 (CON 12 -3)", result.note)
+        self.assertIn("9 ≤ 9 (CON 12 − 3)", result.note)
         # A second save against the same wounds is the Game Master's to call.
         result = roll_survival_save(
             self.character.pk,

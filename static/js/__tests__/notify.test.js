@@ -340,6 +340,38 @@ describe('data-confirm forms', () => {
         expect(document.querySelector('.notice-confirm').parentElement.id).toBe('notice-region');
     });
 
+    test('a submit another script has taken is left to it (#406)', () => {
+        const form = deleteForm();
+        form.addEventListener('submit', (event) => event.preventDefault());
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        expect(document.querySelector('.notice-confirm')).toBeNull();
+        expect(form.submit).not.toHaveBeenCalled();
+    });
+
+    test('formConfirmed asks a form\'s question, and passes a form that has none (#406)', async () => {
+        const form = deleteForm('data-confirm-label="Delete"');
+        const answer = window.formConfirmed(form);
+        const panel = document.querySelector('.notice-confirm');
+        expect(panel.querySelector('.notice-text').textContent).toBe('Delete this?');
+        expect(panel.querySelectorAll('.confirm-actions button')[1].textContent).toBe('Delete');
+        panel.querySelectorAll('.confirm-actions button')[1].click();
+        await expect(answer).resolves.toBe(true);
+
+        delete form.dataset.confirm;
+        await expect(window.formConfirmed(form)).resolves.toBe(true);
+        expect(document.querySelector('.notice-confirm')).toBeNull();
+    });
+
+    test('a form already confirmed is not asked again (#406)', async () => {
+        const form = deleteForm('data-confirmed="yes"');
+        const event = new Event('submit', { bubbles: true, cancelable: true });
+        form.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(document.querySelector('.notice-confirm')).toBeNull();
+        await expect(window.formConfirmed(form)).resolves.toBe(true);
+        expect(document.querySelector('.notice-confirm')).toBeNull();
+    });
+
     test('a form without data-confirm is left alone', () => {
         document.body.innerHTML = `
             <main></main>

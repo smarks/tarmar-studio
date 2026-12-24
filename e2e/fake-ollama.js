@@ -42,6 +42,13 @@
  * (issue #341). "run on and on" ends its narration with numbered options and
  * then done_reason "length", as Ollama ends a reply cut at its num_predict
  * cap (tarmar-studio #251); every other reply ends with done_reason "stop".
+ * "the worker dies once" answers the narration's first request 500, as Ollama
+ * answers one its model's worker died under, and the next one as usual; "the
+ * worker dies twice" answers every narration request 500; and "the worker dies
+ * mid-reply" sends the narration's first words and then Ollama's error line
+ * (tarmar-studio #408). `GET /fake/deaths` says, for each such message, how
+ * many narration requests it had and how many of them were failed, so a spec
+ * can tell what the server sent.
  *
  * Usage: node e2e/fake-ollama.js <port>
  */
@@ -267,6 +274,24 @@ function chunk(content, done, doneReason = DONE_REASON_STOP) {
     return `${JSON.stringify({ message: { role: 'assistant', content }, done, ...ending })}\n`;
 }
 
+// What Ollama answers a request its model's worker died under (tarmar-studio
+// #408), and what the fake says in it.
+const RUNNER_FAILED_STATUS = 500;
+const WORKER_DIED = 'the fake model worker stopped';
+// The narration requests each such message has had, and how many were failed.
+const deaths = new Map();
+const DEATHS_PATH = '/fake/deaths';
+const WORKER_DIES = /the worker dies/i;
+
+/** Whether the narration of ``latest`` is answered as a dead worker would. */
+function workerDiesUnder(latest) {
+    if (!WORKER_DIES.test(latest)) return false;
+    const seen = deaths.get(latest) || { requests: 0, failed: 0 };
+    const dies = /the worker dies twice/i.test(latest) || (/the worker dies once/i.test(latest) && seen.failed === 0);
+    deaths.set(latest, { requests: seen.requests + 1, failed: seen.failed + (dies ? 1 : 0) });
+    return dies;
+}
+
 function sleep(milliseconds) {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -283,6 +308,11 @@ async function answerChat(request, response, payload) {
     }
     if (isPlanCall(said) && /behind another table/i.test(latestMessage(said))) {
         await sleep(QUEUE_PAUSE_MS);
+    }
+    if (!isPlanCall(said) && workerDiesUnder(latestMessage(said))) {
+        response.writeHead(RUNNER_FAILED_STATUS, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ error: WORKER_DIED }));
+        return;
     }
     response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     if (isPlanCall(said)) {
@@ -322,6 +352,11 @@ async function answerChat(request, response, payload) {
         return;
     }
     response.write(chunk('The fake Game Master considers it. ', false));
+    if (/the worker dies mid-reply/i.test(latestMessage(said))) {
+        // Once the 200 is out, Ollama can only say so in a line of its own.
+        response.end(`${JSON.stringify({ error: WORKER_DIED })}\n`);
+        return;
+    }
     if (/slowly/i.test(latestMessage(said))) {
         await sleep(SLOW_PAUSE_MS);
     }
@@ -345,6 +380,11 @@ const server = http.createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/api/version') {
         response.writeHead(200, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify({ version: 'fake' }));
+        return;
+    }
+    if (request.method === 'GET' && request.url === DEATHS_PATH) {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify(Object.fromEntries(deaths)));
         return;
     }
     if (request.method !== 'POST' || request.url !== '/api/chat') {

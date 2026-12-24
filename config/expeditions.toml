@@ -102,8 +102,9 @@ paired_already = "{attacker} is set against {target} already"
 unknown_arc = "Choose front, side or rear"
 # {maximum}: the farthest a shot may be set.
 range_out_of_range = "A range is a whole number of hexes from 1 to {maximum}; leave it empty for a blow hand to hand"
-# {maximum}: the most the Game Master's modifier may be, either way.
-modifier_out_of_range = "Your modifier is a whole number from -{maximum} to +{maximum}"
+# {lowest}, {highest}: the band the Game Master's modifier is held to, each
+# end written with its sign by the site's signed-number writer.
+modifier_out_of_range = "Your modifier is a whole number from {lowest} to {highest}"
 unknown_stance = "A figure defends, dodges or goes down"
 # {name}: a member or a person whose character is unfinished or deleted.
 not_seated = "{name} cannot be seated: their character is unfinished or gone"
@@ -768,7 +769,7 @@ stated_faces = "{total} stated at the table"
 save_made = "survival save made"
 save_failed = "survival save failed, and dies"
 # The line a character's history gains when Undo takes back a save.
-save_taken_back = "taken back by the Game Master on the adventure dashboard"
+save_taken_back = "taken back by the {game_master} on the adventure dashboard"
 # After a monster's name when the Game Master marks it dead. {cause}: his words.
 marked_dead = "marked dead: {cause}"
 monster_revived = "brought back to life, as hurt as it was"

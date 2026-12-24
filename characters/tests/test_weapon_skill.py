@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from battle.services import _seated_arms, create_battle
 from characters import attack
-from characters.services import RENAME_REFUSED_REASON, CharacterChangeError
+from characters.services import CharacterChangeError, rename_refused_reason
 from characters.skill_checks import governing_attribute
 from characters.skills import points_for_level
 from characters.weapon_skill import (
@@ -372,7 +372,7 @@ class BrawlingIsNoAttackSkillTest(BaseTestCase):
             {"old_name": "knowledge", "new_name": "Brawling"},
         )
         self.assertEqual(response.status_code, 400, response.content)
-        self.assertEqual(response.json()["error"], RENAME_REFUSED_REASON)
+        self.assertEqual(response.json()["error"], rename_refused_reason())
         self.assertNotIn("adds to attacks", response.json()["error"])
 
     def test_a_game_master_may_rename_into_it(self):

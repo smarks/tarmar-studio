@@ -132,6 +132,12 @@ class TarmarDetailShapeTest(BaseTestCase):
         # tarmar_rules.dex_modifier(16) — the bonus every to-hit roll adds.
         self.assertEqual(rows["To hit"], "+3")
 
+    def test_a_negative_to_hit_takes_the_typographic_minus(self):
+        """The card signs a modifier as every page does (#342)."""
+        detail = self.detail_of(tarmar_combatant(dexterity=6))
+        # tarmar_rules.dex_modifier(6), the ladder's 6-7 band.
+        self.assertEqual(rows_of(detail, "Attack")["To hit"], "−1")
+
     def test_the_damage_row_folds_in_the_wielders_strength_bonus(self):
         """The row reads the dice a blow rolls, as the engine rolls them (#293)."""
         broadsword = WeaponState(

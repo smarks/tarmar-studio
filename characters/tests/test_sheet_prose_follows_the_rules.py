@@ -34,28 +34,25 @@ from characters.views.characters import (
     aging_preview_horizon_age,
     survival_naturals_note,
 )
-from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
+from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character, main_of
 from gm.character_schema import character_fields
 from gm.ledger import DraftLedger, draft_defaults
+from gm.refusal_words import refusal_words as gm_refusal_words
 
 FIXED_HELP_WORDS = FIXED_REFUSALS.help_text
 
 
 def fixed_help(key: str, **values: str) -> str:
     """``[help_text]``'s ``key`` under the fixed words, filled as the help
-    fills it: with the role names and ``values``.
+    fills it: with ``values``. Its roles were filled as the file loaded, and
+    the fixed words name none (#321).
 
     Args:
         key: The sentence's key.
         **values: What fills the sentence's other names.
     """
-    # An independent oracle: the role names are filled here by hand, not
-    # through common.roles.with_role_names, which the help itself uses, so a
-    # mistake in that filling shows as a difference rather than cancelling out.
-    return getattr(FIXED_HELP_WORDS, key).format(
-        ai_game_master=AI_GAME_MASTER, dm=DM, game_master=GAME_MASTER, **values
-    )
+    return getattr(FIXED_HELP_WORDS, key).format(**values)
 
 
 def fixed_level(level: str, bound: str) -> str:
@@ -206,7 +203,7 @@ DEFAULT_HELP = {
 #: dice the origin's penalty is added to.
 DEFAULT_LOCATION_CLAUSES = (
     "help_text.grant_moves_one",
-    "help_text.location_rules AI-Game Master 3d6",
+    "help_text.location_rules 3d6",
 )
 
 #: Each refusal and reason built from the rules, under the default canon.
@@ -276,8 +273,8 @@ class DefaultCanonTextTest(SimpleTestCase):
     def test_the_aging_note_schema_and_ledger_are_the_pinned_text(self) -> None:
         self.assertEqual(
             aging_escalation_note(aging_preview_horizon_age()),
-            "Continues to escalate past age 96 (roughly -1 to STR/DEX/CON every "
-            "four years, plus -1 to INT/WIS every eight).",
+            "Continues to escalate past age 96 (roughly −1 to STR/DEX/CON every "
+            "four years, plus −1 to INT/WIS every eight).",
         )
         self.assertEqual(
             starting_coin_description(),
@@ -419,9 +416,7 @@ class InventedRulesTest(SimpleTestCase):
         for key in ("strength", "dexterity", "intelligence", "wisdom", "charisma"):
             with self.subTest(key=key):
                 self.assertNotIn("help_text.fatigue_counts", help_text()[key])
-        self.assertIn(
-            "help_text.location_rules AI-Game Master 2d10", help_text()["location"]
-        )
+        self.assertIn("help_text.location_rules 2d10", help_text()["location"])
         # The invented skill rules charge Sorcery, not Arcane, a multiple.
         self.assertNotIn("help_text.arcane_cost", help_text()["free_skill_points"])
         self.assertNotIn("Arcane", help_text()["free_skill_points"])
@@ -505,8 +500,8 @@ class InventedRulesTest(SimpleTestCase):
     def test_the_aging_note_follows_the_rules(self) -> None:
         self.assertEqual(
             aging_escalation_note(aging_preview_horizon_age()),
-            "Continues to escalate past age 114 (roughly -1 to STR/DEX/CON every "
-            "five years, plus -1 to INT/WIS every 15).",
+            "Continues to escalate past age 114 (roughly −1 to STR/DEX/CON every "
+            "five years, plus −1 to INT/WIS every 15).",
         )
 
     def test_the_schema_names_the_canons_default_wealth_row(self) -> None:
@@ -528,7 +523,10 @@ class InventedRulesTest(SimpleTestCase):
 
     def test_the_ledger_names_the_fatigue_dice(self) -> None:
         ledger = DraftLedger.from_draft({})
-        self.assertIn("the 1d8+1 Fatigue roll", ledger.pools_pending)
+        self.assertIn(
+            gm_refusal_words().ledger.fatigue_roll.format(dice="1d8+1"),
+            ledger.pools_pending,
+        )
 
     def test_the_survival_naturals_follow_the_rules(self) -> None:
         """2d10 has no name for its ends, so each total is said as a number."""
@@ -600,7 +598,7 @@ class SheetPagesTest(BaseTestCase):
         # The dice in plain words, and what makes a good score, from the
         # invented attribute roll and modifier table (#201).
         self.assertIn("create_page.roll_dice_explained four 4d4 16 4 4", content)
-        self.assertIn("create_page.score_guide 4 4 +2 6 -2 2", content)
+        self.assertIn("create_page.score_guide 4 4 +2 6 −2 2", content)
 
     def test_the_sheet_states_the_canons_numbers(self) -> None:
         character = create_character(

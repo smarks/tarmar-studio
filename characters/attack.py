@@ -33,6 +33,7 @@ from typing import Any, Protocol
 from tarmar_engine.dice import with_added_modifier
 
 from common.helpers import whole_number
+from common.signed_numbers import signed
 
 from . import combat, dice
 from .constants import MAX_ARMOR_STOPS
@@ -176,7 +177,7 @@ def _bounded_int(params, key, minimum, maximum, label, default=0):
             value = whole_number(raw)
         except ValueError:
             raise AttackValidationError(
-                refusal_words().attack.invalid_number.format(field=label)
+                refusal_words().common.invalid_number.format(field=label)
             ) from None
     if not minimum <= value <= maximum:
         raise AttackValidationError(
@@ -313,10 +314,10 @@ def _roll_damage(roller, expression, multiplier, damage_mod, strength_bonus, ter
     if multiplier:
         raw_total += damage_mod + strength_bonus
         if damage_mod:
-            log_lines.append(words.weapon_modifier.format(modifier=f"{damage_mod:+d}"))
+            log_lines.append(words.weapon_modifier.format(modifier=signed(damage_mod)))
         if strength_bonus:
             log_lines.append(
-                words.strength_bonus.format(term=term, bonus=f"{strength_bonus:+d}")
+                words.strength_bonus.format(term=term, bonus=signed(strength_bonus))
             )
     return rolls, max(0, raw_total), log_lines, rolled
 
@@ -439,13 +440,13 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
     # character's dice log keeps the roller's own record of it (below, #147).
     log_words = refusal_words().attack_dice_log
     injured_note = (
-        " " + log_words.injured.format(penalty=f"{injured:+d}") if injured else ""
+        " " + log_words.injured.format(penalty=signed(injured)) if injured else ""
     )
     dice_log = [
         log_words.attack.format(
             dice=dice.D20_DICE,
             face=attack_die,
-            modifier=f"{total_bonus:+d}",
+            modifier=signed(total_bonus),
             injured=injured_note,
             total=outcome["total"],
             target=total_target_number,
@@ -460,7 +461,7 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
             log_words.confirm.format(
                 dice=dice.D20_DICE,
                 face=confirm_die,
-                modifier=f"{total_bonus:+d}",
+                modifier=signed(total_bonus),
                 total=confirm["total"],
                 target=total_target_number,
                 verdict=verdicts.confirmed
@@ -470,7 +471,12 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
         )
     fumble = None
     if outcome["fumble_detail"] is not None:
-        fumble = dict(outcome["fumble_detail"], log=fumble_log)
+        # The row again, through combat's lookup: it builds off-balance's
+        # effect from the engine's penalty, where the package's row spells
+        # the number out (#266).
+        fumble = dict(
+            combat.fumble_result(outcome["fumble_detail"]["die"]), log=fumble_log
+        )
         dice_log.append(
             log_words.fumble.format(
                 dice=dice.D6_DICE, face=fumble_die, result=fumble["label"]

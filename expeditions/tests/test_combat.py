@@ -21,6 +21,7 @@ from bestiary.generation import catalog_queryset
 from characters.magic import battle_loadout
 from characters.models import Character
 from common.rolling import pinned_dice
+from common.signed_numbers import signed
 from common.test_helpers import create_character
 from expeditions import combat, encounters, seating, services, table
 from expeditions.combat import (
@@ -543,7 +544,7 @@ class ExchangeTest(TableTestCase):
             said.needs.format(
                 face=exchange.face,
                 target_number=exchange.target_number,
-                bonus=f"{exchange.bonus:+d}",
+                bonus=signed(exchange.bonus),
             ),
             exchange.line,
         )
@@ -555,7 +556,7 @@ class ExchangeTest(TableTestCase):
             said.needs_natural.format(
                 face=hopeless.face,
                 target_number=hopeless.target_number,
-                bonus=f"{hopeless.bonus:+d}",
+                bonus=signed(hopeless.bonus),
             ),
             hopeless.line,
         )
@@ -882,7 +883,7 @@ class PositionTest(TableTestCase):
                 (
                     arc,
                     said.arc_option.format(
-                        arc=arc_words[arc], bonus=f"{self.engine_s(arc):+d}"
+                        arc=arc_words[arc], bonus=signed(self.engine_s(arc))
                     ),
                 )
                 for arc in ARCS
@@ -914,11 +915,11 @@ class PositionTest(TableTestCase):
                 self.assertEqual(
                     exchange.breakdown,
                     said.breakdown.format(
-                        bonus=f"{exchange.bonus:+d}",
-                        position=f"{self.engine_s(arc):+d}",
+                        bonus=signed(exchange.bonus),
+                        position=signed(self.engine_s(arc)),
                         where=from_words[arc],
-                        modifier="-1",
-                        rest=f"{rest:+d}",
+                        modifier=signed(-1),
+                        rest=signed(rest),
                     ),
                 )
         # Whatever else the rules count is the same from every side.
@@ -969,7 +970,7 @@ class PositionTest(TableTestCase):
                 self.assertEqual(
                     exchange.arc_moot,
                     said.arc_moot.format(
-                        name=self.wolf.display_name, bonus=f"{rear:+d}"
+                        name=self.wolf.display_name, bonus=signed(rear)
                     ),
                 )
                 self.assertIn(said.from_down, exchange.breakdown)
@@ -1197,6 +1198,9 @@ class ArrangingTheTableTest(TableTestCase):
             with self.subTest(modifier=given):
                 self.assertEqual(state(modifier=given).modifier, kept)
         refusals = words().refusals
+        out_of_band = refusals.modifier_out_of_range.format(
+            lowest=signed(-most), highest=signed(most)
+        )
         for given, refusal in (
             ({"arc": "above"}, refusals.unknown_arc),
             ({"arc": None}, refusals.unknown_arc),
@@ -1213,20 +1217,11 @@ class ArrangingTheTableTest(TableTestCase):
                 {"range_hexes": "far"},
                 refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
             ),
-            (
-                {"modifier": most + 1},
-                refusals.modifier_out_of_range.format(maximum=most),
-            ),
-            (
-                {"modifier": "lots"},
-                refusals.modifier_out_of_range.format(maximum=most),
-            ),
-            ({"modifier": True}, refusals.modifier_out_of_range.format(maximum=most)),
-            (
-                {"modifier": "9" * 5000},
-                refusals.modifier_out_of_range.format(maximum=most),
-            ),
-            ({"modifier": 2.5}, refusals.modifier_out_of_range.format(maximum=most)),
+            ({"modifier": most + 1}, out_of_band),
+            ({"modifier": "lots"}, out_of_band),
+            ({"modifier": True}, out_of_band),
+            ({"modifier": "9" * 5000}, out_of_band),
+            ({"modifier": 2.5}, out_of_band),
         ):
             with (
                 self.subTest(given=str(given)[:40]),

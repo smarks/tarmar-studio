@@ -100,10 +100,10 @@ main.home-page {
 }
 .guide-account-label {
     display: inline-block;
+    max-width: 100%;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
     font-weight: 600;
-    white-space: nowrap;
 }
 /* The label's colour says the answer at a glance: green where no account is
    asked for, amber where one is, grey where the account is another site's.
@@ -141,7 +141,7 @@ main.home-page {
 /* A phone: the paths stack, with spacing tight enough that both, buttons
    included, are on the first screen; and each row of the guide stacks as
    name, line, account, the name a link 44px tall. */
-@media (max-width: 600px) {
+@media (max-width: 37.5em) {
     main.home-page {
         padding: 0.5rem 1rem 1.25rem;
     }
@@ -171,7 +171,11 @@ main.home-page {
         padding: 1.1rem 1.25rem 0.75rem;
     }
     .guide-list li {
-        grid-template-columns: 1fr;
+        /* minmax(0, ...): a bare 1fr is never narrower than its widest
+           word or label, which with large text is wider than a phone
+           (issue #377). The label moves to a line of its own whole, and
+           wraps inside itself only when that line is narrower than it. */
+        grid-template-columns: minmax(0, 1fr);
         gap: 0.15rem;
         padding: 0.3rem 0 0.7rem;
     }

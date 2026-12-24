@@ -46,6 +46,7 @@ from battle.engine.state import (
     bare_handed_damage,
 )
 from battle.spells import DODGE_DEX_CHECK_PENALTY, SPELLS
+from characters.combat import OFF_BALANCE_PENALTY
 from characters.equipment_rules import equipment_catalog
 from characters.models import Character, board_can_seat_weapon
 from characters.weapon_skill import (
@@ -1813,7 +1814,7 @@ class CloseQuartersTablesTest(SimpleTestCase):
         """Spencer's ruling on D12, #372."""
         self.assertIn(
             f"**1–{combat_rules.FUMBLE_DIE_SIDES}**, you are off-balance "
-            f"(−{abs(combat_rules.OFF_BALANCE_PENALTY)} to your next action)",
+            f"({signed(-OFF_BALANCE_PENALTY)} to your next action)",
             prose(GRAPPLING),
         )
         for face in range(1, combat_rules.FUMBLE_DIE_SIDES + 1):

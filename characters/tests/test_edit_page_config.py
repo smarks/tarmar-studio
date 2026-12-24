@@ -106,6 +106,16 @@ EXPECTED_KEYS = {
     "earlierSaveNotKept",
     # What an unset starting coin repaints as, the configured phrase (#160).
     "unknownStartingCoin",
+    # The survival preview, the equipment list's empty state and item picker,
+    # and the missing cause of death, in the configured words (#246).
+    "survivalTarget",
+    "survivalTargetVaries",
+    "noEquipment",
+    "selectItem",
+    "causeOfDeathRequired",
+    # The visibility badge's two words, as the toggle repaints it (#246).
+    "visibilityPublic",
+    "visibilityPrivate",
 }
 
 
@@ -142,6 +152,37 @@ class CharacterEditConfigBlockTest(BaseTestCase):
         """Issue #160: the script repaints an unset coin in the server's
         words, not ones it builds."""
         self.assertEqual(self._config()["unknownStartingCoin"], unknown_starting_coin())
+
+    def test_the_scripts_words_are_the_configured_ones(self):
+        """tarmar-studio #246: what the script writes on its own is sent to it
+        from the configuration, never typed into it."""
+        pages = characters_refusal_words().pages
+        config = self._config()
+        self.assertEqual(
+            {
+                key: config[key]
+                for key in (
+                    "survivalTarget",
+                    "survivalTargetVaries",
+                    "noEquipment",
+                    "selectItem",
+                    "causeOfDeathRequired",
+                    "visibilityPublic",
+                    "visibilityPrivate",
+                )
+            },
+            {
+                "survivalTarget": pages.survival_target,
+                "survivalTargetVaries": pages.survival_target_varies,
+                "noEquipment": pages.no_equipment,
+                "selectItem": pages.select_item,
+                "causeOfDeathRequired": (
+                    characters_refusal_words().views_characters.cause_of_death_required
+                ),
+                "visibilityPublic": pages.visibility_public,
+                "visibilityPrivate": pages.visibility_private,
+            },
+        )
 
     def test_config_urls_point_at_this_character(self):
         config = self._config()
@@ -623,12 +664,13 @@ class SkillsListEmptyStateTest(BaseTestCase):
 class EquipmentListEmptyStateTest(BaseTestCase):
     """The page and character-edit.js say the same thing about no equipment.
 
-    The sentence was typed into both files (issue #338 item 20); the module
-    now keeps it in NO_EQUIPMENT_TEXT, and this holds the two together the way
-    SkillsListEmptyStateTest does for skills.
+    The sentence was typed into both files (issue #338 item 20), then kept in
+    the module's NO_EQUIPMENT_TEXT and checked against the template; now both
+    read the one configured sentence (tarmar-studio #246) and neither types
+    it.
     """
 
-    def test_the_template_and_the_module_agree_word_for_word(self):
+    def test_the_template_and_the_module_read_one_configured_sentence(self):
         template = (
             Path(settings.BASE_DIR)
             / "characters"
@@ -640,13 +682,16 @@ class EquipmentListEmptyStateTest(BaseTestCase):
             Path(settings.BASE_DIR) / "static" / "js" / "character-edit.js"
         ).read_text()
 
-        match = re.search(r'<p class="no-equipment">([^<]+)</p>', template)
-        assert match is not None, "character_edit.html has no .no-equipment paragraph"
-        constant = re.search(r"const NO_EQUIPMENT_TEXT = '([^']+)';", module)
-        assert constant is not None, "character-edit.js has no NO_EQUIPMENT_TEXT"
-
-        self.assertEqual(match.group(1).strip(), constant.group(1))
-        self.assertNotIn(constant.group(1), module.replace(constant.group(0), ""))
+        self.assertIn(
+            '<p class="no-equipment">{{ character_pages_words.no_equipment }}</p>',
+            template,
+        )
+        self.assertIn(
+            "const NO_EQUIPMENT_TEXT = CHARACTER_EDIT_CONFIG.noEquipment;", module
+        )
+        sentence = characters_refusal_words().pages.no_equipment
+        self.assertNotIn(sentence, template)
+        self.assertNotIn(sentence, module)
 
 
 class EditableChoiceCellsFollowTheModelTest(BaseTestCase):

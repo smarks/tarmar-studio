@@ -46,7 +46,7 @@
    horizontal scroll, so each row becomes a labelled card. The card itself is
    base.css's table-stack (#338); this sheet adds only what the character
    table's own cells need. */
-@media (max-width: 600px) {
+@media (max-width: 37.5em) {
     .character-table .cell-checkbox {
         justify-content: flex-start;
     }

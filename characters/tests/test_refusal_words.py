@@ -20,19 +20,25 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from django.urls import reverse
 
+from battle.tests.fixed_refusals import (
+    with_fixed_refusals as with_fixed_battle_refusals,
+)
 from characters import services
 from characters.constants import unnamed_character
 from characters.help_text import GOVERNS_KEY_SUFFIX, WRITTEN_KEY_SUFFIX
+from characters.import_service import CharacterImportError, validate_import_payload
 from characters.purse import PurseError, format_purse, given_by_game_master, move_coin
-from characters.refusal_words import load_refusal_words
+from characters.refusal_words import load_refusal_words, starting_coin_summary
 from characters.services import CharacterChangeError
 from characters.skill_checks import skill_check
 from characters.tests.fixed_refusals import with_fixed_refusals
 from characters.tests.test_skill_checks import FacesRoller
 from characters.views.characters import skill_check_options_context
 from characters.views.mechanics import GAME_MASTER_CALL_NOTE
+from common import roles as role_names
 from common.test_helpers import BaseTestCase, create_character
 from common.tests.refusal_scan import (
+    docstrings,
     fixed_words,
     literal_refusals,
     literal_returns,
@@ -40,6 +46,19 @@ from common.tests.refusal_scan import (
 )
 
 ROOT = Path(settings.BASE_DIR)
+
+#: The modules whose refusals tarmar-studio #246 moved into the configuration,
+#: and the calls in each that hand a player words.
+REFUSING_CALLS: dict[str, set[str]] = {
+    "characters/equipment_service.py": {"_json_error"},
+    "characters/views/equipment.py": {"_json_error"},
+    "characters/views/skills.py": {"_json_error"},
+    "characters/views/characters.py": {"_json_error"},
+    "characters/views/mechanics.py": {"_json_error", "CharacterChangeError"},
+    "characters/views/combat.py": {"_json_error"},
+    "characters/skill_checks.py": {"CharacterChangeError"},
+    "characters/import_service.py": {"CharacterImportError"},
+}
 
 #: Where the Game Master's call used to be written out (issue #85), and must
 #: not be again: the string constants of every module of the app (docstrings
@@ -57,23 +76,6 @@ PHRASE_PAGES = (
     "characters/templates/characters/_skill_check_options.html",
     "static/js/mechanics.js",
 )
-
-
-def _docstrings(tree: ast.Module) -> set[ast.AST]:
-    """The docstring constants of a module and its classes and functions."""
-    found: set[ast.AST] = set()
-    for node in ast.walk(tree):
-        if isinstance(
-            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ):
-            body = node.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-            ):
-                found.add(body[0].value)
-    return found
 
 
 class ShippedRefusalWordsTest(SimpleTestCase):
@@ -136,6 +138,35 @@ class NothingWrittenInCodeTest(SimpleTestCase):
             [],
         )
 
+    def test_the_sheets_refusals_write_no_sentence_of_their_own(self):
+        """tarmar-studio #246: the equipment, experience, import, skill-check
+        and sheet refusals read the configuration, each module's refusing
+        calls checked."""
+        for module, calls in REFUSING_CALLS.items():
+            with self.subTest(module=module):
+                self.assertEqual(literal_refusals(ROOT / module, calls), [])
+
+    def test_a_custom_item_is_refused_in_the_configured_words(self):
+        """``custom_equipment_item`` returns its refusal beside the item, so
+        the second member of each returned pair is read too (#246)."""
+        tree = ast.parse((ROOT / "characters/equipment_service.py").read_text())
+        (builder,) = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "custom_equipment_item"
+        ]
+        self.assertEqual(
+            [
+                node.lineno
+                for node in ast.walk(builder)
+                if isinstance(node, ast.Return)
+                and isinstance(node.value, ast.Tuple)
+                and any(fixed_words(element, set()) for element in node.value.elts)
+            ],
+            [],
+        )
+
     def test_no_field_reason_is_a_literal(self):
         self.assertEqual(
             literal_refusals(
@@ -179,14 +210,14 @@ class NothingWrittenInCodeTest(SimpleTestCase):
     def test_the_phrase_is_written_nowhere_but_the_configuration(self):
         for name in PHRASE_SOURCES:
             tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
-            docstrings = _docstrings(tree)
+            skipped = docstrings(tree)
             written = [
                 node.lineno
                 for node in ast.walk(tree)
                 if isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
                 and PHRASE in node.value
-                and node not in docstrings
+                and node not in skipped
             ]
             with self.subTest(source=name):
                 self.assertEqual(written, [])
@@ -216,6 +247,106 @@ class TheWordsFollowTheConfigurationTest(BaseTestCase):
             "purse.given_by_game_master purse.quantity_of Rope 2",
         )
         self.assertEqual(unnamed_character(), "constants.unnamed_character")
+
+    def test_an_import_and_the_starting_coin_read_the_configured_words(self):
+        """tarmar-studio #246 and #258: an import's refusal and the starting
+        coin's one line are the configuration's."""
+        with self.assertRaisesMessage(
+            CharacterImportError, "import_service.not_an_object"
+        ):
+            validate_import_payload([])
+        self.assertEqual(
+            starting_coin_summary(None),
+            "purse.undecided_starting_coin_summary purse.undecided_coin",
+        )
+        self.assertEqual(starting_coin_summary(40), "purse.starting_coin_summary 40")
+
+    @with_fixed_battle_refusals
+    def test_the_sheet_and_the_create_page_show_the_configured_words(self):
+        """tarmar-studio #246: the words the sheet and the create page took out
+        of their templates are the configuration's, each where it stands. The
+        way back to the battle setup and its note are the setup's own
+        configured words (``battle.return_links``, tarmar-studio #427)."""
+        character = create_character(self.player, name="Ivo", equipment=[])
+        self.login_as(self.player)
+        setup_url = "/tarmar/battles/setup/1/"
+        sheet = self.client.get(
+            f"{reverse('characters:edit', args=[character.pk])}?next={setup_url}"
+        )
+        self.assertContains(
+            sheet,
+            f'<a href="{setup_url}" class="button" id="setup-return-link">'
+            "&larr; return_link.setup</a>",
+            html=True,
+        )
+        self.assertContains(sheet, "pages.public_choice")
+        self.assertContains(
+            sheet, '<p class="no-equipment">pages.no_equipment</p>', html=True
+        )
+        self.assertContains(
+            sheet, '<option value="">pages.select_item</option>', html=True
+        )
+        self.assertRegex(
+            sheet.content.decode(),
+            r'id="workbench-survival-preview">pages\.survival_target_varies \S+<',
+        )
+        create = self.client.get(f"/tarmar/characters/create/?next={setup_url}")
+        self.assertContains(
+            create,
+            f'<a href="{setup_url}" id="setup-return-link">'
+            "&larr; return_link.setup</a>",
+            html=True,
+        )
+        self.assertContains(create, "pages.public_choice")
+        self.assertContains(
+            create,
+            '<span class="setup-return-note">return_link.setup_note</span>',
+            html=True,
+        )
+        self.assertContains(create, f"pages.private_choice {role_names.DMS}")
+        self.assertContains(
+            create, "<legend>pages.visibility_question</legend>", html=True
+        )
+        self.assertContains(
+            sheet,
+            '<span class="setup-return-note">return_link.setup_note</span>',
+            html=True,
+        )
+        self.assertContains(
+            sheet,
+            '<span id="visibility-badge" class="status-badge visibility-private">'
+            "pages.visibility_private</span>",
+            html=True,
+        )
+
+    def test_whose_sheet_it_is_and_who_sees_it_are_the_configured_words(self):
+        """tarmar-studio #246: a viewer who cannot edit reads the configured
+        note, and the badge says Public in the configuration's word wherever it
+        stands (the sheet and the character list)."""
+        character = create_character(self.player, name="Ona", is_public=True)
+        onlooker = self.create_user(username="words-onlooker")
+        self.login_as(onlooker)
+        sheet = self.client.get(reverse("characters:edit", args=[character.pk]))
+        self.assertContains(
+            sheet,
+            f'<span class="visibility-note">pages.viewing_someone_elses '
+            f"{role_names.DMS} {self.player.username}</span>",
+            html=True,
+        )
+        self.assertContains(
+            sheet,
+            '<span id="visibility-badge" class="status-badge visibility-public">'
+            "pages.visibility_public</span>",
+            html=True,
+        )
+        self.switch_to(self.player)
+        listing = self.client.get(reverse("characters:list"))
+        self.assertContains(
+            listing,
+            '<span class="status-badge visibility-public">'
+            "pages.visibility_public</span>",
+            html=True,
+        )
 
     def test_a_field_reason_is_the_configured_one(self):
         self.assertEqual(

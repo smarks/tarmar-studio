@@ -12,6 +12,7 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.urls import reverse
 
+from battle.tests.rulings_words import with_fixed_words
 from characters import services
 from characters.services import CharacterChangeError
 from characters.skills import calculate_skill_points_from_xp, track_keys
@@ -25,7 +26,8 @@ from gm.ledger import (
     draft_values,
 )
 from gm.models import GMSession
-from gm.testing import gm_replies, session_with_character
+from gm.refusal_words import refusal_words
+from gm.testing import gm_replies, session_with_character, with_fixed_gm_refusals
 from gm.turn_engine.state import key_figures
 
 # A complete set of attributes, so a character can take years of experience.
@@ -419,20 +421,31 @@ class PartialDraftTests(TestCase):
         complete = DraftLedger.from_draft(built_draft()).attributes[0]
         self.assertIsNotNone(complete.modifier)
 
+    @with_fixed_words
+    @with_fixed_gm_refusals
     def test_pools_pending_names_what_is_actually_missing(self):
+        """Each piece in its configured words, joined by the battle page's
+        list word (tarmar-studio #249): none of it is written in code."""
         self.assertEqual(
             DraftLedger.from_draft({**empty_draft(), "fatigue_roll": 7}).pools_pending,
-            "all six attributes",
+            "ledger.all_attributes",
         )
         self.assertEqual(
             DraftLedger.from_draft({**empty_draft(), **ATTRIBUTES}).pools_pending,
-            "the 2d6 Fatigue roll",
+            "ledger.fatigue_roll 2d6",
+        )
+        missing_both = DraftLedger.from_draft(empty_draft())
+        self.assertEqual(
+            missing_both.pools_pending,
+            "ledger.all_attributes common.and_word ledger.fatigue_roll 2d6",
         )
         self.assertEqual(
-            DraftLedger.from_draft(empty_draft()).pools_pending,
-            "all six attributes and the 2d6 Fatigue roll",
+            missing_both.pools_needed,
+            "ledger.needs_first ledger.all_attributes common.and_word "
+            "ledger.fatigue_roll 2d6",
         )
-        self.assertEqual(DraftLedger.from_draft(built_draft()).pools_pending, "")
+        built = DraftLedger.from_draft(built_draft())
+        self.assertEqual((built.pools_pending, built.pools_needed), ("", ""))
 
 
 class PartialDraftPanelTests(BaseTestCase):
@@ -457,7 +470,14 @@ class PartialDraftPanelTests(BaseTestCase):
             self.user, {**empty_draft(), **ATTRIBUTES}, name="S"
         )
         response = self.client.get(f"{reverse('gm:chat')}?session={session.pk}")
-        self.assertContains(response, "Needs the 2d6 Fatigue roll first")
+        said = refusal_words().ledger
+        self.assertContains(
+            response,
+            'title="{}"'.format(
+                said.needs_first.format(missing=said.fatigue_roll.format(dice="2d6"))
+            ),
+            count=2,
+        )
 
 
 class PartialDraftStreamTests(BaseTestCase):

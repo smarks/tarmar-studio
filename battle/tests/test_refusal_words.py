@@ -160,7 +160,14 @@ class RefusalsFollowTheConfigurationTest(BaseTestCase):
                 "no_starting_snapshot": FIXED_REFUSALS.services.no_starting_snapshot,
             },
         )
-        self.assertIn('title="services.no_starting_snapshot"', page)
+        # Said beside the button, which it describes, not in a tooltip a
+        # phone cannot show (tarmar-studio #405).
+        self.assertIn('aria-describedby="restart-why"', page)
+        self.assertIn(
+            '<span class="battle-control-why" id="restart-why">'
+            "services.no_starting_snapshot</span>",
+            page,
+        )
 
     def test_changing_the_words_changes_nobody_who_is_refused(self):
         """Taking a fight's pools from the records is a Game Master's ruling

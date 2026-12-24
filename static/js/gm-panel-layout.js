@@ -47,7 +47,7 @@
   const HEIGHT_STEP = 24;
   const MIN_WEIGHT = 0.15;
   const DEFAULT_WEIGHT = 1;
-  const MOBILE_QUERY = '(max-width: 768px)';
+  const MOBILE_QUERY = '(max-width: 48em)';
   const POPOUT_WINDOW_PREFIX = 'gm-panel-';
 
   /**

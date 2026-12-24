@@ -106,12 +106,13 @@ from characters.combat import (
     CRIT_DAMAGE_ROLLS,
     DIE_FACES,
     FUMBLE_DIE,
-    FUMBLE_TABLE,
     MATRIX,
     SAME_CLASS_LEVEL_DIVISOR,
     SEVERE_CRIT_DAMAGE_ROLLS,
     SKILL_BONUS_PER_LEVEL,
+    FumbleBand,
     attribute_bonus,
+    fumble_table,
     same_class_skill_bonus,
     strength_fit_penalty,
 )
@@ -159,7 +160,7 @@ from characters.skills import (
 from characters.weapon_skill import WEAPON_PARRY_SKILL, is_weapon_skill
 from common.prose_list import listed_in_words
 from common.rolling import RollRecord, dice_total_range
-from common.signed_numbers import signed
+from common.signed_numbers import MINUS_SIGN, signed, signed_term
 from reference.paths import (
     CANON_MAGIC_RULES_FILE_NAME,
     CANON_NAME,
@@ -234,10 +235,10 @@ def _render_crit_fragment(crit_rolls: int, severe_rolls: int) -> str:
     )
 
 
-def _render_fumble_fragment(table: tuple[tuple[int, str, str, str], ...]) -> str:
+def _render_fumble_fragment(table: tuple[FumbleBand, ...]) -> str:
     """Render the §7 1d6 fumble bands as the prompt's parenthetical (issue #105).
 
-    Built from :data:`characters.combat.FUMBLE_TABLE` for the same reason the
+    Built from :func:`characters.combat.fumble_table` for the same reason the
     matrix is built from ``MATRIX``: the prompt used to abbreviate the subtable
     to "off-balance, or drop/break weapon", which is not a table the model can
     roll on. Each band carries its effect too, so the GM has something to
@@ -1166,7 +1167,7 @@ def section_combat() -> str:
         "the target's Target Number (TN).\n"
         + _render_crit_fragment(CRIT_DAMAGE_ROLLS, SEVERE_CRIT_DAMAGE_ROLLS)
         + f"Natural 1 = auto-miss + fumble — roll {FUMBLE_DIE}: "
-        + _render_fumble_fragment(FUMBLE_TABLE)
+        + _render_fumble_fragment(fumble_table())
         + ".\n"
         + _render_attribute_ladder_fragment()
         + "To-hit bonus = DEX combat mod (combat DEX on the ladder) + weapon "
@@ -1508,10 +1509,8 @@ def render_borrowing(rules: MagicRules) -> str:
         else f"{spend}, up to {borrowing.max_debt} owed in all."
     ]
     target = " + ".join(borrowing.debt_attributes)
-    if borrowing.penalty_per_debt == 1:
-        target += " − Debt"
-    elif borrowing.penalty_per_debt:
-        target += f" − {borrowing.penalty_per_debt} × Debt"
+    if borrowing.penalty_per_debt:
+        target += f" {MINUS_SIGN} {_times(borrowing.penalty_per_debt, 'Debt')}"
     sentences.append(f"Debt Roll after the spell: {borrowing.debt_dice} ≤ ({target}).")
     sentences.extend(_debt_band_sentence(band) for band in borrowing.failure_bands)
     if borrowing.automatic_failure_totals:
@@ -1627,7 +1626,8 @@ def _control_target(push: PushRules) -> str:
         else "mana pushed"
     )
     return (
-        f"{push.control_attribute} − {_times(push.penalty_per_mana, f'({invested})')}"
+        f"{push.control_attribute} {MINUS_SIGN} "
+        f"{_times(push.penalty_per_mana, f'({invested})')}"
     )
 
 
@@ -1816,10 +1816,10 @@ def _channel_derivation_sentence(
         rule = f"is {max(0, derivation.offset)}"
     else:
         rule = f"equals {_times(derivation.multiplier, level)}"
-        if derivation.offset > 0:
-            rule += f" + {derivation.offset}"
-        elif derivation.offset < 0:
-            rule += f" − {-derivation.offset}, never below 0"
+        if derivation.offset:
+            rule += f" {signed_term(derivation.offset)}"
+        if derivation.offset < 0:
+            rule += ", never below 0"
     if derivation.source_skill is not None:
         cost_multiplier = skill_rules().skill_cost.multiplier_for(
             derivation.source_skill
@@ -2088,7 +2088,9 @@ def _interruption_sentences(interruption: InterruptionRules) -> list[str]:
     """
     target = interruption.roll.attribute
     if interruption.penalty_per_mana:
-        target += f" − {_times(interruption.penalty_per_mana, 'mana gathered')}"
+        target += (
+            f" {MINUS_SIGN} {_times(interruption.penalty_per_mana, 'mana gathered')}"
+        )
     bands = "; ".join(
         f"fail by {_band_margins(band)}, {_band_label(band)}"
         for band in interruption.failure_bands
@@ -3304,27 +3306,3 @@ def roll_dice_record(expression: str, *, purpose: str) -> RollRecord:
             caller reports that to the player rather than inventing a number.
     """
     return roll_expression_record(expression, purpose=purpose)
-
-
-def load_rules_from_dir(rules_dir: Path) -> str | None:
-    """Load all markdown files under `rules_dir` into a single string.
-
-    Shared by the web GM (gm/services.py, via settings.RULES_DIR) and the
-    offline CLI (cli/gm.py, via DEFAULT_RULES_DIR) so there is one
-    implementation of "how rules get loaded from disk". Returns None if the
-    directory is missing or contains no markdown files.
-    """
-    if not rules_dir.exists():
-        return None
-
-    rules_files = sorted(rules_dir.rglob("*.md"))
-    if not rules_files:
-        return None
-
-    parts: list[str] = []
-    for path in rules_files:
-        relative = path.relative_to(rules_dir)
-        content = path.read_text(encoding="utf-8")
-        parts.append(f"--- {relative} ---\n{content}")
-
-    return "\n\n".join(parts)

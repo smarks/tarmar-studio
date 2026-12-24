@@ -9,7 +9,7 @@
 
 [common]
 # How the page and the log name the Game Master who made a ruling.
-game_master = "Game Master {name}"
+game_master = "{game_master} {name}"
 # The word before the last of a list ("Channel, the push cap and ...").
 and_word = "and"
 # The word between natural totals on the turn menu ("paid only if it
@@ -36,6 +36,14 @@ undo_named = "{button}: {line}"
 [turn_menu]
 the_weapon = "the {weapon}"
 bare_hands = "bare hands"
+# Over the menu of a figure that enemies engage, in either profile
+# (tarmar-studio #360), each giving the reason its menu was built from: it
+# may disengage (step away) first; no hex beside it is clear, so its menu has
+# no DISENGAGE; or it is down, and its menu is getting up. {names} are the
+# enemies engaging it, joined with common.and_word.
+engaged = "Engaged by {names}: you must disengage before you can run."
+engaged_no_free_hex = "Engaged by {names}, with no free hex to step back into: you can neither disengage nor run."
+engaged_down = "Engaged by {names} while down: you cannot run until you are on your feet."
 # An attack's line and its chance to hit.
 with_odds = "{line}: {odds}"
 # Why a move stays put: {move} is tarmar_menu.clear_gait, or reach.
@@ -64,6 +72,14 @@ stand_up = "Stand up; it takes the whole turn"
 # half a point, else about.
 under_one = "under 1"
 about = "about {damage}"
+# What takes a blow's stops off, in either profile's odds ({sources}), every
+# one that stops some of it listed with common.and_word: "1d6 less 3 armour
+# and shield" (issue #361). A classic figure's ready Main-Gauche parries a
+# hit as well ({weapon} is its name), and a protection spell stops hits too.
+armour_stops = "armour"
+shield_stops = "shield"
+protection_stops = "protection"
+parrying_weapon_stops = "{weapon}"
 
 [tarmar_menu]
 # The chance to hit on the d20 ({sides}) and what a hit does; {dice} is the
@@ -71,14 +87,14 @@ about = "about {damage}"
 # bonus folded in ("2d6+1", issue #293); {average} is turn_menu.under_one or
 # turn_menu.about.
 odds = "{faces} in {sides} to hit, {dice} ({average} a hit)"
-odds_armoured = "{faces} in {sides} to hit, {dice} less {stops} armour ({average} a hit)"
+odds_armoured = "{faces} in {sides} to hit, {dice} less {stops} {sources} ({average} a hit)"
 # The same odds for a blow whose ordinary hits deal no damage: the armour
 # stops a hit's one damage roll entirely, or only a natural {sides} hits at
 # all. Every hit that hurts is then a critical, so the dice named cannot
 # make the average beside them, and the line says where the average comes
 # from (issue #307).
 odds_natural_only = "{faces} in {sides} to hit, {dice} ({average} a hit, only on a natural {sides})"
-odds_armoured_natural_only = "{faces} in {sides} to hit, {dice} less {stops} armour ({average} a hit, only on a natural {sides})"
+odds_armoured_natural_only = "{faces} in {sides} to hit, {dice} less {stops} {sources} ({average} a hit, only on a natural {sides})"
 # {gait} is the engine's: run, sprint or jog.
 clear_gait = "clear {gait}"
 nearest_enemy = "the nearest enemy"
@@ -224,11 +240,11 @@ odds = "{needed} or less on {dice} to hit (about {chance}%)"
 # The odds and what a blow does; {damage} is the weapon's dice, or
 # charge_dice; {average} is turn_menu.under_one or turn_menu.about.
 odds_damage = "{odds}, {damage} ({average} a hit)"
-odds_damage_armoured = "{odds}, {damage} less {stops} armour ({average} a hit)"
+odds_damage_armoured = "{odds}, {damage} less {stops} {sources} ({average} a hit)"
 # The same for a blow whose plain hit the armour stops entirely: only a roll
 # that doubles or triples the damage gets any through, so the line says
 # where the average comes from (issue #307).
-odds_damage_armoured_special_only = "{odds}, {damage} less {stops} armour ({average} a hit, only on double or triple damage)"
+odds_damage_armoured_special_only = "{odds}, {damage} less {stops} {sources} ({average} a hit, only on double or triple damage)"
 # A pole weapon's extra die on a charge; {extra} is "1d6". Before armour
 # the clause closes with a comma, so the armour reads as coming off the
 # whole.
@@ -282,6 +298,8 @@ waiting = "Waiting for {name} to choose an action."
 waiting_played = "Waiting for {name} — played by {player} — to choose an action."
 # For whoever runs the battle, while another figure is awaited.
 ai_choose = "Have the AI choose for them"
+# The same button while the AI's choice is on its way (tarmar-studio #405).
+ai_choose_busy = "The AI is choosing"
 your_move = "Your move — {name}, turn {turn}. Pick one action."
 # The options' name to a screen reader.
 options_group = "Action options"
@@ -291,6 +309,9 @@ ai_pick = "AI pick"
 option_aimed = "{option}: {aimed}"
 # The AI's scoring, behind the switch: its score and its working.
 advice = "score {score} — {rationale}"
+# The same for a move to a hex the player has picked, which the AI scores as
+# the move it would make itself (tarmar-studio #367).
+advice_own_move = "score {score} — for the move the AI would make itself, not the hex picked"
 show_scoring = "Show the AI's scoring"
 hide_scoring = "Hide the AI's scoring"
 # {cost} is the option's cost line, from [tarmar_menu] or [classic_menu].
@@ -351,6 +372,9 @@ aim_board = "Aim {spell}: the arrow keys move between hexes, Enter aims, Escape 
 aim_hex = "Aim {at}. {strikes}"
 aim_figure = "Aim at {name}, in {hex}. {strikes}"
 aim_step = "Move the aim 1 hex {direction}"
+# Beneath those buttons while one cannot move the aim, because no hex that way
+# can be aimed at (tarmar-studio #405).
+aim_step_closed = "A dimmed arrow cannot move the aim: no hex that way can be aimed at."
 # Beside "Take this action" while it cannot be pressed (tarmar-studio #401):
 # nothing chosen; the spells open and none chosen; a working whose figure is
 # still to be named; a spell that costs {owed} more mana than the caster has,
@@ -364,12 +388,14 @@ push_label = "Push more mana:"
 push_label_channel = "Push more mana (Channel {channel}):"
 # The push control's first button: the cast with nothing pushed.
 push_none = "None"
-push_amount = "+{mana} mana"
+# {mana} is the mana pushed, signed ("+2", common.signed_numbers, #342).
+push_amount = "{mana} mana"
 # The push control's name to a screen reader.
 push_group = "Push more mana into {spell}"
 borrow_label = "Borrow the mana you lack:"
 borrow_amount = "Borrow {borrowed} mana"
-borrow_pushed = "+{pushed} mana, borrow {borrowed}"
+# {pushed} is signed, as push_amount's {mana} is.
+borrow_pushed = "{pushed} mana, borrow {borrowed}"
 borrow_group = "Borrow mana for {spell}"
 # A counter's caster when the menu names none.
 the_caster = "the caster"
@@ -392,12 +418,12 @@ ready_crafting_only = "workings to craft"
 # cap a Game Master has lifted.
 craft_group = "Craft a working"
 craft_label = "Craft a working by {skill}, up to tier {tier_cap}:"
-craft_label_uncapped = "Craft a working by {skill}, the tier cap lifted by the Game Master's ruling:"
+craft_label_uncapped = "Craft a working by {skill}, the tier cap lifted by the {game_master}'s ruling:"
 # One tier of a working; its mana, its turns and its drain follow in the
 # server's words.
 craft_tier = "Tier {tier}"
 # The mark on a working a Game Master has granted this figure.
-craft_granted = "Granted by the Game Master"
+craft_granted = "Granted by the {game_master}"
 # The figures a craft action may name, and the choice of naming none.
 craft_target_label = "Naming:"
 craft_target_group = "The figure this craft action names"
@@ -453,6 +479,23 @@ take_for_owner = "Play this figure (owner absent)"
 give_back = "Give the figure back to its owner"
 taking_over = "Taking the figure over"
 giving_back = "Giving the figure back"
+# The owner's own character, which nobody plays, in a battle under way
+# (tarmar-studio #316), and what a failed press was doing.
+take_up = "Play your character"
+taking_up = "Taking up your character"
+# The same figure, handed to its owner by the Game Master running the fight.
+hand_over = "Hand the figure to its owner"
+handing_over = "Handing the figure to its owner"
+# The Advance button and Restart's confirm while their request is on its way
+# (tarmar-studio #405), as the hand-offs above say theirs; and what a failed
+# press was doing.
+advancing = "Advancing the turn"
+restarting = "Restarting the battle"
+# What sending a turn's choice is called when it fails, and the notice any of
+# these presses leaves when it fails: {action} is what it was doing, {detail}
+# the HTTP status and the server's error.
+sending_action = "Sending the action"
+action_failed = "{action} failed ({detail})."
 # The roster's group, and the setup's, for the entries on no team (#275).
 free_for_all = "Free-for-all"
 
@@ -489,10 +532,10 @@ to_menu = "Choose whether {name} pushes"
 
 [hth_agreement]
 heading = "Hand-to-hand by agreement"
-game_master_only = "Only the Game Master running this fight marks it, or a pair in it, as hand-to-hand by agreement; players alone still need one of the rules' ways in"
+game_master_only = "Only the {game_master} running this fight marks it, or a pair in it, as hand-to-hand by agreement; players alone still need one of the rules' ways in"
 none_marked = "No pair is marked: a figure enters hand-to-hand only by one of the rules' ways in."
-whole_battle_line = "A Game Master rules every pair of enemies in this battle may enter hand-to-hand by agreement."
-pairs_line = "A Game Master rules these pairs may enter hand-to-hand by agreement: {pairs}."
+whole_battle_line = "A {game_master} rules every pair of enemies in this battle may enter hand-to-hand by agreement."
+pairs_line = "A {game_master} rules these pairs may enter hand-to-hand by agreement: {pairs}."
 pair_names = "{first} and {second}"
 log_battle_marked = "{by} rules the whole battle hand-to-hand by agreement: every pair of enemies may now enter hand-to-hand"
 log_battle_lifted = "{by} lifts hand-to-hand by agreement for the whole battle: pairs need one of the rules' ways in, or a pair marked singly"
@@ -511,33 +554,33 @@ refuse_same_side = "{first} and {second} are on the same side"
 refuse_classic = "Hand-to-hand by agreement is a Tarmar ruling; a classic battle plays Melee's own hand-to-hand"
 # Behind the panel's (?) (tarmar-studio #335): what the panel is for, when a
 # Game Master uses it and what it changes in the fight.
-help = "A Game Master's tool: a player never needs to set it, and only a battle a Game Master runs can be marked. The rules let a figure enter hand-to-hand only by one of their ways in: the enemy has its back to a wall, is down, is slower or is attacked from the rear, or the two simply agree. The game reads only some agreements off the board, such as an enemy closing in or two bare-handed figures. When the table agrees that two figures close, the Game Master running the fight marks that pair, or the whole battle for every pair of enemies, and those figures may then enter hand-to-hand with each other with no other way in. Lifting a mark holds them to the rules again. Each mark and lift is written in the battle log."
+help = "A {game_master}'s tool: a player never needs to set it, and only a battle a {game_master} runs can be marked. The rules let a figure enter hand-to-hand only by one of their ways in: the enemy has its back to a wall, is down, is slower or is attacked from the rear, or the two simply agree. The game reads only some agreements off the board, such as an enemy closing in or two bare-handed figures. When the table agrees that two figures close, the {game_master} running the fight marks that pair, or the whole battle for every pair of enemies, and those figures may then enter hand-to-hand with each other with no other way in. Lifting a mark holds them to the rules again. Each mark and lift is written in the battle log."
 
 [magic_bounds]
 heading = "Magic bounds lifted"
 channel = "Channel"
 push_cap = "the push cap"
 counter_bounds = "the counter's commitment bounds"
-game_master_only = "Only the Game Master running this fight lifts a figure's magic bounds; players are held to the rules"
+game_master_only = "Only the {game_master} running this fight lifts a figure's magic bounds; players are held to the rules"
 none_lifted = "No bound is lifted: every figure is held to {bounds}."
 lifting_line = "{bound} lifted for {name} by {by}"
 log_lifted = "{by} lifts {bounds} for {name}"
 log_held = "{by} holds {name} to {bounds} again"
 # Beside a menu option, and beneath its log line, when it goes past a lifted bound.
-past_by_ruling = "past {bounds} by the Game Master's ruling"
+past_by_ruling = "past {bounds} by the {game_master}'s ruling"
 figure_label = "Figure"
 lift_button = "Lift for this figure"
 hold_again = "Hold again"
-refuse_bounds = "Name one or more of the bounds this canon imposes, which a Game Master may lift: {bounds}"
+refuse_bounds = "Name one or more of the bounds this canon imposes, which a {game_master} may lift: {bounds}"
 refuse_bounds_list = "Name the bounds as a list"
 refuse_combatant = "Name a combatant in this battle"
 refuse_classic = "Lifting a figure's magic bounds is a Tarmar ruling; a classic battle has no Channel, push or counter"
 # Behind the panel's (?) (tarmar-studio #335). {bounds} are the bounds this
 # panel can lift, as none_lifted names them; {hold_again} is hold_again.
-help = "A Game Master's tool: a player never needs to set it. The magic rules hold every caster to {bounds}. When the Game Master running the fight rules that one figure may go past them, the Game Master picks the figure and the bounds to lift. From then on that figure's menu offers the larger amounts, and each cast or counter that goes past a lifted bound says so in the battle log. {hold_again} puts that one bound back on the figure. No other figure is affected."
+help = "A {game_master}'s tool: a player never needs to set it. The magic rules hold every caster to {bounds}. When the {game_master} running the fight rules that one figure may go past them, the {game_master} picks the figure and the bounds to lift. From then on that figure's menu offers the larger amounts, and each cast or counter that goes past a lifted bound says so in the battle log. {hold_again} puts that one bound back on the figure. No other figure is affected."
 # The same (?) under a canon that imposes none of the bounds, while liftings
 # made under earlier rules stay on the record; {bounds} are those bounds.
-help_earlier_rules = "A Game Master's tool: a player never needs to set it. The magic rules loaded now hold no caster to any bound this panel can lift, so there is nothing to lift. The record here keeps what a Game Master lifted under earlier rules ({bounds}), for every viewer to read."
+help_earlier_rules = "A {game_master}'s tool: a player never needs to set it. The magic rules loaded now hold no caster to any bound this panel can lift, so there is nothing to lift. The record here keeps what a {game_master} lifted under earlier rules ({bounds}), for every viewer to read."
 
 # A working a Game Master grants a figure (tarmar-studio #208): a working
 # whose effect needs a grant is crafted only by a figure named for it. {by} is
@@ -556,7 +599,7 @@ grant_button = "Grant this working"
 withdraw_button = "Withdraw"
 # Beneath the grants, for the Game Master who may withdraw one.
 withdraw_note = "Withdrawing a grant stops no craft already begun: a working being crafted goes on to its end."
-game_master_only = "Only the Game Master running this fight grants a figure a working; players craft what the rules and the Game Master's grants allow"
+game_master_only = "Only the {game_master} running this fight grants a figure a working; players craft what the rules and the {game_master}'s grants allow"
 refuse_classic = "Granting a working is a Tarmar ruling; a classic battle has no True Magic"
 refuse_no_true_magic = "This canon has no True Magic, so there is no working to grant"
 refuse_working = "Name a working this canon's True Magic builds"
@@ -1006,22 +1049,26 @@ failure = ["failure", "goes wide", "fizzles", "can't", "down they go", "down it 
 "STRUGGLE FREE" = "{name} decides to struggle free of {target}"
 
 # A figure's state in a word: in the sentences of [battle_result] as it stands
-# here, and with a capital letter on its roster card and on its token.
+# here, and with a capital letter on its roster card and on its token. A figure
+# still conscious is named by its posture: standing, kneeling (classic battles
+# only) or prone.
 [figure_state]
 standing = "standing"
+kneeling = "kneeling"
+prone = "prone"
 unconscious = "unconscious"
 dead = "dead"
 
 # How a finished battle came out (tarmar-studio #366): the headline, then a
 # sentence for each figure that is down.
 [battle_result]
-# {name} is the last figure standing; {team} the last team, and {names} those
-# of it still standing.
+# {name} is the last figure still conscious; {team} the last team, and {names}
+# those of it still conscious, whether they stand or lie.
 winner = "{name} wins."
-winning_team = "{team} won. Still standing: {names}."
-draw = "Nobody wins: no one is left standing."
+winning_team = "{team} won. Still conscious: {names}."
+draw = "Nobody wins: no one is left conscious."
 # {turns} is how many turns in a row hurt nobody.
-stalemate = "Nobody wins: {turns} turns in a row hurt no one. Still standing: {names}."
+stalemate = "Nobody wins: {turns} turns in a row hurt no one. Still conscious: {names}."
 # {state} is a word of [figure_state]. {cause} is one of the clauses below;
 # a figure whose fall the log cannot explain gets the first sentence.
 fallen = "{name} is {state}."
@@ -1065,13 +1112,13 @@ log_line = "{name} surrenders and leaves the fight"
 # Why a fight stops writing one character's record, once per character.
 records_withheld = "{name}'s wounds and death are no longer written to their record: {reason}"
 # The two {reason}s, by the kind of fight.
-withheld_other_players = "the character belongs to another player, and the session's owner is no longer a Game Master"
-withheld_not_game_master = "the battle counted because a Game Master ran it, and whoever made it is no longer a Game Master"
+withheld_other_players = "the character belongs to another player, and the session's owner is no longer a {game_master}"
+withheld_not_game_master = "the battle counted because a {game_master} ran it, and whoever made it is no longer a {game_master}"
 # {name} above when the figure is no longer on the roster.
 a_character = "A character"
 # A Game Master taking the pools from the records; {pools} is figure_pools for
 # each figure, joined. {mana_pool} is [cast_stage] mana_pool.
-pools_taken = "The Game Master took the pools from the character records: {pools}"
+pools_taken = "The {game_master} took the pools from the character records: {pools}"
 figure_pools = "{name} Fatigue {fatigue_was}→{fatigue}, Body {body_was}→{body}, {mana_pool} {mana_was}→{mana}"
 # Added to figure_pools where either side owes mana.
 figure_owed = ", owed {owed_was}→{owed}"
@@ -1096,22 +1143,24 @@ stale_choice_dropped = ". {name} chose an option no longer on their menu, and is
 # seat's menu: one stored before an update that stopped offering the option.
 play_resumed = "Play resumed"
 # A restart.
-stays_dead = "{names} stays dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
-stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
+stays_dead = "{names} stays dead: the record says so, and a restart does not bring anyone back. A {game_master} revives a character on its sheet"
+stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A {game_master} revives a character on its sheet"
 stays_off = "{names} stays off the board: withdrawn from the session by the player who owns the character"
 stay_off = "{names} stay off the board: withdrawn from the session by the player who owns the character"
 # Who plays a saved character. In seat_taken, {taker} is the username of the
 # Game Master who plays it for its absent owner, not a role name; {name} is the
 # figure and {owner} its owner's username.
-seat_taken = "{taker}, the Game Master, plays {name}: {owner}, who owns the character, is absent"
+seat_taken = "{taker}, the {game_master}, plays {name}: {owner}, who owns the character, is absent"
 seat_returned = "{name} goes back to {owner}, who owns the character"
+# A character nobody played, taken up by its owner (tarmar-studio #316).
+seat_taken_up = "{owner}, who owns the character, plays {name} from now on"
 leaves_fight = "{name} leaves the fight: {owner}, who owns the character, withdrew them from the session"
 # The same, for one who had surrendered and so was off the board already.
 withdrawn_after_surrender = "{owner}, who owns the character, withdrew {name} from the session; {name} had already surrendered"
 # The end of a fight; {turns} is how many turns passed with nobody hurt.
-team_victorious = "{team} stands victorious — {names} left on the field"
-victorious = "{name} stands victorious"
-stalemate = "Stalemate — {turns} turns without anyone hurt; {names} still standing"
+team_victorious = "{team} is victorious — {names} left on the field"
+victorious = "{name} is victorious"
+stalemate = "Stalemate — {turns} turns without anyone hurt; {names} still conscious"
 # What a Tarmar roster lost crossing into a classic battle.
 re_armed = "Re-armed from the classic weapon table: {names}."
 no_spell_crosses = "No spell crosses into a classic battle: {names} enter as classic wizards, staff in hand and knowing the classic spells their IQ allows."
@@ -1126,6 +1175,10 @@ bare_handed_one = "{names} is on the board with no weapon, fighting bare-handed.
 bare_handed = "{names} are on the board with no weapon, fighting bare-handed."
 # A player's choice in the log; {rationale} is the option's own line.
 chosen_by = "chosen by {owner} — {rationale}"
+# The same for a move to a hex the player picked (tarmar-studio #367), where
+# the AI's score and working are for the move it would make itself; {picked}
+# is where the hex lies from the figure ("3 hexes north-east").
+chosen_hex = "chosen by {owner} — to the hex they picked, {picked}; the score is the AI's, for the move it would make itself"
 # A place on the roster left for a player, nobody has taken yet; {number}
 # counts from 1 (tarmar-studio #334: "place", not "seat", wherever a player
 # reads it).
@@ -1149,9 +1202,18 @@ automatic_seated_line = "Automatic — {ai} plays it for {holder}"
 # pressed: the fight is over or stalled, the records moved under it (#842),
 # or a figure's choice is awaited ({name}; a_player when the figure is gone).
 advance_turn = "Advance turn"
+# What the Turn chip and the battle list's column count (tarmar-studio #362):
+# the turns finished, so a turn that waits for a choice is one more than it.
+turns_played = "turns played"
 battle_over = "Battle over"
 stalemate = "Stalemate"
 pools_changed = "Pools changed on the records"
+# A Game Master's control that takes the pools from the records, and what it
+# asks first (tarmar-studio #406): the board's own pools are lost, and every
+# choice made this turn is cleared.
+resnapshot_button = "Take the pools from the records"
+resnapshot_confirm = "Take the pools from the records? Each figure's pools on the board become its record's, what the board held is lost, and every choice made this turn is cleared."
+resnapshot_confirm_button = "Take them from the records"
 waiting_on_move = "Waiting on {name}'s move"
 a_player = "a player"
 # The battle page's panel of who plays each figure (#337): its heading, the
@@ -1226,10 +1288,18 @@ roster_stage = "The roster"
 march_stage = "The march"
 saved_as_you_go = "Saved with the draft as you go."
 roster_empty = "Nobody is on the roster yet. Add fighters, saved characters, beasts, or open places from the left — each appears here as a line."
+# Over the roster's sources once it is full, where every add button is greyed
+# (tarmar-studio #405): {full} is the refusal an add meets
+# (battle-refusals.toml muster_full).
+roster_full = "{full}. Remove an entry from the roster to add another."
 # Taking an entry off the roster (tarmar-studio #336: "Remove", never
 # "Strike", which is an attack): the button, and the question it asks first.
 remove_button = "Remove"
 remove_entry = "Remove {name} from the roster?"
+# Disbanding a team (tarmar-studio #406): the button, which also answers the
+# question it asks first, {team} the team's name.
+disband_button = "Disband"
+disband_team = "Disband {team}? Its entries stay on the roster, back in the free-for-all pool."
 # Why Begin is disabled: {fewest} is the smallest battle, {total} the roster's size.
 roster_too_small_one = "Add at least {fewest} to the roster — it holds {total} entry so far"
 roster_too_small = "Add at least {fewest} to the roster — it holds {total} entries so far"
@@ -1341,10 +1411,10 @@ played_by = "Played by"
 # {any_difficulty} are the [battle_setup] buttons and choices of those names.
 battle_name = "What the battle is called on the battle list and at the top of its page. One is filled in for you: keep it or write your own. The name changes nothing in the fight."
 rules_profile = "Which rules the fight is played under. {tarmar} is this game's own rules, Mana and Channel included. {classic} is the older Melee game: when the battle starts, each figure crosses into a classic one, its weapon taken from the classic table and a caster entering as a classic wizard. The profile decides the moves, weapons and magic every figure is offered."
-writes_to_records = "On, the battle counts: each wound, the Mana spent and any death are written to the saved characters' records, as in a game at the table. Off, it is a practice fight and nobody's sheet changes. Only a Game Master is offered this; a player's own battle never writes to a record."
+writes_to_records = "On, the battle counts: each wound, the Mana spent and any death are written to the saved characters' records, as in a game at the table. Off, it is a practice fight and nobody's sheet changes. Only a {game_master} is offered this; a player's own battle never writes to a record."
 seed = "The number every die roll in the battle comes from, and the rolls that make each generated fighter. Leave it blank and one is rolled for you. Enter the same seed with the same roster and the battle plays out the same way, given the same choices: useful to replay a fight or to share one. Most players never need to set it."
 fighters = "Adds a fighter made for this battle alone: its name, gear and skills are rolled from the seed when the battle starts. Press an archetype once for each fighter of that kind. Nothing about a generated fighter is kept after the battle."
-saved_characters = "Adds one of the saved characters to the roster. The battle takes a copy of the character as it stands when the battle starts, so use {edit} first to bring changes in. A battle a Game Master runs that counts writes its wounds and deaths back to the character's record; any other battle leaves the sheet as it was."
+saved_characters = "Adds one of the saved characters to the roster. The battle takes a copy of the character as it stands when the battle starts, so use {edit} first to bring changes in. A battle a {game_master} runs that counts writes its wounds and deaths back to the character's record; any other battle leaves the sheet as it was."
 parties = "Brings every member of a saved party onto the roster as one team: teammates never attack each other, and the last team standing wins. Members you cannot see, members dead or gone and members already on the roster are skipped and counted."
 team_name = "Makes an empty team with this name. Put roster entries on it with each entry's team menu and {move}. Teammates never attack each other, and once there are teams, the last team standing wins."
 catalog_beast = "The beast {add_beast} puts on the roster, picked from the bestiary and grouped by kind; ST is its strength."
@@ -1355,7 +1425,7 @@ open_places = "Leaves a place on the roster for a player to fill with a characte
 auto_start = "On, the battle starts by itself the moment every open place is taken and every player in one has said they are ready. Off, whoever set up the battle starts it from the lobby."
 roster = "Everyone who will fight. {remove} takes an entry off the roster, and {edit} opens a saved character in the character editor before the battle starts. Once the roster has teams, each entry's team menu moves it onto a team or back to {free_for_all}."
 entry_team = "Which side this entry fights on. Pick a team, or {free_for_all}, and press {move}. Teammates never attack each other, and once there are teams, the last team standing wins."
-played_by = "Who plays this entry once the battle starts. The choice is kept as soon as you make it, or when you press its button where the page shows one. Given to {ai}, the entry is chosen for at its turn and pressing {advance} plays straight on; played by a person, the battle waits at its turn until they choose. Your own saved character goes to you or to {ai}. In a Game Master's battle another player's character starts with its owner, who sits in it and plays it, and the Game Master running the battle may play it instead or give it to {ai}; in a player's battle it is a copy, played by {ai} or by you. Once the battle starts, a figure's player can still be changed on the battle page."
+played_by = "Who plays this entry once the battle starts. The choice is kept as soon as you make it, or when you press its button where the page shows one. Given to {ai}, the entry is chosen for at its turn and pressing {advance} plays straight on; played by a person, the battle waits at its turn until they choose. Your own saved character goes to you or to {ai}. In a {game_master}'s battle another player's character starts with its owner, who sits in it and plays it, and the {game_master} running the battle may play it instead or give it to {ai}; in a player's battle it is a copy, played by {ai} or by you. Once the battle starts, a figure's player can still be changed on the battle page."
 
 # The lobby's panel, where players take the open places (tarmar-studio #200,
 # #334).
@@ -1387,6 +1457,10 @@ start_open_many_button = "Start without them"
 take_place = "Take this place"
 joins_as_it_stands = "Joins as it stands right now — give up the place and take it again to bring later edits."
 give_up_place = "Give up this place"
+# What giving it up asks first (tarmar-studio #406), {name} the figure, as a
+# Game Master freeing the place is asked; and the question's button.
+give_up_confirm = "Give up {name}'s place? The figure you brought leaves the battle and the place opens again."
+give_up_confirm_button = "Give up the place"
 # A Game Master freeing a player's place: the button, the question it asks
 # ({name} the figure, {player} who brought it) and the question's button.
 release_place = "Release this place"

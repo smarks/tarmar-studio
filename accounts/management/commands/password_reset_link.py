@@ -16,6 +16,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from accounts.password_reset import default_base_url, reset_link
+from accounts.wording import pages_words
 from common.base_url import BASE_URL_RULE, is_base_url
 
 
@@ -46,7 +47,9 @@ class Command(BaseCommand):
         try:
             user = user_model._default_manager.get_by_natural_key(username)
         except user_model.DoesNotExist as error:
-            raise CommandError(f"No account with username {username!r}.") from error
+            raise CommandError(
+                pages_words().commands.no_such_account.format(username=repr(username))
+            ) from error
         if not user.is_active:
             raise CommandError(
                 f"The account {username!r} is inactive, so it could not sign in "

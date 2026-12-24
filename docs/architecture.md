@@ -1048,7 +1048,11 @@ since the lobby has no state yet (#181). Two override surfaces, deliberately
 different: `decides_for` lets *any* Game Master account act for a held seat
 (Spencer's 2026-11-10 decision on #180), while the seat hand-offs `take_seat`
 and `return_seat` are the battle's runner's alone, and only while that account
-is a Game Master (`runs_the_seats`, #853).
+is a Game Master (`runs_the_seats`, #853). A character nobody plays in a started
+battle goes to its owner with `take_up_seat` (#316): the owner presses for it in
+a player's battle, and in a Game Master's battle, where he chose who plays it,
+only that runner hands it over (`take_up_refusal`, which the page's button reads
+too). The seat row is locked with the battle's, so it moves once.
 
 ### A Game Master's rulings on a battle
 
@@ -1611,7 +1615,7 @@ each gait's prose), and the plan format's illustrative values.
 
 ### Canon retrieval (rules lookup, issues #605 and #333)
 
-Two distinct things share the name "rules":
+Three distinct things share the name "rules":
 
 - **`gm/rules_lookup.py`** answers a *rules number* from code, not from memory:
   `RULES = {"survival": ..., "survival_targets": ..., "combat": ...}`, every
@@ -1642,6 +1646,17 @@ Two distinct things share the name "rules":
   leaves out every chunk of a secret page before ranking, so only a Game
   Master's session is grounded in the deep secrets (#223). Every other page,
   DM-only ones included, stays open to a player's Games Master.
+- **`gm/rules_pages.py`** is what the `/rules` command sends: pages of the
+  public rules tree (`settings.RULES_DIR`), never the canon or the index. The
+  tree is sent whole when it fits; otherwise the pages that bear most on the
+  question, ranked by Okapi BM25 over their words with no model call, as many
+  as fit `rules_room(num_ctx)`, the room the fold always leaves less the
+  narrate call's own words. That room depends on the window alone, so a
+  question gets the same pages on a session's first turn and its hundredth,
+  and the message names every page it leaves out (tarmar-studio #374). The
+  offline CLI folds nothing and keeps each `/rules` message in its history, so
+  its pages fit `unfolded_rules_room(num_ctx, history)`: what the window still
+  leaves beside the session, never more than `rules_room`.
 
 ### The session fold
 
@@ -1880,8 +1895,17 @@ together.
 - **Issue #342, the open-choices line.**
   `narration.with_open_choices(text)` appends the configured line saying the
   choices are not the only ones when three checks pass: the text is non-empty,
-  `offers_a_menu` finds at least two numbered items, and the text does not
-  already say so. It is skipped in aide mode. The line and the phrases that
+  `offers_a_menu` finds a numbered list closing it, and the text does not
+  already say so. A closing list is read once on the server
+  (`narration._closing_list`, which `offers_a_menu`, `closing_list_items`,
+  the record-figure line's placement and the behaviour check's
+  `closing_choices` all use) and once on the page (`parseChoicePrompt`), and
+  both are held to one table of cases,
+  `static/js/__tests__/fixtures/closing-list-cases.json`, read by pytest and
+  Jest: a list in the middle of a reply is no menu to either, nor is one
+  whose last item only offers something else and leaves fewer than two
+  choices, and both spell out JavaScript's whitespace set, since Python's
+  `\s` is another (issue #357). It is skipped in aide mode. The line and the phrases that
   already say it are `config/gm-open-choices.toml` (`GM_OPEN_CHOICES_FILE`,
   `gm.open_choices`). The client half turns the closing run of numbered lines
   into buttons with "Something else…" last (`parseChoicePrompt`,

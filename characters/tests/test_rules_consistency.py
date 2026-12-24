@@ -51,6 +51,7 @@ from characters.skills import (
     skill_cost_multiplier,
 )
 from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 from common.test_helpers import CANON_EXPECTATIONS, skip_unless_canon_expects
 from reference.markdown_tables import is_separator_row, split_table_row
 from reference.paths import CONTENT_DIR, DM_RULES_DIR
@@ -1337,21 +1338,30 @@ class CritFumbleRuleTest(SimpleTestCase):
         bands = _parse_fumble_bands(_natural_rolls_section(ATTACK_ROLLS))
         self.assertEqual(
             len(bands),
-            len(combat.FUMBLE_TABLE),
+            len(combat.fumble_table()),
             "attack-rolls.md prints a different number of fumble bands than "
-            "combat.FUMBLE_TABLE holds",
+            "combat.fumble_table() holds",
         )
         expected_low = 1
-        for (low, high, label, effect), entry in zip(bands, combat.FUMBLE_TABLE):
-            threshold, _key, code_label, code_effect = entry
+        for (low, high, label, effect), entry in zip(bands, combat.fumble_table()):
+            threshold, key, code_label, code_effect = entry
             with self.subTest(band=f"{low}-{high}"):
                 self.assertEqual(low, expected_low, "fumble bands must be contiguous")
                 self.assertEqual(high, threshold)
                 self.assertEqual(label.lower(), code_label.lower())
-                self.assertEqual(
-                    _normalize_number(effect).lower(),
-                    _normalize_number(code_effect).lower(),
-                )
+                if key == combat.FUMBLE_OFF_BALANCE:
+                    # Built from the engine's penalty in a configured
+                    # sentence (#266), whose words are Spencer's to edit: the
+                    # printed band must carry that number.
+                    self.assertIn(
+                        _normalize_number(signed(-combat.OFF_BALANCE_PENALTY)),
+                        _normalize_number(effect),
+                    )
+                else:
+                    self.assertEqual(
+                        _normalize_number(effect).lower(),
+                        _normalize_number(code_effect).lower(),
+                    )
             expected_low = high + 1
         self.assertEqual(expected_low - 1, combat.FUMBLE_DIE_SIDES)
 

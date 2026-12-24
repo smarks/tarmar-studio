@@ -21,13 +21,13 @@
 optional_intro = "Only a username and a password are needed. Everything below is optional, and you can add or change it later on your profile."
 # Above the optional fields, on the sign-up page and on your own profile: who
 # sees them, said once for all five.
-who_sees = "Only you and the site's Admins and Game Masters see these details, never other players."
+who_sees = "Only you and the site's Admins and {game_masters} see these details, never other players."
 # Under each field, on the sign-up page and on your own profile: what it is for.
-real_name = "So an Admin or Game Master knows who is behind your username."
+real_name = "So an Admin or {game_master} knows who is behind your username."
 email = "The only way to reset a forgotten password yourself: once you open the confirmation link sent to it, a reset link can be mailed there. The site mails it only about your account."
-phone = "So an Admin or Game Master can reach you outside the site; the site itself never calls or texts it."
-discord = "Your Discord username, so an Admin or Game Master can reach you there; the site itself never posts to Discord."
-preferred_contact = "Which of the above you would rather an Admin or Game Master use."
+phone = "So an Admin or {game_master} can reach you outside the site; the site itself never calls or texts it."
+discord = "Your Discord username, so an Admin or {game_master} can reach you there; the site itself never posts to Discord."
+preferred_contact = "Which of the above you would rather an Admin or {game_master} use."
 
 [login]
 # On the login page when a members-only page sent the visitor here (#204).
@@ -44,6 +44,63 @@ preference_not_filled_in = "Fill that in above and save it before choosing it as
 # Master looking at an Admin, an Admin at a superuser): the page shows them
 # read-only, because the site refuses every change from it.
 outranked = "This account ranks above yours, so you can see its details here but not change them."
+# Why an Admin may not take the Admin role from the last account that holds it
+# (#651).
+only_admin = "This is the only Admin account. Give another account the Admin role before taking it away here."
+
+# Changing an email address (#931, tarmar-studio #246): the page's name, which
+# the profile's link to it uses too, and its refusals. The address-limited
+# and failed-send sentences are what both the page and an Admin's setting of
+# another account's address answer.
+[email_change]
+title = "Change email address"
+# Why the profile's own update path does not change the address.
+field_refusal = "The email address changes on its own page, with your password and a link sent to the new address."
+address_limited = "That address has been sent as many messages from this site as it may be in an hour. Nothing has changed; try again later."
+send_failed = "The confirmation message could not be sent, so nothing has changed. Try again later."
+# The page's version, for the account holder, who can ask the operator.
+send_failed_ask_operator = "The confirmation message could not be sent, so nothing has changed. Try again later, or ask the site's operator."
+too_many_headline = "Too many email change requests."
+too_many = "Too many email change requests from this network address. The count is per network address, not per account."
+
+# Asking for a password-reset link too often from one address (#246).
+[password_reset]
+too_many_headline = "Too many password reset requests."
+too_many = "Too many password reset requests from this network address. The count is per network address, not per account."
+# The ways on from the reset pages. The request page's line, with
+# {back_to_log_in}: the link back to Login, in [links] back_to_log_in's words
+# with a capital.
+remembered_it = "Remembered it? {back_to_log_in}"
+# The "sent" page's line, with its two links: {try_another_address}, in
+# try_another_address's words, and {back_to_log_in}, in [links]
+# back_to_log_in's.
+another_address_or_log_in = "{try_another_address} or go {back_to_log_in}"
+try_another_address = "Try another address"
+
+# Links more than one account page shows (tarmar-studio #246).
+[links]
+back_to_profile = "Back to your profile"
+ask_for_new_link = "Ask for a new link"
+# The Login link's own words.
+log_in = "Login"
+# A visitor who is not logged in is sent to log in first. {log_in}: the Login
+# link, in log_in's words.
+log_in_to_ask_for_new_link = "{log_in} to ask for a new link"
+# The words of the link back to Login from the reset pages; {log_in}: log_in
+# above. The request page starts it with a capital.
+back_to_log_in = "back to {log_in}"
+# The sign-up page's line; {log_in}: the Login link, in log_in's words.
+already_have_an_account = "Already have an account? {log_in}"
+
+# The users list (tarmar-studio #246): what a Delete that did not go through
+# says, when the server sent no reason of its own.
+[users_list]
+delete_failed = "Failed to delete user"
+
+# What the account management commands answer (tarmar-studio #246).
+# {username}: the name given, quoted.
+[commands]
+no_such_account = "No account with username {username}."
 
 [invitation]
 # The invitation to play, in Spencer's words, and the two buttons under it
@@ -104,9 +161,7 @@ all_characters = "All {count} characters"
 # button under it, which opens the creation page.
 no_characters = "You have no characters yet. Everything starts with one."
 first_character = "Create your first character"
-# The player's latest sessions. These three lines may name a role as
-# {game_master}, {dm} or {ai_game_master}. every_session is the link under the
-# list.
+# The player's latest sessions. every_session is the link under the list.
 sessions_heading = "{ai_game_master} sessions"
 every_session = "Every session"
 # In place of the list for a player with no session yet. {sit_down} is
@@ -145,8 +200,7 @@ comment = "Leave a comment"
 
 [guide_lines]
 # What the guide says each part is. Battles has no line here: the guide says
-# what the battle list says, [battle_list] lede in battle-rulings.toml. A line
-# may name a role as {game_master}, {dm} or {ai_game_master}.
+# what the battle list says, [battle_list] lede in battle-rulings.toml.
 introduction = "A welcome to the world: its tone, its mysteries, and what kind of stories it's built for."
 world = "The God King Emperor, the Dragons, the Wayfarers, the ancient ruins, magic and the peoples of Tarmar."
 reference = "The compendium. The two above, Get Started, and the public rules for characters, magic, combat and equipment, with a search."

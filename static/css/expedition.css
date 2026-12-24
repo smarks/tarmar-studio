@@ -914,7 +914,7 @@ button.expedition-fighter-name[aria-pressed="true"] {
 
 /* A tablet at the table: the party across the top, the day count beside the
    notes under it, and controls a thumb can hit. */
-@media (max-width: 1099px) {
+@media (max-width: 68.6875em) {
     .expedition-grid {
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
         grid-template-rows: auto;
@@ -972,7 +972,7 @@ button.expedition-fighter-name[aria-pressed="true"] {
 }
 
 /* A phone: one column of panels, and the drawer takes the whole screen. */
-@media (max-width: 699px) {
+@media (max-width: 43.6875em) {
     .expedition-grid {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas:

@@ -17,7 +17,6 @@ from characters.services import CharacterChangeError
 from characters.views.characters import pool_value
 from common.pagination import PAGE_SIZE
 from common.refusal_words import refusal_words as common_refusal_words
-from common.roles import with_role_names
 from common.test_helpers import create_character, main_of, menu_of
 from encounters.generation import TERRAINS
 from expeditions import combat, services, views
@@ -267,7 +266,7 @@ class GatingTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
             response.json()["error"],
-            with_role_names(words().refusals.game_master_only),
+            words().refusals.game_master_only,
         )
 
     def test_an_address_with_an_id_no_row_could_have_names_nothing(self):
@@ -1129,7 +1128,7 @@ class EndpointTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
             response.json()["error"],
-            with_role_names(words().refusals.game_master_only),
+            words().refusals.game_master_only,
         )
 
     def test_someone_who_is_not_a_member_is_404_on_every_row_endpoint(self):

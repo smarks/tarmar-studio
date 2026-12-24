@@ -37,12 +37,8 @@ from django.test import (
 from accounts.email_change import EmailChangeTokenGenerator
 from accounts.mail_allowance import MAX_SENDS_PER_ADDRESS
 from accounts.models import User
-from accounts.views import (
-    EMAIL_FIELD_REFUSAL,
-    EMAIL_SET_LIMITED,
-    EMAIL_SET_SEND_FAILED,
-    EmailChangeView,
-)
+from accounts.views import EmailChangeView
+from accounts.wording import pages_words
 from common.public_paths import is_public_path
 from common.test_helpers import TEST_PASSWORD, BaseTestCase
 
@@ -353,7 +349,9 @@ class AutosaveRefusesTheAddressTest(EmailChangeTestCase):
             {"field": "email", "value": "manager@example.test"},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], EMAIL_FIELD_REFUSAL)
+        self.assertEqual(
+            response.json()["error"], pages_words().email_change.field_refusal
+        )
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, OLD_EMAIL)
         self.assertTrue(self.user.email_verified)
@@ -449,7 +447,9 @@ class AdminSetsAddressTest(EmailChangeTestCase):
             with self.subTest(url=url):
                 response = self.post_json(url, {"field": "email", "value": NEW_EMAIL})
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], EMAIL_FIELD_REFUSAL)
+                self.assertEqual(
+                    response.json()["error"], pages_words().email_change.field_refusal
+                )
         self.admin.refresh_from_db()
         self.assertEqual(self.admin.email, "admin@example.test")
         self.assertEqual(self.admin.pending_email, "")
@@ -462,7 +462,9 @@ class AdminSetsAddressTest(EmailChangeTestCase):
         self.switch_to(self.create_dm(username="dungeon"))
         response = self.set_address()
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], EMAIL_FIELD_REFUSAL)
+        self.assertEqual(
+            response.json()["error"], pages_words().email_change.field_refusal
+        )
 
         self.switch_to(self.create_player(username="player"))
         response = self.set_address()
@@ -497,7 +499,9 @@ class AdminSetsAddressTest(EmailChangeTestCase):
         with self.assertLogs("origami.audit", level="INFO") as logs:
             response = self.set_address()
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], EMAIL_SET_LIMITED)
+        self.assertEqual(
+            response.json()["error"], pages_words().email_change.address_limited
+        )
         self.assertIn("EMAIL_CONFIRMATION_SUPPRESSED", logs.output[0])
         self.assertIn(
             f"user=spencer (pk={self.user.pk}) set by admin=manager "
@@ -516,7 +520,9 @@ class AdminSetsAddressTest(EmailChangeTestCase):
                 RESET_URL, {"email": NEW_EMAIL}, REMOTE_ADDR=f"192.0.2.{source + 1}"
             )
         response = self.set_address()
-        self.assertEqual(response.json()["error"], EMAIL_SET_LIMITED)
+        self.assertEqual(
+            response.json()["error"], pages_words().email_change.address_limited
+        )
         self.assert_unchanged()
         self.assertEqual(mail.outbox, [])
 
@@ -547,7 +553,9 @@ class AdminSetsAddressTest(EmailChangeTestCase):
             self.assertLogs("accounts.email_change", level="ERROR") as logs,
         ):
             response = self.set_address()
-        self.assertEqual(response.json()["error"], EMAIL_SET_SEND_FAILED)
+        self.assertEqual(
+            response.json()["error"], pages_words().email_change.send_failed
+        )
         self.assertIn("confirmation link", logs.output[0])
         self.assertIn(f"set by admin=manager (pk={self.admin.pk})", logs.output[0])
         self.assert_unchanged()

@@ -292,6 +292,9 @@ class PushMenuTest(PushFights):
         assert payload is not None
         self.assertEqual(payload["panel_words"], asdict(FIXED_WORDS.push_panel))
         self.assertIsNone(payload["magic"])
+        # The push is the question, not an engaged menu: no engaged line over
+        # it, though the pusher still stands beside its foe (the #405 review).
+        self.assertEqual(payload["engaged"], "")
         for option in payload["candidates"]:
             self.assertEqual(option[turn_menu.RULES_LETTER_KEY], "")
             self.assertEqual(option[turn_menu.STRIKES_KEY], "")

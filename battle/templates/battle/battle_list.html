@@ -3,6 +3,7 @@
 {% load sign_in %}
 {% load local_time %}
 {% load wording %}
+{% load battle_status %}
 
 {% block title %}Battles{% endblock %}
 
@@ -52,7 +53,7 @@ button, and any drafts still on the DM's desk.
         <form method="post" action="{% url 'battle:setup-create' %}">
             {% csrf_token %}
             <button type="submit" class="battle-button battle-button-outline"
-                    {% if creation_blocker %}disabled{% endif %}>
+                    {% if creation_blocker %}disabled aria-describedby="guest-standing-limit"{% endif %}>
                 New battle
             </button>
         </form>
@@ -64,7 +65,15 @@ button, and any drafts still on the DM's desk.
     <h2 class="guest-standing-title">You are playing as a guest</h2>
     <p class="guest-standing-note">{{ guest_keep_note }}</p>
     {% if creation_blocker %}
-    <p class="guest-standing-limit">{{ creation_blocker }}</p>
+    <p class="guest-standing-limit" id="guest-standing-limit">{{ creation_blocker }}</p>
+    {% endif %}
+    {% comment %}
+    Why a deleted battle's Restore is disabled (#396): restoring it would be
+    one more battle going. Usually the same sentence as the line above, and
+    then not said twice.
+    {% endcomment %}
+    {% if restore_refusal and restore_refusal != creation_blocker %}
+    <p class="guest-standing-limit" id="guest-restore-limit">{{ restore_refusal }}</p>
     {% endif %}
     <p class="guest-standing-actions">
         <a class="battle-button battle-button-outline battle-button-compact"
@@ -151,7 +160,8 @@ button, and any drafts still on the DM's desk.
                 {# Which rules a battle runs under (#339, item 7). #}
                 <th>Rules</th>
                 <th>Players</th>
-                <th>Turn</th>
+                {% turns_played_label as turns_played %}
+                <th>{{ turns_played|capfirst }}</th>
                 <th>Created</th>
                 <th><span class="sr-only">Open</span></th>
             </tr>
@@ -175,7 +185,7 @@ button, and any drafts still on the DM's desk.
                     AI only
                     {% endif %}
                 </td>
-                <td data-label="Turn">{{ battle.turn_number }}</td>
+                <td data-label="{{ turns_played|capfirst }}">{{ battle.turn_number }}</td>
                 <td data-label="Created">{% local_time battle.created_at "Y-m-d H:i" %}</td>
                 <td class="cell-actions battle-row-actions">
                     {% comment %}
@@ -193,7 +203,8 @@ button, and any drafts still on the DM's desk.
                     <form method="post" action="{% url 'battle:restore' battle.pk %}">
                         {% csrf_token %}
                         <button type="submit"
-                                class="battle-button battle-button-quiet battle-button-compact">
+                                class="battle-button battle-button-quiet battle-button-compact"
+                                {% if battle.pk in restore_blocked_ids %}disabled aria-describedby="{% if restore_refusal == creation_blocker %}guest-standing-limit{% else %}guest-restore-limit{% endif %}"{% endif %}>
                             Restore
                         </button>
                     </form>

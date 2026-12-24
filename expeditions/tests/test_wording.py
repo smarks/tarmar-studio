@@ -14,7 +14,6 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
 from django.urls import reverse
 
-from common.roles import with_role_names
 from common.tests.refusal_scan import literal_refusals
 from common.wording import fixed_wording
 from expeditions.wording import (
@@ -150,7 +149,5 @@ class ThePagesFollowTheConfigurationTest(ExpeditionTestCase):
         )
         self.assertEqual(
             response.json()["error"],
-            with_role_names(
-                fixed_wording(ExpeditionsWording).refusals.game_master_only
-            ),
+            fixed_wording(ExpeditionsWording).refusals.game_master_only,
         )

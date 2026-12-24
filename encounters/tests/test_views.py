@@ -6,10 +6,14 @@ to a GET whose query string (terrain + seed) deterministically reproduces the
 whole encounter, so a reload shows the same result.
 """
 
+from dataclasses import replace
+from unittest import mock
+
 from django.core.management import call_command
 from django.urls import reverse
 
 from bestiary.models import Beast
+from common.rolling import RollRecord
 from common.test_helpers import BaseTestCase
 from encounters.generation import generate_encounter
 from encounters.tests.test_generation import every_entry
@@ -228,3 +232,28 @@ class TableSlugsResolveAgainstTheLoadedCatalogTest(EncounterViewTestCase):
             if generate_encounter("forest", seed=seed).entry.beast_slug:
                 return "forest", seed
         raise AssertionError("no forest seed in range(200) rolls a catalog beast")
+
+
+class RollModifierTest(EncounterViewTestCase):
+    def test_a_rolls_modifier_is_signed_as_every_page_signs_one(self):
+        """#342: the trail printed the modifier as a bare number."""
+        self.login_dm()
+        expected = generate_encounter("mountains", seed=11)
+        lowered = RollRecord(
+            purpose="count",
+            specification="1d6-1",
+            faces=(3,),
+            modifier=-1,
+            total=2,
+            target_number=None,
+            outcome=None,
+        )
+        with mock.patch(
+            "encounters.views.generate_encounter",
+            return_value=replace(expected, rolls=(lowered,)),
+        ):
+            response = self.client.get(
+                reverse("encounters:generator"),
+                {"terrain": "mountains", "seed": "11"},
+            )
+        self.assertContains(response, "rolled 3 (−1 modifier)")

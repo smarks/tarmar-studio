@@ -441,11 +441,11 @@ scribe.save()`);
 
         await check.locator('#skill-check-skill').selectOption('stealth');
         await untilAnswered(check, POSTS.skillCheck, () => check.locator('#skill-check-btn').click());
-        await expect(page.locator('#skill-check-result')).toContainText('-2 injured = ');
+        await expect(page.locator('#skill-check-result')).toContainText('\u22122 injured = ');
 
         await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(
             page.locator('#attack-breakdown li:has(.attack-label:text-is("To hit")) .attack-value').first()
-        ).toContainText('-2 injured');
+        ).toContainText('\u22122 injured');
     });
 });

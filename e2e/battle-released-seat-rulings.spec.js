@@ -48,9 +48,11 @@ test.describe('A released seat', () => {
         await stopCoverage(playerPage, `${testInfo.title} (player context)`);
         await playerContext.close();
 
-        // The Game Master lifts a bound for the figure in it.
-        await adminPage.goto(battleUrl);
+        // The Game Master lifts a bound for the figure in it, once their
+        // lobby has reloaded itself on the claim: going to it again raced
+        // that reload (#452).
         const release = adminPage.locator(`form:has(button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))}))`);
+        await expect(release).toBeVisible({ timeout: 15000 });
         const seatId = Number(
             (await release.getAttribute('action')).match(/\/seats\/(\d+)\//)[1]
         );

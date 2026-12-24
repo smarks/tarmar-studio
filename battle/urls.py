@@ -37,6 +37,7 @@ from .views import (
     seat_release,
     seat_return,
     seat_take,
+    seat_take_up,
 )
 
 app_name = "battle"
@@ -128,5 +129,11 @@ urlpatterns = [
         "<int:pk>/seats/<int:combatant_id>/return/",
         seat_return,
         name="seat-return",
+    ),
+    # A character nobody plays goes to its owner when they come (#316).
+    path(
+        "<int:pk>/seats/<int:combatant_id>/take-up/",
+        seat_take_up,
+        name="seat-take-up",
     ),
 ]

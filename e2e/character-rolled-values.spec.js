@@ -165,7 +165,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await page.reload();
         const kept = await page.locator('[data-field="starting_coin"] input').inputValue();
         // An unset coin shows the configured phrase (#160).
-        expect(kept === '' ? refusal('characters', 'purse', 'consult_gm') : kept).toBe(coin.trim());
+        expect(kept === '' ? refusal('characters', 'purse', 'undecided_coin') : kept).toBe(coin.trim());
     });
 
     test('a player rolls the missing scores and the appearance, once each', async ({ page }) => {

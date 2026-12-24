@@ -26,6 +26,7 @@ const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, TEST_ADMIN,
     TEST_WATCHER, postAsGameMaster, characterIdFromUrl, createBattleViaSetup,
     advanceTurn,
+    linePlayers,
     untilAnswered,
     POSTS,
 } = require('./fixtures');
@@ -33,7 +34,7 @@ const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
-const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
+const { battleIdFromUrl, renameElsewhereAndAwaitPoll, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
@@ -536,6 +537,13 @@ async function expectAScrollerWithNothingToStopOn(box, axis, besides) {
 
 /**
  * With the focus on ``box``, a key scrolls it, and not the page around it.
+ *
+ * Each step starts from a box at rest, and leaves it at rest (tarmar-studio
+ * #469). A key scrolls the box smoothly, over a few frames. Chromium loses a
+ * key pressed just after a script moves the box while such a scroll is still
+ * finishing. So the box is put at its end only once the last key's scroll is
+ * over, and the key is pressed only once that move is over too. Both are
+ * heard from the browser's ``scrollend``, not guessed at with a timeout.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} box
  * @param {{axis: 'x'|'y', key: string, from: 'start'|'end'}} how - the key
@@ -543,14 +551,27 @@ async function expectAScrollerWithNothingToStopOn(box, axis, besides) {
  */
 async function expectAKeyScrolls(page, box, { axis, key, from }) {
     const offset = axis === 'x' ? 'scrollLeft' : 'scrollTop';
-    const start = await box.evaluate((element, [property, end]) => {
+    const start = await box.evaluate((element, [property, end]) => new Promise((resolve) => {
         const span = property === 'scrollLeft'
             ? element.scrollWidth - element.clientWidth
             : element.scrollHeight - element.clientHeight;
-        element[property] = end === 'start' ? 0 : span;
-        return element[property];
-    }, [offset, from]);
+        const target = end === 'start' ? 0 : span;
+        // Already there: nothing moves, so no scroll will end.
+        if (Math.abs(element[property] - target) < 1) {
+            resolve(element[property]);
+            return;
+        }
+        element.addEventListener('scrollend', () => resolve(element[property]), { once: true });
+        element[property] = target;
+    }), [offset, from]);
     await expect(box).toBeFocused();
+    // Listened for before the key goes down, so its end cannot be missed;
+    // held in an object, as a handle to a bare promise waits for it.
+    const keysScrollEnds = await box.evaluateHandle((element) => ({
+        ended: new Promise((resolve) => {
+            element.addEventListener('scrollend', () => resolve(), { once: true });
+        }),
+    }));
     await page.keyboard.press(key);
     const moved = () => box.evaluate((element, property) => element[property], offset);
     if (from === 'start') {
@@ -558,6 +579,8 @@ async function expectAKeyScrolls(page, box, { axis, key, from }) {
     } else {
         await expect.poll(moved).toBeLessThan(start);
     }
+    await keysScrollEnds.evaluate((listening) => listening.ended);
+    await keysScrollEnds.dispose();
 }
 
 /*
@@ -725,6 +748,13 @@ test.describe('Battle roster — a downed figure and the notes on its card (issu
         return results.violations;
     }
 
+    // Who may play a line is the server's to name and fixed for the run: read
+    // here, outside the test's time budget, not by the setup inside it
+    // (issue #462).
+    test.beforeAll(() => {
+        linePlayers();
+    });
+
     test('passes color-contrast with a "renamed meanwhile" note and a refusal on it', async ({ page }, testInfo) => {
         await loginAs(page, TEST_ADMIN);
         // A battle awaiting the DM's move, so his page polls the state.
@@ -772,12 +802,7 @@ print('DOWN')
         await down.locator('.combatant-name').click();
         await page.locator('.combatant-rename-input').fill('Down and out');
         await down.evaluate((node) => { node.dataset.beforePoll = 'yes'; });
-        readDjangoShell(`
-from battle.services import rename_combatant, set_combatant_control_mode
-rename_combatant(${battleId}, ${downedId}, 'Renamed Elsewhere')
-set_combatant_control_mode(${battleId}, ${downedId}, 'manual')
-print('DONE')
-`);
+        await renameElsewhereAndAwaitPoll(page, battleId, downedId, 'Renamed Elsewhere');
         await expect(page.locator('#battle-roster [data-before-poll]')).toHaveCount(0);
         await expect(down.locator('.rename-changed-note')).toBeVisible();
         const withChangedNote = await rosterContrast(page, testInfo, 'renamed-meanwhile');

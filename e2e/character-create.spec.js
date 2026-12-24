@@ -16,7 +16,7 @@ const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
     characterIdFromUrl, scrollsSideways,
 } = require('./fixtures');
-const { readDjangoShell, readDjangoJson } = require('./django');
+const { readDjangoShell, readDjangoJsonOnce } = require('./django');
 const { refusal } = require('./refusals');
 
 const CREATE_URL = '/tarmar/characters/create/';
@@ -86,11 +86,13 @@ test.describe('Character Creation Chooser', () => {
 /**
  * Each core attribute's help, as the sheet and the creation page render it
  * (characters.help_text), by field name: read from the server, since the
- * help states the loaded canon's numbers.
+ * help states the loaded canon's numbers. Read once per worker
+ * (readDjangoJsonOnce): a shell inside each test spent most of its budget
+ * under load (issue #449).
  * @returns {Record<string, string>}
  */
 function attributeHelp() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.help_text import help_text
@@ -103,10 +105,11 @@ print('HELP', json.dumps({field: help_text()[field] for field, _label in CORE_AT
  * config/characters-refusals.toml's [create_page], which the spec reads
  * rather than types, since Spencer edits it. The dice explanation and the
  * score guide come filled, as the page shows them, from the loaded canon.
+ * Read once per worker, as attributeHelp is (issue #449).
  * @returns {Record<string, string>}
  */
 function creationGuidance() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import dataclasses, json
 from characters.refusal_words import refusal_words
 from characters.views.characters import creation_roll_dice_explained, creation_score_guide
@@ -118,6 +121,13 @@ print('GUIDANCE', json.dumps(words))
 }
 
 test.describe('A newcomer reads what the creation page asks (#199, #201)', () => {
+    // The server's words are read before the tests, in the hook's own time,
+    // so no test's budget pays for a shell (issue #449).
+    test.beforeAll(() => {
+        creationGuidance();
+        attributeHelp();
+    });
+
     for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 }]) {
         test(`explains the attributes, the two methods and each visibility question at ${viewport.width} wide`, async ({ page }) => {
             const words = creationGuidance();
@@ -302,11 +312,12 @@ test.describe('Off-budget point-buy for admins and DMs (issue #299)', () => {
  * The loaded canon's character rules, read where the server reads them.
  *
  * The shell inherits this run's environment, TARMAR_CANON_DIR included, so it
- * loads the canon the dev server loaded.
+ * loads the canon the dev server loaded. Read once per worker, as
+ * attributeHelp is (issue #449).
  * @returns {object}
  */
 function loadedCreationRules() {
-    const output = readDjangoShell(`
+    return readDjangoJsonOnce(`
 import json
 from characters.rules import CoinRoll, character_rules
 from common.rolling import dice_total_range
@@ -347,9 +358,7 @@ print("RULES " + json.dumps({
     },
     "coin": {row.label: coin(row.coin) for row in rules.wealth.rows},
 }))
-`);
-    const line = output.split('\n').find((text) => text.startsWith('RULES '));
-    return JSON.parse(line.slice('RULES '.length));
+`, 'RULES');
 }
 
 /**
@@ -402,6 +411,11 @@ function printedHeight(inches) {
 }
 
 test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
+    // Read before the tests, in the hook's own time (issue #449).
+    test.beforeAll(() => {
+        loadedCreationRules();
+    });
+
     test('the point-buy form states and enforces the canon\'s budget and bounds', async ({ page }) => {
         const pointBuy = loadedCreationRules().point_buy;
         await loginAs(page, TEST_USER);
@@ -491,7 +505,7 @@ test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
         if (coin === null) {
             expect(character.starting_coin).toBeNull();
             // The configured phrase for an unset coin (#160).
-            await expect(shownCoin).toHaveText(refusal('characters', 'purse', 'consult_gm'));
+            await expect(shownCoin).toHaveText(refusal('characters', 'purse', 'undecided_coin'));
         } else if (typeof coin === 'number') {
             expect(character.starting_coin).toBe(coin);
             await expect(shownCoin).toHaveText(String(coin));

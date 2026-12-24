@@ -57,7 +57,7 @@ test.describe('GM chat — rolls and the character\'s wounds', () => {
 
         await sendAndAwaitSavedReply(page, `Hurt${stamp} makes a constitution check`);
         await expect(page.locator('.chat-messages .dice-roll').last())
-            .toContainText(/constitution check, 3d6: \[.+\] = \d+ (≤|>) 11 \(CON 12 -1 injured\): (passes|fails)/);
+            .toContainText(/constitution check, 3d6: \[.+\] = \d+ (≤|>) 11 \(CON 12 \u22121 injured\): (passes|fails)/);
 
         await sendAndAwaitSavedReply(page, `Roll Dying${stamp}'s survival save`);
         await expect(page.locator('.chat-messages .dice-roll').last())

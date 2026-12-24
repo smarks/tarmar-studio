@@ -23,7 +23,7 @@
                 <input type="hidden" name="character_id" value="{{ character.pk }}">
                 <button type="submit"
                         class="battle-button setup-add-button"
-                        {% if muster_full %}disabled{% endif %}>
+                        {% if muster_full %}disabled aria-describedby="{{ roster_full_id }}"{% endif %}>
                     {{ setup_words.add_character }}
                 </button>
             </form>

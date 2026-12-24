@@ -18,16 +18,21 @@ the page at the control it applies to.
 visitor takes the offer — sign in and find the battle still there.
 """
 
+from datetime import timedelta
+
 from django.contrib.auth.models import AnonymousUser
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import escape
 
 from battle.access import Actor, listable_battles, readable_battles
 from battle.limits import (
     GUEST_BATTLES_PER_WINDOW,
     GUEST_LIVE_BATTLE_CAP,
+    GUEST_LIVE_WINDOW_HOURS,
     charge_guest_creation,
+    guest_restore_blocker,
 )
 from battle.models import Battle, BattleCombatant, BattleDraft
 from battle.refusal_words import refusal_words
@@ -35,7 +40,24 @@ from battle.services import claim_seat, create_battle, seatable_characters
 from battle.wording import words
 from characters.models import Character, characters_visible_to
 from common.guest import GUEST_KEY_SESSION_FIELD
+from common.rate_limit import RETRY_AFTER_HEADER
 from common.test_helpers import TEST_PASSWORD, BaseTestCase, create_character
+
+
+def cap_sentence() -> str:
+    """The live cap's refusal, as configured (``[limits] cap``)."""
+    return refusal_words().limits.cap.format(cap=GUEST_LIVE_BATTLE_CAP)
+
+
+def rate_sentence() -> str:
+    """The rate's refusal, as configured (``[limits] rate``)."""
+    return refusal_words().limits.rate.format(count=GUEST_BATTLES_PER_WINDOW)
+
+
+#: What a Restore button refused by the cap carries, by the id of the line
+#: that says why (#396): the guest standing's own line, or a second one when
+#: the New battle line gives the rate's sentence instead.
+REFUSED_RESTORE = 'disabled aria-describedby="{id}"'
 
 
 class GuestClientMixin(BaseTestCase):
@@ -297,7 +319,7 @@ class GuestAbuseBoundsTest(GuestClientMixin):
             self.start_draft_as_guest(name=f"Bout {index}")
         response = self.client.post(reverse("battle:setup-create"))
         self.assertEqual(response.status_code, 429)
-        self.assertIn("battles going as a guest", response.json()["error"])
+        self.assertEqual(response.json()["error"], cap_sentence())
 
     def test_a_finished_battle_stops_counting_against_the_cap(self):
         battles = [
@@ -319,13 +341,13 @@ class GuestAbuseBoundsTest(GuestClientMixin):
         BattleDraft.objects.all().delete()
         blocked = self.client.post(reverse("battle:setup-create"))
         self.assertEqual(blocked.status_code, 429)
-        self.assertIn("as many as guests get", blocked.json()["error"])
+        self.assertEqual(blocked.json()["error"], rate_sentence())
 
     def test_the_list_page_disables_the_button_and_gives_the_reason(self):
         for index in range(GUEST_LIVE_BATTLE_CAP):
             self.start_draft_as_guest(name=f"Bout {index}")
         response = self.client.get(reverse("battle:list"))
-        self.assertContains(response, "battles going as a guest")
+        self.assertContains(response, escape(cap_sentence()))
         self.assertContains(response, "disabled")
 
     def test_a_signed_in_player_is_not_rate_limited_as_a_guest(self):
@@ -334,6 +356,189 @@ class GuestAbuseBoundsTest(GuestClientMixin):
             self.assertEqual(
                 self.client.post(reverse("battle:setup-create")).status_code, 302
             )
+
+
+class GuestDeletedBattlesTest(GuestClientMixin):
+    """A deleted battle gives its place back, and restoring cannot dodge the
+    cap (issue #396)."""
+
+    #: How close a Retry-After must be to the wait worked out by hand: the
+    #: seconds the test itself takes.
+    WAIT_LEEWAY_SECONDS = 30
+
+    def start_up_to_the_cap(self) -> list[Battle]:
+        return [
+            self.start_draft_as_guest(name=f"Bout {index}")
+            for index in range(GUEST_LIVE_BATTLE_CAP)
+        ]
+
+    def delete(self, battle: Battle) -> None:
+        response = self.client.post(reverse("battle:delete", args=[battle.pk]))
+        self.assertEqual(response.status_code, 302)
+
+    def restore(self, battle: Battle, client=None):
+        return (client or self.client).post(reverse("battle:restore", args=[battle.pk]))
+
+    def opened_hours_ago(self, battle: Battle, hours: float) -> None:
+        Battle.objects.filter(pk=battle.pk).update(
+            created_at=timezone.now() - timedelta(hours=hours)
+        )
+
+    def test_a_deleted_battle_frees_its_place(self):
+        battles = self.start_up_to_the_cap()
+        self.delete(battles[0])
+        listing = self.client.get(reverse("battle:list"))
+        self.assertNotContains(listing, escape(cap_sentence()))
+        self.assertEqual(
+            self.client.post(reverse("battle:setup-create")).status_code, 302
+        )
+
+    def test_the_wait_is_counted_from_the_undeleted_battles(self):
+        """The Retry-After is read from the same battles the cap counts: with
+        a deleted one counted, the third-newest would set the wait."""
+        oldest, middle, deleted = self.start_up_to_the_cap()
+        self.delete(deleted)
+        newest = self.start_draft_as_guest(name="Bout after the delete")
+        for battle, hours in ((oldest, 23), (middle, 20), (deleted, 10), (newest, 1)):
+            self.opened_hours_ago(battle, hours)
+        refused = self.client.post(reverse("battle:setup-create"))
+        self.assertEqual(refused.status_code, 429)
+        # The oldest undeleted battle leaves the window in an hour.
+        expected = (GUEST_LIVE_WINDOW_HOURS - 23) * 3600
+        waited = int(refused[RETRY_AFTER_HEADER])
+        self.assertLessEqual(waited, expected)
+        self.assertGreater(waited, expected - self.WAIT_LEEWAY_SECONDS)
+        self.assertEqual(refused.json()["retry_after"], waited)
+
+    def test_a_guest_under_the_cap_restores_a_battle(self):
+        battles = self.start_up_to_the_cap()
+        self.delete(battles[0])
+        self.assertIsNone(guest_restore_blocker(self.guest_key()))
+        response = self.restore(battles[0])
+        self.assertEqual(response.status_code, 302)
+        battles[0].refresh_from_db()
+        self.assertFalse(battles[0].is_deleted)
+
+    def test_a_guest_at_the_cap_may_not_restore_a_battle_that_would_count(self):
+        deleted = self.start_draft_as_guest(name="Deleted bout")
+        self.delete(deleted)
+        self.start_up_to_the_cap()
+        response = self.restore(deleted)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"], cap_sentence())
+        self.assertEqual(
+            int(response[RETRY_AFTER_HEADER]), response.json()["retry_after"]
+        )
+        deleted.refresh_from_db()
+        self.assertTrue(deleted.is_deleted)
+
+    def pages(self, battle: Battle):
+        """The deleted list and ``battle``'s own page, as the guest sees them."""
+        return (
+            self.client.get(reverse("battle:list"), {"show": "deleted"}),
+            self.client.get(reverse("battle:detail", args=[battle.pk])),
+        )
+
+    def test_the_pages_offer_restore_under_the_cap(self):
+        deleted = self.start_draft_as_guest(name="Deleted bout")
+        self.delete(deleted)
+        listing, detail = self.pages(deleted)
+        self.assertNotContains(listing, "disabled aria-describedby")
+        self.assertNotContains(detail, "disabled aria-describedby")
+        self.assertNotContains(detail, 'id="battle-restore-limit"')
+
+    def test_the_pages_disable_restore_and_say_why(self):
+        deleted = self.start_draft_as_guest(name="Deleted bout")
+        self.delete(deleted)
+        self.start_up_to_the_cap()
+        listing, detail = self.pages(deleted)
+        self.assertIn(deleted.pk, listing.context["restore_blocked_ids"])
+        self.assertContains(
+            listing,
+            f'<p class="guest-standing-limit" id="guest-standing-limit">'
+            f"{escape(cap_sentence())}</p>",
+            html=True,
+        )
+        # The Restore button and New battle beside it (tarmar-studio #405),
+        # both greyed for the cap the line gives.
+        self.assertContains(
+            listing, REFUSED_RESTORE.format(id="guest-standing-limit"), count=2
+        )
+        self.assertNotContains(listing, 'id="guest-restore-limit"')
+        self.assertContains(
+            detail,
+            f'<p class="battle-restore-limit" id="battle-restore-limit">'
+            f"{escape(cap_sentence())}</p>",
+            html=True,
+        )
+        self.assertContains(detail, REFUSED_RESTORE.format(id="battle-restore-limit"))
+
+    def test_restore_points_at_its_own_line_when_new_battle_gives_the_rate(self):
+        """The rate's wait is the longer, so the New battle line gives the
+        rate's sentence; the Restore buttons point at a second line giving
+        the cap's."""
+        deleted = self.start_draft_as_guest(name="Deleted bout")
+        self.delete(deleted)
+        battles = self.start_up_to_the_cap()
+        listing = self.client.get(reverse("battle:list"))
+        for _ in range(GUEST_BATTLES_PER_WINDOW):
+            charge_guest_creation(listing.wsgi_request)
+        # The cap's places free in minutes; the rate's window in an hour.
+        for battle in (deleted, *battles):
+            self.opened_hours_ago(battle, GUEST_LIVE_WINDOW_HOURS - 0.05)
+        listing, detail = self.pages(deleted)
+        self.assertContains(
+            listing,
+            f'<p class="guest-standing-limit" id="guest-standing-limit">'
+            f"{escape(rate_sentence())}</p>",
+            html=True,
+        )
+        self.assertContains(
+            listing,
+            f'<p class="guest-standing-limit" id="guest-restore-limit">'
+            f"{escape(cap_sentence())}</p>",
+            html=True,
+        )
+        self.assertContains(listing, REFUSED_RESTORE.format(id="guest-restore-limit"))
+        # Only New battle points at the rate's line (tarmar-studio #405);
+        # no Restore does.
+        self.assertContains(
+            listing, REFUSED_RESTORE.format(id="guest-standing-limit"), count=1
+        )
+        self.assertContains(detail, REFUSED_RESTORE.format(id="battle-restore-limit"))
+
+    def test_a_battle_the_cap_would_not_count_is_restored_at_the_cap(self):
+        """A finished battle, or one older than the live window, never
+        counted, so it comes back freely."""
+        finished = self.start_draft_as_guest(name="Finished bout")
+        Battle.objects.filter(pk=finished.pk).update(status=Battle.STATUS_FINISHED)
+        self.delete(finished)
+        old = self.start_draft_as_guest(name="Old bout")
+        self.delete(old)
+        self.opened_hours_ago(old, GUEST_LIVE_WINDOW_HOURS + 1)
+        # Two starts so far; the rate allows the cap's worth more.
+        self.start_up_to_the_cap()
+        for battle in (finished, old):
+            with self.subTest(battle=battle.name):
+                self.assertEqual(self.restore(battle).status_code, 302)
+                battle.refresh_from_db()
+                self.assertFalse(battle.is_deleted)
+        listing = self.client.get(reverse("battle:list"), {"show": "deleted"})
+        self.assertEqual(listing.context["restore_blocked_ids"], frozenset())
+
+    def test_a_game_master_restores_a_guest_s_battle_at_the_cap(self):
+        """The cap holds guests; a Game Master may lift it."""
+        deleted = self.start_draft_as_guest(name="Deleted bout")
+        self.delete(deleted)
+        self.start_up_to_the_cap()
+        game_master = Client()
+        game_master.login(username=self.create_dm().username, password=TEST_PASSWORD)
+        self.assertEqual(self.restore(deleted, client=game_master).status_code, 302)
+        deleted.refresh_from_db()
+        self.assertFalse(deleted.is_deleted)
+
+    def test_no_guest_session_is_never_refused_a_restore(self):
+        self.assertIsNone(guest_restore_blocker(""))
 
 
 # --------------------------------------------------------------- journey
