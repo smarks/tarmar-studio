@@ -504,22 +504,45 @@ def test_protection_requires_exactly_the_check_the_workflow_produces(
     assert source.count('"context":') == 1
 
 
-def run_the_gate_step(
-    results: str, proven: str = ""
+def run_final_step(
+    path: Path, job_id: str, results: str, proven: str = ""
 ) -> subprocess.CompletedProcess[str]:
-    """The required check's step, run as GitHub runs it.
+    """A workflow's final job's one step, run as GitHub runs it.
 
     Args:
-        results: The suite's job results, space-separated.
-        proven: The proof job's answer: empty when it did not run.
+        path: The workflow file.
+        job_id: Its final job, which judges every other job's result.
+        results: The judged jobs' results, space-separated.
+        proven: The proof job's answer, for ci.yml: empty when it did not run.
     """
-    (step,) = ci_layout.load(WORKFLOW_PATH)["jobs"]["test"]["steps"]
+    (step,) = ci_layout.load(path)["jobs"][job_id]["steps"]
     return subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         env={**os.environ, "RESULTS": results, "PROVEN": proven},
         capture_output=True,
         text=True,
     )
+
+
+def run_the_gate_step(
+    results: str, proven: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """The required check's step on ``results``."""
+    return run_final_step(WORKFLOW_PATH, "test", results, proven)
+
+
+def test_the_pull_request_verdict_waits_for_every_job_and_passes_only_on_success():
+    # The same shape as the required check, without the proof (issue #492).
+    jobs = ci_layout.load(ci_layout.PULL_REQUEST_WORKFLOW_PATH)["jobs"]
+    job = jobs["passed"]
+    assert set(job["needs"]) == set(jobs) - {"passed", "notify"}
+    assert job["if"] == "always()"
+    (step,) = job["steps"]
+    assert step["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+    path = ci_layout.PULL_REQUEST_WORKFLOW_PATH
+    assert run_final_step(path, "passed", "success").returncode == 0
+    for other in ("failure", "cancelled", "skipped"):
+        assert run_final_step(path, "passed", other).returncode != 0, other
 
 
 def test_the_required_check_waits_for_every_job_of_the_suite(workflow: dict):

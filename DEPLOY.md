@@ -292,22 +292,44 @@ run has passed on its final head. The ruleset also wants the head up to date
 with main, and updating it makes a new head with no check, so the order is:
 
 ```bash
-gh pr update-branch <number>              # 1. bring the head up to date with main (skip if it already is)
-gh pr view <number> --json headRefOid     # 2. note the new head
-gh workflow run ci.yml --ref <branch>     # 3. run the whole suite on that head
-gh run watch <run-id>                     # 4. wait for it; `test (default canon)` must pass
-gh pr merge <number> --merge              # 5. merge
+gh pr update-branch <number>                     # 1. bring the head up to date with main (skip if it already is)
+gh pr view <number> --json headRefName,headRefOid  # 2. note the branch and the new head
+gh workflow run ci.yml --ref <branch>            # 3. run the whole suite on that head
+gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch \
+  --limit 1 --json databaseId,headSha            # 4. find the run; its headSha must be the head from step 2
+gh run watch <run-id> --exit-status              # 5. wait for it; `test (default canon)` must pass
+gh pr merge <number> --merge                     # 6. merge
 ```
 
-If main moves before step 5, another update is needed and the run goes again
+If main moves before step 6, another update is needed and the run goes again
 on the newer head. A fix that must ship at once goes through the same steps
 on its own pull request; everything else can wait to share one run.
+
+A pull request from a fork has no branch here to start the run on, so give
+its head one, run on that, and delete it once the run has finished:
+
+```bash
+git fetch origin pull/<number>/head
+git push origin <head-sha>:refs/heads/pr-<number>
+gh workflow run ci.yml --ref pr-<number>         # then steps 4 and 5 with branch pr-<number>
+git push origin --delete pr-<number>
+```
+
+The ruleset accepts a check named `test (default canon)` from any workflow
+run, and GitHub shows checks by commit, so a fork's pull request could add a
+workflow that reports that name and passes without running anything. Read
+its changes under `.github/workflows/` before approving its runs or pushing
+its head here: every run, the hand-started one too, uses the workflow files
+of the commit it runs on. The push
+to main does not take such a check as proof: `scripts/proven_tree.py` trusts
+only the latest hand-started `ci.yml` run on the head, in this repository.
 
 After the merge, the push to main does not run the suite again when the merge
 holds the tree its pull request's run passed, which the up-to-date rule makes
 the usual case: `scripts/proven_tree.py` asks GitHub, and `test (default
 canon)` on main then passes on that proof. When the tree is not proven (a
-direct push, or anything odd), the whole suite runs. Then `./run ship`.
+direct push, a newer failed run on the head, GitHub not answering, or
+anything odd), the whole suite runs. Then `./run ship`.
 
 ### The gate, and what "green" means
 

@@ -10,16 +10,20 @@ whether that is so for one commit, and prints ``proven=true`` or
 
 * the commit came from a merged pull request (its merge commit is this one),
 * the commit's tree is the same as that pull request's head's tree, and
-* the required check passed on that head, reported by GitHub Actions.
+* the latest run of the whole suite on that head passed: a run of ci.yml,
+  started by hand in this repository, whose own ``test (default canon)``
+  check passed. The ruleset accepts that check name from any workflow and
+  event, a fork's pull request included, so the name alone proves nothing.
 
-Anything else, a direct push included, is ``false``, and CI runs everything.
-Standard library only, so the job needs no set-up beyond a checkout.
+Anything else, a direct push included, is ``false``, and CI runs everything;
+so is GitHub not answering, or answering in a shape this does not expect.
+Standard library only.
 """
 
+import http.client
 import json
 import os
 import sys
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -31,11 +35,29 @@ from typing import Any
 # Actions, the app the ruleset names (scripts/ci-runner/protect-main.sh).
 REQUIRED_CHECK = "test (default canon)"
 GITHUB_ACTIONS_APP_ID = 15368
+# The one run that may stand for the suite: ci.yml, started by hand (DEPLOY.md,
+# "Merging a pull request"). scripts/test_proven_tree.py holds the path to
+# ci_layout's.
+FULL_SUITE_WORKFLOW = ".github/workflows/ci.yml"
+FULL_SUITE_EVENT = "workflow_dispatch"
 API_ROOT = "https://api.github.com"
 # What the workflow reads from GITHUB_OUTPUT.
 OUTPUT_NAME = "proven"
 
 Fetch = Callable[[str], Any]
+
+# What asking GitHub can raise short of a bug here: no connection, a timeout or
+# an HTTP error (OSError, urllib.error.URLError among them), a dropped
+# connection (http.client.HTTPException), a body that is not JSON
+# (ValueError), or JSON of another shape (KeyError, TypeError, IndexError).
+UNANSWERED = (
+    OSError,
+    http.client.HTTPException,
+    ValueError,
+    KeyError,
+    TypeError,
+    IndexError,
+)
 
 
 @dataclass(frozen=True)
@@ -89,32 +111,59 @@ def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
             False,
             f"{commit_sha}'s tree differs from #{pull['number']}'s head {head_sha}",
         )
+    workflow_runs = fetch(
+        f"repos/{repository}/actions/runs?head_sha={head_sha}"
+        f"&event={FULL_SUITE_EVENT}&per_page=100"
+    )["workflow_runs"]
+    suite_runs = [
+        run
+        for run in workflow_runs
+        if run["path"] == FULL_SUITE_WORKFLOW
+        and run["event"] == FULL_SUITE_EVENT
+        and (run.get("head_repository") or {}).get("full_name") == repository
+    ]
+    if not suite_runs:
+        return Proof(
+            False, f"the whole suite never ran by hand on #{pull['number']}'s head"
+        )
+    # The latest run decides: a later failed one on the same head wins.
+    latest = max(suite_runs, key=lambda run: run["created_at"])
+    if latest["status"] != "completed" or latest["conclusion"] != "success":
+        return Proof(
+            False,
+            f"the latest whole-suite run on #{pull['number']}'s head, "
+            f"{latest['id']}, is {latest['status']}, {latest['conclusion']}",
+        )
     check_name = urllib.parse.quote(REQUIRED_CHECK)
     check_runs = fetch(
         f"repos/{repository}/commits/{head_sha}/check-runs?check_name={check_name}"
     )["check_runs"]
-    passed = [
-        run
-        for run in check_runs
-        if run.get("conclusion") == "success"
-        and (run.get("app") or {}).get("id") == GITHUB_ACTIONS_APP_ID
+    passed_in_that_run = [
+        check
+        for check in check_runs
+        if check["conclusion"] == "success"
+        and (check.get("app") or {}).get("id") == GITHUB_ACTIONS_APP_ID
+        and check["check_suite"]["id"] == latest["check_suite_id"]
     ]
-    if not passed:
+    if not passed_in_that_run:
         return Proof(
-            False, f"{REQUIRED_CHECK!r} did not pass on #{pull['number']}'s head"
+            False,
+            f"{REQUIRED_CHECK!r} did not pass in run {latest['id']} on "
+            f"#{pull['number']}'s head",
         )
     return Proof(
         True,
-        f"{commit_sha} holds #{pull['number']}'s head {head_sha}, where "
-        f"{REQUIRED_CHECK!r} passed",
+        f"{commit_sha} holds #{pull['number']}'s head {head_sha}, where run "
+        f"{latest['id']} of the whole suite passed {REQUIRED_CHECK!r}",
     )
 
 
 def main() -> int:
     """Read the run's environment, ask GitHub, and write the answer.
 
-    GitHub not answering is not a failure of this job: nothing is proven, and
-    CI runs everything, which is the safe answer.
+    GitHub not answering, or answering in a shape this does not expect, is
+    not a failure of this job, which would turn main red: nothing is proven,
+    and CI runs everything, which is the safe answer. The reason is logged.
     """
     try:
         proof = prove(
@@ -122,8 +171,12 @@ def main() -> int:
             os.environ["GITHUB_REPOSITORY"],
             os.environ["GITHUB_SHA"],
         )
-    except urllib.error.URLError as failure:
-        proof = Proof(False, f"GitHub did not answer ({failure}); running everything")
+    except UNANSWERED as failure:
+        proof = Proof(
+            False,
+            f"no proof from GitHub ({type(failure).__name__}: {failure}); "
+            "running everything",
+        )
     print(proof.reason)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         output.write(f"{OUTPUT_NAME}={'true' if proof.proven else 'false'}\n")

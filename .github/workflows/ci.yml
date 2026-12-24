@@ -43,10 +43,12 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
-    # Reads the merged pull request and the checks on its head.
+    # Reads the merged pull request, the suite's runs on its head and their
+    # checks.
     permissions:
       contents: read
       pull-requests: read
+      actions: read
       checks: read
     outputs:
       proven: ${{ steps.prove.outputs.proven }}
@@ -55,11 +57,19 @@ jobs:
         with:
           clean: true
 
+      # The datahorde image holds no Python (scripts/ci-runner-linux), so uv
+      # brings the one every job uses. The script needs nothing else.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+          python-version: "3.14"
+
       - name: Ask GitHub
         id: prove
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/proven_tree.py
+        run: uv run --no-project scripts/proven_tree.py
 
   # The suite as jobs that run at the same time: the fast checks and the unit
   # suites in checks.yml, the browser suite in shards with its coverage judged

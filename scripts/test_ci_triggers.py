@@ -35,10 +35,13 @@ def test_the_whole_suite_runs_by_hand_and_on_main_and_never_on_a_pull_request() 
 
 
 def test_only_the_whole_suite_reports_the_required_check() -> None:
+    # Every workflow file, not only the suite's: a check of that name from any
+    # of them would satisfy the ruleset.
     reporting = [
-        name
-        for name, job in ci_layout.jobs().items()
-        if job.get("name") == proven_tree.REQUIRED_CHECK
+        f"{path.name}:{job_id}"
+        for path in sorted(ci_layout.WORKFLOWS_DIR.glob("*.y*ml"))
+        for job_id, job in ci_layout.load(path)["jobs"].items()
+        if proven_tree.REQUIRED_CHECK in (job.get("name"), job_id)
     ]
     assert reporting == [f"{ci_layout.CI_WORKFLOW_PATH.name}:test"]
 
@@ -50,7 +53,11 @@ def test_the_suite_is_skipped_only_when_main_holds_a_passed_tree() -> None:
     jobs = ci_layout.load(ci_layout.CI_WORKFLOW_PATH)["jobs"]
     assert jobs["proof"]["if"] == "github.event_name == 'push'"
     (prove,) = [step for step in jobs["proof"]["steps"] if step.get("id") == "prove"]
-    assert prove["run"] == "python3 scripts/proven_tree.py"
+    assert prove["run"] == "uv run --no-project scripts/proven_tree.py"
+    # Before it, uv with the Python every job uses: the datahorde image has none.
+    _index, uv = ci_layout.named_step(jobs["proof"]["steps"], "Install uv")
+    assert uv["with"]["python-version"] == "3.14"
+    assert "actions" in jobs["proof"]["permissions"]
     assert jobs["proof"]["outputs"][proven_tree.OUTPUT_NAME] == (
         f"${{{{ steps.prove.outputs.{proven_tree.OUTPUT_NAME} }}}}"
     )

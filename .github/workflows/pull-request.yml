@@ -41,6 +41,9 @@ jobs:
   notify:
     needs: [passed]
     # Not in a cancelled run, which a newer push superseded (see ci.yml).
+    # Its failure mail works here; its recovery mail does not: the action
+    # looks up the previous run by branch name, and a pull request's run is
+    # named for <number>/merge, which no run lists as its branch.
     if: ${{ !cancelled() }}
     # The notify action asks `gh run list` for this workflow's previous run,
     # to tell a recovery from a first green; that read needs actions: read.
