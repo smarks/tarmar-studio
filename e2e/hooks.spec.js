@@ -43,7 +43,10 @@ test.describe('Hook generator', () => {
             .getAttribute('value');
         await adminPage.selectOption('#hook-form select[name="party"]', optionValue);
         await adminPage.fill('#hook-form input[name="seed"]', '42');
-        await adminPage.click('#hook-form button');
+        // The form also holds the party picker, whose pager buttons are
+        // drawn once there are more parties than a page holds, so the roll
+        // is the form's own submit button.
+        await adminPage.click('#hook-form button[type="submit"]');
 
         // The form serializes its level select too; the party wins when both
         // are present (the view's documented precedence).
@@ -69,7 +72,7 @@ test.describe('Hook generator', () => {
         await expect(adminPage.locator('#hook-result .generator-card h3 a')).toHaveText(hookTitle);
 
         // Generate-another never dead-ends: the form is still there, party kept.
-        await expect(adminPage.locator('#hook-form button')).toContainText('Generate another');
+        await expect(adminPage.locator('#hook-form button[type="submit"]')).toContainText('Generate another');
     });
 
     test('players cannot reach the hook generator', async ({ authenticatedPage }) => {
