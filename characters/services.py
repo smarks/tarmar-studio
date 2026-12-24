@@ -3766,12 +3766,15 @@ def soft_delete_all(characters: QuerySet[Character]) -> int:
     """Soft-delete every character a queryset names, in one UPDATE.
 
     The same columns and values as :func:`soft_delete`, for the paths that
-    delete by query: the list's bulk delete, and the AI-Game Master roster
-    sending an unfinished character home. The queryset's own conditions are
-    the UPDATE's, so a condition written into it is checked as the row is
-    written; one the caller checked beforehand in Python is not.
+    delete by query: the AI-Game Master roster sending an unfinished
+    character home, and (through :func:`soft_delete_locked`) the list's bulk
+    delete. The queryset's own conditions are the UPDATE's, so a condition
+    written into it is checked as the row is written; one the caller checked
+    beforehand in Python is not.
 
-    No row is loaded, so ``Character.save`` does not run.
+    No row is loaded, so ``Character.save`` does not run. The count says how
+    many rows were written, not which: a caller that must name them reads
+    them locked first, as :func:`soft_delete_locked` does.
 
     Args:
         characters: The characters to delete. Whose they are, and who may,
@@ -3781,6 +3784,35 @@ def soft_delete_all(characters: QuerySet[Character]) -> int:
         How many rows the UPDATE wrote.
     """
     return characters.update(**_soft_delete_values())
+
+
+def soft_delete_locked(
+    characters: QuerySet[Character], *fields: str
+) -> list[dict[str, Any]]:
+    """Soft-delete a queryset's characters, and say which, from rows it locked.
+
+    For the paths that must report what they deleted: a count, an audit line
+    for each. One UPDATE cannot say which rows it wrote (Django's ``update``
+    returns only a number), so a report read before it can name a character
+    that another request deleted in between (tarmar-studio #464). Here the
+    rows are read locked (:meth:`CharacterQuerySet.locked`) in one
+    transaction and the UPDATE is made on those rows, so a delete elsewhere
+    waits, or has already finished and left its character out of the read.
+    What is returned is what the UPDATE wrote.
+
+    Args:
+        characters: The characters to delete, every condition of who and
+            what in it, as for :func:`soft_delete_all`.
+        *fields: What to report of each deleted character, as ``values()``
+            names them; ``pk`` is always reported.
+
+    Returns:
+        One dict of ``pk`` and ``fields`` for each character deleted, by pk.
+    """
+    with transaction.atomic():
+        rows = list(characters.locked().values("pk", *fields))
+        soft_delete_all(characters.filter(pk__in=[row["pk"] for row in rows]))
+        return rows
 
 
 def restore_deleted(character: Character) -> None:
