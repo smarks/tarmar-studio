@@ -43,9 +43,11 @@ jobs:
     # 2026-10-19; a cached browser skips --with-deps and relies on the
     # image's own libraries, so the move is made on purpose, not by GitHub.
     runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
-    # The longest run by 2026-12-16 took 56 minutes, most of it the browser
-    # tests; this stops one that has hung, not one that is slow.
-    timeout-minutes: 90
+    # This stops a run that has hung, not one that is slow. The longest run
+    # by 2026-12-16 took 56 minutes. On 2026-12-24 a run reached the old
+    # 90-minute limit (Pytest 25, the browser tests 64) and was cut off
+    # after its tests had finished, while the coverage report was made.
+    timeout-minutes: 150
     env:
       # Clear of the main checkout's :8000 and the :82xx ports worktrees use by
       # hand, so a CI run never reuses or collides with a dev server someone is
