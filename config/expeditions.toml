@@ -778,8 +778,9 @@ monster_revived = "brought back to life, as hurt as it was"
 stated_marked = "{line} ({stated})"
 
 [return_link]
-# On a character page reached with a dashboard as the way back.
-back = "Back to the adventure dashboard"
+# On a character page reached with a dashboard as the way back. The link's
+# arrow is part of its label, so the page draws no arrow of its own.
+back = "← Back to the adventure dashboard"
 note = "The expedition is as you left it."
 
 [create_character]

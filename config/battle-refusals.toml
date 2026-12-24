@@ -196,10 +196,11 @@ combatant_mode = "Choose who plays it: a person or the AI"
 
 [return_link]
 # The way back from the character creator or editor, for somebody the battle
-# setup sent there (issue #270), and for somebody a battle's lobby did.
-setup = "Back to the battle setup"
+# setup sent there (issue #270), and for somebody a battle's lobby did. The
+# link's arrow is part of its label, so the page draws no arrow of its own.
+setup = "← Back to the battle setup"
 setup_note = "The setup you left is saved and waiting."
-battle = "Back to the battle"
+battle = "← Back to the battle"
 battle_note = "The battle you left is waiting."
 
 [limits]

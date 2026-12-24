@@ -276,7 +276,7 @@ class TheWordsFollowTheConfigurationTest(BaseTestCase):
         self.assertContains(
             sheet,
             f'<a href="{setup_url}" class="button" id="setup-return-link">'
-            "&larr; return_link.setup</a>",
+            "return_link.setup</a>",
             html=True,
         )
         self.assertContains(sheet, "pages.public_choice")
@@ -293,8 +293,7 @@ class TheWordsFollowTheConfigurationTest(BaseTestCase):
         create = self.client.get(f"/tarmar/characters/create/?next={setup_url}")
         self.assertContains(
             create,
-            f'<a href="{setup_url}" id="setup-return-link">'
-            "&larr; return_link.setup</a>",
+            f'<a href="{setup_url}" id="setup-return-link">return_link.setup</a>',
             html=True,
         )
         self.assertContains(create, "pages.public_choice")

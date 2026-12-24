@@ -29,9 +29,6 @@ const { readDjangoJson } = require('./django');
 const LOG_ENTRY = '#expedition-log .expedition-log-entry';
 const SEARCH = '#expedition-character-filter';
 
-/** The most pages the Add list is grown by while it looks for a character. */
-const MOST_PAGES_GROWN = 10;
-
 /**
  * Scroll the Add list to its end and wait for the next page to come in.
  * @param {import('@playwright/test').Locator} list
@@ -44,25 +41,15 @@ async function scrollForMore(list, rows) {
 }
 
 /**
- * The Add list, nothing typed, holds every one of ``names`` (made in that
- * order by one shell) newest first, and every row it draws, whoever made
- * it, comes in the order the database's own clock gives: newest first, the
- * pk breaking a tie. Other workers' characters may come before or between
- * this test's; neither check depends on how many there are.
- * @param {import('@playwright/test').Locator} list
+ * Every row the Add list has drawn, whoever made it, comes in the order the
+ * database's own clock gives: newest first, the pk breaking a tie. Other
+ * workers make and delete characters as the same admin meanwhile, so the
+ * check is over the rows drawn, not over which they are: a row drawn twice
+ * (one made between pages) counts once, and one deleted since is left out.
+ * A row the paging skipped leaves the order as it was.
  * @param {import('@playwright/test').Locator} rows
- * @param {string[]} names - oldest first
  */
-async function newestFirstWithMine(list, rows, names) {
-    const oldest = rows.filter({ hasText: names[0] });
-    for (let grown = 0; grown < MOST_PAGES_GROWN && await oldest.count() === 0; grown += 1) {
-        await scrollForMore(list, rows);
-    }
-    const shownNames = await rows.locator('strong').allTextContents();
-    const mine = names.map((name) => shownNames.indexOf(name));
-    expect(mine.every((index) => index >= 0)).toBe(true);
-    expect(mine).toEqual([...mine].sort((left, right) => right - left));
-
+async function drawnNewestFirst(rows) {
     const shownIds = await rows.locator('input[name="character_id"]').evaluateAll(
         (inputs) => [...new Set(inputs.map((input) => Number(input.value)))],
     );
@@ -77,7 +64,7 @@ print("ORDER " + json.dumps({
     "newest_first": sorted(still, key=lambda pk: (made[pk], pk), reverse=True),
 }))
 `, 'ORDER');
-    expect(order.shown.length).toBeGreaterThanOrEqual(names.length);
+    expect(order.shown.length).toBeGreaterThan(1);
     expect(order.shown).toEqual(order.newest_first);
 }
 
@@ -117,10 +104,12 @@ for name in ${JSON.stringify(names)}:
         const search = page.locator(SEARCH);
 
         // Nothing typed: the addable characters are listed, a handful of
-        // them in view. Other workers make characters as the same admin while
-        // this runs, so which row is first is not this test's to know; that
-        // the rows come newest first, and that its own are among them, is
-        // checked once the list has grown (newestFirstWithMine, below).
+        // them in view. Other workers make and delete characters as the same
+        // admin while this runs, so which rows these are is not this test's
+        // to know: that they come newest first is checked against the
+        // database once the list has grown (drawnNewestFirst), and that its
+        // own twelve are all offered, newest first, once it is narrowed to
+        // them, a list nobody else can shrink.
         await expect(search).toHaveValue('');
         await expect(rows.first()).toBeVisible();
         const shownAtFirst = await rows.count();
@@ -144,12 +133,15 @@ for name in ${JSON.stringify(names)}:
         const firstShown = await rows.first().locator('input[name="character_id"]').inputValue();
         await scrollForMore(list, rows);
         await expect(rows.first().locator('input[name="character_id"]')).toHaveValue(firstShown);
-        await newestFirstWithMine(list, rows, names);
+        await drawnNewestFirst(rows);
 
-        // Typing narrows that same list, in place.
+        // Typing narrows that same list, in place: to this test's twelve,
+        // every one offered, newest first.
         await searchPicker(page, SEARCH, stamp);
         await expect(list).toBeVisible();
         expect(Number((await status.textContent()).match(/\d+(?!.*\d)/)[0])).toBe(12);
+        while (await rows.count() < names.length) await scrollForMore(list, rows);
+        await expect(rows.locator('strong')).toHaveText([...names].reverse());
         await searchPicker(page, SEARCH, names[2]);
         await expect(rows).toHaveCount(1);
         await expect(rows.first()).toContainText(names[2]);
