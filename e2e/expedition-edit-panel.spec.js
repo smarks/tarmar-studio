@@ -15,6 +15,7 @@ const { uniqueName } = require('./unique-name');
 const { PHONE_SCREEN } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
+    armWithASword,
 } = require('./expedition');
 
 const PANEL = '#expedition-edit-panel';
@@ -32,11 +33,17 @@ test.describe('The adventure dashboard: the edit panel', () => {
         expeditionName = null;
     });
 
-    /** A Game Master's dashboard with one member, and that member's name. */
-    async function dashboardWithAMember(page) {
+    /**
+     * A Game Master's dashboard with one member, and that member's name.
+     * ``armed`` puts a broadsword in their hand and fixes their numbers
+     * first (armWithASword), for a test that pairs them: a rolled character
+     * with bare hands may have no blow to offer at all.
+     */
+    async function dashboardWithAMember(page, { armed = false } = {}) {
         const member = uniqueName('E2E Framed');
         await loginAs(page, TEST_ADMIN);
         await createNamedCharacter(page, member);
+        if (armed) armWithASword(member);
         expeditionName = uniqueName('E2E Edit Panel Expedition');
         const path = await startExpedition(page, expeditionName);
         await addMember(page, member);
@@ -220,7 +227,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
 
     test('a die held while the member\'s sheet is changed says so, through a reload, until Start over', async ({ page }) => {
         test.setTimeout(120000);
-        const { member, path } = await dashboardWithAMember(page);
+        const { member, path } = await dashboardWithAMember(page, { armed: true });
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 1);
         const combat = page.locator('[data-expedition-panel="combat"]');
