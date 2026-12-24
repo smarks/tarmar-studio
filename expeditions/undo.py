@@ -47,6 +47,7 @@ from django.utils import timezone
 from characters import services as character_services
 from characters.models import Character
 
+from . import initiative
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
 from .events import record_event
@@ -61,6 +62,7 @@ from .models import (
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REFINED,
     KIND_FIGURE_VARIED,
+    KIND_INITIATIVE_ROLLED,
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
     KIND_POOLS,
@@ -625,6 +627,29 @@ def _undo_readied(
     return [words().log.undo_left_table.format(name=seat_name(seat))] if left else []
 
 
+def _undo_initiative(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> None:
+    """Take back an initiative roll: the turn's initiative goes back to what
+    the line found, which for a turn just begun is none, and the panel then
+    offers the roll again.
+
+    Raises:
+        SetAside: A turn has begun since, so the roll stands as the one that
+            turn was played on; or the initiative is no longer what the line
+            left.
+    """
+    rolled_for = event.payload[initiative.PAYLOAD_AFTER][initiative.ROLLED_FOR]
+    if expedition.events.filter(kind=KIND_TURN, sequence__gt=event.sequence).exists():
+        raise SetAside(
+            words().refusals.undo_initiative_turn_passed.format(turn=rolled_for)
+        )
+    if expedition.initiative != event.payload[initiative.PAYLOAD_AFTER]:
+        raise _changed_since()
+    expedition.initiative = event.payload[initiative.PAYLOAD_BEFORE]
+    expedition.save(update_fields=["initiative", "updated_at"])
+
+
 def _undo_action(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
@@ -745,6 +770,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_SURVIVAL_SAVE: _nothing_to_say(_undo_save),
     KIND_CHARACTER_CREATED: _undo_created,
     KIND_READIED: _undo_readied,
+    KIND_INITIATIVE_ROLLED: _nothing_to_say(_undo_initiative),
 }
 
 

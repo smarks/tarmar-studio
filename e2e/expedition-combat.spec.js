@@ -258,7 +258,9 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(record.turn).toBe(1);
         expect(record.exchanges[0].target_number).toBe(plain.target_number);
         expect(await shown(row)).toEqual(read(record.exchanges[0]));
-        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'turn');
+        // The turn's line, and the initiative it rolls for the turn after it.
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'initiative_rolled');
+        await expect(page.locator(LOG_ENTRY).nth(1)).toHaveAttribute('data-event-kind', 'turn');
 
         // Down stays down across a turn.
         await untilAnswered(page, EXPEDITION_POSTS.stance, () => (

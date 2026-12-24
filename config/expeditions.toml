@@ -197,6 +197,13 @@ undo_changed_since = "This cannot be undone: what it changed has been changed ag
 # reloaded and gave back last shots by what stood then, which nothing can now
 # replay. {name}: the fighter.
 undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
+# Undo of an initiative roll once a later turn has begun. {turn}: the turn it was rolled for.
+undo_initiative_turn_passed = "A turn has begun since initiative was rolled for turn {turn}, so that roll stands. Undo will pass over this line now."
+# Roll initiative pressed on a page drawn before the turn moved on. {turn}: the turn the table is in now.
+initiative_turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No initiative was rolled."
+# {turn}: the turn the table is in.
+initiative_already_rolled = "Initiative is already rolled for turn {turn}."
+initiative_nobody = "Nobody at the table can act, so nobody rolls for initiative."
 
 [list_page]
 title = "Adventure dashboard"
@@ -417,6 +424,19 @@ heading = "Combat"
 # {turn}: the turn the table is in; 0 before the first.
 turn = "Turn {turn}"
 next_turn_button = "Next turn"
+# Over the turn's movement order. {turn}: the turn it was rolled for.
+initiative_heading = "Initiative, turn {turn}"
+# One fighter in the order. {name}: the fighter. {total}: what they rolled, all told.
+initiative_entry = "{name} {total}"
+# Between the fighters in that order, on the panel and in the log.
+initiative_joiner = ", "
+# {turn}: the turn the table is in.
+initiative_none = "No initiative has been rolled for turn {turn}."
+initiative_note = "Initiative sets the order the fighters move in, and is rolled again each turn. Blows are struck in order of adjusted DEX, highest first."
+roll_initiative_button = "Roll initiative"
+# Under the order, for those at the table who joined since it was rolled. {names}: them.
+initiative_not_rolled = "Not rolled for this turn: {names}."
+roll_joined_button = "Roll for those who joined"
 # Until the dashboard resolves blows itself.
 no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: Resolve rolls a blow here, or type what their player's dice showed on their row."
 party_heading = "The party"
@@ -794,6 +814,11 @@ undo_last_stands_instead = "The last line cannot be taken back: {last}. Undo wou
 fight_closed = "{name}'s fight is closed: {reason}"
 # {turn}: the turn the fight ended in.
 combat_ended = "Combat ended in turn {turn}"
+# {turn}: the turn it was rolled for. {order}: the fighters, first to move first.
+# {joined}: initiative_joined, when only some rolled, or nothing.
+initiative_rolled = "Initiative for turn {turn}{joined}, in the order they move: {order}"
+# {names}: those who joined the table since the turn's initiative was rolled.
+initiative_joined = ", rolled by {names}, who joined since"
 # An action resolved here. {option}: what the rules call it (ATTACK, CHARGE
 # ATTACK, MISSILE ATTACK, READY WEAPON). {against}: the words below for an
 # action aimed at somebody, else nothing. Under the line, the rules' own.

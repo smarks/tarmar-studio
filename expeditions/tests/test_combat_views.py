@@ -1028,8 +1028,12 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertIn(
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
-        # The answer to a change draws the log again, the question with it.
-        answer = self.post_json(self.url("next_turn"), {"turn": "0"}).json()
+        # The answer to a change draws the log again, the question with it:
+        # here a stance taken, a line Undo does not take back.
+        answer = self.post_json(
+            self.url("stance"),
+            {"fighter": member_ref(self.kael.pk), "stance": DEFENDING, "taken": "1"},
+        ).json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
             answer["panels"][PANEL_LOG],
@@ -1062,7 +1066,14 @@ class UndoEndpointTest(CombatPanelTestCase):
         offered = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
-        newest = combat.next_turn(self.expedition.pk, self.game_master, 0)
+        newest = combat.set_stance(
+            self.expedition.pk,
+            self.game_master,
+            member_ref(self.kael.pk),
+            DEFENDING,
+            True,
+        )
+        assert newest is not None
         self.assertGreater(newest.sequence, offered.sequence)
         form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
         self.assertEqual(form_fields(form), {"sequence": str(offered.sequence)})

@@ -180,6 +180,18 @@ def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 
 @game_master_endpoint
+def roll_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Roll initiative for the turn the page was showing (``turn``), which
+    has none yet. Draws again what Next turn does, since both are begun from
+    the same page."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = combat.roll_initiative(pk, request.user, whole_number(data.get(TURN)))
+    return panels_answer(request, pk, event, TURN_PANELS)
+
+
+@game_master_endpoint
 def resolve_pairing(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
     """Resolve a pairing's attack, or the option of the engine's menu its
     body names (``letter``), with the server's dice."""

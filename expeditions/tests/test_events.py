@@ -25,6 +25,7 @@ from expeditions.models import (
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REFINED,
     KIND_FIGURE_VARIED,
+    KIND_INITIATIVE_ROLLED,
     KIND_MEMBER_ADDED,
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
@@ -164,6 +165,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # Slice 10: a fighter made ready to shoot again by the Game
                 # Master's word, which holds what the table knew before.
                 KIND_READIED,
+                # The combat workbench: initiative rolled for a turn, which
+                # holds the turn's initiative before and after.
+                KIND_INITIATIVE_ROLLED,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -195,6 +199,8 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "body",
                 "body_maximum",
                 "archetype",
+                "order",
+                "joined",
             ),
             "x",
         )

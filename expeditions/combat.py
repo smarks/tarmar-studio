@@ -50,8 +50,10 @@ from battle.persistence import TARMAR_PROFILE
 from battle.turn_menu import player_menu
 from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
+from common.rolling import Roller, roll_payload
 from common.signed_numbers import signed
 
+from . import initiative
 from .dice import DieOwed, Owed, StatedDice
 from .encounters import standing_figure
 from .events import record_event
@@ -61,6 +63,7 @@ from .models import (
     ARC_SIDE,
     ARCS,
     KIND_COMBAT_ENDED,
+    KIND_INITIATIVE_ROLLED,
     KIND_READIED,
     KIND_STANCE,
     KIND_TURN,
@@ -85,13 +88,20 @@ from .seating import (
     TURN_TABLE_STATES,
     NotSeated,
     fall_of,
-    figure_ref,
     kept_after,
-    member_ref,
     save_due,
     seat_name,
+    seat_ref,
     seated,
     weapon_held,
+)
+from .seating import (
+    # How the page names a fighter, which the combat table's callers read
+    # from here.
+    figure_ref as figure_ref,
+)
+from .seating import (
+    member_ref as member_ref,
 )
 from .services import (
     PAYLOAD_CLOSED,
@@ -173,14 +183,6 @@ _SIGNED_NUMBER = re.compile(r"[+-]?[0-9]{1,3}")
 #: What stands between the parts of a mark a form sends back to say what it
 #: was showing (:func:`facts_mark`, :func:`stated_mark`).
 MARK_JOINER = ","
-
-
-def seat_ref(seat: Seat) -> str:
-    """How the page names a seat's fighter."""
-    if seat.figure_id is not None:
-        return figure_ref(seat.figure_id)
-    assert seat.member_id is not None
-    return member_ref(seat.member_id)
 
 
 def fighter_named(
@@ -809,14 +811,117 @@ def _turn_begun(expedition: Expedition, seat: Seat) -> dict[str, Any]:
     return kept_after(figure, fresh)
 
 
-def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
+def _roll_initiative(
+    expedition: Expedition,
+    actor: Any,
+    roller: Roller | None,
+    rolled_already: Sequence[dict[str, Any]] = (),
+) -> ExpeditionEvent | None:
+    """Roll initiative for the turn the table is in, keep it, and write its
+    line. Called with the expedition's row locked.
+
+    Args:
+        expedition: The expedition, its row locked.
+        actor: The account making the change.
+        roller: What throws the dice; the site's own when not given.
+        rolled_already: The turn's initiative as kept, when it has been
+            rolled and some have joined the table since: only they throw
+            (:func:`expeditions.initiative.roll`).
+
+    Returns:
+        The line, or ``None`` when nobody at the table has a die to throw,
+        and nothing is rolled or kept.
+    """
+    rolled = initiative.roll(
+        seats_at_the_table(expedition),
+        expedition.turn,
+        roller or Roller(),
+        rolled_already,
+    )
+    if rolled is None:
+        return None
+    before = expedition.initiative
+    expedition.initiative = rolled.kept
+    expedition.save(update_fields=["initiative", "updated_at"])
+    joiner = words().combat_panel.initiative_joiner
+    return record_event(
+        expedition,
+        KIND_INITIATIVE_ROLLED,
+        actor=actor,
+        payload={
+            initiative.PAYLOAD_BEFORE: before,
+            initiative.PAYLOAD_AFTER: rolled.kept,
+            initiative.PAYLOAD_ROLLS: roll_payload(rolled.rolls),
+        },
+        lines=rolled.lines,
+        turn=expedition.turn,
+        order=joiner.join(rolled.names),
+        joined=(
+            words().log.initiative_joined.format(names=joiner.join(rolled.joined))
+            if rolled.joined
+            else ""
+        ),
+    )
+
+
+def roll_initiative(
+    expedition_id: int, actor: Any, seen: object, *, roller: Roller | None = None
+) -> ExpeditionEvent:
+    """Roll initiative for the turn the table is in: for everyone when the
+    turn has none yet, or for those who have joined the table since it was
+    rolled, each of the rest keeping what they rolled.
+
+    Next turn rolls it for each turn it begins; this is for a turn that has
+    none (the table's first, before any turn is counted, or one whose roll
+    was undone), and for fighters stood or added in the middle of a turn.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        seen: The turn the page that asked was showing: a page drawn before
+            the turn moved on would roll for a turn it never showed.
+        roller: What throws the dice; the site's own when not given.
+
+    Returns:
+        The line, the engine's own lines under it.
+
+    Raises:
+        ExpeditionRefusal: The page did not say which turn it showed, or the
+            turn is no longer that one; everyone at the table who can act
+            has rolled for the turn already; or nobody at the table can act.
+    """
+    refusals = words().refusals
+    with locked(expedition_id, actor) as expedition:
+        refuse_unless_seen(
+            seen,
+            expedition.turn,
+            refusals.initiative_turn_moved_on.format(turn=expedition.turn),
+            TURN_PANELS,
+        )
+        clear_departed(expedition, actor)
+        rolled_already = initiative.of_turn(expedition)
+        event = _roll_initiative(expedition, actor, roller, rolled_already or ())
+        if event is not None:
+            return event
+        if rolled_already is not None:
+            raise ExpeditionRefusal(
+                refusals.initiative_already_rolled.format(turn=expedition.turn)
+            )
+        raise ExpeditionRefusal(refusals.initiative_nobody)
+
+
+def next_turn(
+    expedition_id: int, actor: Any, seen: object, *, roller: Roller | None = None
+) -> ExpeditionEvent:
     """Begin the next turn of combat.
 
     The count goes up by one and every figure's turn begins the engine's
     way (:func:`_turn_begun`): Defend and Dodge are let go, a figure that is
     down stays where it lies, a crossbow in hand comes a turn closer to
     loaded, and a figure that starts the turn disengaged has its One Last
-    Shot again. Nothing is rolled.
+    Shot again. Then initiative is rolled for the turn begun, which the
+    rules reroll every turn: a line of its own after the turn's, which Undo
+    can take back.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -825,9 +930,11 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
             after that one: a page drawn before the turn moved on would
             otherwise begin yet another, and let go of stances taken in the
             turn it never showed.
+        roller: What throws the initiative dice; the site's own when not
+            given.
 
     Returns:
-        The log line, naming the turn begun.
+        The turn's log line, naming the turn begun.
 
     Raises:
         ExpeditionRefusal: The page did not say which turn it showed, or
@@ -859,13 +966,15 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
                 seat.save(update_fields=["table_state"])
         expedition.turn += 1
         expedition.save(update_fields=["turn", "updated_at"])
-        return record_event(
+        begun = record_event(
             expedition,
             KIND_TURN,
             actor=actor,
             payload={"turn": expedition.turn, TURN_TABLE_STATES: changed},
             turn=expedition.turn,
         )
+        _roll_initiative(expedition, actor, roller)
+        return begun
 
 
 def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
@@ -875,12 +984,13 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     in their history, as a board fight writes one when it ends. The table is
     then cleared: every pairing, every stance, every weapon out of a hand,
     and the turn count goes back to nothing. The figures, the party and
-    their wounds stay as they are.
+    their wounds stay as they are. The initiative rolled is let go.
 
     A history line cannot be taken back, so this is not undone, and no
     action before it that touched one of those characters is.
 
-    With nothing at the table to end (nobody seated, no turn counted),
+    With nothing at the table to end (nobody seated, no turn counted, no
+    initiative rolled),
     nothing is changed and nothing is logged.
 
     Returns:
@@ -890,12 +1000,13 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         turn = expedition.turn
-        if not turn and not expedition.seats.exists():
+        if not turn and not expedition.seats.exists() and not expedition.initiative:
             return None
         closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.seats.all().delete()
         expedition.turn = 0
-        expedition.save(update_fields=["turn", "updated_at"])
+        expedition.initiative = {}
+        expedition.save(update_fields=["turn", "initiative", "updated_at"])
         return record_event(
             expedition,
             KIND_COMBAT_ENDED,
@@ -1729,15 +1840,50 @@ class CombatTable:
 
     Attributes:
         turn: The turn the table is in.
+        initiative: The initiative rolled for that turn, if it has been.
         party: The party's cards, in the roster's order.
         others: Everyone else's, in the order they stood.
         exchanges: Each pairing between fighters still at the table.
     """
 
     turn: int
+    initiative: initiative.InitiativeReading
     party: tuple[FighterCard, ...]
     others: tuple[FighterCard, ...]
     exchanges: tuple[Exchange, ...]
+
+
+def seats_at_the_table(
+    expedition: Expedition,
+    members: Sequence[Any] | None = None,
+    figures: Sequence[ExpeditionFigure] | None = None,
+) -> list[Seat]:
+    """The seat of every fighter at the table, in the list written before
+    the fight: the party in the roster's order, then the figures in the
+    order they stood. A fighter with no seat yet is given one that is never
+    saved.
+
+    Args:
+        expedition: The expedition.
+        members: Those of the party at the table, when the caller has read
+            them already (:func:`members_at_the_table`).
+        figures: And the figures (:func:`figures_at_the_table`).
+    """
+    members = members_at_the_table(expedition) if members is None else members
+    figures = figures_at_the_table(expedition) if figures is None else figures
+    seats = {
+        (seat.member_id, seat.figure_id): seat
+        for seat in expedition.seats.select_related(
+            "member", "figure__character", "figure__beast"
+        )
+    }
+    return [
+        seats.get((character.pk, None)) or Seat(expedition=expedition, member=character)
+        for character in members
+    ] + [
+        seats.get((None, figure.pk)) or Seat(expedition=expedition, figure=figure)
+        for figure in figures
+    ]
 
 
 def combat_table(expedition: Expedition) -> CombatTable:
@@ -1750,26 +1896,8 @@ def combat_table(expedition: Expedition) -> CombatTable:
     """
     members = members_at_the_table(expedition)
     figures = figures_at_the_table(expedition)
-    seats = {
-        (seat.member_id, seat.figure_id): seat
-        for seat in expedition.seats.select_related(
-            "member", "figure__character", "figure__beast"
-        )
-    }
-
-    def seat_of(member: Any = None, figure: ExpeditionFigure | None = None) -> Seat:
-        key = (member.pk if member else None, figure.pk if figure else None)
-        return seats.get(key) or Seat(
-            expedition=expedition, member=member, figure=figure
-        )
-
-    present = {character.pk for character in members}
-    standing = {figure.pk for figure in figures}
-    here = {
-        seat.pk
-        for seat in seats.values()
-        if seat.member_id in present or seat.figure_id in standing
-    }
+    at_the_table = seats_at_the_table(expedition, members, figures)
+    here = {seat.pk for seat in at_the_table if seat.pk is not None}
     pairings = expedition.pairings.select_related(
         "attacker__member",
         "attacker__figure__character",
@@ -1780,11 +1908,12 @@ def combat_table(expedition: Expedition) -> CombatTable:
     )
     return CombatTable(
         turn=expedition.turn,
+        initiative=initiative.reading(expedition, at_the_table),
         party=tuple(
-            _card(expedition, seat_of(member=character), expedition.rolled_here)
-            for character in members
+            _card(expedition, seat, expedition.rolled_here)
+            for seat in at_the_table[: len(members)]
         ),
-        others=tuple(_card(expedition, seat_of(figure=figure)) for figure in figures),
+        others=tuple(_card(expedition, seat) for seat in at_the_table[len(members) :]),
         exchanges=tuple(
             read_exchange(pairing)
             for pairing in pairings

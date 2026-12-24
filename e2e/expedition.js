@@ -40,6 +40,7 @@ const EXPEDITION_POSTS = {
     unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
     stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
+    rollInitiative: '/combat/roll-initiative/',
     resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
     ready: '/combat/ready/',
     state: /\/combat\/pairings\/\d+\/state\/$/,

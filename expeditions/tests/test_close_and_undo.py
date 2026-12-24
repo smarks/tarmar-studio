@@ -847,6 +847,7 @@ class UndoEveryKindTest(FightTestCase):
             ),
             self.act(A_MISS),
             self.kael_made_ready(),
+            combat.roll_initiative(self.expedition.pk, self.game_master, 0),
             refine.refine_figure(
                 self.expedition.pk,
                 self.game_master,
@@ -1034,7 +1035,10 @@ class UndoEveryKindTest(FightTestCase):
         turn = combat.next_turn(self.expedition.pk, self.game_master, 0)
         self.assertFalse(turn.is_final)
         self.assertEqual(undo.offer(self.expedition).last_stands, "")
-        ExpeditionEvent.objects.filter(pk=turn.pk).delete()
+        # The turn's line and the initiative line it wrote after it.
+        ExpeditionEvent.objects.filter(
+            expedition=self.expedition, sequence__gte=turn.sequence
+        ).delete()
         # A newer line that has been undone is not the newest that stands:
         # the line set aside is still what the offer speaks of.
         later = encounters.set_figure_pools(

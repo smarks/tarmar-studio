@@ -85,7 +85,7 @@ def roll_save(
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
-        fighter: Who owes it (:func:`expeditions.combat.seat_ref`).
+        fighter: Who owes it (:func:`expeditions.seating.seat_ref`).
         seen: What the page that asked was showing: the turn, and how many
             saves the log held for the fighter in it. One press rolls one
             save (:func:`expeditions.services.hold_to_the_save_seen`).

@@ -146,6 +146,14 @@ def figure_ref(figure_id: int) -> str:
     return f"{FIGURE_REF}-{figure_id}"
 
 
+def seat_ref(seat: Seat) -> str:
+    """How the page names a seat's fighter."""
+    if seat.figure_id is not None:
+        return figure_ref(seat.figure_id)
+    assert seat.member_id is not None
+    return member_ref(seat.member_id)
+
+
 @dataclass(frozen=True)
 class Fall:
     """How a fighter has fallen, if they have, as their cards say it.

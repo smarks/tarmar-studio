@@ -11,6 +11,7 @@ from .combat_views import (
     pairing_facts,
     resolve_all,
     resolve_pairing,
+    roll_initiative,
     rolled_here,
     stance,
     start_over,
@@ -199,6 +200,7 @@ urlpatterns = [
     path("<int:pk>/combat/mark-dead/", fighter_mark_dead, name="fighter_mark_dead"),
     path("<int:pk>/combat/revive/", fighter_revive, name="fighter_revive"),
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
+    path("<int:pk>/combat/roll-initiative/", roll_initiative, name="roll_initiative"),
     path(
         "<int:pk>/sheet/<int:character_id>/",
         member_sheet,

@@ -63,6 +63,9 @@ KIND_CHARACTER_CREATED = "character_created"
 #: A fighter made ready to shoot again by the Game Master's word: the weapon
 #: in hand loaded and a spent last shot given back (#427).
 KIND_READIED = "readied"
+#: Initiative rolled for a turn by the engine's own rule, each fighter's 1d6
+#: on the site's roller (expeditions.initiative).
+KIND_INITIATIVE_ROLLED = "initiative_rolled"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -96,6 +99,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_UNDONE,
     KIND_CHARACTER_CREATED,
     KIND_READIED,
+    KIND_INITIATIVE_ROLLED,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
@@ -125,6 +129,7 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: holds, for each of its two figures, what it took from each pool and what
 #: the table knew of the figure before and after; a fighter made ready to
 #: shoot again holds what the table knew of it before and after.
+#: Initiative rolled holds the turn's initiative before and after.
 #:
 #: A fight closed has written its one line in a character's history, which
 #: cannot be taken back: it is never undone, and nothing before it that
@@ -150,6 +155,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_SURVIVAL_SAVE,
         KIND_CHARACTER_CREATED,
         KIND_READIED,
+        KIND_INITIATIVE_ROLLED,
     }
 )
 
@@ -228,6 +234,12 @@ class Expedition(models.Model):
     # A monster's and a person's dice are always the site's. Held by
     # expeditions.combat. db_default for the reason above.
     rolled_here = models.JSONField(default=list, blank=True, db_default=[])
+    # The initiative rolled for one turn of combat, by the engine's own rule
+    # (expeditions.initiative): the turn it was rolled for and each fighter's
+    # die and total, in the engine's order. Empty until the first roll and
+    # after End combat; for any turn but the one it names it is no roll.
+    # db_default for the reason above.
+    initiative = models.JSONField(default=dict, blank=True, db_default={})
     # Null while the expedition is under way.
     ended_at = models.DateTimeField(null=True, blank=True)
     # The site's soft delete, as for parties, characters and battles.

@@ -1,0 +1,151 @@
+/**
+ * Initiative on the adventure dashboard's combat panel (tarmar-studio #427):
+ * rolled for a turn by the engine's own rule, rolled again each turn begun,
+ * taken back by Undo, and rolled for a fighter who joins in the middle of a
+ * turn while everyone else keeps what they rolled.
+ *
+ * Nothing is rolled here and no number is this file's. The dice are pinned
+ * (X-E2E-Dice-Seed, e2e/dice.js), and what the page lists is held to what
+ * the engine gives on the same seed, asked through a Django shell
+ * (expeditions.initiative.roll), and to what the server kept.
+ *
+ * No control is found by what it says: the dashboard's words are
+ * configuration (config/expeditions.toml).
+ */
+
+const {
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
+} = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+const { pinDice } = require('./dice');
+const { readDjangoJson } = require('./django');
+const {
+    EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
+    armWithASword, expeditionIdOf, LOG_ENTRY, COMBAT,
+} = require('./expedition');
+
+const STRIP = '#expedition-initiative';
+const ORDER = `${STRIP} .expedition-initiative-order li`;
+const ROLL = '#expedition-roll-initiative';
+const ROLL_JOINED = '#expedition-roll-joined';
+/** A seed for the pinned dice; any whole number will do. */
+const SEED = 427;
+
+/** The order the page lists: each fighter's reference and total. */
+async function listed(page) {
+    const rows = page.locator(ORDER);
+    const count = await rows.count();
+    const order = [];
+    for (let index = 0; index < count; index += 1) {
+        const row = rows.nth(index);
+        order.push({
+            ref: await row.getAttribute('data-initiative-ref'),
+            total: Number(await row.getAttribute('data-initiative-total')),
+        });
+    }
+    return order;
+}
+
+/**
+ * What the server keeps for the turn's initiative and, when a seed is given,
+ * what the engine would roll for the table on it, asked before the page
+ * rolls.
+ */
+function onTheRecord(dashboard, seed = null) {
+    const id = expeditionIdOf(dashboard);
+    return readDjangoJson(`
+import json
+from common.rolling import Roller
+from expeditions import combat, initiative
+from expeditions.models import Expedition
+
+expedition = Expedition.objects.get(pk=${id})
+kept = initiative.of_turn(expedition) or []
+seed = ${seed === null ? 'None' : seed}
+would = None
+if seed is not None:
+    rolled = initiative.roll(
+        combat.seats_at_the_table(expedition), expedition.turn, Roller(seed), kept
+    )
+    would = rolled.kept[initiative.ORDER] if rolled else None
+print("INITIATIVE " + json.dumps({
+    "turn": expedition.turn,
+    "kept": [{"ref": entry["ref"], "total": entry["total"]} for entry in kept],
+    "would": [{"ref": entry["ref"], "total": entry["total"]} for entry in would or []],
+}))
+`, 'INITIATIVE');
+}
+
+test.describe('The adventure dashboard: initiative', () => {
+    let expeditionNames = [];
+
+    test.afterEach(() => {
+        expeditionNames.forEach(deleteExpeditionsNamed);
+        expeditionNames = [];
+    });
+
+    test('rolled by the engine, rolled again each turn, undone, and rolled for one who joins', async ({ page }) => {
+        test.setTimeout(180000);
+        const member = uniqueName('Swordhand');
+        const name = uniqueName('E2E Initiative');
+        expeditionNames.push(name);
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        const dashboard = await startExpedition(page, name);
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        const combat = page.locator(COMBAT);
+
+        // None rolled: the strip says so and offers the roll.
+        await expect(combat.locator(STRIP)).toHaveAttribute('data-initiative-rolled', '0');
+        await expect(combat.locator(ORDER)).toHaveCount(0);
+
+        // Rolled on pinned dice: the page lists what the engine gives on
+        // them, in its order, and the button is gone.
+        let record = onTheRecord(dashboard, SEED);
+        expect(record.would).toHaveLength(2);
+        await pinDice(page, '**/combat/roll-initiative/', SEED);
+        await untilAnswered(page, EXPEDITION_POSTS.rollInitiative, () => page.click(ROLL));
+        await expect(combat.locator(ORDER)).toHaveCount(2);
+        expect(await listed(page)).toEqual(record.would);
+        expect(onTheRecord(dashboard).kept).toEqual(record.would);
+        await expect(combat.locator(ROLL)).toHaveCount(0);
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'initiative_rolled');
+
+        // Next turn rolls it again for the turn it begins.
+        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        record = onTheRecord(dashboard);
+        expect(record.turn).toBe(1);
+        expect(record.kept).toHaveLength(2);
+        expect(await listed(page)).toEqual(record.kept);
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'initiative_rolled');
+
+        // Undo takes back the turn's roll: the turn has none, and offers it.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(combat.locator(STRIP)).toHaveAttribute('data-initiative-rolled', '0');
+        await expect(combat.locator(ROLL)).toBeVisible();
+        expect(onTheRecord(dashboard).kept).toEqual([]);
+        await untilAnswered(page, EXPEDITION_POSTS.rollInitiative, () => page.click(ROLL));
+        const before = onTheRecord(dashboard).kept;
+        expect(before).toHaveLength(2);
+
+        // A second beast stands in the middle of the turn: it is named as
+        // not rolled, and rolls alone; the others keep their totals.
+        await addBeastNamed(page, beast, 1);
+        await expect(combat.locator(ROLL_JOINED)).toBeVisible();
+        record = onTheRecord(dashboard, SEED);
+        expect(record.would).toHaveLength(3);
+        await page.unroute('**/combat/roll-initiative/');
+        await pinDice(page, '**/combat/roll-initiative/', SEED);
+        await untilAnswered(page, EXPEDITION_POSTS.rollInitiative, () => page.click(ROLL_JOINED));
+        await expect(combat.locator(ORDER)).toHaveCount(3);
+        const after = await listed(page);
+        expect(after).toEqual(record.would);
+        for (const kept of before) {
+            expect(after).toContainEqual(kept);
+        }
+        await expect(combat.locator(ROLL_JOINED)).toHaveCount(0);
+    });
+});

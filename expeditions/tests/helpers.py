@@ -33,7 +33,13 @@ from expeditions.figures import (
     SPECIAL_ABILITIES,
     block_mark,
 )
-from expeditions.models import Encounter, Expedition, ExpeditionFigure, Pairing
+from expeditions.models import (
+    KIND_INITIATIVE_ROLLED,
+    Encounter,
+    Expedition,
+    ExpeditionFigure,
+    Pairing,
+)
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
 from expeditions.wording import ExpeditionsWording
@@ -164,6 +170,15 @@ class ExpeditionTestCase(BaseTestCase):
         undo is asked from (``sequence``). ``None`` when it offers none."""
         offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
         return offered.sequence if offered is not None else None
+
+    def undo_the_turn_s_initiative(self) -> None:
+        """Take back the initiative the last Next turn rolled, which is the
+        newest line Undo offers after it, so that Undo reaches the lines
+        before the turn."""
+        offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
+        assert offered is not None
+        self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
+        undo.undo(self.expedition.pk, self.game_master, offered.sequence)
 
     def post_days(self, body: dict[str, Any]) -> Any:
         """Post to the days endpoint as the days panel does, carrying the
