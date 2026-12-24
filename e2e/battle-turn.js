@@ -15,7 +15,7 @@
 
 const { expect } = require('@playwright/test');
 const {
-    createBattleViaSetup, escaped, advanceTurn, confirmTurn, TEST_ADMIN,
+    createBattleViaSetup, escaped, advanceTurn, confirmTurn, TEST_ADMIN, SETUP_ARCHETYPES,
 } = require('./fixtures');
 const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
@@ -375,6 +375,52 @@ print("seeded " + json.dumps({"battle": battle.pk, "session": session.pk}))
 }
 
 /**
+ * A battle of the worker's Game Master awaiting their move, so their page
+ * polls the state, with one figure the turn is not waiting on down on the
+ * record. It is mustered and begun through the setup page's own services
+ * (three fighters, each played by whoever runs the battle, as the page's
+ * "Played by" menus would leave them), and its first turn is advanced as the
+ * page's Advance button does. The figure goes down on the saved state and,
+ * through the one way the stored board is rewritten, on the board stored at
+ * the pause too (#330), which the page draws.
+ * @param {string} name the battle's name
+ * @returns {{battleId: number, downedId: number, otherName: string}} the
+ *     battle, the downed figure, and the name of another figure on it
+ */
+function seedDownedFight(name) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from battle import control, profiles
+from battle.models import Battle, BattleDraft
+from battle.services import (
+    FIGHTER_ENTRY, _rewrite_paused_board, add_draft_entry, advance_turn, dump_state, start_draft,
+)
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+draft = BattleDraft.objects.create(created_by=owner, name=${JSON.stringify(name)}, seed=7)
+for archetype in ${JSON.stringify(SETUP_ARCHETYPES.slice(0, 3))}:
+    add_draft_entry(draft, owner, kind=FIGHTER_ENTRY, archetype=archetype, plays=control.PLAYS_RUNNER)
+started, _events = advance_turn(start_draft(draft).pk)
+with transaction.atomic():
+    battle = Battle.objects.select_for_update().get(pk=started.pk)
+    assert battle.status == Battle.STATUS_AWAITING, battle.status
+    awaited = battle.pending_input_json["combatant_id"]
+    profile = profiles.for_battle(battle)
+    state = profile.load(battle.state_json)
+    downed_id = next(each.combatant_id for each in state.combatants if each.combatant_id != awaited)
+    other = next(each.name for each in state.combatants if each.combatant_id != downed_id)
+    def down(board):
+        next(each for each in board.combatants if each.combatant_id == downed_id).conscious = False
+    down(state)
+    battle.state_json = dump_state(state)
+    _rewrite_paused_board(battle, profile, down)
+    battle.save()
+print("DOWNED " + json.dumps({"battleId": battle.pk, "downedId": downed_id, "otherName": other}))
+`, 'DOWNED');
+}
+
+/**
  * Rename figure ``combatantId`` from another of this account's tabs, and hand
  * it back to the person (``manual``), as a reader elsewhere would: posts sent
  * from ``page``'s session but not through its roster, so an edit open there
@@ -422,6 +468,7 @@ async function renameElsewhereAndAwaitPoll(page, battleId, combatantId, name) {
 
 module.exports = {
     renameElsewhereAndAwaitPoll,
+    seedDownedFight,
     seedLongFight,
     confirmThroughAPush,
     settled,
