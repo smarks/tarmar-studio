@@ -1,13 +1,16 @@
 """Project-wide pytest configuration.
 
-Two things here: the unit suite must not talk to Ollama, and it must not
-inherit the git, deploy or proxy variables of whatever process started it.
+Three things here: the unit suite must not talk to Ollama, it must not
+inherit the git, deploy or proxy variables of whatever process started it,
+and it hashes passwords with a cheap hasher.
 """
 
 import os
 from collections.abc import Iterator
 
 import pytest
+from django.conf import settings
+from django.contrib.auth.hashers import get_hashers
 
 from common import ollama_guard
 from common.services import ollama_client
@@ -38,6 +41,27 @@ PROXY_VARIABLE_NAMES: frozenset[str] = frozenset(
 # httpx/_utils.py lines 33-56). Any other spelling of the name is removed.
 NO_PROXY_VARIABLE = "NO_PROXY"
 NO_PROXY_EVERYWHERE = "*"
+
+# The hashers the unit suite stores passwords with (issue #492). Production
+# keeps Django's default, PBKDF2 at 1.2 million iterations, about 0.16 s of
+# CPU per hash on the Mac Studio; every user a test makes paid it, and that was
+# two thirds of the suite's CPU (2266 s of user time down to 725 s, measured
+# 2026-12-24). No test here is about the hashing itself, and Django's own
+# testing guide recommends this. The browser suite's dev server is not run by
+# pytest and keeps the production hasher.
+TEST_PASSWORD_HASHERS: list[str] = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Give the suite :data:`TEST_PASSWORD_HASHERS` before any test hashes.
+
+    Set here rather than in ``settings.py``, so no server, production or the
+    browser suite's, can ever start with it. Django caches the hashers it
+    built; the cache is cleared so one warmed before this ran cannot keep
+    PBKDF2 on a worker.
+    """
+    settings.PASSWORD_HASHERS = TEST_PASSWORD_HASHERS
+    get_hashers.cache_clear()
 
 
 def remove_inherited_environment_variables() -> list[str]:
