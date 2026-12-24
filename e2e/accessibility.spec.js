@@ -37,7 +37,7 @@ const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
-    saveBox, figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed,
+    saveBox, figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword,
 } = require('./expedition');
 
@@ -214,6 +214,50 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             const ended = await violations(page);
             expect(ended, `${viewport.name}, ended:\n${describe(ended)}`).toEqual([]);
+        }
+    });
+
+    test('the dashboard has no axe violations with one figure down and owing a survival save and another dead', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('Axe Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        expeditionName = uniqueName('Axe Fallen Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, firstBeast, 2);
+        // The member set against the first, so a row is drawn for it too.
+        const combat = page.locator('[data-expedition-panel="combat"]');
+        await combat.locator('[data-combat-side="party"] [data-expedition-pick]').first().click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
+            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+        ));
+        // The first deep enough below nothing to owe its save, the second
+        // dead: set on the records, since which dice kill is not this
+        // spec's to know.
+        inTheDatabase(`
+from expeditions.models import Expedition
+
+expedition = Expedition.objects.get(name=${JSON.stringify(expeditionName)})
+down, dead = expedition.figures.order_by("pk")
+down.body_damage = down.body_maximum * 2
+down.save(update_fields=["body_damage"])
+dead.is_dead = True
+dead.save(update_fields=["is_dead"])
+`);
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(dashboard);
+            // The save said and offered on a card in each panel and on the row.
+            await expect(page.locator('[data-save-due]')).toHaveCount(3);
+            await expect(page.locator('.expedition-figure form[action$="/combat/revive/"]')).toHaveCount(1);
+            for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
+                await summary.click();
+            }
+            const found = await violations(page);
+            expect(found, `${viewport.name}:\n${describe(found)}`).toEqual([]);
         }
     });
 

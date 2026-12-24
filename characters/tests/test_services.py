@@ -456,8 +456,12 @@ class TakeBackSurvivalSaveTest(BaseTestCase):
 
     def test_the_pools_of_the_save_go_back_and_the_history_says_so(self):
         hurt = (self.stored().fatigue_damage, self.stored().body_damage)
+        # By their own player, even: taking a save back is not playing.
         result = services.take_back_survival_save(
-            self.character.pk, pools_before="", note="taken back at the table"
+            self.character.pk,
+            pools_before="",
+            note="taken back at the table",
+            actor=self.owner,
         )
         stored = self.stored()
         self.assertEqual(stored.last_survival_save_pools, "")

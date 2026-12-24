@@ -46,6 +46,10 @@ const EXPEDITION_POSTS = {
     resolveAll: '/combat/resolve-all/',
     rolledHere: '/combat/rolled-here/',
     endCombat: '/combat/end/',
+    // Who has fallen: the save a fighter owes, a death and a return.
+    fighterSave: '/combat/save/',
+    fighterMarkDead: '/combat/mark-dead/',
+    fighterRevive: '/combat/revive/',
     undo: /\/expeditions\/\d+\/undo\/$/,
     figureRemove: /\/figures\/\d+\/remove\/$/,
     // The name and the notes, each saved when its box is left (autosave.js).

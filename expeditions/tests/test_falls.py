@@ -128,6 +128,36 @@ class AMonsterFallsTest(FallTestCase):
         self.assertEqual(read_exchange(mine).line, "")
         self.assertEqual(read_exchange(self.fresh(self.wolf_at_kael)).line, "")
 
+    def test_a_dead_monster_is_seated_as_the_engine_leaves_one_it_kills(self):
+        self.the_wolf_dying()
+        killed, _told = AMonsterSSaveTest.engine_alone(self, FAILED)  # type: ignore[arg-type]
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(is_dead=True)
+        figure = self.seated_wolf()
+        self.assertEqual(
+            (figure.alive, figure.conscious, figure.prone),
+            (killed.alive, killed.conscious, True),
+        )
+        self.assertEqual((figure.alive, figure.conscious), (False, False))
+        self.assertFalse(save_due(figure))
+
+    def test_only_the_unconscious_owe_a_save_as_the_engine_s_phase_has_it(self):
+        """The engine's sixth phase passes over a figure that is conscious,
+        however deep its pools: so does the dashboard's reading."""
+        self.the_wolf_dying()
+        figure = self.seated_wolf()
+        self.assertTrue(save_due(figure))
+        figure.conscious = True
+        self.assertFalse(save_due(figure))
+        dice = Named(*FAILED)
+        TurnRunner(
+            BattleState(arena_radius=1, combatants=[figure]),
+            dice,
+            lambda event: None,
+            tarmar_engine_profile(),
+        ).survival_saves()
+        self.assertEqual(dice.asked, [])
+        self.assertTrue(figure.alive)
+
     def test_a_save_is_due_only_as_deep_as_the_engine_s_own_rule_says(self):
         """Walked down a point at a time: owed exactly where the engine's
         reactions name a penalty for it, and never while it stands."""
@@ -581,6 +611,31 @@ class UndoAndTheFallenTest(FallTestCase):
         self.assertEqual(kael.history[-1]["old"], left)
         event.refresh_from_db()
         self.assertIsNotNone(event.undone_at)
+
+    def test_a_second_save_taken_back_leaves_what_the_first_left(self):
+        """A Game Master may call a further save at the same wounds. Taken
+        back, the record still holds the first: its pools are what hold a
+        player to one save for each state of them."""
+        self.kael_dying()
+        with survival_save_showing(1, 1, 1):
+            first = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            second = falls.roll_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
+        left = first.payload[PAYLOAD_AFTER]
+        self.assertTrue(left)
+        self.assertEqual(
+            (second.payload[PAYLOAD_BEFORE], second.payload[PAYLOAD_AFTER]),
+            (left, left),
+        )
+        self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], second.sequence)
+        self.assertEqual(
+            Character.objects.get(pk=self.kael.pk).last_survival_save_pools, left
+        )
+        self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], first.sequence)
+        self.assertEqual(
+            Character.objects.get(pk=self.kael.pk).last_survival_save_pools, ""
+        )
 
     def test_a_failed_save_is_never_undone_and_seals_what_came_before(self):
         mine = self.wolf_at_kael
