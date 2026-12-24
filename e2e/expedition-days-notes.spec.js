@@ -2,9 +2,10 @@
  * The adventure dashboard's day count, its notes and its name box
  * (tarmar-studio #427), as a Game Master uses them at the table: count a day,
  * take one back with Undo, set the count outright, jot a note, rename the
- * expedition. There is no button for a day fewer (Spencer, 2026-12-23). A day
- * added in a terrain rolls the loaded canon's encounter checks, and one that
- * meets something stands the encounter.
+ * expedition. There is no button for a day fewer (Spencer, 2026-12-23). A new
+ * expedition starts on the plains (#490), and a day added rolls the loaded
+ * canon's encounter checks for its terrain; one that meets something stands
+ * the encounter.
  * Everything on the page is drawn from the records, so each change is checked
  * again after a reload, and against the database.
  *
@@ -16,7 +17,7 @@ const {
     test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, scrollsSideways,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { readDjangoJson } = require('./django');
+const { readDjangoJson, runDjangoShell } = require('./django');
 const { pinDice } = require('./dice');
 const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
@@ -24,7 +25,7 @@ const {
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
-    PARTY_PANEL, DAYS_PANEL,
+    PARTY_PANEL, DAYS_PANEL, aDayThatMeetsNothing,
 } = require('./expedition');
 
 const MORE = '#expedition-days-more';
@@ -45,25 +46,9 @@ const DAYS_ADDRESS = '**/days/';
 const TABLET_SCREEN = { width: 820, height: 1180 };
 /** The first word of the line the database read prints (e2e/django.js). */
 const RECORD_TAG = 'EXPEDITION_RECORD';
-/** The same for the words the server reads. */
-const WORDS_TAG = 'DAY_CHECK_WORDS';
 /** The same for the dice of a day that meets something. */
 const MEETS_TAG = 'DAY_MEETS';
 const ROAD_TAG = 'ROAD_DAY';
-
-/**
- * What the days panel and the log say while the expedition has no terrain
- * to check a day in, read from the server: the words are configuration.
- * @returns {{no_terrain: string}}
- */
-function dayCheckWords() {
-    return readDjangoJson(`
-import json
-from expeditions.wording import words
-
-print("${WORDS_TAG} " + json.dumps({"no_terrain": words().day_encounters.no_terrain}))
-`, WORDS_TAG);
-}
 
 /**
  * Dice for a day whose check by day meets something, found from the loaded
@@ -172,6 +157,21 @@ print("${RECORD_TAG} " + json.dumps({
 `, RECORD_TAG);
 }
 
+/**
+ * Write the day count of the expedition a dashboard path names straight to
+ * its record, as no control does: how a spec reaches a count the page could
+ * only reach by adding more days at once than may each be checked.
+ * @param {string} dashboard - the dashboard's path
+ * @param {number} days - the count to write
+ */
+function countStraightToTheRecord(dashboard, days) {
+    runDjangoShell(`
+from expeditions.models import Expedition
+
+Expedition.objects.filter(pk=${expeditionIdOf(dashboard)}).update(days_in_wilderness=${days})
+`);
+}
+
 test.describe('The adventure dashboard: days, notes and the name', () => {
     /** The names each test's expeditions go by, deleted when the test is over. */
     let expeditionNames = [];
@@ -188,23 +188,24 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
     });
 
     test('a Game Master counts the days, and the count is the record\'s', async ({ page }) => {
+        const quiet = aDayThatMeetsNothing();
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Day Count'));
 
-        // A new expedition has been out no days. The one step there is, is a
+        // A new expedition has been out no days, on the plains, and the panel
+        // says how a day added there is checked. The one step there is, is a
         // day more: a day added by mistake is taken back by Undo.
         await expect(daysCount(page)).toHaveText('0');
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(quiet.terrain);
+        await expect(page.locator(DAY_CHECK)).toHaveText(quiet.note);
         await expect(page.locator(STEPS)).toHaveCount(1);
         await expect(page.locator(MORE)).toBeEnabled();
         await expect(page.locator(MORE)).toHaveCSS('opacity', '1');
         await expect(page.locator(LOG_ENTRY)).toHaveCount(1);
-        // No encounter has set a terrain to check a day in, and the panel
-        // says so.
-        const { no_terrain: noTerrain } = dayCheckWords();
-        await expect(page.locator(DAY_CHECK)).toHaveText(noTerrain);
 
-        // A day more, by the keyboard: the button keeps the focus, so the
-        // next day is one more press.
+        // A day more, by the keyboard, under dice whose checks meet nothing:
+        // the button keeps the focus, so the next day is one more press.
+        await pinDice(page, DAYS_ADDRESS, quiet.seed);
         await page.locator(MORE).focus();
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.keyboard.press('Enter'));
         await expect(daysCount(page)).toHaveText('1');
@@ -212,10 +213,11 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.keyboard.press('Enter'));
         await expect(daysCount(page)).toHaveText('2');
         // Each change is a line in the log, newest first, and is said aloud;
-        // under it, that the day was not checked and why.
+        // under the first day's, the day's two checks, each meeting nothing.
         await expect(page.locator(LOG_ENTRY)).toHaveCount(3);
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'days');
-        await expect(page.locator(`${LOG_ENTRY} .expedition-log-under`).first()).toHaveText(noTerrain);
+        await expect(page.locator(`${LOG_ENTRY}[data-event-kind="days"]`).last()
+            .locator('.expedition-log-under > li')).toHaveText(quiet.lines);
         const said = (await page.locator(`${LOG_ENTRY} .expedition-log-line`).first().textContent()).trim();
         expect(said).toContain('2');
         await expect(page.locator('#expedition-status')).toHaveText(said);
@@ -227,10 +229,12 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // At the most the count holds (the set box's own limit), a day more
         // is switched off, looks it, and the focus goes on to the next
-        // control, not lost.
+        // control, not lost. The count is put one short of it in the
+        // database: set there from the page, it would add more days at once
+        // than may each be checked.
         const mostDays = Number(await page.locator(SET_COUNT).getAttribute('max'));
-        await page.fill(SET_COUNT, String(mostDays - 1));
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
+        countStraightToTheRecord(dashboard, mostDays - 1);
+        await page.reload();
         await page.locator(MORE).focus();
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.keyboard.press('Enter'));
         await expect(daysCount(page)).toHaveText(String(mostDays));
@@ -250,10 +254,10 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await page.reload();
         await expect(daysCount(page)).toHaveText('14');
         await expect(page.locator(SET_COUNT)).toHaveValue('14');
-        await expect(page.locator(LOG_ENTRY)).toHaveCount(7);
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(6);
         const record = onTheRecord(dashboard);
         expect(record.days).toBe(14);
-        expect(record.kinds).toEqual(['started', 'days', 'days', 'undone', 'days', 'days', 'days']);
+        expect(record.kinds).toEqual(['started', 'days', 'days', 'undone', 'days', 'days']);
     });
 
     test('a day that meets an encounter stands it, and Undo takes it back with the day', async ({ page }) => {
@@ -323,10 +327,12 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click(CONFIRM_YES));
         await expect(daysCount(page)).toHaveText('0');
         await expect(page.locator(PERSON)).toHaveCount(0);
+        // Undone, the terrain is the plains the expedition started on.
+        const { note: onThePlains } = aDayThatMeetsNothing();
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
-        await expect(page.locator(DAY_CHECK)).toHaveText(dayCheckWords().no_terrain);
+        await expect(page.locator(DAY_CHECK)).toHaveText(onThePlains);
         await page.reload();
-        await expect(page.locator(DAY_CHECK)).toHaveText(dayCheckWords().no_terrain);
+        await expect(page.locator(DAY_CHECK)).toHaveText(onThePlains);
     });
 
     test('a day more from a tab gone stale adds no second day, and says so with the count as it is', async ({ page, context }) => {
@@ -335,6 +341,10 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         const other = await context.newPage();
         await other.goto(dashboard);
         await expect(daysCount(other)).toHaveText('0');
+        // Days whose checks meet nothing, so no figure stands by chance.
+        const { seed } = aDayThatMeetsNothing();
+        await pinDice(page, DAYS_ADDRESS, seed);
+        await pinDice(other, DAYS_ADDRESS, seed);
 
         // A day added in the first tab; the second still shows none.
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
@@ -363,12 +373,14 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         const other = await context.newPage();
         await other.goto(dashboard);
 
-        // The terrain set in the first tab; the second still shows none.
-        const terrain = await page.locator(`${DAYS_TERRAIN} option:not([value=""])`).first().getAttribute('value');
+        // Another terrain set in the first tab; the second still shows the
+        // plains it started on.
+        const started = await other.locator(DAYS_TERRAIN).inputValue();
+        const terrain = await page.locator(`${DAYS_TERRAIN} option:not([value="${started}"])`).first().getAttribute('value');
         await page.selectOption(DAYS_TERRAIN, terrain);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(DAYS_TERRAIN_SET));
         await expect(page.locator(DAYS_TERRAIN)).toHaveValue(terrain);
-        await expect(other.locator(DAYS_TERRAIN)).toHaveValue('');
+        await expect(other.locator(DAYS_TERRAIN)).toHaveValue(started);
 
         // Its day more is refused: no day added or checked, and the panel
         // drawn again shows the terrain as it is, the refusal said on it.

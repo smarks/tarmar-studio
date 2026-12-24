@@ -64,6 +64,7 @@ from expeditions.models import (
     KIND_FIGURE_RENAMED,
     KIND_FIGURE_VARIED,
     KIND_STARTED,
+    STARTING_TERRAIN,
     Encounter,
     Expedition,
     ExpeditionFigure,
@@ -292,7 +293,7 @@ class RollTest(ExpeditionTestCase):
         self.assertIsNone(call.kwargs["roller"]._seeded_source)
 
     def test_the_terrain_rolled_for_becomes_the_expedition_s(self):
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
         self.roll(TERRAINS[3], 1)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.terrain, TERRAINS[3])

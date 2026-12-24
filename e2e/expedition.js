@@ -593,7 +593,58 @@ print("COMBAT_SEEDS " + json.dumps(seeds))
 `, 'COMBAT_SEEDS');
 }
 
+/** The first word of the line aDayThatMeetsNothing's read prints. */
+const QUIET_DAY_TAG = 'QUIET_DAY';
+
+/**
+ * A seed under which a day added to a new expedition meets nothing: its
+ * check by day and its check in the evening, the request's first two rolls,
+ * each come up "no encounter" on the loaded canon's page for the terrain a
+ * new expedition starts on (#490). With what the days panel says of that
+ * terrain's checks, and the two lines the checks write on day one. Pinned on
+ * the days address (dice.js pinDice), every day added meets nothing, so Undo
+ * stays one press and no figure stands by chance.
+ * @returns {{terrain: string, seed: number, note: string, lines: string[]}}
+ */
+function aDayThatMeetsNothing() {
+    return readDjangoJsonOnce(`
+import json
+from common.rolling import Roller, pinned_dice
+from expeditions import days as day_count
+from expeditions.encounter_checks import load_checks
+from expeditions.models import STARTING_TERRAIN, Expedition
+from expeditions.wording import words
+
+def found():
+    said = words().day_encounters
+    here = (load_checks() or {}).get(STARTING_TERRAIN)
+    if here is None:
+        raise SystemExit("the loaded canon does not check the starting terrain")
+    checks = ((here.by_day, said.check_by_day), (here.in_the_evening, said.check_in_the_evening))
+    for seed in range(1, 2000):
+        with pinned_dice(seed):
+            faces = [
+                Roller().roll(check.dice, purpose=day_count.CHECK_PURPOSES[check.kind]).total
+                for check, _name in checks
+            ]
+        if not any(check.meets(face) for (check, _name), face in zip(checks, faces)):
+            return {
+                "terrain": STARTING_TERRAIN,
+                "seed": seed,
+                "note": day_count.check_note(Expedition(terrain=STARTING_TERRAIN)),
+                "lines": [
+                    said.log_none.format(day=1, check=name, dice=check.dice, roll=face)
+                    for (check, name), face in zip(checks, faces)
+                ],
+            }
+    raise SystemExit("no seed under 2000 meets nothing on the starting terrain")
+
+print("${QUIET_DAY_TAG} " + json.dumps(found()))
+`, QUIET_DAY_TAG);
+}
+
 module.exports = {
+    aDayThatMeetsNothing,
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,
     CONFIRM_YES,

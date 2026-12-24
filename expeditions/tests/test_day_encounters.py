@@ -23,6 +23,7 @@ from django.test import SimpleTestCase
 from common.rolling import MAX_DIE_SIDES, MIN_DIE_SIDES, Roller, pinned_dice
 from common.test_helpers import CANON_EXPECTATIONS, CANON_EXPECTATIONS_FILE
 from encounters.generation import (
+    PLAINS,
     ROADS,
     SUBTABLES,
     TERRAINS,
@@ -51,6 +52,7 @@ from expeditions.models import (
     KIND_STARTED,
     KIND_TERRAIN_SET,
     KIND_UNDONE,
+    STARTING_TERRAIN,
     Encounter,
     Expedition,
     ExpeditionEvent,
@@ -430,13 +432,6 @@ class NoCheckTest(ChecksPage, ExpeditionTestCase):
         self.assertEqual(event.payload, {PAYLOAD_BEFORE: 0, PAYLOAD_AFTER: 1})
         self.assertFalse(Encounter.objects.filter(expedition=self.expedition).exists())
 
-    def test_no_terrain_yet_checks_no_day(self):
-        with self.no_roll():
-            event = day_count.step_days(
-                self.expedition.pk, self.game_master, 1, **self.shown()
-            )
-        self.assertEqual(event.lines, [words().day_encounters.no_terrain])
-
     def test_a_terrain_the_page_has_no_section_for_checks_no_day(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(
             terrain=UNCHECKED_TERRAIN
@@ -475,6 +470,86 @@ class NoCheckTest(ChecksPage, ExpeditionTestCase):
         assert event is not None
         self.assertEqual(event.lines, [])
         self.assertEqual(event.payload, {PAYLOAD_BEFORE: 5, PAYLOAD_AFTER: 2})
+
+
+@with_fixed_wording
+class NoTerrainTest(ChecksPage, ExpeditionTestCase):
+    """A new expedition starts on the plains, so its days are checked. One
+    with no terrain all the same (written round the services) adds no day
+    until a terrain is set (Spencer, 2026-12-24, #490: 36 days added in play,
+    none checked)."""
+
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+
+    def no_terrain(self, days: int = 0) -> None:
+        """Leave the expedition with no terrain and ``days`` counted, as no
+        service does."""
+        Expedition.objects.filter(pk=self.expedition.pk).update(
+            terrain="", days_in_wilderness=days
+        )
+
+    def test_a_new_expedition_is_on_the_plains_and_its_days_are_checked(self):
+        self.assertEqual(STARTING_TERRAIN, PLAINS)
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
+        checks, said = day_count.how_days_are_checked(self.expedition)
+        assert checks is not None
+        self.assertEqual(checks.terrain, STARTING_TERRAIN)
+        self.assertNotEqual(said, words().day_encounters.no_terrain)
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        self.assertIn(encounters.PAYLOAD_ROLLS, event.payload)
+
+    def test_no_day_is_added_without_a_terrain_and_nothing_is_rolled(self):
+        self.no_terrain(days=2)
+        refused_word = words().day_encounters.no_terrain
+        with patch.object(
+            Roller, "roll", side_effect=AssertionError("a die was rolled")
+        ):
+            for call in (
+                lambda: day_count.step_days(
+                    self.expedition.pk, self.game_master, 1, **self.shown()
+                ),
+                lambda: day_count.set_days(
+                    self.expedition.pk, self.game_master, 3, **self.shown()
+                ),
+            ):
+                with self.assertRaises(ExpeditionRefusal) as refused:
+                    call()
+                self.assertEqual(str(refused.exception), refused_word)
+        self.assertEqual(self.shown_days(), 2)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_the_count_may_still_be_set_lower_without_a_terrain(self):
+        self.no_terrain(days=5)
+        event = day_count.set_days(
+            self.expedition.pk, self.game_master, 2, **self.shown()
+        )
+        assert event is not None
+        self.assertEqual(event.payload, {PAYLOAD_BEFORE: 5, PAYLOAD_AFTER: 2})
+        self.assertEqual(event.lines, [])
+        self.assertEqual(self.shown_days(), 2)
+
+    def test_the_days_endpoint_refuses_a_day_without_a_terrain_in_words(self):
+        self.no_terrain()
+        for change in ({"step": "1"}, {"days": "4"}):
+            with self.subTest(change=change):
+                response = self.post_days(change)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json()["error"], words().day_encounters.no_terrain
+                )
+        self.assertEqual(self.shown_days(), 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_terrain_set_lets_the_days_be_added_again(self):
+        self.no_terrain()
+        self.post_days({"terrain": TERRAIN})
+        response = self.post_days({"step": "1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.shown_days(), 1)
 
 
 class CheckedDays(ChecksPage, ExpeditionTestCase):
@@ -1106,7 +1181,7 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
     taken back by Undo."""
 
     def test_a_terrain_set_is_written_to_the_log_and_checks_the_days(self):
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
         event = day_count.set_terrain(
             self.expedition.pk,
             self.game_master,
@@ -1116,7 +1191,9 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
         assert event is not None
         self.assertEqual(event.kind, KIND_TERRAIN_SET)
         self.assertEqual(event.message, words().log.terrain_set.format(terrain=TERRAIN))
-        self.assertEqual(event.payload, {PAYLOAD_BEFORE: "", PAYLOAD_AFTER: TERRAIN})
+        self.assertEqual(
+            event.payload, {PAYLOAD_BEFORE: STARTING_TERRAIN, PAYLOAD_AFTER: TERRAIN}
+        )
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.terrain, TERRAIN)
         checks, _said = day_count.how_days_are_checked(self.expedition)
@@ -1155,7 +1232,7 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
                     str(refused.exception), words().refusals.unknown_terrain
                 )
         self.expedition.refresh_from_db()
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
     def test_undo_puts_the_terrain_back_without_asking(self):
@@ -1247,7 +1324,7 @@ class TerrainEndpointTest(ChecksPage, ExpeditionTestCase):
         response = self.post_days({"terrain": TERRAIN})
         self.assertEqual(response.status_code, 403)
         self.expedition.refresh_from_db()
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
 
     def test_the_days_panel_offers_every_terrain_and_marks_the_one_set(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain=ROAD)

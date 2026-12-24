@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -21,7 +23,7 @@ from common.test_helpers import (
     make_beast,
 )
 from common.wording import fixed_wording
-from expeditions import combat, encounters, falls, services, undo
+from expeditions import combat, encounter_checks, encounters, falls, services, undo
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -99,10 +101,21 @@ def base_of(figure: ExpeditionFigure) -> Beast:
 
 
 class ExpeditionTestCase(BaseTestCase):
-    """A Game Master, a player with two characters in a party, an expedition."""
+    """A Game Master, a player with two characters in a party, an expedition.
+
+    The expedition starts on the plains, as every new one does, under a world
+    with no page of encounter checks: a day added is the plain tally and
+    rolls nothing, so no test meets an encounter by chance. A test of the
+    checks writes a page of its own (``test_day_encounters.ChecksPage``).
+    """
 
     def setUp(self):
         super().setUp()
+        no_checks = tempfile.TemporaryDirectory()
+        self.addCleanup(no_checks.cleanup)
+        unchecked = patch.object(encounter_checks, "GM_TOOLS_DIR", Path(no_checks.name))
+        unchecked.start()
+        self.addCleanup(unchecked.stop)
         self.game_master = self.create_dm(username="table-gm")
         self.player = self.create_player(username="table-player")
         self.party = Party.objects.create(name="The Grey Company", owner=self.player)

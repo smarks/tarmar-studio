@@ -17,9 +17,15 @@ something and calls for no further follow-up. Days added several at once
 are checked one by one, every check a line under the count's own line in
 the log, "no encounter" included. The dice and the faces that mean an
 encounter are the loaded canon's (:mod:`expeditions.encounter_checks`), so
-where the canon has no page of checks, or none for the terrain, or the
-expedition has no terrain yet, no die is rolled and the log and the days
-panel say why: a day is never checked at a chance of the code's own.
+where the canon has no page of checks, or none for the terrain, no die is
+rolled and the log and the days panel say why: a day is never checked at a
+chance of the code's own.
+
+**No terrain, no day** (Spencer, 2026-12-24, #490: 36 days were added to an
+expedition with no terrain, and not one was checked). A new expedition
+starts on :data:`expeditions.models.STARTING_TERRAIN`; on one with no
+terrain all the same, "+1 day" and a count set higher are refused until a
+terrain is set. A count set lower is taken: it adds no day.
 
 **Undo.** The count's line is undoable. It keeps the encounter lines its
 checks wrote (:data:`PAYLOAD_STOOD`), and undoing it takes those encounters
@@ -114,7 +120,8 @@ def how_days_are_checked(
     Returns:
         The terrain's checks and the sentence naming their odds; or ``None``
         and why no day is checked: the loaded canon has no page of checks,
-        the expedition has no terrain yet, or the page has none for it.
+        the expedition has no terrain (so no day may be added at all), or
+        the page has none for it.
 
     Raises:
         ValueError: The loaded canon's page is wrong
@@ -154,9 +161,9 @@ def _write_days(
 
     Raises:
         ExpeditionRefusal: ``after`` is below 0 or above
-            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`, or adds more
-            than :data:`MAX_DAYS_CHECKED_AT_ONCE` days that would each be
-            checked.
+            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`, adds a day to
+            an expedition with no terrain, or adds more than
+            :data:`MAX_DAYS_CHECKED_AT_ONCE` days that would each be checked.
     """
     before = expedition.days_in_wilderness
     if not 0 <= after <= MAX_DAYS_IN_WILDERNESS:
@@ -164,6 +171,8 @@ def _write_days(
     if after == before:
         return None
     said = words().day_encounters
+    if after > before and not expedition.terrain:
+        raise ExpeditionRefusal(said.no_terrain)
     checks, why_not = how_days_are_checked(expedition)
     added = range(before + 1, after + 1)
     if checks is not None and len(added) > MAX_DAYS_CHECKED_AT_ONCE:
@@ -305,8 +314,8 @@ def step_days(
 
     Raises:
         ExpeditionRefusal: ``step`` is anything else, would take the count
-            past the most it holds, or the page said nothing of what it
-            showed.
+            past the most it holds, the expedition has no terrain, or the
+            page said nothing of what it showed.
         CountChangedSince: The count is no longer ``seen_days``.
         TerrainChangedSince: The terrain is no longer ``seen_terrain``.
     """
@@ -342,8 +351,9 @@ def set_days(
 
     Raises:
         ExpeditionRefusal: ``days`` is below 0 or above the most the count
-            holds, adds more days than may each be checked at once, or the
-            page said nothing of what it showed.
+            holds, is above the count on an expedition with no terrain, adds
+            more days than may each be checked at once, or the page said
+            nothing of what it showed.
         CountChangedSince: The count is no longer ``seen_days``.
         TerrainChangedSince: The terrain is no longer ``seen_terrain``.
     """

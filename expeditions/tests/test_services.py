@@ -39,6 +39,7 @@ from expeditions.models import (
     KIND_SURVIVAL_SAVE,
     MAX_DAYS_IN_WILDERNESS,
     NOTES_MAX_LENGTH,
+    STARTING_TERRAIN,
     Expedition,
 )
 from expeditions.panels import PANEL_COMBAT, PANEL_LOG
@@ -930,6 +931,8 @@ class DaysTest(ExpeditionTestCase):
         written = Expedition.objects.get(name="Written by the old release")
         self.assertEqual(written.days_in_wilderness, 0)
         self.assertEqual(written.notes, "")
+        # A new expedition is out on the plains, whoever writes it (#490).
+        self.assertEqual(written.terrain, STARTING_TERRAIN)
 
     def test_a_step_is_one_day_more_and_nothing_else(self):
         """No day fewer: Undo takes back a day added by mistake, and the
