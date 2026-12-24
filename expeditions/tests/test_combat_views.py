@@ -34,6 +34,7 @@ from expeditions.models import (
     Pairing,
     Seat,
 )
+from expeditions.panels import PANEL_MONSTERS, PANEL_PARTY, TURN_PANELS
 from expeditions.seating import DEFENDING, DODGING, PRONE
 from expeditions.undo import offer
 from expeditions.views import (
@@ -631,7 +632,8 @@ class StanceAndTurnEndpointsTest(CombatPanelTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         line = self.expedition.events.get(kind=KIND_TURN)
-        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
+        # The party and the monsters too: their save buttons say the turn.
+        self.assertEqual(tuple(answer["panels"]), TURN_PANELS)
         self.assertEqual(answer["said"], line.message)
         panel = answer["panels"][PANEL_COMBAT]
         self.assertIn('data-turn="1"', panel)
@@ -1129,7 +1131,7 @@ class UndoEndpointTest(CombatPanelTestCase):
             with self.subTest(body=body):
                 response = self.post_json(self.url("next_turn"), body)
                 answer = self.assert_refused(
-                    response, why, None if why != refusal else HAPPENED_PANELS
+                    response, why, None if why != refusal else TURN_PANELS
                 )
                 if "panels" in answer:
                     # Drawn again, the button begins the turn after this one.
@@ -1531,6 +1533,11 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         """The wolf's card in the monsters panel."""
         return self.figure_card(self.wolf.pk, content)
 
+    def kael_dying(self) -> None:
+        Character.objects.filter(pk=self.kael.pk).update(
+            fatigue_damage=self.kael.pools()[0] * 2
+        )
+
     def as_drawn(self, ref: str, **shown: object) -> dict[str, object]:
         """What a save's button sends, as the page was first drawn: nobody
         saved yet, and no turn begun; or as the test says it shows."""
@@ -1614,6 +1621,67 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         )
         self.assertEqual(further.status_code, 200)
         self.assertEqual(self.saves(), 2)
+
+    def test_next_turn_draws_every_save_button_again_saying_the_new_turn(self):
+        """A save's button says the turn its page shows, and it is drawn in
+        four places over three panels. Next turn moves the turn, so its
+        answer draws all three again: a button left saying the turn before
+        had its next press refused as coming from a stale page."""
+        # The guard is generated on real dice, before every die is named.
+        guard = self.a_person("guard")
+        self.made()
+        self.the_wolf_dying()
+        self.kael_dying()
+        character = Character.objects.get(pk=guard.character_id)
+        Character.objects.filter(pk=character.pk).update(
+            fatigue_damage=character.pools()[0] * 2
+        )
+        answer = self.post_json(self.url("next_turn"), {"turn": "0"}).json()
+        self.assertEqual(tuple(answer["panels"]), TURN_PANELS)
+        party_button = found(
+            rf'<form[^>]*{re.escape(self.url("member_survival_save", self.kael.pk))}".*?</form>',
+            answer["panels"][PANEL_PARTY],
+        )
+        # The party panel's own button, on the member's row.
+        self.assertEqual(form_fields(party_button), {"turn": "1", "saves": "0"})
+        # Each other place, for a monster, a person and a member.
+        monsters, table = (
+            answer["panels"][PANEL_MONSTERS],
+            answer["panels"][PANEL_COMBAT],
+        )
+        drawn = {
+            "the wolf's card": self.monsters_card(monsters),
+            "the guard's card": self.figure_card(guard.pk, monsters),
+            "the wolf at the table": self.card(self.wolf_ref, table),
+            "the guard at the table": self.card(figure_ref(guard.pk), table),
+            "Kael at the table": self.card(self.kael_ref, table),
+            "the row": self.row(self.at_kael, table),
+        }
+        for where, markup in drawn.items():
+            with self.subTest(where=where):
+                forms = self.save_forms(markup)
+                self.assertTrue(forms)
+                self.assertEqual({form["turn"] for form in forms}, {"1"})
+        # Pressed as the answer drew them, from each panel, each is rolled.
+        with survival_save_showing(1, 1, 1):
+            presses = (
+                (
+                    self.url("member_survival_save", self.kael.pk),
+                    form_fields(party_button),
+                ),
+                (
+                    self.url("fighter_save"),
+                    self.save_forms(drawn["the wolf's card"])[0],
+                ),
+                (
+                    self.url("fighter_save"),
+                    self.save_forms(drawn["the guard at the table"])[0],
+                ),
+            )
+            for url, body in presses:
+                with self.subTest(url=url, body=body):
+                    self.assertEqual(self.post_json(url, body).status_code, 200)
+        self.assertEqual(self.saves(), 3)
 
     def test_a_new_turn_asks_for_its_own_save_and_counts_from_none(self):
         self.made()

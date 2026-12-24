@@ -26,6 +26,12 @@ HAPPENED_PANELS = (PANEL_COMBAT, PANEL_LOG)
 #: party panel or the monsters panel, and both sides have one on the table.
 ACTION_PANELS = (PANEL_PARTY, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
 
+#: What a turn begun draws again: the same four. The party's and the
+#: monsters' cards are not changed by a turn, but each survival save's button
+#: on them says the turn its page shows, and a button left saying the turn
+#: before would have its next press refused as coming from a stale page.
+TURN_PANELS = ACTION_PANELS
+
 #: An undo may put back anything the dashboard changed: every panel a change
 #: draws.
 UNDO_PANELS = (

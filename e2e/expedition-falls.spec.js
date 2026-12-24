@@ -218,6 +218,17 @@ test.describe('The adventure dashboard: who has fallen', () => {
             await expect(place.locator(`${SAVE_DUE} button`)).toBeVisible();
         }
 
+        // A turn begins. Each button says the turn its page shows, so the
+        // turn's answer draws the monsters panel again with the table: the
+        // save is pressed below on the row and then on the monsters card,
+        // and neither press is taken for one from a page gone stale.
+        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => (
+            combat.locator('form[action$="/combat/next-turn/"] button').click()
+        ));
+        for (const place of [monsterCard(page), beastCard(page), row]) {
+            await expect(place.locator(`${ROLL_SAVE} input[name="turn"]`)).toHaveValue('1');
+        }
+
         // Made, the dice pinned: a line of its own with the rules' own line
         // under it, the monster alive and still owing one, and Undo takes
         // the line back.
@@ -311,6 +322,22 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(Object.keys(save.seeds).sort()).toEqual(['failed', 'made']);
         await expect(card.locator(SAVE_DUE)).toBeVisible();
         await expect(row.locator(SAVE_DUE)).toBeVisible();
+
+        // A turn begins, and the party panel's own button, on the member's
+        // row there, is drawn again saying it: pressed, the save is rolled,
+        // not refused as a press from the turn before. Undo takes it back.
+        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => (
+            combat.locator('form[action$="/combat/next-turn/"] button').click()
+        ));
+        const partyButton = memberRow(page, member).locator('form[action$="/survival-save/"]');
+        await expect(partyButton.locator('input[name="turn"]')).toHaveValue('1');
+        await pinDice(page, '**/survival-save/', save.seeds.made.seed);
+        await untilAnswered(page, EXPEDITION_POSTS.survivalSave, () => partyButton.locator('button').click());
+        await page.unroute('**/survival-save/');
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'survival_save');
+        await expect(page.locator(LOG_ENTRY).first()).toContainText(save.seeds.made.dice);
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        expect(onTheRecord(dashboard).members[0].last_save).toBe('');
 
         // Made, on the card: the record keeps the save, and Undo puts the
         // record back as it was before it.

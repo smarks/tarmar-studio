@@ -67,7 +67,7 @@ from .models import (
     Pairing,
     Seat,
 )
-from .panels import ARRANGED_PANELS, HAPPENED_PANELS
+from .panels import ARRANGED_PANELS, TURN_PANELS
 from .seating import (
     DEFENDING,
     DODGING,
@@ -651,7 +651,7 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
             seen,
             expedition.turn,
             words().refusals.turn_moved_on.format(turn=expedition.turn),
-            HAPPENED_PANELS,
+            TURN_PANELS,
         )
         clear_departed(expedition, actor)
         for seat in expedition.seats.exclude(table_state={}):

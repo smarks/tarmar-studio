@@ -16,7 +16,13 @@ from common.helpers import _parse_json_body
 from . import combat, falls, resolve
 from . import undo as undoing
 from .dice import Owed
-from .panels import ACTION_PANELS, ARRANGED_PANELS, HAPPENED_PANELS, UNDO_PANELS
+from .panels import (
+    ACTION_PANELS,
+    ARRANGED_PANELS,
+    HAPPENED_PANELS,
+    TURN_PANELS,
+    UNDO_PANELS,
+)
 from .views import (
     RESOLVED_ALL_OUTCOME,
     game_master_endpoint,
@@ -150,12 +156,16 @@ def rolled_here(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Begin the turn after the one the page was showing (``turn``)."""
+    """Begin the turn after the one the page was showing (``turn``).
+
+    Every panel that draws a survival save's button is drawn again, since
+    the button says the turn (:data:`expeditions.panels.TURN_PANELS`).
+    """
     data, error = _parse_json_body(request)
     if error:
         return error
     event = combat.next_turn(pk, request.user, whole_number(data.get(TURN)))
-    return panels_answer(request, pk, event, HAPPENED_PANELS)
+    return panels_answer(request, pk, event, TURN_PANELS)
 
 
 @game_master_endpoint
