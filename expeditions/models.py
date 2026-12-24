@@ -307,6 +307,16 @@ class ExpeditionEvent(models.Model):
     def __str__(self) -> str:
         return f"[{self.expedition_id}:{self.sequence}] {self.kind}: {self.message}"
 
+    @property
+    def is_final(self) -> bool:
+        """Whether this is a line of a kind Undo takes back that it will not
+        take back: a survival save that was failed, which is a death, or a
+        line set aside because what it changed has been changed again since.
+        The log marks such a line, so that it is not read as the next thing
+        Undo would do. (A line that has been undone is never one of these:
+        undoing a line leaves it marked as one that could be.)"""
+        return self.kind in UNDOABLE_KINDS and not self.undoable
+
     def clean(self) -> None:
         """Refuse a kind the log has no sentence for."""
         if self.kind not in EVENT_KINDS:

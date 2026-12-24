@@ -41,6 +41,7 @@ from expeditions.models import (
     NOTES_MAX_LENGTH,
     Expedition,
 )
+from expeditions.panels import PANEL_COMBAT, PANEL_LOG
 from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
@@ -55,6 +56,8 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .helpers import (
     ExpeditionTestCase,
+    roll_fighter_save,
+    roll_member_save,
     set_facts,
     start_over,
     survival_save_showing,
@@ -98,7 +101,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "set_member_pools": lambda: services.set_member_pools(
                 self.expedition.pk, self.player, self.kael.pk, fatigue=1
             ),
-            "roll_member_survival_save": lambda: services.roll_member_survival_save(
+            "roll_member_survival_save": lambda: roll_member_save(
                 self.expedition.pk, self.player, self.kael.pk
             ),
             "mark_member_dead": lambda: services.mark_member_dead(
@@ -196,7 +199,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "set_rolled_here": lambda: combat.set_rolled_here(
                 self.expedition.pk, self.player, "member-1", True
             ),
-            "roll_save": lambda: falls.roll_save(
+            "roll_save": lambda: roll_fighter_save(
                 self.expedition.pk, self.player, "member-1"
             ),
             "mark_dead": lambda: falls.mark_dead(
@@ -540,7 +543,7 @@ class NotThisExpeditionsMemberTest(ExpeditionTestCase):
             "set_member_pools": lambda: services.set_member_pools(
                 expedition.pk, self.game_master, character.pk, fatigue=1
             ),
-            "roll_member_survival_save": lambda: services.roll_member_survival_save(
+            "roll_member_survival_save": lambda: roll_member_save(
                 expedition.pk, self.game_master, character.pk
             ),
             "mark_member_dead": lambda: services.mark_member_dead(
@@ -592,9 +595,7 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
             fatigue_damage=self.fatigue * 2
         )
         with survival_save_showing(*faces):
-            event = services.roll_member_survival_save(
-                self.expedition.pk, self.game_master, self.kael.pk
-            )
+            event = roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
         self.kael.refresh_from_db()
         return event
 
@@ -639,9 +640,7 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
 
     def test_no_save_is_rolled_for_someone_who_is_not_dying(self):
         with self.assertRaises(CharacterChangeError):
-            services.roll_member_survival_save(
-                self.expedition.pk, self.game_master, self.kael.pk
-            )
+            roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
     def test_marking_dead_records_the_cause_and_a_line(self):
@@ -785,9 +784,10 @@ class DaysTest(ExpeditionTestCase):
 
     def test_what_a_page_saw_is_the_same_kind_of_thing_and_the_same_value(self):
         refuse = services.refuse_unless_seen
+        redraw = (PANEL_COMBAT, PANEL_LOG)
         for seen, showing in ((0, 0), (3, 3), ("", ""), ("front,,0", "front,,0")):
             with self.subTest(seen=seen):
-                refuse(seen, showing, "moved on")
+                refuse(seen, showing, "moved on", redraw)
         for seen, showing in (
             (1, 2),
             (True, 1),
@@ -800,14 +800,27 @@ class DaysTest(ExpeditionTestCase):
         ):
             with (
                 self.subTest(seen=seen, showing=showing),
-                self.assertRaises(ExpeditionRefusal) as refused,
+                self.assertRaises(services.MovedOn) as refused,
             ):
-                refuse(seen, showing, "moved on")
+                refuse(seen, showing, "moved on", redraw)
+            # The refusal's words, and the panels its answer draws again.
             self.assertEqual(str(refused.exception), "moved on")
+            self.assertEqual(refused.exception.panels, redraw)
+        # A page that said nothing is refused in a sentence of its own, and
+        # as no page gone stale: nothing is drawn again for it.
         for showing in (0, ""):
             with self.assertRaises(ExpeditionRefusal) as refused:
-                refuse(None, showing, "moved on")
+                refuse(None, showing, "moved on", redraw)
+            self.assertNotIsInstance(refused.exception, services.MovedOn)
             self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
+
+    def test_a_caller_may_have_its_own_kind_of_moved_on(self):
+        class Theirs(services.MovedOn):
+            pass
+
+        with self.assertRaises(Theirs) as refused:
+            services.refuse_unless_seen(1, 2, "theirs", (PANEL_LOG,), refusal=Theirs)
+        self.assertEqual(refused.exception.panels, (PANEL_LOG,))
 
     def test_a_day_more_and_a_count_set_lower_each_write_one_line(self):
         more = day_count.step_days(

@@ -52,12 +52,15 @@ from .models import (
     Expedition,
     ExpeditionEvent,
 )
+from .panels import DAYS_PANELS
 from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
     ExpeditionRefusal,
+    MovedOn,
     days_out_of_range,
     locked,
+    refuse_unless_seen,
 )
 from .wording import DayEncountersWords, words
 
@@ -217,11 +220,13 @@ def stood_any(event: ExpeditionEvent) -> bool:
     return bool(event.payload.get(PAYLOAD_STOOD))
 
 
-class ChangedSince(ExpeditionRefusal):
+class ChangedSince(MovedOn):
     """What a days panel change was asked from is no longer the record's:
     another tab changed it, or the same press was sent again after its
     answer was lost. Nothing is changed, and no day is checked twice or in a
-    terrain the page never showed."""
+    terrain the page never showed. One of the dashboard's refusals of a
+    page gone stale (:class:`expeditions.services.MovedOn`): the days panel
+    is drawn again."""
 
 
 class CountChangedSince(ChangedSince):
@@ -232,24 +237,43 @@ class TerrainChangedSince(ChangedSince):
     """The terrain the change was asked from is no longer the record's."""
 
 
+#: What :func:`_held_to_what_was_seen` is handed for a count it is not
+#: asked about: setting the terrain is asked from the terrain alone.
+_COUNT_NOT_ASKED: Any = object()
+
+
 def _held_to_what_was_seen(
-    expedition: Expedition, *, seen_days: int | None = None, seen_terrain: str | None
+    expedition: Expedition,
+    *,
+    seen_terrain: object,
+    seen_days: object = _COUNT_NOT_ASKED,
 ) -> None:
     """Refuse a change asked from a count or a terrain the locked row no
-    longer holds. A count of ``None`` is not asked about; a terrain of
-    ``None`` is the page sending none, which no record holds.
+    longer holds, by the dashboard's one guard against a stale page
+    (:func:`expeditions.services.refuse_unless_seen`).
 
     Raises:
-        CountChangedSince: ``seen_days`` is given and is not the count.
+        ExpeditionRefusal: The page said nothing of the count, when it is
+            asked about, or of the terrain.
+        CountChangedSince: ``seen_days`` is asked about and is not the count.
         TerrainChangedSince: ``seen_terrain`` is not the terrain.
     """
     said = words().days_panel
-    if seen_days is not None and expedition.days_in_wilderness != seen_days:
-        raise CountChangedSince(
-            said.changed_since.format(days=expedition.days_in_wilderness)
+    if seen_days is not _COUNT_NOT_ASKED:
+        refuse_unless_seen(
+            seen_days,
+            expedition.days_in_wilderness,
+            said.changed_since.format(days=expedition.days_in_wilderness),
+            DAYS_PANELS,
+            refusal=CountChangedSince,
         )
-    if expedition.terrain != seen_terrain:
-        raise TerrainChangedSince(said.terrain_changed_since)
+    refuse_unless_seen(
+        seen_terrain,
+        expedition.terrain,
+        said.terrain_changed_since,
+        DAYS_PANELS,
+        refusal=TerrainChangedSince,
+    )
 
 
 def step_days(
@@ -257,8 +281,8 @@ def step_days(
     actor: Any,
     step: int,
     *,
-    seen_days: int,
-    seen_terrain: str | None,
+    seen_days: object,
+    seen_terrain: object,
 ) -> ExpeditionEvent:
     """Count one day more, and check it.
 
@@ -272,7 +296,7 @@ def step_days(
         actor: The account making the change.
         step: :data:`DAY_STEP`, the one step there is.
         seen_days: The count the page showed when the step was asked for.
-        seen_terrain: The terrain it showed then; ``None`` if it sent none.
+        seen_terrain: The terrain it showed then.
 
     Returns:
         The log line the change wrote, its payload the count before and
@@ -280,8 +304,9 @@ def step_days(
         checked.
 
     Raises:
-        ExpeditionRefusal: ``step`` is anything else, or would take the
-            count past the most it holds.
+        ExpeditionRefusal: ``step`` is anything else, would take the count
+            past the most it holds, or the page said nothing of what it
+            showed.
         CountChangedSince: The count is no longer ``seen_days``.
         TerrainChangedSince: The terrain is no longer ``seen_terrain``.
     """
@@ -302,8 +327,8 @@ def set_days(
     actor: Any,
     days: int,
     *,
-    seen_days: int,
-    seen_terrain: str | None,
+    seen_days: object,
+    seen_terrain: object,
 ) -> ExpeditionEvent | None:
     """Set the day count outright, checking each day it adds.
 
@@ -317,7 +342,8 @@ def set_days(
 
     Raises:
         ExpeditionRefusal: ``days`` is below 0 or above the most the count
-            holds, or adds more days than may each be checked at once.
+            holds, adds more days than may each be checked at once, or the
+            page said nothing of what it showed.
         CountChangedSince: The count is no longer ``seen_days``.
         TerrainChangedSince: The terrain is no longer ``seen_terrain``.
     """
@@ -329,11 +355,11 @@ def set_days(
 
 
 def set_terrain(
-    expedition_id: int, actor: Any, terrain: str, *, seen_terrain: str | None
+    expedition_id: int, actor: Any, terrain: str, *, seen_terrain: object
 ) -> ExpeditionEvent | None:
     """Set the terrain the party is in, which the days added are checked in
     and the next encounter is rolled for, from the terrain the page showed
-    (``seen_terrain``; ``None`` if it sent none).
+    (``seen_terrain``).
 
     Returns:
         The log line, its payload the terrain before and after, or ``None``
@@ -341,7 +367,8 @@ def set_terrain(
         nothing is written.
 
     Raises:
-        ExpeditionRefusal: ``terrain`` is not one the tables have.
+        ExpeditionRefusal: ``terrain`` is not one the tables have, or the
+            page said nothing of the terrain it showed.
         TerrainChangedSince: The terrain is no longer ``seen_terrain``.
     """
     if terrain not in TERRAINS:

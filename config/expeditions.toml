@@ -122,21 +122,28 @@ acts_while_down = "{name} is out of the fight and does nothing"
 stated_not_a_number = "State what the dice showed as a whole number"
 # A total sent from a page that shows the row as it no longer is: another
 # die was stated, or the dice were started over, since it was drawn.
-stated_out_of_step = "This row has moved on since the page was drawn, and now asks for a different roll. Nothing was taken. Reload the page and look at the row again."
+stated_out_of_step = "This row has moved on since the page was drawn, and now asks for a different roll. Nothing was taken. The row now shows what it asks for."
 # A change that acts on what its page was showing (the turn, the day count,
 # the dice held, a row's facts, the line Undo offered), asked for without
-# saying what that was. The dashboard's own forms always say.
+# saying what that was. The dashboard's own forms always say, so nothing is
+# drawn again for this one. A press that said what it showed, from a page
+# the record has left behind, is refused in one of the sentences below, and
+# the panels it would have touched are drawn again with it.
 nothing_seen = "The page did not say what it was showing when this was pressed, so nothing was changed. Reload the page and try again."
+# A survival save asked for from a page drawn before the fighter's last save
+# was rolled, or before the turn moved on. The page is drawn again with it,
+# so a further save can be asked for knowingly. {name}: the fighter.
+save_moved_on = "A survival save has been rolled for {name}, or the turn has moved on, since this page was drawn. Nothing was rolled. The page now shows what happened: roll again only if another save is meant."
 # A row's arc, range or modifier sent from a form drawn before they changed.
-facts_moved_on = "This row's arc, range or modifier changed since the page was drawn. Nothing was changed. Reload the page and look at the row again."
+facts_moved_on = "This row's arc, range or modifier changed since the page was drawn. Nothing was changed. The row now shows them as they are."
 # Start over pressed on a page drawn before the dice held changed.
-start_over_moved_on = "The dice held for this row have changed since the page was drawn. None were let go. Reload the page and look at the row again."
+start_over_moved_on = "The dice held for this row have changed since the page was drawn. None were let go. The row now shows the dice held."
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
 # turn it is now.
-turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun. Reload the page."
+turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun."
 # Undo pressed on a page drawn before the log moved on. {line}: the line
 # Undo would take back now.
-undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone. Reload the page."
+undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone."
 # Resolve, or an option's button, asked for while dice thrown at the table
 # are held for the row.
 dice_held = "Dice stated at the table are held for this row. State the rest, or start over."
@@ -732,6 +739,14 @@ undo_stood_confirm = "Undo \"{line}\"? The figures it stood that are still on th
 undo_stood_confirm_people = "Undo \"{line}\"? The figures it stood that are still on the dashboard ({count}) are taken off it. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted."
 # After a line that has been undone.
 undone_mark = "undone"
+# After a line of a kind Undo takes back that it will not take back: a
+# survival save that was failed, or a line set aside because what it changed
+# has been changed again since.
+final_mark = "cannot be undone"
+# Above the log when its newest line is such a line. {last}: that line.
+# {line}: the older line Undo would take back in its place.
+undo_last_stands = "The last line cannot be taken back: {last}"
+undo_last_stands_instead = "The last line cannot be taken back: {last}. Undo would take back an earlier one: {line}"
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
 # the combat panel's closed_ words.
 fight_closed = "{name}'s fight is closed: {reason}"

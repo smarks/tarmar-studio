@@ -689,9 +689,16 @@ button.expedition-fighter-name[aria-pressed="true"] {
     color: var(--colour-ink-muted);
 }
 
-.expedition-log-undone-mark {
+.expedition-log-undone-mark,
+.expedition-log-final-mark {
     color: var(--colour-ink-secondary);
     font-size: 0.85rem;
+}
+
+/* A line Undo will not take back, though its kind is one it does: said in
+   words beside the line, and weighted so it is not passed over. */
+.expedition-log-final-mark {
+    font-weight: 600;
 }
 
 /* What the canon's tables rolled for a person: each column's heading and

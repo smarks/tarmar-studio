@@ -1148,6 +1148,17 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
     return f"{note}; {total} {comparison} {threshold}, {outcome}"
 
 
+def death_cause_refusal(cause: str) -> str:
+    """Why a cause of death is refused for its length, or ``""`` when it
+    fits what the record holds (:data:`MAX_DEATH_CAUSE_LENGTH`, issue #928).
+
+    The one statement of it, for the record's own :func:`apply_death` and
+    for a death written anywhere else in the same words (a monster's on the
+    Game Master's adventure dashboard, tarmar-studio #427).
+    """
+    return too_long("Cause", cause, MAX_DEATH_CAUSE_LENGTH)
+
+
 def apply_death(character: Character, cause: str) -> str:
     """Mark a living character dead, with the cause (a Game Master's call).
 
@@ -1164,7 +1175,7 @@ def apply_death(character: Character, cause: str) -> str:
         raise CharacterChangeError("Character is already dead")
     # Refused rather than cut short (issue #928): the cause is what the Game
     # Master wrote, and the sheet refuses the same text.
-    refusal = too_long("Cause", cause, MAX_DEATH_CAUSE_LENGTH)
+    refusal = death_cause_refusal(cause)
     if refusal:
         raise CharacterChangeError(refusal)
     character.is_alive = False

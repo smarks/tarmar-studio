@@ -54,12 +54,15 @@ from .services import (
     PAYLOAD_CLOSED,
     PAYLOAD_SAVED,
     ExpeditionRefusal,
+    SaveSeen,
     close_fights,
+    hold_to_the_save_seen,
     locked,
     mark_member_dead,
     revive_member,
     roll_member_survival_save,
     save_for_character,
+    saves_this_turn,
 )
 from .wording import words
 
@@ -70,7 +73,12 @@ def _seats_of(expedition: Expedition, figure: ExpeditionFigure) -> Any:
 
 
 def roll_save(
-    expedition_id: int, actor: Any, fighter: object, *, roller: Roller | None = None
+    expedition_id: int,
+    actor: Any,
+    fighter: object,
+    seen: SaveSeen,
+    *,
+    roller: Roller | None = None,
 ) -> ExpeditionEvent:
     """Roll the survival save a fighter owes.
 
@@ -78,6 +86,9 @@ def roll_save(
         expedition_id: The expedition's primary key.
         actor: The account making the change.
         fighter: Who owes it (:func:`expeditions.combat.seat_ref`).
+        seen: What the page that asked was showing: the turn, and how many
+            saves the log held for the fighter in it. One press rolls one
+            save (:func:`expeditions.services.hold_to_the_save_seen`).
         roller: For a monster, what throws the dice; the site's own when not
             given (a test names the dice through this).
 
@@ -87,35 +98,42 @@ def roll_save(
     Raises:
         ExpeditionRefusal: The reference names nobody at this table, or a
             monster that owes no save now.
+        MovedOn: The page has not seen the fighter's last save, or the turn
+            has moved on. Nothing is rolled.
         CharacterChangeError: For a member or a person, the record's own
             refusal: no save is due, or they are on a live board.
     """
     with locked(expedition_id, actor) as expedition:
         member, figure = fighter_named(expedition, fighter)
         if member is not None:
-            return roll_member_survival_save(expedition_id, actor, member.pk)
+            return roll_member_survival_save(expedition_id, actor, member.pk, seen)
         assert figure is not None
         if figure.character is not None:
             return save_for_character(
                 expedition,
                 actor,
                 figure.character,
+                seen,
                 name=figure.display_name,
                 seats=_seats_of(expedition, figure),
                 payload={PAYLOAD_FIGURE: figure.pk},
             )
-        return _monster_s_save(expedition, actor, figure, roller)
+        return _monster_s_save(expedition, actor, figure, seen, roller)
 
 
 def _monster_s_save(
     expedition: Expedition,
     actor: Any,
     figure: ExpeditionFigure,
+    seen: SaveSeen,
     roller: Roller | None,
 ) -> ExpeditionEvent:
     """Roll a monster's survival save as a board fight's sixth phase does:
     the engine's own, on a scratch state that holds the monster alone."""
     name = figure.display_name
+    hold_to_the_save_seen(
+        expedition, seen, name, saves_this_turn(expedition, figure=figure)
+    )
     monster = seated(Seat(expedition=expedition, figure=figure), ATTACKER_ID)
     if not save_due(monster):
         raise ExpeditionRefusal(words().refusals.no_save_due.format(name=name))
@@ -156,7 +174,8 @@ def mark_dead(
 
     Raises:
         ExpeditionRefusal: The reference names nobody at this table, no
-            cause was given, or a monster is dead already.
+            cause was given or it is longer than a record holds, or a
+            monster is dead already.
         CharacterChangeError: For a member or a person, the record's own
             refusal: dead already, or the cause too long.
     """
@@ -193,6 +212,12 @@ def mark_dead(
             )
         if figure.is_dead:
             raise ExpeditionRefusal(refusals.already_dead.format(name=name))
+        # A monster's cause is held to the length a character's record
+        # holds, in the record's own words: a member's and a person's get
+        # the same refusal from the record itself, just above.
+        too_long = character_services.death_cause_refusal(cause)
+        if too_long:
+            raise ExpeditionRefusal(too_long)
         figure.is_dead = True
         figure.save(update_fields=["is_dead"])
         return record_event(

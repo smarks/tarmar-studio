@@ -30,7 +30,7 @@ from encounters.generation import (
     generate_encounter,
 )
 from expeditions import days as day_count
-from expeditions import encounter_checks, encounters, groups, undo, views
+from expeditions import encounter_checks, encounters, groups, services, undo, views
 from expeditions.encounter_checks import (
     BY_DAY,
     CHECK_KINDS,
@@ -55,6 +55,7 @@ from expeditions.models import (
     Expedition,
     ExpeditionEvent,
 )
+from expeditions.panels import PANEL_DAYS
 from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
 from expeditions.wording import words
 from reference.leak_rules import find_leaks, load_forbidden_terms
@@ -775,13 +776,6 @@ class StaleTerrainTest(CheckedDays):
             "terrain": lambda: day_count.set_terrain(
                 self.expedition.pk, self.game_master, TERRAIN, seen_terrain=shown
             ),
-            "none sent": lambda: day_count.step_days(
-                self.expedition.pk,
-                self.game_master,
-                1,
-                seen_days=0,
-                seen_terrain=None,
-            ),
         }
         with patch.object(day_count, "Roller", side_effect=AssertionError("rolled")):
             for name, change in changes.items():
@@ -792,9 +786,59 @@ class StaleTerrainTest(CheckedDays):
                         str(refused.exception),
                         words().days_panel.terrain_changed_since,
                     )
+            # A page that sent no terrain at all: refused too, in the
+            # sentence every press that says nothing of its page gets, and
+            # as no page gone stale.
+            with self.assertRaises(ExpeditionRefusal) as refused:
+                day_count.step_days(
+                    self.expedition.pk,
+                    self.game_master,
+                    1,
+                    seen_days=0,
+                    seen_terrain=None,
+                )
+            self.assertNotIsInstance(refused.exception, day_count.ChangedSince)
+            self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
         self.assertEqual(self.days(), 0)
         self.assertEqual(self.shown_terrain(), ROAD)
         self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_page_gone_stale_names_the_days_panel_to_draw_again(self):
+        """The days panel's refusals are the dashboard's one kind for a
+        page gone stale, and say which panel shows what is so."""
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
+        for seen, kind in (
+            (
+                {"seen_days": 0, "seen_terrain": self.shown_terrain()},
+                day_count.CountChangedSince,
+            ),
+            (
+                {"seen_days": 1, "seen_terrain": "nowhere"},
+                day_count.TerrainChangedSince,
+            ),
+            (
+                {"seen_days": True, "seen_terrain": self.shown_terrain()},
+                day_count.CountChangedSince,
+            ),
+            (
+                {"seen_days": 1.0, "seen_terrain": self.shown_terrain()},
+                day_count.CountChangedSince,
+            ),
+        ):
+            with self.subTest(seen=seen), self.assertRaises(kind) as refused:
+                day_count.step_days(self.expedition.pk, self.game_master, 1, **seen)
+            self.assertIsInstance(refused.exception, services.MovedOn)
+            self.assertEqual(refused.exception.panels, (PANEL_DAYS,))
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            day_count.step_days(
+                self.expedition.pk,
+                self.game_master,
+                1,
+                seen_days=None,
+                seen_terrain=self.shown_terrain(),
+            )
+        self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
+        self.assertEqual(self.days(), 1)
 
     def test_no_terrain_shown_is_a_terrain_seen_like_any_other(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain="")

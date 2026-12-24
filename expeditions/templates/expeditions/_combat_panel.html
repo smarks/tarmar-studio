@@ -87,7 +87,7 @@ combat_words, party_words and words.
         {% if can_change %}
         {# Whoever of the two is deep enough below nothing owes a survival save: said here, and offered. #}
         {% for save in exchange.saves %}
-        {% include "expeditions/_save_due.html" with ref=save.ref line=save.words key=pairing.pk %}
+        {% include "expeditions/_save_due.html" with ref=save.ref line=save.words key=pairing.pk saves_seen=save.saves_seen %}
         {% endfor %}
         {# While dice thrown at the table are held, the numbers they were thrown against are locked. #}
         {% if exchange.stated %}<p class="expedition-saves-note expedition-facts-locked">{{ combat_words.facts_locked_note }}</p>{% endif %}

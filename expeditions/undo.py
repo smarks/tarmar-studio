@@ -74,6 +74,7 @@ from .models import (
     Seat,
 )
 from .new_character import PAYLOAD_NAME
+from .panels import UNDO_PANELS
 from .seating import seat_name
 from .services import (
     PAYLOAD_AFTER,
@@ -199,11 +200,16 @@ class Offer:
             line stood figures or made a character for the party: it names
             the line and what goes with it.
             ``""`` for every other line, which stays one press.
+        last_stands: Said when the newest line of the log is one Undo will
+            not take back though its kind is one it does (a survival save
+            that was failed, a line set aside): that it stands, and what
+            Undo would take back in its place, if anything. Else ``""``.
     """
 
     event: ExpeditionEvent | None
     why_not: str
     question: str
+    last_stands: str = ""
 
 
 def offer(expedition: Expedition) -> Offer:
@@ -212,13 +218,24 @@ def offer(expedition: Expedition) -> Offer:
     Reads only.
     """
     event, why_not = next_undo(expedition)
-    if event is not None and event.kind == KIND_CHARACTER_CREATED:
-        return Offer(event, why_not, _created_question(event))
+    return Offer(
+        event,
+        why_not,
+        _question(expedition, event),
+        _last_stands(expedition, event),
+    )
+
+
+def _question(expedition: Expedition, event: ExpeditionEvent | None) -> str:
+    """What the page asks before it sends the undo of ``event``, or ``""``
+    for a line that stays one press and when there is none to undo."""
     if event is None:
-        return Offer(event, why_not, "")
+        return ""
+    if event.kind == KIND_CHARACTER_CREATED:
+        return _created_question(event)
     stood = _encounters_stood(expedition, event)
     if not stood:
-        return Offer(event, why_not, "")
+        return ""
     standing = expedition.figures.filter(
         encounter_id__in=stood, encounter__cleared_at__isnull=True
     )
@@ -228,8 +245,33 @@ def offer(expedition: Expedition) -> Offer:
         if standing.filter(character__isnull=False).exists()
         else said.undo_stood_confirm
     )
-    return Offer(
-        event, why_not, question.format(line=event.message, count=standing.count())
+    return question.format(line=event.message, count=standing.count())
+
+
+def _last_stands(expedition: Expedition, offered: ExpeditionEvent | None) -> str:
+    """What the page says when the log's newest line is one Undo will not
+    take back though its kind is one it does (``ExpeditionEvent.is_final``).
+
+    Without it the page names an older line as what Undo would take back,
+    and a failed save, the newest thing that happened, reads as if Undo had
+    simply not got to it yet.
+
+    The newest line is the newest that has not been undone and is not an
+    undo's own line.
+    """
+    newest = (
+        expedition.events.filter(undone_at__isnull=True)
+        .exclude(kind=KIND_UNDONE)
+        .order_by(f"-{EVENT_SEQUENCE}")
+        .first()
+    )
+    if newest is None or not newest.is_final:
+        return ""
+    said = words().log
+    if offered is None:
+        return said.undo_last_stands.format(last=newest.message)
+    return said.undo_last_stands_instead.format(
+        last=newest.message, line=offered.message
     )
 
 
@@ -644,6 +686,7 @@ def undo(expedition_id: int, actor: Any, sequence: object) -> ExpeditionEvent:
                 sequence,
                 event.sequence,
                 words().refusals.undo_moved_on.format(line=event.message),
+                UNDO_PANELS,
             )
             trying = event.pk
             lines = _UNDO[event.kind](expedition, actor, event)

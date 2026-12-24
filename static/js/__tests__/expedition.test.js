@@ -210,7 +210,7 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
                     <div data-expedition-panel="encounters" data-expedition-error-scope tabindex="-1">${encountersPanel()}</div>
                     <div data-expedition-panel="monsters" data-expedition-error-scope tabindex="-1">${monstersPanel(monsters)}</div>
                     ${combat === null ? '' : `<div data-expedition-panel="combat" data-expedition-error-scope tabindex="-1">${combat}</div>`}
-                    <div data-expedition-panel="log"><p id="expedition-log-none">Nothing recorded yet.</p></div>
+                    <div data-expedition-panel="log" data-expedition-error-scope><p id="expedition-log-none">Nothing recorded yet.</p></div>
                     <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">${daysPanel(days)}</div>
                     <div data-field="notes"><textarea id="expedition-notes" class="autosave" data-keeps-refused-text>as the page drew them</textarea></div>
                     <div data-field="name"><input type="text" id="expedition-name" class="autosave" value="Into the Hills"></div>
@@ -557,6 +557,74 @@ describe('after a change, the keyboard is where the reader left it', () => {
         expect(refusalIn(days)).toBe('changed since: it is 2 now');
         expect(document.activeElement).toBe(byKey('days-more'));
         expect(refusalIn(panelElement())).toBeNull();
+    });
+
+    /** The log panel as the server draws it: its own refusal, then Undo,
+     *  which is a scope of its own and names the line it would take back. */
+    function logPanel(sequence) {
+        return `${refusal()}
+            <form action="/tarmar/gm/expeditions/4/undo/" class="expedition-undo" data-expedition-action data-expedition-error-scope>
+                ${refusal()}
+                <input type="hidden" name="sequence" value="${sequence}">
+                <button type="submit" data-focus-key="undo">Undo</button>
+            </form>
+            <ol><li>line ${sequence}</li></ol>`;
+    }
+
+    test('an Undo from a page gone stale draws the log again and is said on the log panel, not on another', async () => {
+        loadPage();
+        expedition.paintPanels({ log: logPanel(4) });
+        global.fetch.mockReturnValue(jsonResponse(
+            { success: false, error: 'the log has moved on', panels: { log: logPanel(5), party: partyPanel([card(7)]) } },
+            { ok: false, status: 409 },
+        ));
+        byKey('undo').focus();
+
+        byKey('undo').closest('form')
+            .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        await flush();
+
+        const log = document.querySelector('[data-expedition-panel="log"]');
+        // Sent as the page named it, and drawn again naming the line Undo
+        // would take now.
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ sequence: '4' });
+        expect(log.querySelector('input[name="sequence"]').value).toBe('5');
+        expect(refusalIn(log)).toBe('the log has moved on');
+        expect(refusalIn(log.querySelector('form'))).toBeNull();
+        expect(refusalIn(panelElement())).toBeNull();
+        expect(document.activeElement).toBe(byKey('undo'));
+    });
+
+    test('a press on a combat row from a page gone stale draws its panels again and is said on the combat panel', async () => {
+        const row = (saves) => `${refusal()}
+            <ul><li class="expedition-exchange" data-pairing-id="1" data-expedition-error-scope>
+                ${refusal()}
+                <form action="/tarmar/gm/expeditions/4/combat/save/" data-expedition-action>
+                    <input type="hidden" name="fighter" value="figure-21">
+                    <input type="hidden" name="turn" value="0">
+                    <input type="hidden" name="saves" value="${saves}">
+                    <button type="submit" data-focus-key="save-1-figure-21">Roll survival save</button>
+                </form>
+            </li></ul>`;
+        loadPage(undefined, { combat: row(0) });
+        global.fetch.mockReturnValue(jsonResponse(
+            { success: false, error: 'a save has been rolled since', panels: { combat: row(1) } },
+            { ok: false, status: 409 },
+        ));
+
+        byKey('save-1-figure-21').closest('form')
+            .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        await flush();
+
+        const combat = document.querySelector('[data-expedition-panel="combat"]');
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body))
+            .toEqual({ fighter: 'figure-21', turn: '0', saves: '0' });
+        // Drawn again, the button says the save the page has now seen.
+        expect(combat.querySelector('input[name="saves"]').value).toBe('1');
+        expect(refusalIn(combat)).toBe('a save has been rolled since');
+        expect(refusalIn(combat.querySelector('.expedition-exchange'))).toBeNull();
     });
 
     test('a focus in a box no change draws again stays there, whatever is drawn', () => {

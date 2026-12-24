@@ -81,6 +81,7 @@ from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
     PAYLOAD_CLOSED,
+    PAYLOAD_FIGURE,
     ExpeditionRefusal,
     close_fights,
     damage_columns,
@@ -88,6 +89,7 @@ from .services import (
     open_fights,
     retire_generated,
     retire_people,
+    saves_seen_of,
     weapon_in_hand_name,
 )
 from .wording import words
@@ -100,7 +102,6 @@ CATEGORIES: frozenset[str] = frozenset(key for key, _label in CATEGORY_CHOICES)
 
 #: What an event's payload holds, beside the before and after of a change.
 PAYLOAD_ENCOUNTER = "encounter_id"
-PAYLOAD_FIGURE = "figure_id"
 PAYLOAD_FIGURES = "figure_ids"
 PAYLOAD_ROLLS = "rolls"
 #: Whether removing a person's figure deleted their generated character too.
@@ -1127,6 +1128,9 @@ class FigureCard:
         fall: How it has fallen, if it has: unconscious or dead, and
             whether it owes a survival save (:func:`expeditions.seating.fall_of`);
             ``None`` for a person who cannot be seated.
+        saves_seen: For a figure that owes a survival save, how many the
+            log holds for it this turn, which the save's button sends back
+            (:func:`expeditions.services.saves_this_turn`); else ``0``.
     """
 
     figure: ExpeditionFigure
@@ -1137,6 +1141,7 @@ class FigureCard:
     block_mark: str = ""
     ref: str = ""
     fall: Fall | None = None
+    saves_seen: int = 0
 
 
 def _person_reading(figure: ExpeditionFigure) -> PersonReading:
@@ -1161,8 +1166,11 @@ def _fall(figure: ExpeditionFigure) -> Fall | None:
         return None
 
 
-def _card(figure: ExpeditionFigure) -> FigureCard:
+def _card(figure: ExpeditionFigure, expedition: Expedition) -> FigureCard:
     ref, fall = figure_ref(figure.pk), _fall(figure)
+    saves_seen = (
+        saves_seen_of(expedition, figure) if fall is not None and fall.save_due else 0
+    )
     if not figure.is_monster:
         return FigureCard(
             figure=figure,
@@ -1171,11 +1179,13 @@ def _card(figure: ExpeditionFigure) -> FigureCard:
             person=_person_reading(figure),
             ref=ref,
             fall=fall,
+            saves_seen=saves_seen,
         )
     return FigureCard(
         figure=figure,
         ref=ref,
         fall=fall,
+        saves_seen=saves_seen,
         attributes=attribute_readings(figure.stats),
         can_vary=figure.beast_id is not None,
         numbers=tuple(number_boxes(figure.stats)),
@@ -1211,7 +1221,7 @@ def encounter_groups(expedition: Expedition) -> list[EncounterGroup]:
     return [
         EncounterGroup(
             encounter=encounter,
-            cards=[_card(figure) for figure in encounter.figures.all()],
+            cards=[_card(figure, expedition) for figure in encounter.figures.all()],
         )
         for encounter in standing
     ]

@@ -54,6 +54,7 @@ from characters.services import SURVIVAL_SAVE_DICE
 from common.rolling import Roller
 from expeditions.models import Expedition, Seat
 from expeditions.seating import fall_of, save_due, seated
+from expeditions.undo import offer
 
 expedition = Expedition.objects.get(pk=${id})
 
@@ -130,6 +131,8 @@ print("FALLS_RECORD " + json.dumps({
     "members": members,
     "pairings": expedition.pairings.count(),
     "kinds": list(expedition.events.order_by("sequence").values_list("kind", flat=True)),
+    # What the page says above the log when its newest line stands.
+    "undo_last_stands": offer(expedition).last_stands,
     "newest_undoable": expedition.events.order_by("-sequence").values_list("undoable", flat=True).first(),
 }))
 `, 'FALLS_RECORD');
@@ -248,6 +251,14 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(page.locator(SAVE_DUE)).toHaveCount(0);
         await expect(beastCard(page).locator(PICK)).toHaveCount(0);
         await expect(monsterCard(page).locator('form[action$="/combat/mark-dead/"]')).toHaveCount(0);
+        // The log marks the line as one that cannot be undone, and Undo's
+        // offer says the last line stands, in the server's own sentence,
+        // where it would otherwise name an older line as if it were next.
+        await expect(page.locator(LOG_ENTRY).first()).toHaveClass(/expedition-log-final/);
+        await expect(page.locator(LOG_ENTRY).first().locator('.expedition-log-final-mark')).toBeVisible();
+        await expect(page.locator(`${LOG_ENTRY} .expedition-log-final-mark`)).toHaveCount(1);
+        expect(record.undo_last_stands).not.toBe('');
+        await expect(page.locator('#expedition-undo-would')).toHaveText(record.undo_last_stands);
 
         // Chosen as a target all the same (a member's name pressed, then
         // nothing to press on the dead): no second pairing can be made.
@@ -330,5 +341,58 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(card.locator(PICK)).toHaveCount(0);
         await expect(page.locator(`${COMBAT} ${SAVE_DUE}`)).toHaveCount(0);
         await expect(row.locator('.expedition-exchange-line')).toHaveCount(0);
+    });
+
+    test('a save pressed twice as first drawn is rolled once: the stale press is refused and its page drawn again', async ({ page, context }) => {
+        test.setTimeout(180000);
+        const { dashboard } = await aTable(page, 'E2E One Save');
+        let record = onTheRecord(dashboard);
+        await setMonsterBody(page, -record.figures[0].body_maximum);
+        const { made, failed } = onTheRecord(dashboard).figures[0].seeds;
+
+        // A second tab draws the same button, before any save is rolled.
+        const other = await context.newPage();
+        await other.goto(dashboard);
+        const stale = other.locator(`${COMBAT} [data-combat-side="others"] .expedition-fighter`).first();
+        await expect(stale.locator(`${ROLL_SAVE} input[name="saves"]`)).toHaveValue('0');
+
+        // The first tab rolls the save, and it is made.
+        await pinDice(page, SAVE_ADDRESS, made.seed);
+        await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => (
+            monsterCard(page).locator(`${ROLL_SAVE} button`).click()
+        ));
+        await expect(monsterCard(page).locator(`${ROLL_SAVE} input[name="saves"]`)).toHaveValue('1');
+
+        // The second tab's press has not seen it. Its dice would have
+        // killed: nothing is rolled, the refusal is said on the combat
+        // panel it was pressed in, and the panel is drawn again showing the
+        // save the tab had not seen.
+        await pinDice(other, SAVE_ADDRESS, failed.seed);
+        await untilAnswered(other, EXPEDITION_POSTS.fighterSave, () => (
+            stale.locator(`${ROLL_SAVE} button`).click()
+        ), { expectStatus: 409 });
+        const refusal = other.locator(`${COMBAT} [data-expedition-error]`).first();
+        await expect(refusal).toBeVisible();
+        await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
+        await expect(stale.locator(`${ROLL_SAVE} input[name="saves"]`)).toHaveValue('1');
+        await expect(other.locator(`${MONSTERS} ${ROLL_SAVE} input[name="saves"]`)).toHaveValue('1');
+        await expect(other.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'survival_save');
+        record = onTheRecord(dashboard);
+        expect(record.kinds.filter((kind) => kind === 'survival_save')).toHaveLength(1);
+        expect(record.figures[0].is_dead).toBe(false);
+        // It stays until it is put away.
+        await other.waitForTimeout(1500);
+        await expect(refusal).toBeVisible();
+
+        // Pressed again on the page as it now is, a further save is the
+        // Game Master's own call, and these dice fail it.
+        await untilAnswered(other, EXPEDITION_POSTS.fighterSave, () => (
+            stale.locator(`${ROLL_SAVE} button`).click()
+        ));
+        record = onTheRecord(dashboard);
+        expect(record.kinds.filter((kind) => kind === 'survival_save')).toHaveLength(2);
+        expect(record.newest_save_faces).toEqual([failed.faces]);
+        expect(record.figures[0].is_dead).toBe(true);
+        await other.close();
     });
 });

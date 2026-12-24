@@ -21,7 +21,7 @@ from common.test_helpers import (
     make_beast,
 )
 from common.wording import fixed_wording
-from expeditions import combat, encounters, services, undo
+from expeditions import combat, encounters, falls, services, undo
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -136,6 +136,29 @@ class ExpeditionTestCase(BaseTestCase):
         it: the count and the terrain the dashboard shows now."""
         return {"seen_days": self.shown_days(), "seen_terrain": self.shown_terrain()}
 
+    def assert_refused(
+        self, response: Any, refusal: str, redraw: tuple[str, ...] | None = None
+    ) -> dict[str, Any]:
+        """Hold a refusal's answer to its words and its shape.
+
+        A rule's refusal is a 400 and draws nothing. A press from a page
+        the record has left behind (``redraw`` given) is a 409 that draws
+        exactly those panels again, so the page shows what is so.
+
+        Returns:
+            The answer, for what the panels drawn again must show.
+        """
+        answer = response.json()
+        self.assertEqual(answer["error"], refusal)
+        if redraw is None:
+            self.assertEqual(response.status_code, 400)
+            self.assertNotIn("panels", answer)
+        else:
+            self.assertEqual(response.status_code, 409)
+            self.assertIs(answer["success"], False)
+            self.assertEqual(tuple(answer["panels"]), redraw)
+        return answer
+
     def shown_undo(self) -> int | None:
         """The line Undo would take back now, as the page names it: what an
         undo is asked from (``sequence``). ``None`` when it offers none."""
@@ -204,3 +227,38 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
     pairing = Pairing.objects.filter(pk=pairing_id).first()
     seen = combat.stated_mark(pairing.stated) if pairing is not None else ""
     return combat.start_over(expedition_id, actor, pairing_id, seen)
+
+
+def save_shown(expedition_id: int, fighter: object) -> services.SaveSeen:
+    """What a page just drawn shows of a fighter's survival saves: the turn,
+    and how many the log holds for them in it. A reference that names
+    nobody is said to show none."""
+    expedition = Expedition.objects.get(pk=expedition_id)
+    try:
+        member, figure = combat.fighter_named(expedition, fighter)
+    except services.ExpeditionRefusal:
+        return services.SaveSeen(turn=expedition.turn, saves=0)
+    if member is not None:
+        saves = services.saves_this_turn(expedition, character=member)
+    else:
+        assert figure is not None
+        saves = services.saves_seen_of(expedition, figure)
+    return services.SaveSeen(turn=expedition.turn, saves=saves)
+
+
+def roll_fighter_save(expedition_id: int, actor: Any, fighter: object, **asked: Any):
+    """Roll the save a fighter owes, as a page just drawn would ask."""
+    return falls.roll_save(
+        expedition_id, actor, fighter, save_shown(expedition_id, fighter), **asked
+    )
+
+
+def roll_member_save(expedition_id: int, actor: Any, character_id: int):
+    """Roll a member's save from the party panel, as a page just drawn
+    would ask."""
+    return services.roll_member_survival_save(
+        expedition_id,
+        actor,
+        character_id,
+        save_shown(expedition_id, combat.member_ref(character_id)),
+    )

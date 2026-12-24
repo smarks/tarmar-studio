@@ -43,6 +43,7 @@ from expeditions.models import (
     Expedition,
     ExpeditionEvent,
 )
+from expeditions.panels import ACTION_PANELS
 from expeditions.views import (
     CARD_CHANGE_PANELS,
     PANEL_DAYS,
@@ -61,6 +62,7 @@ from .helpers import (
     with_fixed_wording,
 )
 from .test_encounter_views import found as found_in
+from .test_refine import form_fields
 
 #: The panels the answer to a change of the roster carries, and to a change
 #: of the day count: its own and the log, drawn again from the records.
@@ -545,11 +547,12 @@ class DashboardPageTest(ExpeditionTestCase):
         # search; one for the days panel; four in the encounters panel (its
         # own, and one for each way of adding by hand: a beast by name, a
         # beast at random, a person); one for the monsters panel; one for
-        # the combat panel. Every place has its own scope, and none shows
-        # anything yet.
-        self.assertEqual(content.count("data-expedition-error "), 11)
-        self.assertEqual(content.count("data-expedition-error-scope"), 11)
-        self.assertEqual(content.count("data-expedition-error hidden"), 11)
+        # the combat panel; one for the log, where an Undo from a page gone
+        # stale is said once the log is drawn again. Every place has its
+        # own scope, and none shows anything yet.
+        self.assertEqual(content.count("data-expedition-error "), 12)
+        self.assertEqual(content.count("data-expedition-error-scope"), 12)
+        self.assertEqual(content.count("data-expedition-error hidden"), 12)
 
     def test_the_log_can_be_scrolled_from_the_keyboard(self):
         """Long, it scrolls inside its panel: a region that scrolls must take
@@ -946,7 +949,7 @@ class EndpointTest(ExpeditionTestCase):
         )
         mira = member_card_name(self.mira.pk)
         steps = (
-            ("member_survival_save", {}),
+            ("member_survival_save", {"turn": "0", "saves": "0"}),
             ("member_mark_dead", {"cause": "a fall"}),
             ("member_revive", {}),
             ("member_pools", {"fatigue": 1, "body": 1}),
@@ -1049,12 +1052,72 @@ class EndpointTest(ExpeditionTestCase):
         Character.objects.filter(pk=self.kael.pk).update(
             fatigue_damage=self.fatigue * 2
         )
-        response = self.post_json(self.url("member_survival_save", self.kael.pk), {})
+        # The button as drawn says the turn and the saves its page shows.
+        form = found_in(
+            rf'<form[^>]*{re.escape(self.url("member_survival_save", self.kael.pk))}".*?</form>',
+            self.client.get(self.url("dashboard")).content.decode(),
+        )
+        shown = form_fields(form)
+        self.assertEqual(shown, {"turn": "0", "saves": "0"})
+        with survival_save_showing(1, 1, 1):
+            response = self.post_json(
+                self.url("member_survival_save", self.kael.pk), shown
+            )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             set(response.json()["cards"]), {member_card_name(self.kael.pk)}
         )
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
+        # The card that comes back shows the save it has now seen.
+        card = response.json()["cards"][member_card_name(self.kael.pk)]
+        self.assertIn('name="saves" value="1"', card)
+
+    def test_a_second_press_of_a_save_s_button_as_first_drawn_rolls_nothing(self):
+        """One press of a seen page is one save. The party panel's button,
+        pressed twice as it was first drawn (a double press, or a second
+        tab), rolls once: the second is refused, with the page drawn again
+        showing the save it had not seen. Pressed there, a further save is
+        the Game Master's to call."""
+        Character.objects.filter(pk=self.kael.pk).update(
+            fatigue_damage=self.fatigue * 2
+        )
+        url = self.url("member_survival_save", self.kael.pk)
+        as_drawn = {"turn": "0", "saves": "0"}
+        with survival_save_showing(1, 1, 1):
+            self.assertEqual(self.post_json(url, as_drawn).status_code, 200)
+            again = self.post_json(url, as_drawn)
+            answer = self.assert_refused(
+                again,
+                words().refusals.save_moved_on.format(name="Kael"),
+                ACTION_PANELS,
+            )
+            self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
+            self.assertIn('name="saves" value="1"', answer["panels"][PANEL_PARTY])
+            # A page that said nothing of what it showed rolls nothing either.
+            for body in ({}, {"turn": "0"}, {"saves": "1"}):
+                with self.subTest(body=body):
+                    self.assert_refused(
+                        self.post_json(url, body), words().refusals.nothing_seen
+                    )
+            for body in (
+                {"turn": "1", "saves": "1"},
+                {"turn": "0", "saves": "2"},
+                {"turn": "0", "saves": True},
+                {"turn": "0", "saves": 1.0},
+                {"turn": "0", "saves": "9" * 5000},
+                {"turn": "zero", "saves": "1"},
+            ):
+                with self.subTest(body=body):
+                    self.assertEqual(self.post_json(url, body).status_code, 409)
+            self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
+            # From the page as it now is, another save is rolled.
+            further = self.post_json(url, {"turn": "0", "saves": "1"})
+            self.assertEqual(further.status_code, 200)
+        self.assertEqual(
+            self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE, KIND_SURVIVAL_SAVE]
+        )
+        bad = self.client.post(url, data="not json", content_type="application/json")
+        self.assertEqual(bad.status_code, 400)
 
     def test_a_right_lost_before_the_service_ran_is_still_a_403(self):
         """The service asks again who is asking; its refusal is answered as
@@ -1611,9 +1674,17 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS])
 
     def test_a_day_post_with_no_count_seen_is_refused_as_stale(self):
+        """A count that is not the record's is a page gone stale, whatever
+        was sent for it. A page that sent none at all is refused too, in
+        the sentence every press that says nothing of its page gets."""
         terrain_seen = {views.DAYS_SEEN_TERRAIN: ""}
+        for change in ({"step": "1"}, {"days": "3"}):
+            with self.subTest(seen="none sent", change=change):
+                self.assert_refused(
+                    self.post_json(self.url("days"), {**change, **terrain_seen}),
+                    words().refusals.nothing_seen,
+                )
         for seen in (
-            {},
             {views.DAYS_SEEN: ""},
             {views.DAYS_SEEN: "x"},
             # Neither is a count a page was shown, though Python holds each
@@ -1676,23 +1747,53 @@ class DaysEndpointTest(ExpeditionTestCase):
         is refused like any other change."""
         first, second = TERRAINS[0], TERRAINS[1]
         self.post_days({"terrain": second})
-        for seen in ({}, {views.DAYS_SEEN_TERRAIN: first}):
-            with self.subTest(seen=seen):
-                self.assert_terrain_stale(
-                    self.post_json(self.url("days"), {"terrain": second, **seen})
-                )
+        self.assert_terrain_stale(
+            self.post_json(
+                self.url("days"), {"terrain": second, views.DAYS_SEEN_TERRAIN: first}
+            )
+        )
+        self.assert_refused(
+            self.post_json(self.url("days"), {"terrain": second}),
+            words().refusals.nothing_seen,
+        )
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_TERRAIN_SET])
 
+    def test_the_count_seen_is_read_as_the_form_sends_it_or_as_a_number(self):
+        """The page's form sends the count it shows as text. Either is the
+        count; neither is a page gone stale."""
+        as_the_form = {views.DAYS_SEEN: "0", views.DAYS_SEEN_TERRAIN: ""}
+        self.assertEqual(
+            self.post_json(self.url("days"), {"step": "1", **as_the_form}).status_code,
+            200,
+        )
+        as_a_number = {views.DAYS_SEEN: 1, views.DAYS_SEEN_TERRAIN: ""}
+        self.assertEqual(
+            self.post_json(self.url("days"), {"days": "4", **as_a_number}).status_code,
+            200,
+        )
+        self.assertEqual(self.days(), 4)
+
     def test_a_day_post_with_no_terrain_seen_is_refused_as_stale(self):
-        for seen in ({}, {views.DAYS_SEEN_TERRAIN: None}, {views.DAYS_SEEN_TERRAIN: 3}):
-            for change in (
-                {"step": "1", views.DAYS_SEEN: 0},
-                {"days": "3", views.DAYS_SEEN: 0},
-                {"terrain": TERRAINS[0]},
-            ):
+        """A terrain that is not the record's is a page gone stale. A page
+        that sent none at all (or null, which is none) is refused in the
+        sentence every press that says nothing of its page gets."""
+        changes = (
+            {"step": "1", views.DAYS_SEEN: 0},
+            {"days": "3", views.DAYS_SEEN: 0},
+            {"terrain": TERRAINS[0]},
+        )
+        for change in changes:
+            with self.subTest(seen=3, change=change):
+                self.assert_terrain_stale(
+                    self.post_json(
+                        self.url("days"), {**change, views.DAYS_SEEN_TERRAIN: 3}
+                    )
+                )
+            for seen in ({}, {views.DAYS_SEEN_TERRAIN: None}):
                 with self.subTest(seen=seen, change=change):
-                    self.assert_terrain_stale(
-                        self.post_json(self.url("days"), {**change, **seen})
+                    self.assert_refused(
+                        self.post_json(self.url("days"), {**change, **seen}),
+                        words().refusals.nothing_seen,
                     )
         self.assertEqual(self.kinds(), [KIND_STARTED])
 

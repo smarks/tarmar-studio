@@ -12,9 +12,12 @@ from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState
 
 from battle.profiles import tarmar_engine_profile
+from characters import services as character_services
+from characters.constants import MAX_DEATH_CAUSE_LENGTH
 from characters.models import Character
 from characters.services import CharacterChangeError
 from common.rolling import Roller
+from common.test_helpers import too_long_refusal
 from expeditions import combat, encounters, falls, services, undo
 from expeditions.combat import ATTACKER_ID, combat_table, read_exchange
 from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS, encounter_groups
@@ -27,6 +30,7 @@ from expeditions.models import (
     Pairing,
     Seat,
 )
+from expeditions.panels import ACTION_PANELS
 from expeditions.seating import fall_of, figure_ref, member_ref, save_due, seated
 from expeditions.services import (
     PAYLOAD_AFTER,
@@ -35,11 +39,13 @@ from expeditions.services import (
     PAYLOAD_CLOSED,
     PAYLOAD_SAVED,
     ExpeditionRefusal,
+    MovedOn,
+    SaveSeen,
 )
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
-from .helpers import survival_save_showing
+from .helpers import roll_fighter_save, save_shown, survival_save_showing
 from .test_resolve import A_HIT, DAMAGE, Named, ResolveTestCase
 
 #: Three dice of a survival save: all ones is made by anybody, all sixes is
@@ -88,7 +94,7 @@ class FallTestCase(ResolveTestCase):
 
     def save(self, fighter: object, dice=None, actor=None):
         self.dice = Named(*(dice or []))
-        return falls.roll_save(
+        return roll_fighter_save(
             self.expedition.pk, actor or self.game_master, fighter, roller=self.dice
         )
 
@@ -288,7 +294,9 @@ class AMonsterSSaveTest(FallTestCase):
             return record
 
         with mock.patch.object(Roller, "roll", spied):
-            event = falls.roll_save(self.expedition.pk, self.game_master, self.wolf_ref)
+            event = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.wolf_ref
+            )
         self.assertEqual(len(thrown), 1)
         self.assertEqual(
             event.payload[PAYLOAD_ROLLS][0]["faces"], list(thrown[0].faces)
@@ -347,7 +355,7 @@ class ACharacterSSaveTest(FallTestCase):
     def test_a_person_s_is_rolled_by_their_record_and_written_with_their_figure(self):
         self.guard_dying()
         with survival_save_showing(1, 1, 1):
-            event = falls.roll_save(
+            event = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.guard_ref
             )
         character = self.guard_character()
@@ -377,7 +385,7 @@ class ACharacterSSaveTest(FallTestCase):
     def test_a_person_s_failed_is_a_death_on_their_own_record(self):
         self.guard_dying()
         with survival_save_showing(6, 6, 6):
-            event = falls.roll_save(
+            event = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.guard_ref
             )
         self.assertFalse(self.guard_character().is_alive)
@@ -395,7 +403,7 @@ class ACharacterSSaveTest(FallTestCase):
         self.assertIsNotNone(Seat.objects.get(figure=self.guard).started_pools)
         self.guard_dying()
         with survival_save_showing(6, 6, 6):
-            event = falls.roll_save(
+            event = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.guard_ref
             )
         character = self.guard_character()
@@ -410,7 +418,9 @@ class ACharacterSSaveTest(FallTestCase):
     def test_a_member_s_by_their_reference_is_the_party_panel_s_own_save(self):
         self.kael_dying()
         with survival_save_showing(1, 1, 1):
-            event = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            event = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
         self.assertEqual(event.kind, KIND_SURVIVAL_SAVE)
         self.assertEqual(event.payload[PAYLOAD_CHARACTER], self.kael.pk)
         self.assertNotIn(PAYLOAD_FIGURE, event.payload)
@@ -420,7 +430,7 @@ class ACharacterSSaveTest(FallTestCase):
         for fighter in (self.guard_ref, self.kael_ref):
             kinds_before = self.kinds()
             with self.subTest(fighter=fighter), self.assertRaises(CharacterChangeError):
-                falls.roll_save(self.expedition.pk, self.game_master, fighter)
+                roll_fighter_save(self.expedition.pk, self.game_master, fighter)
             self.assertEqual(self.kinds(), kinds_before)
 
 
@@ -518,6 +528,30 @@ class DeathByTheGameMasterSWordTest(FallTestCase):
         self.revived(self.kael_ref)
         self.assertTrue(Character.objects.get(pk=self.kael.pk).is_alive)
 
+    def test_a_monster_s_cause_is_held_to_the_length_a_record_holds(self):
+        """One limit and one sentence for it, the character record's own:
+        a member's and a person's get it from the record itself."""
+        too_long = "x" * (MAX_DEATH_CAUSE_LENGTH + 1)
+        refusal = character_services.death_cause_refusal(too_long)
+        self.assertEqual(refusal, too_long_refusal("Cause", MAX_DEATH_CAUSE_LENGTH))
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.dead(self.wolf_ref, too_long)
+        self.assertEqual(str(refused.exception), refusal)
+        for fighter in (self.guard_ref, self.kael_ref):
+            with (
+                self.subTest(fighter=fighter),
+                self.assertRaises(CharacterChangeError) as refused,
+            ):
+                self.dead(fighter, too_long)
+            self.assertEqual(str(refused.exception), refusal)
+        self.assertFalse(self.wolf_now().is_dead)
+        self.assertNotIn(KIND_DEATH, self.kinds())
+        # At the limit, and with spaces around it that are not counted.
+        at_the_limit = "y" * MAX_DEATH_CAUSE_LENGTH
+        self.assertEqual(character_services.death_cause_refusal(at_the_limit), "")
+        event = self.dead(self.wolf_ref, f" {at_the_limit} ")
+        self.assertIn(at_the_limit, event.message)
+
     def test_a_death_wants_its_cause_and_nobody_is_not_found(self):
         refusals = words().refusals
         kinds_before = self.kinds()
@@ -588,11 +622,201 @@ class TheDeadAreSetAgainstNobodyTest(FallTestCase):
         self.assertEqual(self.dice.asked, [])
 
 
+class OneSaveForEachPressOfASeenPageTest(FallTestCase):
+    """The save's button is drawn in up to three places, and each roll can
+    kill with no way back. A press says the turn and the fighter's saves
+    its page showed; one that has not seen the last save rolls nothing."""
+
+    def setUp(self):
+        super().setUp()
+        self.guard = self.a_person("guard")
+        self.guard_ref = figure_ref(self.guard.pk)
+
+    def guard_dying(self) -> None:
+        character = Character.objects.get(pk=self.guard.character_id)
+        Character.objects.filter(pk=character.pk).update(
+            fatigue_damage=character.pools()[0] * 2
+        )
+
+    def ask(self, fighter: object, turn: object, saves: object, dice=None):
+        self.dice = Named(*(dice or MADE))
+        return falls.roll_save(
+            self.expedition.pk,
+            self.game_master,
+            fighter,
+            SaveSeen(turn=turn, saves=saves),
+            roller=self.dice,
+        )
+
+    def seen_of(self, fighter: str) -> tuple[object, object]:
+        self.expedition.refresh_from_db()
+        seen = save_shown(self.expedition.pk, fighter)
+        return seen.turn, seen.saves
+
+    def assert_moved_on(self, name: str, fighter: object, turn: object, saves: object):
+        kinds_before = self.kinds()
+        with self.assertRaises(MovedOn) as refused:
+            self.ask(fighter, turn, saves, FAILED)
+        self.assertEqual(
+            str(refused.exception), words().refusals.save_moved_on.format(name=name)
+        )
+        # Every panel a save touches is drawn again.
+        self.assertEqual(refused.exception.panels, ACTION_PANELS)
+        self.assertEqual(self.dice.asked, [])
+        self.assertEqual(self.kinds(), kinds_before)
+
+    def test_a_monster_s_save_is_rolled_once_for_a_page_drawn_before_it(self):
+        self.the_wolf_dying()
+        name = self.wolf.display_name
+        self.assertEqual(self.seen_of(self.wolf_ref), (0, 0))
+        self.ask(self.wolf_ref, 0, 0)
+        self.assertEqual(self.seen_of(self.wolf_ref), (0, 1))
+        self.assert_moved_on(name, self.wolf_ref, 0, 0)
+        for saves in (2, True, 1.0, "1", [1]):
+            with self.subTest(saves=saves):
+                self.assert_moved_on(name, self.wolf_ref, 0, saves)
+        for turn in (1, -1, False, 0.0, "0"):
+            with self.subTest(turn=turn):
+                self.assert_moved_on(name, self.wolf_ref, turn, 1)
+        self.assertFalse(self.wolf_now().is_dead)
+        # A page that says nothing of what it showed rolls nothing either.
+        for turn, saves in ((None, 1), (0, None), (None, None)):
+            with (
+                self.subTest(turn=turn, saves=saves),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                self.ask(self.wolf_ref, turn, saves, FAILED)
+            self.assertNotIsInstance(refused.exception, MovedOn)
+            self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
+            self.assertEqual(self.dice.asked, [])
+        # From a page that shows the first, the Game Master calls another.
+        self.ask(self.wolf_ref, 0, 1)
+        self.assertEqual(self.seen_of(self.wolf_ref), (0, 2))
+
+    def test_a_character_s_stale_press_rolls_nothing_and_closes_no_fight(self):
+        """A person's and a member's, through the record: refused before
+        the fight is closed, since nothing is to happen at all."""
+        at_guard = combat.pair(
+            self.expedition.pk, self.game_master, self.wolf_ref, self.guard_ref
+        )
+        self.act([*A_HIT, *DAMAGE], at_guard)
+        self.act([*A_HIT, *DAMAGE])
+        self.guard_dying()
+        self.kael_dying()
+        for fighter, name, character_id in (
+            (self.guard_ref, self.guard.display_name, self.guard.character_id),
+            (self.kael_ref, "Kael", self.kael.pk),
+        ):
+            with self.subTest(fighter=fighter), survival_save_showing(1, 1, 1):
+                self.assert_moved_on(name, fighter, 0, 1)
+                self.assert_moved_on(name, fighter, 1, 0)
+                seat = Seat.objects.get(
+                    **(
+                        {"figure": self.guard}
+                        if fighter == self.guard_ref
+                        else {"member_id": self.kael.pk}
+                    )
+                )
+                # The fight the blow opened is still open.
+                self.assertIsNotNone(seat.started_pools)
+                self.assertEqual(
+                    Character.objects.get(pk=character_id).last_survival_save_pools, ""
+                )
+                self.ask(fighter, 0, 0)
+                self.assertEqual(self.seen_of(fighter), (0, 1))
+                self.assert_moved_on(name, fighter, 0, 0)
+
+    def test_each_fighter_s_saves_are_counted_apart(self):
+        self.the_wolf_dying()
+        self.guard_dying()
+        self.kael_dying()
+        (mate,) = self.stand()
+        ExpeditionFigure.objects.filter(pk=mate.pk).update(
+            body_damage=mate.body_maximum * 2
+        )
+        self.ask(self.wolf_ref, 0, 0)
+        self.ask(self.wolf_ref, 0, 1)
+        with survival_save_showing(1, 1, 1):
+            self.ask(self.guard_ref, 0, 0)
+        self.assertEqual(self.seen_of(self.wolf_ref), (0, 2))
+        self.assertEqual(self.seen_of(self.guard_ref), (0, 1))
+        self.assertEqual(self.seen_of(self.kael_ref), (0, 0))
+        self.assertEqual(self.seen_of(figure_ref(mate.pk)), (0, 0))
+        # And the cards and rows carry the same counts the service holds to.
+        self.assertEqual(self.fighter_card(self.wolf_ref).saves_seen, 2)
+        self.assertEqual(self.fighter_card(self.guard_ref).saves_seen, 1)
+        self.assertEqual(self.fighter_card(self.kael_ref).saves_seen, 0)
+        self.assertEqual(self.wolf_card().saves_seen, 2)
+        # A person's card in the monsters panel carries theirs too.
+        (guards_card,) = [
+            card
+            for group in encounter_groups(self.expedition)
+            for card in group.cards
+            if card.figure.pk == self.guard.pk
+        ]
+        self.assertEqual(guards_card.saves_seen, 1)
+        by_ref = {
+            save.ref: save.saves_seen
+            for save in read_exchange(self.fresh(self.wolf_at_kael)).saves
+        }
+        self.assertEqual(by_ref, {self.wolf_ref: 2, self.kael_ref: 0})
+        (kaels_row,) = [
+            row
+            for row in services.member_rows(self.expedition, self.game_master)
+            if row.character.pk == self.kael.pk
+        ]
+        self.assertEqual((kaels_row.save_due, kaels_row.saves_seen), (True, 0))
+
+    def test_nobody_who_owes_no_save_has_any_counted_on_their_card(self):
+        """The count is read only for a fighter who owes a save: it is what
+        the button sends, and there is no button."""
+        self.the_wolf_dying()
+        self.ask(self.wolf_ref, 0, 0)
+        self.bring_the_wolf_to(body=self.wolf.body_maximum)
+        self.assertEqual(self.fighter_card(self.wolf_ref).saves_seen, 0)
+        self.assertEqual(self.wolf_card().saves_seen, 0)
+        # A member who made a save and was then healed above the threshold.
+        self.kael_dying()
+        with survival_save_showing(1, 1, 1):
+            self.ask(self.kael_ref, 0, 0)
+        Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=0)
+        (kaels_row,) = [
+            row
+            for row in services.member_rows(self.expedition, self.game_master)
+            if row.character.pk == self.kael.pk
+        ]
+        self.assertEqual((kaels_row.save_due, kaels_row.saves_seen), (False, 0))
+        self.assertEqual(self.fighter_card(self.kael_ref).saves_seen, 0)
+
+    def test_the_count_begins_again_with_each_turn_and_when_combat_ends(self):
+        self.the_wolf_dying()
+        self.ask(self.wolf_ref, 0, 0)
+        self.ask(self.wolf_ref, 0, 1)
+        combat.next_turn(self.expedition.pk, self.game_master, 0)
+        self.assertEqual(self.seen_of(self.wolf_ref), (1, 0))
+        self.assert_moved_on(self.wolf.display_name, self.wolf_ref, 0, 2)
+        self.ask(self.wolf_ref, 1, 0)
+        self.assertEqual(self.seen_of(self.wolf_ref), (1, 1))
+        combat.end_combat(self.expedition.pk, self.game_master)
+        self.assertEqual(self.seen_of(self.wolf_ref), (0, 0))
+        self.ask(self.wolf_ref, 0, 0)
+
+    def test_a_save_taken_back_is_still_a_save_the_page_must_have_seen(self):
+        self.the_wolf_dying()
+        self.ask(self.wolf_ref, 0, 0)
+        self.undo()
+        self.assertEqual(self.seen_of(self.wolf_ref), (0, 1))
+        self.assert_moved_on(self.wolf.display_name, self.wolf_ref, 0, 0)
+        self.ask(self.wolf_ref, 0, 1)
+
+
 class UndoAndTheFallenTest(FallTestCase):
     def test_a_member_s_save_taken_back_leaves_the_record_as_it_was_before(self):
         self.kael_dying()
         with survival_save_showing(1, 1, 1):
-            event = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            event = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
         kael = Character.objects.get(pk=self.kael.pk)
         left = kael.last_survival_save_pools
         self.assertTrue(left)
@@ -618,8 +842,10 @@ class UndoAndTheFallenTest(FallTestCase):
         player to one save for each state of them."""
         self.kael_dying()
         with survival_save_showing(1, 1, 1):
-            first = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
-            second = falls.roll_save(
+            first = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
+            second = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.kael_ref
             )
         left = first.payload[PAYLOAD_AFTER]
@@ -645,7 +871,9 @@ class UndoAndTheFallenTest(FallTestCase):
         blow = self.act([*A_HIT, *DAMAGE], mine)
         self.kael_dying()
         with survival_save_showing(6, 6, 6):
-            save = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            save = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
         self.assertFalse(save.undoable)
         self.assertFalse(Character.objects.get(pk=self.kael.pk).is_alive)
         self.assertEqual(
@@ -663,7 +891,9 @@ class UndoAndTheFallenTest(FallTestCase):
         blow = self.act([*A_HIT, *DAMAGE])
         self.kael_dying()
         with survival_save_showing(1, 1, 1):
-            save = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            save = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
         self.assertEqual(save.payload[PAYLOAD_CLOSED], [self.kael.pk])
         self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], save.sequence)
         self.assertEqual(
@@ -682,7 +912,9 @@ class UndoAndTheFallenTest(FallTestCase):
             self.expedition.pk, self.game_master, self.kael.pk, fatigue=-self.fatigue
         )
         with survival_save_showing(1, 1, 1):
-            save = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            save = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
         self.assertEqual(save.payload[PAYLOAD_CLOSED], [])
         self.assertEqual(next_undo(self.expedition), (save, ""))
         self.undo()
@@ -693,7 +925,9 @@ class UndoAndTheFallenTest(FallTestCase):
     def test_a_save_whose_record_has_moved_on_is_set_aside(self):
         self.kael_dying()
         with survival_save_showing(1, 1, 1):
-            save = falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            save = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
         Character.objects.filter(pk=self.kael.pk).update(
             last_survival_save_pools="something else"
         )
@@ -711,7 +945,7 @@ class UndoAndTheFallenTest(FallTestCase):
     def test_a_save_is_not_taken_back_for_one_dead_since(self):
         self.kael_dying()
         with survival_save_showing(1, 1, 1):
-            falls.roll_save(self.expedition.pk, self.game_master, self.kael_ref)
+            roll_fighter_save(self.expedition.pk, self.game_master, self.kael_ref)
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
         with self.assertRaises(SetAside) as refused:
             self.undo()

@@ -10,13 +10,14 @@ from django.utils import timezone
 from battle.tests.rulings_words import with_fixed_words
 from battle.wording import words as battle_words
 from characters import services
+from characters.constants import MAX_DEATH_CAUSE_LENGTH
 from characters.dice import DICE_IN_TEXT
 from characters.models import Character
 from characters.purse import given_by_game_master
 from characters.refusal_words import refusal_words
 from characters.services import CharacterChangeError
 from characters.skills import normalize_skill_name
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, too_long_refusal
 
 SURVIVE = patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18))
 
@@ -437,6 +438,30 @@ class RecordAndRollAttributesTest(BaseTestCase):
         services.roll_fatigue(
             self.character.pk, once_for_players=True, is_game_master=True
         )
+
+
+class DeathCauseRefusalTest(BaseTestCase):
+    """The one statement of a cause of death too long to record, which the
+    record's own death and a monster's on the adventure dashboard both
+    give (tarmar-studio #427)."""
+
+    def test_it_fits_at_the_limit_and_is_refused_one_past_it(self):
+        limit = MAX_DEATH_CAUSE_LENGTH
+        self.assertEqual(services.death_cause_refusal(""), "")
+        self.assertEqual(services.death_cause_refusal("x" * limit), "")
+        self.assertEqual(
+            services.death_cause_refusal("x" * (limit + 1)),
+            too_long_refusal("Cause", limit),
+        )
+
+    def test_the_record_s_own_death_refuses_in_the_same_words(self):
+        owner = self.create_player(username="cause-owner")
+        character = create_character(owner, name="Cause Wren")
+        too_long = "x" * (MAX_DEATH_CAUSE_LENGTH + 1)
+        with self.assertRaises(CharacterChangeError) as refused:
+            services.mark_dead(character.pk, too_long, is_game_master=True)
+        self.assertEqual(str(refused.exception), services.death_cause_refusal(too_long))
+        self.assertTrue(Character.objects.get(pk=character.pk).is_alive)
 
 
 class TakeBackSurvivalSaveTest(BaseTestCase):

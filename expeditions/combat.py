@@ -67,6 +67,7 @@ from .models import (
     Pairing,
     Seat,
 )
+from .panels import ARRANGED_PANELS, HAPPENED_PANELS
 from .seating import (
     DEFENDING,
     DODGING,
@@ -94,6 +95,8 @@ from .services import (
     member_character,
     open_fights,
     refuse_unless_seen,
+    saves_seen_of,
+    saves_this_turn,
 )
 from .table import HAND_TO_HAND, Table, lay_out, play
 from .wording import words
@@ -398,7 +401,12 @@ def set_facts(
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = expedition.pairings.get(pk=pairing_id)
-        refuse_unless_seen(seen, facts_mark(pairing), words().refusals.facts_moved_on)
+        refuse_unless_seen(
+            seen,
+            facts_mark(pairing),
+            words().refusals.facts_moved_on,
+            ARRANGED_PANELS,
+        )
         if pairing.stated:
             # The number a die was thrown against cannot move after the die
             # is seen.
@@ -503,7 +511,10 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) ->
         if not pairing.stated:
             return False
         refuse_unless_seen(
-            seen, stated_mark(pairing.stated), words().refusals.start_over_moved_on
+            seen,
+            stated_mark(pairing.stated),
+            words().refusals.start_over_moved_on,
+            ARRANGED_PANELS,
         )
         pairing.stated = []
         pairing.save(update_fields=["stated"])
@@ -640,6 +651,7 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
             seen,
             expedition.turn,
             words().refusals.turn_moved_on.format(turn=expedition.turn),
+            HAPPENED_PANELS,
         )
         clear_departed(expedition, actor)
         for seat in expedition.seats.exclude(table_state={}):
@@ -759,6 +771,8 @@ class FighterCard:
         is_dead: Whether they are dead, and so are set against nobody.
         save_due: Said when they owe a survival save now, by the engine's
             rule (:func:`expeditions.seating.save_due`); else ``""``.
+        saves_seen: When they owe one, how many the log holds for them this
+            turn, which the save's button sends back; else ``0``.
     """
 
     ref: str
@@ -770,12 +784,25 @@ class FighterCard:
     dice: DiceControl | None = None
     is_dead: bool = False
     save_due: str = ""
+    saves_seen: int = 0
 
 
-def _card(seat: Seat, rolled_here: Collection[int] = ()) -> FighterCard:
+def _saves_seen(expedition: Expedition, seat: Seat) -> int:
+    """How many survival saves the log holds this turn for a seat's
+    fighter, which the save's button sends back
+    (:func:`expeditions.services.saves_this_turn`)."""
+    if seat.figure is not None:
+        return saves_seen_of(expedition, seat.figure)
+    return saves_this_turn(expedition, character=seat.member)
+
+
+def _card(
+    expedition: Expedition, seat: Seat, rolled_here: Collection[int] = ()
+) -> FighterCard:
     """A fighter's card, read from a seat that may not be saved.
 
     Args:
+        expedition: The expedition, for the saves its log holds.
         seat: The fighter's seat.
         rolled_here: The party members whose dice the site rolls when every
             attack is resolved (``Expedition.rolled_here``).
@@ -829,6 +856,7 @@ def _card(seat: Seat, rolled_here: Collection[int] = ()) -> FighterCard:
         dice=dice,
         is_dead=fall.is_dead,
         save_due=said.save_due.format(name=name) if fall.save_due else "",
+        saves_seen=_saves_seen(expedition, seat) if fall.save_due else 0,
     )
 
 
@@ -862,10 +890,13 @@ class SaveOwed:
     Attributes:
         ref: Who owes it (:func:`seat_ref`), which the button sends.
         words: The sentence that says so.
+        saves_seen: How many survival saves the log holds for them this
+            turn, which the button sends back.
     """
 
     ref: str
     words: str
+    saves_seen: int
 
 
 @dataclass(frozen=True)
@@ -1183,7 +1214,11 @@ def read_exchange(pairing: Pairing) -> Exchange:
     # Whoever of the two owes a survival save now, the target first: the
     # row says so and offers it, whatever else it can or cannot price.
     owing = tuple(
-        SaveOwed(ref=seat_ref(seat), words=said.save_due.format(name=seat_name(seat)))
+        SaveOwed(
+            ref=seat_ref(seat),
+            words=said.save_due.format(name=seat_name(seat)),
+            saves_seen=_saves_seen(pairing.expedition, seat),
+        )
         for (seat, _id), figure in reversed(list(zip(seats, figures, strict=True)))
         if figure is not None and save_due(figure)
     )
@@ -1370,10 +1405,10 @@ def combat_table(expedition: Expedition) -> CombatTable:
     return CombatTable(
         turn=expedition.turn,
         party=tuple(
-            _card(seat_of(member=character), expedition.rolled_here)
+            _card(expedition, seat_of(member=character), expedition.rolled_here)
             for character in members
         ),
-        others=tuple(_card(seat_of(figure=figure)) for figure in figures),
+        others=tuple(_card(expedition, seat_of(figure=figure)) for figure in figures),
         exchanges=tuple(
             read_exchange(pairing)
             for pairing in pairings

@@ -67,6 +67,7 @@ from .combat import (
 from .dice import DieOwed, KeptRolls, Owed, StatedDice
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
+from .panels import ACTION_PANELS
 from .seating import NotSeated, kept_after, seat_name, seated, weapon_kept
 from .services import (
     STARTED_BODY,
@@ -517,12 +518,19 @@ def state_die(
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = _pairing(expedition, pairing_id)
-        refuse_unless_seen(held, len(pairing.stated), refusals.stated_out_of_step)
+        # Another tab may have resolved the blow: every panel an action
+        # touches is drawn again.
+        refuse_unless_seen(
+            held, len(pairing.stated), refusals.stated_out_of_step, ACTION_PANELS
+        )
         # A row that asks for no die now draws no box, and its mark is empty:
         # a total for it is refused below, in the words that say why (the
         # dice held no longer fit, or nothing is priced).
         refuse_unless_seen(
-            asked, read_exchange(pairing).asked_mark, refusals.stated_out_of_step
+            asked,
+            read_exchange(pairing).asked_mark,
+            refusals.stated_out_of_step,
+            ACTION_PANELS,
         )
         stated = [*pairing.stated, total]
         dice = StatedDice(stated)
@@ -579,9 +587,8 @@ def resolve_all(expedition_id: int, actor: Any) -> ResolvedAll:
     Raises:
         ExpeditionRefusal: Nobody whose dice are rolled here is set against
             anyone, or every one that is was passed over: a press that
-            resolves nothing
-            says so, and why (Spencer, 2026-12-23, after four presses that
-            answered with the same page and said nothing).
+            resolves nothing says so, and why (Spencer, 2026-12-23, after
+            four presses that answered with the same page and said nothing).
     """
     said = words().combat_panel
     with locked(expedition_id, actor) as expedition:

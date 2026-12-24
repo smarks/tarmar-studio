@@ -9,7 +9,7 @@ combat_words, party_words and death_cause_max_length.
 {% if card.fall %}
 {% if card.fall.save_due %}
 {% filled combat_words.save_due name=figure.display_name as owed_line %}
-{% include "expeditions/_save_due.html" with ref=card.ref line=owed_line key="figure" %}
+{% include "expeditions/_save_due.html" with ref=card.ref line=owed_line key="figure" saves_seen=card.saves_seen %}
 {% endif %}
 {% if card.fall.is_dead %}
 {% filled party_words.revive_confirm name=figure.display_name as revive_question %}

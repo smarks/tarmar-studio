@@ -126,7 +126,7 @@
         {# In the page in the order the panels are laid out, so the keyboard and a screen reader meet them as the eye does. #}
         <section class="expedition-panel expedition-log-panel" aria-labelledby="expedition-log-heading">
             <h2 id="expedition-log-heading">{{ words.log_heading }}</h2>
-            <div data-expedition-panel="log">
+            <div data-expedition-panel="log" data-expedition-error-scope>
                 {% include "expeditions/_log.html" %}
             </div>
         </section>

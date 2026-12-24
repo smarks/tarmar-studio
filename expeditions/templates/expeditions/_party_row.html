@@ -77,6 +77,9 @@ was open and gives the keyboard focus back.
         </details>
         {% if row.save_due %}
         <form method="post" action="{% url 'expeditions:member_survival_save' expedition.pk character.pk %}" data-expedition-action>
+            {# The turn and the member's saves this page shows: a press from a page that has not seen their last save rolls nothing. #}
+            <input type="hidden" name="turn" value="{{ expedition.turn }}">
+            <input type="hidden" name="saves" value="{{ row.saves_seen }}">
             <button type="submit" class="button" data-focus-key="save-{{ character.pk }}">{{ party_words.survival_save_button }}</button>
         </form>
         {% endif %}

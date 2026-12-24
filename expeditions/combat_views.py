@@ -16,40 +16,17 @@ from common.helpers import _parse_json_body
 from . import combat, falls, resolve
 from . import undo as undoing
 from .dice import Owed
+from .panels import ACTION_PANELS, ARRANGED_PANELS, HAPPENED_PANELS, UNDO_PANELS
 from .views import (
-    PANEL_COMBAT,
-    PANEL_DAYS,
-    PANEL_ENCOUNTERS,
-    PANEL_LOG,
-    PANEL_MONSTERS,
-    PANEL_PARTY,
     RESOLVED_ALL_OUTCOME,
     game_master_endpoint,
     outcome_answer,
     panels_answer,
     said_answer,
+    save_seen,
     whole_number,
 )
 from .wording import words
-
-#: What a change to the table's arrangement draws again, and what one that
-#: wrote a line does.
-ARRANGED_PANELS = (PANEL_COMBAT,)
-HAPPENED_PANELS = (PANEL_COMBAT, PANEL_LOG)
-
-#: What an action resolved draws again: whoever it struck has a card in the
-#: party panel or the monsters panel, and both sides have one on the table.
-ACTION_PANELS = (PANEL_PARTY, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
-#: An undo may put back anything the dashboard changed: every panel a change
-#: draws.
-UNDO_PANELS = (
-    PANEL_PARTY,
-    PANEL_ENCOUNTERS,
-    PANEL_MONSTERS,
-    PANEL_DAYS,
-    PANEL_COMBAT,
-    PANEL_LOG,
-)
 
 #: What the endpoints read off a request's body.
 ATTACKER = "attacker"
@@ -283,11 +260,16 @@ def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Roll the survival save a fighter (``fighter``) owes."""
+    """Roll the survival save a fighter (``fighter``) owes, asked from the
+    turn and the saves the page showed (``turn``, ``saves``).
+
+    A press from a page that has not seen the fighter's last save rolls
+    nothing: it is refused with the panels drawn again from the record.
+    """
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = falls.roll_save(pk, request.user, data.get(FIGHTER))
+    event = falls.roll_save(pk, request.user, data.get(FIGHTER), save_seen(data))
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 

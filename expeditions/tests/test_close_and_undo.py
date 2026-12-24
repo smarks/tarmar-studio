@@ -8,6 +8,7 @@ undoes took.
 from unittest import mock
 
 from django.test import SimpleTestCase
+from django.utils import timezone
 
 from characters import services as character_services
 from characters.models import Character
@@ -49,7 +50,7 @@ from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
-from .helpers import survival_save_showing
+from .helpers import roll_member_save, survival_save_showing
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -279,9 +280,7 @@ class ClosingTest(FightTestCase):
         Character.objects.filter(pk=self.mira.pk).update(
             fatigue_damage=self.mira.pools()[0] * 2
         )
-        saved = services.roll_member_survival_save(
-            self.expedition.pk, self.game_master, self.mira.pk
-        )
+        saved = roll_member_save(self.expedition.pk, self.game_master, self.mira.pk)
         self.assertEqual(saved.payload[PAYLOAD_CLOSED], [self.mira.pk])
         self.assertEqual(len(self.fight_lines(self.mira)), 1)
 
@@ -818,9 +817,7 @@ class UndoEveryKindTest(FightTestCase):
         )
         with survival_save_showing(1, 1, 1):
             made.append(
-                services.roll_member_survival_save(
-                    self.expedition.pk, self.game_master, self.mira.pk
-                )
+                roll_member_save(self.expedition.pk, self.game_master, self.mira.pk)
             )
         return {event.kind: event for event in made if event is not None}
 
@@ -929,12 +926,77 @@ class UndoEveryKindTest(FightTestCase):
         ExpeditionEvent.objects.filter(expedition=self.expedition).update(
             undoable=False
         )
-        self.assertEqual(undo.offer(self.expedition), undo.Offer(None, "", ""))
+        nothing = undo.offer(self.expedition)
+        self.assertEqual(
+            (nothing.event, nothing.why_not, nothing.question), (None, "", "")
+        )
         self.act(A_BLOW)
         combat.end_combat(self.expedition.pk, self.game_master)
+        stopped = undo.offer(self.expedition)
         self.assertEqual(
-            undo.offer(self.expedition),
-            undo.Offer(None, words().refusals.undo_sealed, ""),
+            (stopped.event, stopped.why_not, stopped.question),
+            (None, words().refusals.undo_sealed, ""),
+        )
+
+    def test_the_offer_says_when_the_newest_line_will_not_be_taken_back(self):
+        """A line of a kind Undo takes back that it will not (set aside, or
+        a save that was failed): the offer says it stands, and names the
+        older line it would take in its place."""
+        said = words().log
+        # Nothing yet that could be undone or that stands in Undo's way.
+        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+            undone_at=timezone.now()
+        )
+        self.assertEqual(undo.offer(self.expedition).last_stands, "")
+        older = encounters.set_figure_pools(
+            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=3
+        )
+        newest = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        # Both can be undone: nothing to say but what Undo would take.
+        self.assertFalse(newest.is_final)
+        self.assertEqual(undo.offer(self.expedition).last_stands, "")
+        # The newest set aside: it stands, and the older one is named.
+        ExpeditionEvent.objects.filter(pk=newest.pk).update(undoable=False)
+        newest.refresh_from_db()
+        self.assertTrue(newest.is_final)
+        offered = undo.offer(self.expedition)
+        self.assertEqual(offered.event, older)
+        self.assertEqual(
+            offered.last_stands,
+            said.undo_last_stands_instead.format(
+                last=newest.message, line=older.message
+            ),
+        )
+        # A line of a kind Undo never takes back is no surprise, and is not
+        # called final: a turn begun after it says nothing.
+        turn = combat.next_turn(self.expedition.pk, self.game_master, 0)
+        self.assertFalse(turn.is_final)
+        self.assertEqual(undo.offer(self.expedition).last_stands, "")
+        ExpeditionEvent.objects.filter(pk=turn.pk).delete()
+        # A newer line that has been undone is not the newest that stands:
+        # the line set aside is still what the offer speaks of.
+        later = encounters.set_figure_pools(
+            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=2
+        )
+        self.assertEqual(undo.offer(self.expedition).last_stands, "")
+        self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], later.sequence)
+        self.assertEqual(
+            undo.offer(self.expedition).last_stands,
+            said.undo_last_stands_instead.format(
+                last=newest.message, line=older.message
+            ),
+        )
+        # The older one undone: an undo's own line, and a line undone, are
+        # not the newest thing that stands. The line set aside still is.
+        self.undo()
+        older.refresh_from_db()
+        self.assertFalse(older.is_final)
+        offered = undo.offer(self.expedition)
+        self.assertIsNone(offered.event)
+        self.assertEqual(
+            offered.last_stands, said.undo_last_stands.format(last=newest.message)
         )
 
     def test_the_day_count_changed_since_is_left(self):

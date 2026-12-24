@@ -79,6 +79,14 @@ from .models import (
     Pairing,
 )
 from .new_character import create_character
+from .panels import (
+    PANEL_COMBAT,
+    PANEL_DAYS,
+    PANEL_ENCOUNTERS,
+    PANEL_LOG,
+    PANEL_MONSTERS,
+    PANEL_PARTY,
+)
 from .pickers import (
     OFFERS_NEW_PARAMETER,
     OFFERS_NEW_VALUE,
@@ -103,12 +111,7 @@ LIST_PAGE_PARAM = "page"
 
 #: The panels an endpoint's answer carries, by the name the page's script
 #: finds each one's element by (``data-expedition-panel``).
-PANEL_PARTY = "party"
-PANEL_LOG = "log"
-PANEL_DAYS = "days"
-PANEL_ENCOUNTERS = "encounters"
-PANEL_MONSTERS = "monsters"
-PANEL_COMBAT = "combat"
+#: (:mod:`expeditions.panels` holds the names.)
 DASHBOARD_TEMPLATE = "expeditions/dashboard.html"
 PANEL_TEMPLATES = {
     PANEL_PARTY: "expeditions/_party_panel.html",
@@ -149,10 +152,7 @@ DAYS_COUNT = "days"
 DAYS_TERRAIN = "terrain"
 #: The count the page showed when a step or a count was asked for.
 DAYS_SEEN = "seen_days"
-#: What a day post that sent no count is held to: no expedition's count.
-NO_COUNT_SEEN = -1
-#: The terrain the page showed when any of the three was asked for. A post
-#: that sends none is held to ``None``, which no expedition's terrain is.
+#: The terrain the page showed when any of the three was asked for.
 DAYS_SEEN_TERRAIN = "seen_terrain"
 #: The step as the page's form sends it.
 DAY_STEP_SENT = str(day_count.DAY_STEP)
@@ -451,8 +451,10 @@ def game_master_endpoint(
     Anyone signed out is sent to sign in; a player is answered 403. Inside,
     the view calls a service and this turns the service's refusals into
     answers the page's script can read: a rule's refusal 400 in its own
-    words, a missing expedition or a character that is not a member 404, and
-    a refused right 403.
+    words, a press from a page the record has left behind 409 with the
+    panels it names drawn again (:func:`moved_on_answer`), a missing
+    expedition or a character that is not a member 404, and a refused right
+    403.
     """
 
     @login_required
@@ -467,6 +469,8 @@ def game_master_endpoint(
             return _not_found()
         try:
             return view(request, *args, **kwargs)
+        except services.MovedOn as stale:
+            return moved_on_answer(request, kwargs["pk"], stale)
         except (services.ExpeditionRefusal, CharacterChangeError) as refusal:
             return _json_error(str(refusal))
         except PermissionDenied:
@@ -700,12 +704,55 @@ def member_pools(request: HttpRequest, pk: int, character_id: int) -> HttpRespon
     return member_card_answer(request, pk, event, character_id)
 
 
+#: What a survival save's button sends back to say what its page showed:
+#: the turn, and the fighter's saves the log held in it.
+SAVE_SEEN_TURN = "turn"
+SAVE_SEEN_SAVES = "saves"
+
+
+def save_seen(data: dict[str, Any]) -> services.SaveSeen:
+    """What the page that asked for a survival save was showing, off the
+    request's body."""
+    return services.SaveSeen(
+        turn=whole_number(data.get(SAVE_SEEN_TURN)),
+        saves=whole_number(data.get(SAVE_SEEN_SAVES)),
+    )
+
+
+def moved_on_answer(
+    request: HttpRequest, pk: int, stale: services.MovedOn
+) -> JsonResponse:
+    """The answer to a press from a page the record has left behind: the
+    refusal, and the panels it names drawn again from the record, so that
+    the next press is made on what is so. The page's script draws them and
+    says the refusal on the panel the press came from (``expedition.js``).
+
+    One answer for every such press (:func:`game_master_endpoint`): the
+    turn, Undo, a stated die, Start over, a row's facts, a survival save,
+    and the days panel's count and terrain.
+    """
+    return JsonResponse(
+        {
+            "success": False,
+            "error": str(stale),
+            "panels": _panels(request, pk, stale.panels),
+        },
+        status=HTTPStatus.CONFLICT,
+    )
+
+
 @game_master_endpoint
 def member_survival_save(
     request: HttpRequest, pk: int, character_id: int
 ) -> HttpResponseBase:
-    """Roll a dying member's survival save."""
-    event = services.roll_member_survival_save(pk, request.user, character_id)
+    """Roll a dying member's survival save, asked from the turn and the
+    saves the page showed (``turn``, ``saves``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = services.roll_member_survival_save(
+        pk, request.user, character_id, save_seen(data)
+    )
     return member_card_answer(request, pk, event, character_id)
 
 
@@ -775,75 +822,59 @@ def days(request: HttpRequest, pk: int) -> HttpResponseBase:
 
     A change asked from a count or a terrain the record no longer holds
     (another tab, or a press sent again after its answer was lost) changes
-    nothing: it is refused with the days panel drawn again from the record.
+    nothing: it is refused with the days panel drawn again from the record,
+    as every press from a page gone stale is (:func:`moved_on_answer`).
     """
     data, error = _parse_json_body(request)
     if error:
         return error
+    # What the page showed, as it came: the service holds each to the
+    # record, and refuses a page that said nothing of it.
     seen_terrain = data.get(DAYS_SEEN_TERRAIN)
-    if not isinstance(seen_terrain, str):
-        seen_terrain = None
-    try:
-        if DAYS_TERRAIN in data:
-            terrain = str(data[DAYS_TERRAIN])
-            event = day_count.set_terrain(
-                pk, request.user, terrain, seen_terrain=seen_terrain
-            )
-            if event is None:
-                return JsonResponse(
-                    {
-                        "success": True,
-                        "said": words().days_panel.terrain_already.format(
-                            terrain=terrain
-                        ),
-                        "panels": _panels(request, pk, (PANEL_DAYS,)),
-                    }
-                )
-            return panels_answer(request, pk, event, TERRAIN_CHANGE_PANELS)
-        try:
-            seen = database_integer(data.get(DAYS_SEEN))
-        except ValueError:
-            # A page that sent no count of its own is held to one no
-            # expedition holds, and so is answered as a page gone stale.
-            seen = NO_COUNT_SEEN
-        if DAYS_STEP in data:
-            if str(data[DAYS_STEP]) != DAY_STEP_SENT:
-                raise services.ExpeditionRefusal(words().day_encounters.step_unknown)
-            event = day_count.step_days(
-                pk,
-                request.user,
-                day_count.DAY_STEP,
-                seen_days=seen,
-                seen_terrain=seen_terrain,
-            )
-        else:
-            try:
-                count = database_integer(data.get(DAYS_COUNT))
-            except ValueError:
-                raise services.days_out_of_range() from None
-            event = day_count.set_days(
-                pk, request.user, count, seen_days=seen, seen_terrain=seen_terrain
-            )
-            if event is None:
-                # The count asked for is the count: said plainly, with the
-                # panel drawn again so its box shows the record's figure,
-                # and no log line, since nothing changed.
-                return JsonResponse(
-                    {
-                        "success": True,
-                        "said": words().days_panel.already.format(days=count),
-                        "panels": _panels(request, pk, (PANEL_DAYS,)),
-                    }
-                )
-    except day_count.ChangedSince as stale:
-        return JsonResponse(
-            {
-                "success": False,
-                "error": str(stale),
-                "panels": _panels(request, pk, (PANEL_DAYS,)),
-            },
-            status=HTTPStatus.CONFLICT,
+    if DAYS_TERRAIN in data:
+        terrain = str(data[DAYS_TERRAIN])
+        event = day_count.set_terrain(
+            pk, request.user, terrain, seen_terrain=seen_terrain
         )
+        if event is None:
+            return JsonResponse(
+                {
+                    "success": True,
+                    "said": words().days_panel.terrain_already.format(terrain=terrain),
+                    "panels": _panels(request, pk, (PANEL_DAYS,)),
+                }
+            )
+        return panels_answer(request, pk, event, TERRAIN_CHANGE_PANELS)
+    seen = whole_number(data.get(DAYS_SEEN))
+    if DAYS_STEP in data:
+        if str(data[DAYS_STEP]) != DAY_STEP_SENT:
+            raise services.ExpeditionRefusal(words().day_encounters.step_unknown)
+        event = day_count.step_days(
+            pk,
+            request.user,
+            day_count.DAY_STEP,
+            seen_days=seen,
+            seen_terrain=seen_terrain,
+        )
+    else:
+        try:
+            count = database_integer(data.get(DAYS_COUNT))
+        except ValueError:
+            raise services.days_out_of_range() from None
+        event = day_count.set_days(
+            pk, request.user, count, seen_days=seen, seen_terrain=seen_terrain
+        )
+        if event is None:
+            # The count asked for is the count: said plainly, with the
+            # panel drawn again so its box shows the record's figure,
+            # and no log line, since nothing changed.
+            return JsonResponse(
+                {
+                    "success": True,
+                    "said": words().days_panel.already.format(days=count),
+                    "panels": _panels(request, pk, (PANEL_DAYS,)),
+                }
+            )
     return panels_answer(
         request,
         pk,
