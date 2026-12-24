@@ -29,6 +29,58 @@ const { readDjangoJson } = require('./django');
 const LOG_ENTRY = '#expedition-log .expedition-log-entry';
 const SEARCH = '#expedition-character-filter';
 
+/** The most pages the Add list is grown by while it looks for a character. */
+const MOST_PAGES_GROWN = 10;
+
+/**
+ * Scroll the Add list to its end and wait for the next page to come in.
+ * @param {import('@playwright/test').Locator} list
+ * @param {import('@playwright/test').Locator} rows
+ */
+async function scrollForMore(list, rows) {
+    const before = await rows.count();
+    await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect.poll(() => rows.count()).toBeGreaterThan(before);
+}
+
+/**
+ * The Add list, nothing typed, holds every one of ``names`` (made in that
+ * order by one shell) newest first, and every row it draws, whoever made
+ * it, comes in the order the database's own clock gives: newest first, the
+ * pk breaking a tie. Other workers' characters may come before or between
+ * this test's; neither check depends on how many there are.
+ * @param {import('@playwright/test').Locator} list
+ * @param {import('@playwright/test').Locator} rows
+ * @param {string[]} names - oldest first
+ */
+async function newestFirstWithMine(list, rows, names) {
+    const oldest = rows.filter({ hasText: names[0] });
+    for (let grown = 0; grown < MOST_PAGES_GROWN && await oldest.count() === 0; grown += 1) {
+        await scrollForMore(list, rows);
+    }
+    const shownNames = await rows.locator('strong').allTextContents();
+    const mine = names.map((name) => shownNames.indexOf(name));
+    expect(mine.every((index) => index >= 0)).toBe(true);
+    expect(mine).toEqual([...mine].sort((left, right) => right - left));
+
+    const shownIds = await rows.locator('input[name="character_id"]').evaluateAll(
+        (inputs) => [...new Set(inputs.map((input) => Number(input.value)))],
+    );
+    const order = readDjangoJson(`
+import json
+from characters.models import Character
+shown = ${JSON.stringify(shownIds)}
+made = dict(Character.objects.filter(pk__in=shown).values_list("pk", "created_at"))
+still = [pk for pk in shown if pk in made]
+print("ORDER " + json.dumps({
+    "shown": still,
+    "newest_first": sorted(still, key=lambda pk: (made[pk], pk), reverse=True),
+}))
+`, 'ORDER');
+    expect(order.shown.length).toBeGreaterThanOrEqual(names.length);
+    expect(order.shown).toEqual(order.newest_first);
+}
+
 test.describe('The adventure dashboard: the party panel', () => {
     /** The expeditions each test starts, deleted when the test is over. */
     let expeditionNames = [];
@@ -64,9 +116,13 @@ for name in ${JSON.stringify(names)}:
         const status = page.locator('#expedition-character-picker [data-picker-status]');
         const search = page.locator(SEARCH);
 
-        // Nothing typed: the newest are listed, a handful of them in view.
+        // Nothing typed: the addable characters are listed, a handful of
+        // them in view. Other workers make characters as the same admin while
+        // this runs, so which row is first is not this test's to know; that
+        // the rows come newest first, and that its own are among them, is
+        // checked once the list has grown (newestFirstWithMine, below).
         await expect(search).toHaveValue('');
-        await expect(rows.first()).toContainText(names[11]);
+        await expect(rows.first()).toBeVisible();
         const shownAtFirst = await rows.count();
         expect(shownAtFirst).toBeGreaterThanOrEqual(5);
         expect(shownAtFirst).toBeLessThan(12);
@@ -83,10 +139,12 @@ for name in ${JSON.stringify(names)}:
         await expect(status).toHaveAttribute('role', 'status');
         expect(Number((await status.textContent()).match(/\d+/)[0])).toBeGreaterThanOrEqual(12);
 
-        // Scrolled to its end, the list brings the next page in after it.
-        await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-        await expect.poll(() => rows.count()).toBeGreaterThan(shownAtFirst);
-        await expect(rows.first()).toContainText(names[11]);
+        // Scrolled to its end, the list brings the next page in after it:
+        // the rows already there stay where they were.
+        const firstShown = await rows.first().locator('input[name="character_id"]').inputValue();
+        await scrollForMore(list, rows);
+        await expect(rows.first().locator('input[name="character_id"]')).toHaveValue(firstShown);
+        await newestFirstWithMine(list, rows, names);
 
         // Typing narrows that same list, in place.
         await searchPicker(page, SEARCH, stamp);
