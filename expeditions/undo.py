@@ -38,7 +38,7 @@ by it: only a revive does that (Spencer's ruling on #854).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -64,9 +64,11 @@ from .models import (
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
     KIND_POOLS,
+    KIND_READIED,
     KIND_REVIVE,
     KIND_SURVIVAL_SAVE,
     KIND_TERRAIN_SET,
+    KIND_TURN,
     KIND_UNDONE,
     Expedition,
     ExpeditionEvent,
@@ -75,7 +77,13 @@ from .models import (
 )
 from .new_character import PAYLOAD_NAME
 from .panels import UNDO_PANELS
-from .seating import seat_name
+from .seating import (
+    SEAT_ID,
+    TABLE_STATE_AFTER,
+    TABLE_STATE_BEFORE,
+    TURN_TABLE_STATES,
+    seat_name,
+)
 from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
@@ -102,8 +110,6 @@ SEAT_CHARACTER = "character_id"
 SEAT_FIGURE = "figure_id"
 FATIGUE_LOST = "fatigue_lost"
 BODY_LOST = "body_lost"
-TABLE_STATE_BEFORE = "table_state_before"
-TABLE_STATE_AFTER = "table_state_after"
 GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
@@ -506,15 +512,51 @@ def _undo_figure_field(field: str) -> Callable[..., None]:
     return undo
 
 
+#: A field a table state does not hold, told apart from any value it may.
+_ABSENT = object()
+#: A field changed since an action by something other than a turn begun.
+_CHANGED_ELSEWHERE = object()
+
+
+def _turns_since(
+    expedition: Expedition, event: ExpeditionEvent, seat_id: int
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """What each turn begun since a line changed of one seat's table state,
+    oldest first: the state before the turn and after it."""
+    turns = expedition.events.filter(
+        kind=KIND_TURN, sequence__gt=event.sequence
+    ).order_by(EVENT_SEQUENCE)
+    return [
+        (step[TABLE_STATE_BEFORE], step[TABLE_STATE_AFTER])
+        for turn in turns
+        if (step := turn.payload.get(TURN_TABLE_STATES, {}).get(str(seat_id)))
+    ]
+
+
 def _put_back(
-    now: dict[str, Any], before: dict[str, Any], after: dict[str, Any]
+    now: dict[str, Any],
+    before: dict[str, Any],
+    after: dict[str, Any],
+    turns: Sequence[tuple[dict[str, Any], dict[str, Any]]] = (),
 ) -> tuple[dict[str, Any], bool]:
     """A seat's table state with an action's changes put back, field by
     field.
 
     Only the fields the action changed, and each only while it still holds
-    what the action left: a stance taken or let go since is the table's
-    newer word, and is left as it is.
+    what the action left, or what the turns begun since made of that and
+    nothing else: after a shot, a crossbow a turn nearer loaded, a last shot
+    come back. Those follow from the action, so they go with it. A stance
+    taken or let go since by hand, or a field another action changed, is the
+    table's newer word, and is left as it is. (A fighter made ready to shoot
+    again is never followed through a turn: its line is set aside once one
+    begins, :func:`_undo_readied`.)
+
+    Args:
+        now: The seat's table state now.
+        before: Before the action.
+        after: As the action left it.
+        turns: For each turn begun since, oldest first, the seat's state
+            before the turn and after it (:func:`_turns_since`).
 
     Returns:
         The state to keep, and whether any field was left as it is.
@@ -522,15 +564,65 @@ def _put_back(
     kept = dict(now)
     left = False
     for name in {*before, *after}:
-        if before.get(name) == after.get(name):
+        if before.get(name, _ABSENT) == after.get(name, _ABSENT):
             continue
-        if kept.get(name) != after.get(name):
+        expected = after.get(name, _ABSENT)
+        for turn_before, turn_after in turns:
+            if turn_before.get(name, _ABSENT) != expected:
+                # Changed between the action and this turn by something
+                # else: the turn's step no longer follows from the action.
+                expected = _CHANGED_ELSEWHERE
+                break
+            expected = turn_after.get(name, _ABSENT)
+        if expected is _CHANGED_ELSEWHERE or kept.get(name, _ABSENT) != expected:
             left = True
         elif name in before:
             kept[name] = before[name]
         else:
-            del kept[name]
+            # Gone with the action, if a turn has not let it go already.
+            kept.pop(name, None)
     return kept, left
+
+
+def _undo_readied(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> list[str]:
+    """Take back the Game Master's "ready to shoot again": the reload and
+    the spent last shot it let go of are put back, where they still stand.
+
+    Once a turn has begun after it, it is not: the turn's own step reloaded
+    the weapon and gave back last shots by how the fighter stood then, and
+    the word left nothing for that step to change, so the turn's line holds
+    nothing to follow (:func:`_turns_since`). Putting back what stood before
+    the word would leave a reload too long, or a last shot spent that the
+    rules gave back.
+
+    Returns:
+        A line when something has changed it since and is left as it is.
+
+    Raises:
+        SetAside: The fighter's seat is gone, the table cleared since, or a
+            turn has begun since.
+    """
+    seat = (
+        Seat.objects.filter(pk=event.payload[SEAT_ID], expedition=expedition)
+        .select_related("member", "figure")
+        .first()
+    )
+    if seat is None:
+        raise _changed_since()
+    if expedition.events.filter(kind=KIND_TURN, sequence__gt=event.sequence).exists():
+        raise SetAside(
+            words().refusals.undo_readied_turn_passed.format(name=seat_name(seat))
+        )
+    # No turn has begun since, so there is no turn's step to follow.
+    seat.table_state, left = _put_back(
+        seat.table_state,
+        event.payload[TABLE_STATE_BEFORE],
+        event.payload[TABLE_STATE_AFTER],
+    )
+    seat.save(update_fields=["table_state"])
+    return [words().log.undo_left_table.format(name=seat_name(seat))] if left else []
 
 
 def _undo_action(
@@ -604,7 +696,10 @@ def _undo_action(
         if seat is None:
             continue
         seat.table_state, left = _put_back(
-            seat.table_state, side[TABLE_STATE_BEFORE], side[TABLE_STATE_AFTER]
+            seat.table_state,
+            side[TABLE_STATE_BEFORE],
+            side[TABLE_STATE_AFTER],
+            _turns_since(expedition, event, seat.pk),
         )
         if seat.ground_weapons == side[GROUND_AFTER]:
             seat.ground_weapons = side[GROUND_BEFORE]
@@ -649,6 +744,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_ACTION: _undo_action,
     KIND_SURVIVAL_SAVE: _nothing_to_say(_undo_save),
     KIND_CHARACTER_CREATED: _undo_created,
+    KIND_READIED: _undo_readied,
 }
 
 

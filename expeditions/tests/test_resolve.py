@@ -946,10 +946,12 @@ class ResolveAllTest(ResolveTestCase):
         third = combat.pair(
             self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
         )
-        # A member's own pairing, and one with no attack now, are passed over.
+        # A member's own pairing, and one with no attack now, are passed over:
+        # a third wolf, set against nobody hand to hand, charges from a range.
         combat.pair(self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref)
+        (loose,) = self.stand()
         no_shot = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(mate.pk), self.wolf_ref
+            self.expedition.pk, self.game_master, figure_ref(loose.pk), self.wolf_ref
         )
         set_facts(
             self.expedition.pk,
@@ -974,7 +976,7 @@ class ResolveAllTest(ResolveTestCase):
             resolved.passed_over,
             [
                 words().combat_panel.passed_over.format(
-                    attacker=mate.display_name,
+                    attacker=loose.display_name,
                     target=self.wolf.display_name,
                     reason=words().refusals.charge_at_the_table,
                 )
@@ -1090,72 +1092,8 @@ class ResolveAllTest(ResolveTestCase):
         self.assertLessEqual(min(self.wolf.current_body, self.wolf.current_fatigue), 0)
 
 
-class ShotsWaitTest(ResolveTestCase):
-    """A shot or a throw is rolled at the table until the slice that keeps
-    what one leaves behind."""
-
-    def setUp(self):
-        super().setUp()
-        self.archer = self.a_person("archer")
-        self.shooting = combat.pair(
-            self.expedition.pk,
-            self.game_master,
-            figure_ref(self.archer.pk),
-            self.kael_ref,
-        )
-
-    def at_range(self, hexes: int) -> Pairing:
-        set_facts(
-            self.expedition.pk,
-            self.game_master,
-            self.shooting.pk,
-            arc="front",
-            range_hexes=str(hexes),
-            modifier=0,
-        )
-        return self.fresh(self.shooting)
-
-    def test_a_shot_is_priced_and_not_resolved_here(self):
-        row = read_exchange(self.at_range(8))
-        self.assertTrue(row.line)
-        self.assertFalse(row.can_resolve)
-        self.assertEqual(row.table_note, words().combat_panel.shot_note)
-        before = self.kael_now()
-        for letter in (None, "f"):
-            with self.subTest(letter=letter):
-                with self.assertRaises(ExpeditionRefusal) as refused:
-                    self.act([*A_HIT, *DAMAGE], self.shooting, letter=letter)
-                self.assertEqual(self.dice.asked, [])
-                self.assertIn(
-                    str(refused.exception),
-                    {
-                        words().refusals.shot_at_the_table,
-                        words().refusals.not_on_the_menu.format(
-                            attacker=self.archer.display_name, target="Kael"
-                        ),
-                    },
-                )
-        self.assertEqual(
-            (self.kael_now().fatigue_damage, self.kael_now().body_damage),
-            (before.fatigue_damage, before.body_damage),
-        )
-
-    def test_asked_for_as_the_paired_attack_the_refusal_says_where_shots_are_rolled(
-        self,
-    ):
-        self.at_range(8)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.act([], self.shooting)
-        self.assertEqual(str(refused.exception), words().refusals.shot_at_the_table)
-
-    def test_a_last_shot_hand_to_hand_has_no_button_and_is_not_run(self):
-        row = read_exchange(self.fresh(self.shooting))
-        last_shots = [option for option in row.options if option.letter == "l"]
-        self.assertTrue(last_shots, "the engine offers an engaged archer a last shot")
-        self.assertFalse(any(option.can_act for option in last_shots))
-        with self.assertRaises(ExpeditionRefusal):
-            self.act([*A_HIT, *DAMAGE], self.shooting, letter="l")
-        self.assertEqual(self.dice.asked, [])
+class WhoRollsNoteTest(ResolveTestCase):
+    """What a row says of whose dice roll its attack."""
 
     def test_a_member_s_row_says_their_player_rolls_and_an_unpriced_row_says_nothing(
         self,

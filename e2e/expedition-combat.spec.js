@@ -19,174 +19,16 @@ const {
     test, expect, loginAs, TEST_ADMIN, untilAnswered, scrollsSideways, createNamedCharacter,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { readDjangoJson } = require('./django');
 const { pinDice } = require('./dice');
 const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed,
-    deleteExpeditionsNamed, armWithASword,
+    deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, seedsFor, LOG_ENTRY, COMBAT,
+    EXCHANGE, LINE, PICK, PARTY_SIDE, OTHERS_SIDE, memberButton, partyButtons, othersButtons,
+    MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER, STATE_FORM,
 } = require('./expedition');
 
-const LOG_ENTRY = '#expedition-log .expedition-log-entry';
-const COMBAT = '[data-expedition-panel="combat"]';
-const EXCHANGE = '.expedition-exchange';
-const LINE = '.expedition-exchange-line';
 const ARROW = '[data-expedition-arrows] line';
-const PICK = '[data-expedition-pick]';
-
-/**
- * The lowest face of the d20 that hits, by the rules: the roll and its bonus
- * must reach the Target Number, a natural 20 always hits and a natural 1
- * never does.
- * @param {{target_number: number, bonus: number}} exchange
- */
-const faceNeeded = (exchange) => Math.min(20, Math.max(2, exchange.target_number - exchange.bonus));
-
-/**
- * What the server reads for each pairing of the expedition a dashboard path
- * names, and what the engine says each fact is worth.
- * @param {string} dashboard - the dashboard's path
- */
-function onTheRecord(dashboard) {
-    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
-    return readDjangoJson(`
-import json
-from tarmar_engine import hexes
-from expeditions.combat import combat_table
-from expeditions.models import Expedition
-from expeditions.wording import words
-
-expedition = Expedition.objects.get(pk=${id})
-table = combat_table(expedition)
-print("COMBAT_RECORD " + json.dumps({
-    "turn": table.turn,
-    "kinds": list(expedition.events.values_list("kind", flat=True)),
-    "exchanges": [
-        {
-            "attacker": exchange.attacker,
-            "target": exchange.target,
-            "arc": exchange.pairing.arc,
-            "range": exchange.pairing.range_hexes,
-            "modifier": exchange.pairing.modifier,
-            "line": exchange.line,
-            "why_not": exchange.why_not,
-            "face": exchange.face,
-            "target_number": exchange.target_number,
-            "bonus": exchange.bonus,
-            "options": [option.letter for option in exchange.options],
-        }
-        for exchange in table.exchanges
-    ],
-    "stances": {seat.pk: seat.table_state for seat in expedition.seats.all()},
-    "pairings": expedition.pairings.count(),
-    "held": [pairing.stated for pairing in expedition.pairings.order_by("pk")],
-    "figures": [
-        {"fatigue_damage": figure.fatigue_damage, "body_damage": figure.body_damage}
-        for figure in expedition.figures.order_by("pk")
-    ],
-    "newest_action_rolls": [
-        {"purpose": roll["purpose"], "stated": roll["stated"]}
-        for roll in (
-            expedition.events.filter(kind="action").order_by("-sequence").values_list("payload", flat=True).first()
-            or {"rolls": []}
-        )["rolls"]
-    ],
-    "members": [
-        {
-            "name": membership.character.name,
-            "fatigue": membership.character.current_fatigue,
-            "fatigue_maximum": membership.character.pools()[0],
-            "fatigue_damage": membership.character.fatigue_damage,
-            "body_damage": membership.character.body_damage,
-            "fight_lines": sum(
-                expedition.name in str(entry.get("new", ""))
-                for entry in membership.character.history or []
-            ),
-        }
-        for membership in (expedition.party.memberships.select_related("character") if expedition.party else [])
-    ],
-    "side_bonus": hexes.arc_to_hit_bonus("side"),
-    "rear_bonus": hexes.arc_to_hit_bonus("rear"),
-    "defend_bonus": hexes.DEFEND_DODGE_TN_BONUS,
-    "resolve_words": {
-        "resolved_all": words().combat_panel.resolved_all,
-        "no_monster_set": words().combat_panel.no_monster_set,
-    },
-}))
-`, 'COMBAT_RECORD');
-}
-
-/**
- * Seeds for the pinned dice, found by asking the engine and not by knowing
- * any beast's dice. Each seed is played on the pairings' own tables with a
- * roller seeded as the pin seeds one (common.rolling.pinned_dice), and
- * nothing is written.
- *   hit: the first pairing's attack lands and wounds;
- *   miss: it misses, with no fumble;
- *   allMiss: every monster's pairing, played in order off one roller as
- *     "Resolve every monster's attack" plays them, misses with no fumble.
- * @param {string} dashboard - the dashboard's path
- * @param {'monsters'|'members'|'rolled-here'} [whose] - whose pairings are
- *   played: every monster's and person's (as before a member is set to be
- *   rolled here), the party members' own, or everyone "resolve every attack"
- *   takes in
- * @returns {{hit: number, miss: number, allMiss: number}}
- */
-function seedsFor(dashboard, whose = 'monsters') {
-    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
-    const played = {
-        monsters: 'Q(attacker__member__isnull=True)',
-        members: 'Q(attacker__member__isnull=False)',
-        'rolled-here': 'Q(attacker__member__isnull=True) | Q(attacker__member_id__in=expedition.rolled_here)',
-    }[whose];
-    return readDjangoJson(`
-import json
-from tarmar_engine.engine import TurnRunner
-from battle.profiles import tarmar_engine_profile
-from django.db.models import Q
-from common.rolling import Roller
-from expeditions.combat import ATTACKER_ID, TARGET_ID, lay_pairing, menu_for, paired_attack
-from expeditions.models import Expedition
-from expeditions.seating import seated
-
-expedition = Expedition.objects.get(pk=${id})
-pairings = list(expedition.pairings.filter(${played}).order_by("pk"))
-
-def played(pairing, roller, rolls):
-    """The attack's d20, what the blow took and how many rolls it made."""
-    attacker = seated(pairing.attacker, ATTACKER_ID)
-    target = seated(pairing.target, TARGET_ID)
-    laid = lay_pairing(pairing, attacker, target)
-    option = paired_attack(pairing, menu_for(laid, attacker))
-    attacker.chosen_letter, attacker.chosen_target = option.letter, option.target_id
-    before = (target.fatigue, target.body)
-    made = len(rolls)
-    TurnRunner(laid.state, roller, lambda event: None, tarmar_engine_profile()).execute_action(attacker)
-    took = before[0] - target.fatigue + before[1] - target.body
-    return rolls[made].faces[0], took, len(rolls) - made
-
-def a_clean_miss(d20, took, thrown):
-    return took == 0 and thrown == 1 and d20 > 1
-
-seeds = {}
-for seed in range(1, 2000):
-    rolls = []
-    roller = Roller(seed=seed, on_roll=rolls.append)
-    first = played(pairings[0], roller, rolls)
-    if "hit" not in seeds and first[1] > 0:
-        seeds["hit"] = seed
-    if "miss" not in seeds and a_clean_miss(*first):
-        seeds["miss"] = seed
-    # A miss changes no record, so the rest are played as they will be.
-    if "allMiss" not in seeds and a_clean_miss(*first) and all(
-        a_clean_miss(*played(pairing, roller, rolls)) for pairing in pairings[1:]
-    ):
-        seeds["allMiss"] = seed
-    if len(seeds) == 3:
-        break
-print("COMBAT_SEEDS " + json.dumps(seeds))
-`, 'COMBAT_SEEDS');
-}
 
 /** The numbers a pairing's line carries on the page. */
 async function shown(row) {
@@ -237,21 +79,18 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         return { dashboard, member };
     }
 
-    const memberButton = (page, member) => page.locator(`${COMBAT} ${PICK}`, { hasText: member });
-    const beastButtons = (page) => page.locator(`${COMBAT} [data-combat-side="others"] ${PICK}`);
-
     test('fighters are set against each other by two presses and by the keyboard, and each row says what the attacker needs', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard, member } = await aTable(page, 'E2E Combat');
         const combat = page.locator(COMBAT);
-        await expect(combat.locator(`[data-combat-side="party"] ${PICK}`)).toHaveCount(1);
-        await expect(beastButtons(page)).toHaveCount(2);
+        await expect(partyButtons(page)).toHaveCount(1);
+        await expect(othersButtons(page)).toHaveCount(2);
         await expect(combat.locator('#expedition-no-exchanges')).toBeVisible();
 
         // Two presses: the member, then a beast. The first is shown as chosen.
         await memberButton(page, member).click();
         await expect(memberButton(page, member)).toHaveAttribute('aria-pressed', 'true');
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         const rows = combat.locator(EXCHANGE);
         await expect(rows).toHaveCount(1);
         await expect(memberButton(page, member)).toHaveAttribute('aria-pressed', 'false');
@@ -267,13 +106,13 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(record.kinds).toEqual(['started', 'member_added', 'beasts_added']);
 
         // The keyboard: the beast, Enter; the member, Enter. Escape lets go.
-        await beastButtons(page).first().focus();
+        await othersButtons(page).first().focus();
         await page.keyboard.press('Enter');
-        await expect(beastButtons(page).first()).toHaveAttribute('aria-pressed', 'true');
+        await expect(othersButtons(page).first()).toHaveAttribute('aria-pressed', 'true');
         const letGoWords = await combat.locator('[data-expedition-combat]').getAttribute('data-let-go-words');
-        const beastName = await beastButtons(page).first().getAttribute('data-fighter-name');
+        const beastName = await othersButtons(page).first().getAttribute('data-fighter-name');
         await page.keyboard.press('Escape');
-        await expect(beastButtons(page).first()).toHaveAttribute('aria-pressed', 'false');
+        await expect(othersButtons(page).first()).toHaveAttribute('aria-pressed', 'false');
         // Said, too, for whoever cannot see the button let go.
         expect(letGoWords).toContain('{name}');
         await expect(page.locator('[data-expedition-status]')).toHaveText(letGoWords.replace('{name}', beastName));
@@ -286,7 +125,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
 
         // The same pair again is refused on the panel, and nothing is added.
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click(), { expectStatus: 400 });
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click(), { expectStatus: 400 });
         await expect(combat.locator('[data-expedition-error]').first()).toBeVisible();
         await expect(rows).toHaveCount(2);
         await combat.locator('[data-expedition-error-dismiss]').first().click();
@@ -394,10 +233,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, member } = await aTable(page, 'E2E Stance');
         const combat = page.locator(COMBAT);
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         const row = combat.locator(EXCHANGE).first();
         const plain = onTheRecord(dashboard).exchanges[0];
-        const beast = combat.locator('[data-combat-side="others"] .expedition-fighter').first();
+        const beast = combat.locator(OTHERS_CARD).first();
 
         await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
             beast.locator('[data-focus-key^="defending-"]').click()
@@ -440,7 +279,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // brought into it first.
         await combat.locator('.expedition-combat-sides').scrollIntoViewIfNeeded();
         const from = await memberButton(page, member).boundingBox();
-        const onto = await combat.locator('[data-combat-side="others"] .expedition-fighter').first().boundingBox();
+        const onto = await combat.locator(OTHERS_CARD).first().boundingBox();
         await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
         await page.mouse.down();
         await page.mouse.move(onto.x + onto.width / 2, onto.y + onto.height / 2, { steps: 6 });
@@ -451,7 +290,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // The beast is brought to nothing on its own card in the monsters
         // panel: the combat panel is drawn again with it, and says the
         // target is out of the fight where the number was.
-        const card = page.locator('[data-expedition-panel="monsters"] .expedition-figure').first();
+        const card = page.locator(`${MONSTERS_PANEL} .expedition-figure`).first();
         await card.locator('details.expedition-control').first().locator('summary').click();
         await card.locator('input[name="body"]').fill('0');
         await untilAnswered(page, EXPEDITION_POSTS.figurePools, () => (
@@ -461,23 +300,23 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(record.face).toBeNull();
         await expect(combat.locator(EXCHANGE).first().locator(LINE)).toHaveCount(0);
         await expect(combat.locator(EXCHANGE).first().locator('.expedition-exchange-none')).toHaveText(record.why_not);
-        await expect(combat.locator('[data-combat-side="others"] .expedition-fighter-state').first()).toBeVisible();
+        await expect(combat.locator(`${OTHERS_CARD} .expedition-fighter-state`).first()).toBeVisible();
     });
 
     test('a monster\'s attack is resolved with the server\'s dice, undone, and the fight closed with one line in the member\'s history', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard, member } = await aTable(page, 'E2E Resolve');
         const combat = page.locator(COMBAT);
-        const party = page.locator('[data-expedition-panel="party"] .expedition-member', { hasText: member });
+        const party = page.locator(`${PARTY_PANEL} .expedition-member`, { hasText: member });
         const pool = party.locator('.expedition-pool-fatigue .expedition-pool-figure');
         const resolveAddress = '**/combat/pairings/*/resolve/';
 
         // The beast is set against the member; the member's own row, the
         // other way round, has no Resolve: their player throws those dice.
-        await beastButtons(page).first().click();
+        await othersButtons(page).first().click();
         await untilAnswered(page, EXPEDITION_POSTS.pair, () => memberButton(page, member).click());
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         const rows = combat.locator(EXCHANGE);
         await expect(rows).toHaveCount(2);
         const beasts = rows.first();
@@ -502,7 +341,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         ));
         let line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'action');
-        expect(await line.locator('.expedition-log-under li').count()).toBeGreaterThan(0);
+        expect(await line.locator(LOG_UNDER).count()).toBeGreaterThan(0);
         await expect(pool).toHaveText(`${whole}/${whole}`);
         expect(onTheRecord(dashboard).members[0].fatigue_damage).toBe(0);
 
@@ -542,7 +381,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(record.members[0].fight_lines).toBe(1);
         expect(record.members[0].fatigue_damage + record.members[0].body_damage).toBeGreaterThan(0);
         await page.reload();
-        await expect(page.locator('[data-expedition-panel="party"] .expedition-member', { hasText: member })
+        await expect(page.locator(`${PARTY_PANEL} .expedition-member`, { hasText: member })
             .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
     });
 
@@ -551,8 +390,8 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, member } = await aTable(page, 'E2E Member Rolls');
         const combat = page.locator(COMBAT);
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
-        await beastButtons(page).nth(1).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
+        await othersButtons(page).nth(1).click();
         await untilAnswered(page, EXPEDITION_POSTS.pair, () => memberButton(page, member).click());
         const mine = combat.locator(EXCHANGE).first();
         const resolveAddress = '**/combat/pairings/*/resolve/';
@@ -579,7 +418,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
 
         // Set to be rolled here on their card: the card says so, and every
         // attack at once now takes theirs in with the beast's.
-        const card = combat.locator('[data-combat-side="party"] [data-fighter]').first();
+        const card = combat.locator(`${PARTY_SIDE} [data-fighter]`).first();
         await untilAnswered(page, EXPEDITION_POSTS.rolledHere, () => (
             card.locator('form[action$="/rolled-here/"] button').click()
         ));
@@ -603,7 +442,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
     test('Undo asks first before it takes back figures it stood, and is one press for any other line', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard } = await aTable(page, 'E2E Undo Asks');
-        await expect(beastButtons(page)).toHaveCount(2);
+        await expect(othersButtons(page)).toHaveCount(2);
 
         // A day counted is one press.
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
@@ -626,7 +465,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(onTheRecord(dashboard).kinds.filter((kind) => kind === 'undone')).toHaveLength(1);
 
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click(CONFIRM_YES));
-        await expect(beastButtons(page)).toHaveCount(0);
+        await expect(othersButtons(page)).toHaveCount(0);
         expect(onTheRecord(dashboard).kinds.filter((kind) => kind === 'undone')).toHaveLength(2);
     });
 
@@ -635,7 +474,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, member } = await aTable(page, 'E2E Resolve All');
         const combat = page.locator(COMBAT);
         for (const index of [0, 1]) {
-            await beastButtons(page).nth(index).click();
+            await othersButtons(page).nth(index).click();
             await untilAnswered(page, EXPEDITION_POSTS.pair, () => memberButton(page, member).click());
         }
         await expect(combat.locator(EXCHANGE)).toHaveCount(2);
@@ -668,7 +507,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         ));
         record = onTheRecord(dashboard);
         expect(Object.values(record.stances)).toContainEqual({ defending: true });
-        await expect(combat.locator('[data-combat-side="others"] .expedition-chip')).toHaveCount(1);
+        await expect(combat.locator(`${OTHERS_SIDE} .expedition-chip`)).toHaveCount(1);
         expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(3);
     });
 
@@ -679,7 +518,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, member } = await aTable(page, 'E2E Nothing To Resolve');
         const combat = page.locator(COMBAT);
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         await expect(combat.locator(EXCHANGE)).toHaveCount(1);
         const lines = await page.locator(LOG_ENTRY).count();
 
@@ -702,11 +541,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, member } = await aTable(page, 'E2E Stated');
         const combat = page.locator(COMBAT);
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         const row = combat.locator(EXCHANGE).first();
-        const box = row.locator('form[action$="/state/"]');
+        const box = row.locator(STATE_FORM);
         const total = box.locator('input[name="total"]');
-        const beastCard = combat.locator('[data-combat-side="others"] [data-fighter]').first();
+        const beastCard = combat.locator(`${OTHERS_SIDE} [data-fighter]`).first();
         const whole = await beastCard.innerText();
 
         // The row asks for the attack's d20, beside its Resolve.
@@ -772,9 +611,9 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, member } = await aTable(page, 'E2E Natural');
         const combat = page.locator(COMBAT);
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         const row = combat.locator(EXCHANGE).first();
-        const box = row.locator('form[action$="/state/"]');
+        const box = row.locator(STATE_FORM);
         const total = box.locator('input[name="total"]');
         const state = async (value) => {
             await total.fill(String(value));
@@ -813,7 +652,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         test.setTimeout(120000);
         const { member } = await aTable(page, 'E2E Combat Ended');
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         await page.click('#expedition-end');
         await page.click(CONFIRM_YES);
         await expect(page.locator('#expedition-ended-notice')).toBeVisible();
@@ -830,11 +669,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         test.setTimeout(150000);
         const { member } = await aTable(page, 'E2E Combat Phone');
         await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => othersButtons(page).first().click());
         await expect(page.locator(ARROW)).toHaveCount(1);
         // A die held for the pairing (a natural 20 always owes its
         // confirm), so the row draws the box, what is held and Start over.
-        const stated = page.locator(`${COMBAT} ${EXCHANGE} form[action$="/state/"]`).first();
+        const stated = page.locator(`${COMBAT} ${EXCHANGE} ${STATE_FORM}`).first();
         await stated.locator('input[name="total"]').fill('20');
         await untilAnswered(page, EXPEDITION_POSTS.state, () => stated.locator('button').click());
 

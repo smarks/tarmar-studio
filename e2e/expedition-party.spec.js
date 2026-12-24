@@ -20,13 +20,11 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, memberRow,
-    addMember, setFatigue, fatigueOf, choosePartyNamed, inTheDatabase,
-    deleteExpeditionsNamed,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, memberRow, addMember,
+    setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
 
-const LOG_ENTRY = '#expedition-log .expedition-log-entry';
 const SEARCH = '#expedition-character-filter';
 
 /**

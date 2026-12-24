@@ -70,6 +70,16 @@ TABLE_STATE_ARMS: tuple[str, ...] = (
     WEAPON_SKILLS,
 )
 TABLE_STATE_FIELDS: tuple[str, ...] = (*TABLE_STATE_FLAGS, *TABLE_STATE_ARMS)
+#: How a line keeps a seat's table state before and after what it did: an
+#: action, for each of its two figures, and a turn begun, for each seat the
+#: turn changed (:data:`TURN_TABLE_STATES`). Undo reads both.
+TABLE_STATE_BEFORE = "table_state_before"
+TABLE_STATE_AFTER = "table_state_after"
+#: Where a turn's line keeps them, by the seat's primary key as text.
+TURN_TABLE_STATES = "table_states"
+#: Where a line about one seat's table state alone keeps which seat, by its
+#: primary key: a fighter made ready to shoot again.
+SEAT_ID = "seat_id"
 
 
 class NotSeated(LookupError):

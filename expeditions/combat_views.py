@@ -3,8 +3,8 @@
 Each is a POST for a Game Master or an admin (:func:`expeditions.views
 .game_master_endpoint`) that calls one function of :mod:`expeditions.combat`
 and answers with the combat panel drawn again from the records, and the log
-where the change wrote a line: a stance taken and a turn begun do, and
-arranging the table does not.
+where the change wrote a line: a stance taken, a fighter made ready to
+shoot again and a turn begun do, and arranging the table does not.
 """
 
 from __future__ import annotations
@@ -124,6 +124,17 @@ def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
         return said_answer(
             request, pk, words().combat_panel.stance_unchanged, ARRANGED_PANELS
         )
+    return panels_answer(request, pk, event, HAPPENED_PANELS)
+
+
+@game_master_endpoint
+def make_ready(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Make a fighter (``fighter``) ready to shoot again, by the Game
+    Master's word, from a card showing them as ready as ``seen`` says."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = combat.make_ready(pk, request.user, data.get(FIGHTER), data.get(SEEN))
     return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 

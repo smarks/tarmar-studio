@@ -33,9 +33,11 @@ writes its line.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 import tarmar_rules
@@ -59,6 +61,7 @@ from .models import (
     ARC_SIDE,
     ARCS,
     KIND_COMBAT_ENDED,
+    KIND_READIED,
     KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
@@ -75,7 +78,11 @@ from .seating import (
     FIGURE_REF,
     MEMBER_REF,
     PRONE,
+    SEAT_ID,
+    TABLE_STATE_AFTER,
+    TABLE_STATE_BEFORE,
     TABLE_STATE_FLAGS,
+    TURN_TABLE_STATES,
     NotSeated,
     fall_of,
     figure_ref,
@@ -99,7 +106,16 @@ from .services import (
     saves_seen_of,
     saves_this_turn,
 )
-from .table import HAND_TO_HAND, Table, lay_out, play
+from .table import (
+    FIRST_BESIDE_ID,
+    HAND_TO_HAND,
+    Beside,
+    Table,
+    begin_turn,
+    lay_alone,
+    lay_out,
+    play,
+)
 from .wording import words
 
 #: How the page names a fighter: a party member by their character, anyone
@@ -131,10 +147,10 @@ NAMED_BY_WEAPON: frozenset[str] = frozenset({ATTACK, MISSILE_ATTACK})
 #: The strikes made in close, with bare hands or a dagger whatever is in the
 #: hand, so the row names no weapon for them.
 IN_CLOSE: frozenset[str] = frozenset({"HTH ATTACK", "CHARGE ATTACK (HTH)"})
-#: The options a later slice resolves on the dashboard: the attacks above,
-#: the two stances, standing up, and the weapon handling a figure needs once
-#: a fumble has taken its weapon. Everything else the engine lists is played
-#: at the table: moves, charges into hand to hand, grapples, casts.
+#: The options the dashboard resolves: the attacks above, shots and throws
+#: among them, the two stances, standing up, and the weapon handling a figure
+#: needs once a fumble has taken its weapon. Everything else the engine lists
+#: is played at the table: moves, charges into hand to hand, grapples, casts.
 ON_THE_DASHBOARD: frozenset[str] = frozenset(
     {
         ATTACK,
@@ -273,7 +289,9 @@ def pair(expedition_id: int, actor: Any, attacker: object, target: object) -> Pa
     """Set one fighter against another.
 
     Any figure may be set against any other: a monster against a monster,
-    a member against a member.
+    a member against a member. Two figures stand one distance apart, so a
+    pairing set the other way round to one already there takes that
+    pairing's range (:func:`reverse_of`).
 
     Args:
         expedition_id: The expedition's primary key.
@@ -300,8 +318,14 @@ def pair(expedition_id: int, actor: Any, attacker: object, target: object) -> Pa
                 raise ExpeditionRefusal(
                     refusals.paired_dead.format(name=seat_name(seat))
                 )
+        reverse = Pairing.objects.filter(attacker=attacked, target=attacking).first()
         pairing, made = Pairing.objects.get_or_create(
-            attacker=attacking, target=attacked, defaults={"expedition": expedition}
+            attacker=attacking,
+            target=attacked,
+            defaults={
+                "expedition": expedition,
+                "range_hexes": None if reverse is None else reverse.range_hexes,
+            },
         )
         if not made:
             raise ExpeditionRefusal(
@@ -310,6 +334,16 @@ def pair(expedition_id: int, actor: Any, attacker: object, target: object) -> Pa
                 )
             )
         return pairing
+
+
+def reverse_of(pairing: Pairing) -> Pairing | None:
+    """The pairing of the same two figures the other way round, if the table
+    has one. The two share a distance: two figures stand hand to hand or so
+    many hexes apart, never both, so the range is written to both together
+    (:func:`set_facts`, :func:`pair`)."""
+    return Pairing.objects.filter(
+        attacker_id=pairing.target_id, target_id=pairing.attacker_id
+    ).first()
 
 
 def unpair(expedition_id: int, actor: Any, pairing_id: int) -> None:
@@ -382,6 +416,13 @@ def set_facts(
     """State where a pairing's attacker stands, and the Game Master's own
     modifier to the roll.
 
+    The range is the two figures' distance, so it is written to the pairing
+    of the same two the other way round too, if there is one
+    (:func:`reverse_of`); its arc and modifier are its own. Facts left
+    contradictory by an older table (one way hand to hand, the other at a
+    range) are evened by this, whichever of the two is changed: both take
+    the range stated now.
+
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
@@ -398,7 +439,8 @@ def set_facts(
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
         ExpeditionRefusal: A fact is not one a pairing may have, dice
-            stated at the table are held for the pairing, or its facts are
+            stated at the table are held for the pairing, or for the pairing
+            the other way round when its range would move, or its facts are
             no longer the ones the form showed.
     """
     with locked(expedition_id, actor) as expedition:
@@ -419,6 +461,18 @@ def set_facts(
         pairing.arc = str(arc)
         pairing.range_hexes = _range(range_hexes)
         pairing.modifier = _modifier(modifier)
+        reverse = reverse_of(pairing)
+        if reverse is not None and reverse.range_hexes != pairing.range_hexes:
+            if reverse.stated:
+                # Its dice were thrown against its distance as well.
+                raise ExpeditionRefusal(
+                    words().refusals.reverse_facts_locked.format(
+                        attacker=seat_name(reverse.attacker),
+                        target=seat_name(reverse.target),
+                    )
+                )
+            reverse.range_hexes = pairing.range_hexes
+            reverse.save(update_fields=["range_hexes"])
         pairing.save(update_fields=["arc", "range_hexes", "modifier"])
         return pairing
 
@@ -533,6 +587,14 @@ def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
     numbers may have moved (:meth:`Pairing.save` clears the mark with them).
     A pairing holding no dice is left alone: its numbers are read afresh.
 
+    Whether the dice can go on is not this mark's to say: the table they
+    were thrown against does (:func:`table_mark`), and an edit that reaches
+    it leaves them stale on its own. What this still says that the table
+    does not: that the change was a sheet edit, and whose; that a sheet was
+    edited at all when the edit left the table as it was (the dice go on,
+    and the panel still tells the Game Master the sheet moved under them);
+    and the same for dice held from before the table was kept beside them.
+
     Args:
         expedition: The expedition.
         character_id: The member whose sheet changed.
@@ -627,12 +689,134 @@ def set_stance(
         )
 
 
+def ready_mark(figure: CombatantState) -> str:
+    """How ready a fighter is to shoot, as one mark its card's "ready to
+    shoot again" sends back to say what it was showing (:func:`make_ready`):
+    the turns its weapon in hand has left to reload, and whether its last
+    shot is spent."""
+    return (
+        f"{figure.weapon.reload_turns_left}{MARK_JOINER}{int(figure.last_shot_spent)}"
+    )
+
+
+def is_spent(figure: CombatantState) -> bool:
+    """Whether a fighter has anything to be made ready: a weapon in hand
+    still being reloaded, or its last shot spent."""
+    return figure.weapon.reload_turns_left > 0 or figure.last_shot_spent
+
+
+def make_ready(
+    expedition_id: int, actor: Any, fighter: object, seen: object
+) -> ExpeditionEvent:
+    """Make a fighter ready to shoot again, by the Game Master's word: the
+    weapon in hand loaded, and a spent last shot given back, as the engine
+    readies a figure (``reload_turns_left`` to nothing, ``last_shot_spent``
+    let go).
+
+    The rules hold a fighter to its reload and to one last shot an
+    engagement; this is the Game Master lifting them, as a Game Master may
+    lift any rule the dashboard keeps. It writes its line, which Undo takes
+    back until a turn begins after it (:func:`expeditions.undo`). A weapon
+    thrown and lying at another figure's feet stays where it
+    lies: going to it is played at the table, and End combat clears it.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        fighter: The fighter's reference (:func:`seat_ref`).
+        seen: How ready the card that asked was showing them
+            (:func:`ready_mark`): a card drawn before a shot or an undo
+            changed that would otherwise make ready a fighter its reader
+            never saw.
+
+    Returns:
+        The log line.
+
+    Raises:
+        ExpeditionRefusal: The reference names nobody at this table, the
+            fighter cannot be seated or is out of the fight (dead or
+            unconscious), the card showed them as they no longer are, or
+            there is nothing to make ready.
+    """
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        seat = _seat_for(expedition, fighter)
+        refusals = words().refusals
+        name = seat_name(seat)
+        try:
+            fresh = seated(seat, ATTACKER_ID, with_table_state=False)
+            figure = seated(seat, ATTACKER_ID)
+        except NotSeated:
+            raise ExpeditionRefusal(refusals.not_seated.format(name=name)) from None
+        if not figure.active:
+            raise ExpeditionRefusal(refusals.ready_while_down.format(name=name))
+        refuse_unless_seen(
+            seen,
+            ready_mark(figure),
+            refusals.ready_moved_on.format(name=name),
+            ARRANGED_PANELS,
+        )
+        if not is_spent(figure):
+            # The seat a press made, if it made one, goes with the refusal.
+            raise ExpeditionRefusal(refusals.ready_nothing.format(name=name))
+        figure.weapon = replace(figure.weapon, reload_turns_left=0)
+        figure.last_shot_spent = False
+        before = seat.table_state
+        seat.table_state = kept_after(figure, fresh)
+        seat.save(update_fields=["table_state"])
+        return record_event(
+            expedition,
+            KIND_READIED,
+            actor=actor,
+            payload={
+                SEAT_ID: seat.pk,
+                TABLE_STATE_BEFORE: before,
+                TABLE_STATE_AFTER: seat.table_state,
+            },
+            name=name,
+        )
+
+
+def _turn_begun(expedition: Expedition, seat: Seat) -> dict[str, Any]:
+    """What a seat keeps once the next turn has begun for its fighter.
+
+    The turn begins the engine's way (:func:`expeditions.table.begin_turn`),
+    on a table of the fighter's own with whoever it is set hand to hand
+    with beside it (:func:`hand_to_hand_with`), so the engine reads whether
+    it starts the turn engaged: stances are let go, a crossbow in hand comes
+    a turn closer to loaded, and One Last Shot comes back to a figure that
+    starts the turn disengaged. The seat then keeps what it keeps after any
+    action (:func:`expeditions.seating.kept_after`).
+
+    A fighter who cannot be seated (a character since deleted, or not
+    complete) is let go of its stances alone, as the engine lets them go,
+    and keeps the rest as it stood.
+    """
+    try:
+        fresh = seated(seat, ATTACKER_ID, with_table_state=False)
+        figure = seated(seat, ATTACKER_ID)
+    except NotSeated:
+        flags = CombatantState(combatant_id=ATTACKER_ID, name="")
+        for flag in TABLE_STATE_FLAGS:
+            setattr(flags, flag, bool(seat.table_state.get(flag)))
+        flags.reset_for_turn()
+        return {
+            name: value
+            for name, value in seat.table_state.items()
+            if name not in TABLE_STATE_FLAGS or getattr(flags, name)
+        }
+    begin_turn(lay_alone(figure, hand_to_hand_with(seat)))
+    return kept_after(figure, fresh)
+
+
 def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
     """Begin the next turn of combat.
 
     The count goes up by one and every figure's turn begins the engine's
-    way (``CombatantState.reset_for_turn``), which lets go of Defend and
-    Dodge and leaves a figure that is down where it lies. Nothing is rolled.
+    way (:func:`_turn_begun`): Defend and Dodge are let go, a figure that is
+    down stays where it lies, a crossbow in hand comes a turn closer to
+    loaded, and a figure that starts the turn disengaged has its One Last
+    Shot again. Nothing is rolled.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -657,19 +841,20 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
             TURN_PANELS,
         )
         clear_departed(expedition, actor)
-        for seat in expedition.seats.exclude(table_state={}):
-            # Only the flags are the turn's to change; a weapon out of the
-            # hand stays out of it.
-            figure = CombatantState(combatant_id=ATTACKER_ID, name="")
-            for flag in TABLE_STATE_FLAGS:
-                setattr(figure, flag, bool(seat.table_state.get(flag)))
-            figure.reset_for_turn()
-            kept = {
-                name: value
-                for name, value in seat.table_state.items()
-                if name not in TABLE_STATE_FLAGS or getattr(figure, name)
-            }
+        # A seat that keeps nothing has nothing for a turn to change: no
+        # stance, no crossbow being loaded, no last shot spent. What the
+        # turn changed is kept on its line, so an undo of an earlier action
+        # can tell the turn's own steps from a change made since by hand.
+        changed: dict[str, dict[str, dict[str, Any]]] = {}
+        for seat in expedition.seats.exclude(table_state={}).select_related(
+            "member", "figure__character", "figure__beast"
+        ):
+            kept = _turn_begun(expedition, seat)
             if kept != seat.table_state:
+                changed[str(seat.pk)] = {
+                    TABLE_STATE_BEFORE: seat.table_state,
+                    TABLE_STATE_AFTER: kept,
+                }
                 seat.table_state = kept
                 seat.save(update_fields=["table_state"])
         expedition.turn += 1
@@ -678,7 +863,7 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
             expedition,
             KIND_TURN,
             actor=actor,
-            payload={"turn": expedition.turn},
+            payload={"turn": expedition.turn, TURN_TABLE_STATES: changed},
             turn=expedition.turn,
         )
 
@@ -753,6 +938,21 @@ class DiceControl:
 
 
 @dataclass(frozen=True)
+class ReadyControl:
+    """A card's "ready to shoot again": the Game Master's own override of a
+    reload and a spent last shot (:func:`make_ready`).
+
+    Attributes:
+        label: What the button says.
+        seen: How ready the card shows the fighter (:func:`ready_mark`),
+            which the button sends back.
+    """
+
+    label: str
+    seen: str
+
+
+@dataclass(frozen=True)
 class FighterCard:
     """One fighter as the combat panel's card shows them.
 
@@ -776,6 +976,10 @@ class FighterCard:
             rule (:func:`expeditions.seating.save_due`); else ``""``.
         saves_seen: When they owe one, how many the log holds for them this
             turn, which the save's button sends back; else ``0``.
+        ready: The Game Master's "ready to shoot again", for a fighter in
+            the fight whose weapon in hand is being reloaded or whose last
+            shot is spent; else ``None``. How many turns the reload has left
+            is on its chip.
     """
 
     ref: str
@@ -788,6 +992,7 @@ class FighterCard:
     is_dead: bool = False
     save_due: str = ""
     saves_seen: int = 0
+    ready: ReadyControl | None = None
 
 
 def _saves_seen(expedition: Expedition, seat: Seat) -> int:
@@ -833,6 +1038,11 @@ def _card(
             (figure.dodging, said.dodging),
             (figure.prone and figure.active, said.down),
             (figure.off_balance, said.off_balance),
+            (
+                figure.weapon.reload_turns_left > 0,
+                said.reloading.format(turns=figure.weapon.reload_turns_left),
+            ),
+            (figure.last_shot_spent, said.last_shot_spent),
         )
         if held
     )
@@ -860,6 +1070,11 @@ def _card(
         is_dead=fall.is_dead,
         save_due=said.save_due.format(name=name) if fall.save_due else "",
         saves_seen=_saves_seen(expedition, seat) if fall.save_due else 0,
+        ready=(
+            ReadyControl(label=said.ready_button, seen=ready_mark(figure))
+            if figure.active and is_spent(figure)
+            else None
+        ),
     )
 
 
@@ -928,24 +1143,33 @@ class Exchange:
             the table: front when the arc asked for could not be laid out.
         arc_note: Said when the arc could not be laid out for figures of
             their size; ``""`` otherwise.
+        distance_note: Said when the pairing of the same two figures the
+            other way round states another distance, which a table set
+            before the two were kept in step can hold; ``""`` otherwise.
+        left_off_note: Said when some of those the attacker is set hand to
+            hand with in pairings of their own found no room beside it on
+            this row's table, naming them; ``""`` otherwise.
         options: The engine's menu for the attacker against this target.
-        can_resolve: Whether the row offers Resolve, which rolls the blow
-            with the site's dice: there is a blow to price from where the
-            figures stand. For a party member as for a monster.
-        table_note: Why a priced attack has no Resolve, in words: a shot or
-            a throw is rolled at the table for now; a charge from a range is
-            moved there first. Else ``""``.
+        can_resolve: Whether the row offers Resolve, which rolls the
+            attack with the site's dice: there is a blow or a shot to price
+            from where the figures stand, and it is not a charge. For a
+            party member as for a monster.
+        table_note: Why a priced attack has no Resolve, in words: a charge
+            from a range is moved at the table first. Else ``""``.
         member_note: On a party member's row that can be resolved: that
             either the site rolls it or their player's dice are typed in.
         at_the_table: Whether the attacker is a party member, whose box for
             dice thrown at the table is in plain view; a monster's is folded
             away, since its dice are the site's unless the Game Master says.
-        owed: The next die of the paired blow to be thrown at the table and
-            stated, with the dice already stated taken as thrown; ``None``
-            when the blow cannot be stated from here.
-        stated: The totals stated so far for the blow being entered.
+        owed: The next die of the paired attack to be thrown at the table
+            and stated, with the dice already stated taken as thrown;
+            ``None`` when the attack cannot be stated from here.
+        stated: The totals stated so far for the attack being entered.
         stated_note: Why the dice held can go no further, in words, when
-            the figures have changed under them; else ``""``.
+            the table has changed under them (:func:`table_mark`), or they
+            no longer fit the figures as they stand; else ``""``.
+        table_mark: What dice stated now would be thrown against
+            (:func:`table_mark`); ``""`` when nothing is laid out.
         saves: Whoever of the two owes a survival save now, each with the
             words that say so and the reference its button sends.
     """
@@ -961,6 +1185,8 @@ class Exchange:
     face: int | None = None
     why_not: str = ""
     arc_note: str = ""
+    left_off_note: str = ""
+    distance_note: str = ""
     arc_moot: str = ""
     breakdown: str = ""
     position_bonus: int | None = None
@@ -973,6 +1199,7 @@ class Exchange:
     owed: Owed | None = None
     stated: tuple[int, ...] = ()
     stated_note: str = ""
+    table_mark: str = ""
     saves: tuple[SaveOwed, ...] = ()
 
     @property
@@ -1011,6 +1238,72 @@ def _needs(target_number: int, bonus: int) -> tuple[int, str]:
     )
 
 
+def stale_words() -> str:
+    """What a row says, and a die stated for it is refused in, when the dice
+    held no longer fit the table they were thrown against."""
+    said = words().combat_panel
+    return said.stated_stale.format(reason=said.stated_stale_changed)
+
+
+#: Fields of the engine's figure that only name it, which no roll reads: a
+#: figure renamed while dice are held for it has not changed what they were
+#: thrown against (:func:`table_mark`). Every other field is in the mark,
+#: so a field the engine adds counts until it is named here.
+DISPLAY_ONLY_FIELDS = frozenset({"name", "archetype"})
+
+
+def table_mark(laid: Table, attack: Any) -> str:
+    """A fingerprint of what dice stated for a pairing are thrown against.
+
+    Taken from the laid table itself, so that no field the rules read is
+    left out: every field of every figure on it as the engine holds them
+    (the two, and whoever stands beside the attacker: where each stands,
+    how it faces, whether it is up, armed, hurt) but those that only name it
+    (:data:`DISPLAY_ONLY_FIELDS`), the weapons on the ground, whether the
+    arc was placed, and the attack the engine's menu offers there with its
+    numbers. Whatever changes any of it, by whichever path (a stance, a
+    blow on another row, a sheet, a pairing made or parted, a figure gone),
+    changes the mark, and dice held against the old one go no further
+    (:func:`read_exchange`, :func:`expeditions.resolve.state_die`).
+
+    The pairing's own facts (arc, range and modifier, which the runner
+    applies) are not in it: :func:`set_facts` refuses to change them while
+    dice are held (``facts_locked``), and the reverse pairing's range with
+    them (``reverse_facts_locked``).
+
+    Args:
+        laid: The pairing's table, before anything is played on it.
+        attack: The attack the row prices there, or ``None``.
+    """
+    forecast = getattr(attack, "forecast", None)
+    table = asdict(laid.state)
+    table["combatants"] = [
+        {
+            field: value
+            for field, value in figure.items()
+            if field not in DISPLAY_ONLY_FIELDS
+        }
+        for figure in table["combatants"]
+    ]
+    seen = {
+        "table": table,
+        "arc_placed": laid.arc_placed,
+        "attack": None if attack is None else [attack.name, attack.letter],
+        "numbers": None
+        if forecast is None
+        else [
+            forecast.target_number,
+            forecast.bonus,
+            forecast.damage_expression,
+            forecast.armour_stops,
+        ],
+    }
+    # A field JSON cannot write raises here, so that it is seen, and not
+    # written some way that changes from one reading to the next.
+    written = json.dumps(seen, sort_keys=True)
+    return hashlib.sha256(written.encode()).hexdigest()
+
+
 def _owed(
     pairing: Pairing, laid: Table, attacker: CombatantState, attack: Any
 ) -> tuple[Owed | None, str]:
@@ -1039,9 +1332,7 @@ def _owed(
         return None, words().combat_panel.stated_stale.format(reason=refused)
     # The dice held would finish the blow as things stand now, and when
     # they were stated they did not: something has changed under them.
-    return None, words().combat_panel.stated_stale.format(
-        reason=words().combat_panel.stated_stale_changed
-    )
+    return None, stale_words()
 
 
 @dataclass(frozen=True)
@@ -1137,11 +1428,64 @@ def _damage(expression: str, stops: int) -> str:
     return said.damage_less_armour.format(dice=expression, stops=stops)
 
 
+def hand_to_hand_with(seat: Seat, *, apart_from: Seat | None = None) -> list[Beside]:
+    """Everyone a seat's fighter is set hand to hand with (no range stated)
+    in a pairing of its own, seated, each with how it stands to the fighter
+    as that pairing says: to stand beside the fighter on a table laid for
+    it, so the engine, and not the dashboard, reads whether it is engaged.
+
+    One set against it in two pairings stands once, as the first of them
+    says. Whoever cannot be seated (a character deleted) engages nobody.
+
+    Args:
+        seat: The fighter's seat.
+        apart_from: A seat already on the table: the target of the pairing
+            the table is laid for, which stands where that pairing says.
+    """
+    pairings = (
+        Pairing.objects.filter(
+            Q(attacker=seat) | Q(target=seat),
+            expedition_id=seat.expedition_id,
+            range_hexes__isnull=True,
+        )
+        .select_related(
+            "attacker__member",
+            "attacker__figure__character",
+            "attacker__figure__beast",
+            "target__member",
+            "target__figure__character",
+            "target__figure__beast",
+        )
+        .order_by("pk")
+    )
+    standing = {seat.pk} if apart_from is None else {seat.pk, apart_from.pk}
+    beside: list[Beside] = []
+    for pairing in pairings:
+        strikes = pairing.attacker_id == seat.pk
+        other = pairing.target if strikes else pairing.attacker
+        if other.pk in standing:
+            continue
+        standing.add(other.pk)
+        try:
+            figure = seated(other, FIRST_BESIDE_ID + len(beside))
+        except NotSeated:
+            continue
+        # The pairing says which of the two stands in which arc of the
+        # other; the one striking faces the one it strikes.
+        beside.append(
+            Beside(figure=figure, sees_it_in=pairing.arc, stands_in=ARC_FRONT)
+            if strikes
+            else Beside(figure=figure, sees_it_in=ARC_FRONT, stands_in=pairing.arc)
+        )
+    return beside
+
+
 def lay_pairing(
     pairing: Pairing, attacker: CombatantState, target: CombatantState
 ) -> Table:
     """Lay a pairing's two seated figures on its table, as its facts say,
-    with the weapons lying at each one's feet."""
+    with the weapons lying at each one's feet, and whoever the attacker is
+    set hand to hand with in pairings of its own beside it."""
     return lay_out(
         attacker,
         target,
@@ -1151,16 +1495,20 @@ def lay_pairing(
             weapon_held(kept) for kept in pairing.attacker.ground_weapons
         ],
         at_target_s_feet=[weapon_held(kept) for kept in pairing.target.ground_weapons],
+        beside_attacker=hand_to_hand_with(pairing.attacker, apart_from=pairing.target),
     )
 
 
 def menu_for(laid: Table, attacker: CombatantState) -> list[Any]:
     """The engine's menu for the attacker on a pairing's table, without the
-    doubles it lists for a figure yielding its move."""
+    doubles it lists for a figure yielding its move, and without what it
+    offers at anyone standing beside the attacker for another pairing: that
+    is the other pairing's row."""
     return [
         option
         for option in player_menu(TARMAR_PROFILE, laid.state, attacker)
         if not option.letter.endswith(YIELD_SUFFIX)
+        and option.target_id in (None, TARGET_ID)
     ]
 
 
@@ -1183,17 +1531,20 @@ def paired_attack(pairing: Pairing, menu: list[Any]) -> Any | None:
 
 
 def may_act(option: Any) -> bool:
-    """Whether an option of the menu is one the dashboard resolves now,
-    aimed at nobody or at the paired target.
+    """Whether an option of the menu is one the dashboard resolves, aimed at
+    nobody or at the paired target. A shot or a throw is: what it leaves
+    behind (a crossbow to reload, a last shot spent, a weapon thrown and
+    lying where it fell) is kept on the seats."""
+    return option.name in ON_THE_DASHBOARD and option.target_id in (None, TARGET_ID)
 
-    A shot or a throw is not, until the slice that keeps what a shot leaves
-    behind (a bow to reload, a weapon thrown and lying where it fell).
-    """
-    return (
-        option.name in ON_THE_DASHBOARD
-        and option.name not in SHOTS
-        and option.target_id in (None, TARGET_ID)
-    )
+
+def _distance_note(pairing: Pairing, attacker: str, target: str) -> str:
+    """What a row says when its reverse pairing states another distance
+    (:attr:`Exchange.distance_note`)."""
+    reverse = reverse_of(pairing)
+    if reverse is None or reverse.range_hexes == pairing.range_hexes:
+        return ""
+    return words().combat_panel.distance_note.format(attacker=attacker, target=target)
 
 
 def read_exchange(pairing: Pairing) -> Exchange:
@@ -1241,7 +1592,11 @@ def read_exchange(pairing: Pairing) -> Exchange:
         )
 
     def unread(why_not: str) -> Exchange:
-        return read(why_not=why_not)
+        # A fighter fallen or gone since dice were held: their table is not
+        # the one the dice were thrown against.
+        return read(
+            why_not=why_not, stated_note=stale_words() if pairing.stated else ""
+        )
 
     not_seated = words().refusals.not_seated
     attacker, target = figures
@@ -1294,11 +1649,10 @@ def read_exchange(pairing: Pairing) -> Exchange:
             rest=signed(forecast.bonus - position.bonus),
         )
     at_the_table = pairing.attacker.member_id is not None
-    table_note = ""
-    if line and is_shot:
-        table_note = said.shot_note
-    elif line and from_range:
-        table_note = said.charge_note
+    # A blow from a range is the engine's charge, whose move is made at the
+    # table; a shot from there is resolved here.
+    is_charge = from_range and not is_shot
+    table_note = said.charge_note if line and is_charge else ""
     options = tuple(
         OptionReading(
             letter=option.letter,
@@ -1306,30 +1660,49 @@ def read_exchange(pairing: Pairing) -> Exchange:
             # not know the Game Master's modifier; the row's own line does.
             line=line if option is attack else option.plain,
             cost=option.cost,
-            # The paired blow is resolved here whatever the engine calls it
-            # (a blow from the rear is its CHARGE ATTACK), unless it starts
-            # from a range, where the charge is moved at the table.
+            # The paired attack is resolved here whatever the engine calls it
+            # (a blow from the rear is its CHARGE ATTACK), unless it is a
+            # blow from a range, where the charge is moved at the table. A
+            # shot is resolved here from any range.
             on_dashboard=option.name in ON_THE_DASHBOARD
-            or (option is attack and not from_range),
+            or (option is attack and not is_charge),
             # Anyone's option that rolls nothing is taken with a button; a
             # member's too, since a weapon a fumble took must be picked up.
             can_act=option is not attack and may_act(option),
         )
         for option in menu
     )
-    # Last, because it plays the attack on these scratch figures as far as
-    # the first die nobody has stated: what the row asks for next.
-    can_state = bool(line) and not (is_shot or from_range)
-    owed, stale = _owed(pairing, laid, attacker, attack) if can_state else (None, "")
+    # Read before anything is played on the scratch figures.
+    mark = table_mark(laid, attack)
+    can_state = bool(line) and not is_charge
+    if pairing.stated and pairing.stated_against not in ("", mark):
+        # The dice held were thrown against another table.
+        owed, stale = None, stale_words()
+    elif can_state:
+        # Last, because it plays the attack on these scratch figures as far
+        # as the first die nobody has stated: what the row asks for next.
+        owed, stale = _owed(pairing, laid, attacker, attack)
+    else:
+        owed, stale = None, ""
     return read(
         owed=owed,
         stated_note=stale,
+        table_mark=mark,
         line=line,
         target_number=target_number,
         bonus=bonus,
         face=face,
         why_not=why_not,
         arc_note="" if laid.arc_placed else said.arc_not_placed,
+        distance_note=_distance_note(pairing, attacker_name, target_name),
+        left_off_note=(
+            said.left_off_note.format(
+                attacker=attacker_name,
+                names=said.left_off_joiner.join(laid.left_off),
+            )
+            if laid.left_off
+            else ""
+        ),
         arc_moot=(
             said.arc_moot.format(name=target_name, bonus=signed(position.bonus))
             if position.down

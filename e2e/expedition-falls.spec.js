@@ -21,15 +21,11 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const { pinDice } = require('./dice');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed, setFatigue,
-    memberRow, deleteExpeditionsNamed, armWithASword,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed, setFatigue, memberRow,
+    deleteExpeditionsNamed, armWithASword, LOG_ENTRY, COMBAT, EXCHANGE, LINE, PICK, PARTY_SIDE,
+    memberButton, expeditionIdOf, MONSTERS_PANEL, FIGHTER_CARD, OTHERS_CARD, LOG_UNDER,
 } = require('./expedition');
 
-const LOG_ENTRY = '#expedition-log .expedition-log-entry';
-const COMBAT = '[data-expedition-panel="combat"]';
-const MONSTERS = '[data-expedition-panel="monsters"]';
-const EXCHANGE = '.expedition-exchange';
-const PICK = '[data-expedition-pick]';
 const SAVE_DUE = '[data-save-due]';
 const SAVE_ADDRESS = '**/combat/save/';
 /** The form that rolls a save. */
@@ -43,7 +39,7 @@ const ROLL_SAVE = 'form[action$="/combat/save/"]';
  * @param {string} dashboard - the dashboard's path
  */
 function onTheRecord(dashboard) {
-    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
+    const id = expeditionIdOf(dashboard);
     return readDjangoJson(`
 import json
 from tarmar_engine.engine import TurnRunner
@@ -169,9 +165,8 @@ test.describe('The adventure dashboard: who has fallen', () => {
         return { dashboard, member };
     }
 
-    const memberButton = (page, member) => page.locator(`${COMBAT} ${PICK}`, { hasText: member });
-    const beastCard = (page) => page.locator(`${COMBAT} [data-combat-side="others"] .expedition-fighter`).first();
-    const monsterCard = (page) => page.locator(`${MONSTERS} .expedition-figure`).first();
+    const beastCard = (page) => page.locator(`${COMBAT} ${OTHERS_CARD}`).first();
+    const monsterCard = (page) => page.locator(`${MONSTERS_PANEL} .expedition-figure`).first();
 
     /** Set the one monster's Body on its own card in the monsters panel. */
     async function setMonsterBody(page, body) {
@@ -204,7 +199,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.figures[0].save_due).toBe(false);
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveText(record.figures[0].state);
         await expect(beastCard(page).locator('.expedition-fighter-state')).toHaveText(record.figures[0].state);
-        await expect(row.locator('.expedition-exchange-line')).toHaveCount(0);
+        await expect(row.locator(LINE)).toHaveCount(0);
         await expect(page.locator(SAVE_DUE)).toHaveCount(0);
 
         // Deep below nothing it owes a save: said, and offered, on its card
@@ -237,7 +232,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => row.locator(`${SAVE_DUE} button`).click());
         let line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'survival_save');
-        expect(await line.locator('.expedition-log-under li').count()).toBeGreaterThan(0);
+        expect(await line.locator(LOG_UNDER).count()).toBeGreaterThan(0);
         record = onTheRecord(dashboard);
         expect(record.newest_save_faces).toEqual([made.faces]);
         expect(record.figures[0].is_dead).toBe(false);
@@ -306,7 +301,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         test.setTimeout(180000);
         const { dashboard, member } = await aTable(page, 'E2E Member Falls');
         const combat = page.locator(COMBAT);
-        const card = combat.locator('[data-combat-side="party"] .expedition-fighter', { hasText: member });
+        const card = combat.locator(`${PARTY_SIDE} ${FIGHTER_CARD}`, { hasText: member });
 
         // The beast is set against the member, who is then brought to minus
         // their whole Fatigue on their own card: the save is due.
@@ -367,7 +362,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(memberRow(page, member)).toHaveClass(/expedition-member-dead/);
         await expect(card.locator(PICK)).toHaveCount(0);
         await expect(page.locator(`${COMBAT} ${SAVE_DUE}`)).toHaveCount(0);
-        await expect(row.locator('.expedition-exchange-line')).toHaveCount(0);
+        await expect(row.locator(LINE)).toHaveCount(0);
     });
 
     test('a save pressed twice as first drawn is rolled once: the stale press is refused and its page drawn again', async ({ page, context }) => {
@@ -380,7 +375,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         // A second tab draws the same button, before any save is rolled.
         const other = await context.newPage();
         await other.goto(dashboard);
-        const stale = other.locator(`${COMBAT} [data-combat-side="others"] .expedition-fighter`).first();
+        const stale = other.locator(`${COMBAT} ${OTHERS_CARD}`).first();
         await expect(stale.locator(`${ROLL_SAVE} input[name="saves"]`)).toHaveValue('0');
 
         // The first tab rolls the save, and it is made.
@@ -402,7 +397,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(refusal).toBeVisible();
         await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
         await expect(stale.locator(`${ROLL_SAVE} input[name="saves"]`)).toHaveValue('1');
-        await expect(other.locator(`${MONSTERS} ${ROLL_SAVE} input[name="saves"]`)).toHaveValue('1');
+        await expect(other.locator(`${MONSTERS_PANEL} ${ROLL_SAVE} input[name="saves"]`)).toHaveValue('1');
         await expect(other.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'survival_save');
         record = onTheRecord(dashboard);
         expect(record.kinds.filter((kind) => kind === 'survival_save')).toHaveLength(1);

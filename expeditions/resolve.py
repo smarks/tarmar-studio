@@ -17,8 +17,9 @@ What the engine did is then written where it belongs, in one transaction:
   sheet and the dashboard cannot disagree;
 * a wound to a monster goes to its figure's own damage;
 * what only the table knows of either figure afterwards (off-balance, a
-  stance, a weapon out of the hand) is kept on its seat, and a weapon
-  dropped lies at its feet;
+  stance, a weapon out of the hand, a crossbow being reloaded, a last shot
+  spent) is kept on its seat, a weapon dropped lies at its feet, and a
+  weapon thrown lies at its target's, where the engine lands it;
 * one line is written in the log, with the engine's own lines under it, every
   die, and what a later undo needs to hand it all back.
 
@@ -63,12 +64,21 @@ from .combat import (
     position_of,
     read_exchange,
     seat_ref,
+    stale_words,
 )
 from .dice import DieOwed, KeptRolls, Owed, StatedDice
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
 from .panels import ACTION_PANELS
-from .seating import NotSeated, kept_after, seat_name, seated, weapon_kept
+from .seating import (
+    TABLE_STATE_AFTER,
+    TABLE_STATE_BEFORE,
+    NotSeated,
+    kept_after,
+    seat_name,
+    seated,
+    weapon_kept,
+)
 from .services import (
     STARTED_BODY,
     STARTED_FATIGUE,
@@ -76,7 +86,7 @@ from .services import (
     locked,
     refuse_unless_seen,
 )
-from .table import play
+from .table import ENGINE_PAYLOAD, play
 from .wording import words
 
 #: What an action's event keeps, beside the dice (``rolls``).
@@ -92,8 +102,6 @@ SEAT_FIGURE = "figure_id"
 FATIGUE_LOST = "fatigue_lost"
 BODY_LOST = "body_lost"
 DIED = "died"
-TABLE_STATE_BEFORE = "table_state_before"
-TABLE_STATE_AFTER = "table_state_after"
 GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
@@ -103,7 +111,7 @@ ROLL_STATED = "stated"
 #: The engine's own events for the action, each as the engine wrote it: what
 #: kind it is, who acted, its numbers and its line.
 PAYLOAD_ENGINE = "engine"
-ENGINE_EVENT_KEPT: tuple[str, ...] = ("event_type", "actor", "payload", "message")
+ENGINE_EVENT_KEPT: tuple[str, ...] = ("event_type", "actor", ENGINE_PAYLOAD, "message")
 
 
 @dataclass
@@ -275,9 +283,9 @@ def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
 
     Raises:
         ExpeditionRefusal: The menu holds no attack at the target; the
-            attack is a shot, rolled at the table for now, or a charge from
-            a range, moved there first; or the menu holds no option of that
-            letter that the dashboard resolves.
+            attack is a charge from a range, moved at the table first; or
+            the menu holds no option of that letter that the dashboard
+            resolves.
     """
     refusals = words().refusals
     names = {
@@ -285,15 +293,15 @@ def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
         "target": seat_name(pairing.target),
     }
     attack = paired_attack(pairing, menu)
-    not_from_here = ""
-    if attack is not None and attack.name in SHOTS:
-        not_from_here = refusals.shot_at_the_table
-    elif attack is not None and pairing.range_hexes is not None:
+    if (
+        attack is not None
+        and attack.name not in SHOTS
+        and pairing.range_hexes is not None
+    ):
         # A blow from a range is a charge, whose move is made at the table.
-        not_from_here = refusals.charge_at_the_table
-    if not_from_here:
+        # A shot from there is resolved here.
         if letter is None:
-            raise ExpeditionRefusal(not_from_here)
+            raise ExpeditionRefusal(refusals.charge_at_the_table)
         attack = None
     if letter is None:
         if attack is None:
@@ -331,7 +339,7 @@ def _said(told: list[dict[str, Any]], dice: KeptRolls | StatedDice) -> list[str]
     lines = []
     for event in told:
         line = event["message"]
-        rolled = event["payload"] if event["event_type"] == "roll" else None
+        rolled = event[ENGINE_PAYLOAD] if event["event_type"] == "roll" else None
         record = next(
             (
                 record
@@ -523,31 +531,33 @@ def state_die(
         refuse_unless_seen(
             held, len(pairing.stated), refusals.stated_out_of_step, ACTION_PANELS
         )
+        row = read_exchange(pairing)
+        if row.stated_note:
+            # The dice held no longer fit the table they were thrown against.
+            raise ExpeditionRefusal(row.stated_note)
         # A row that asks for no die now draws no box, and its mark is empty:
-        # a total for it is refused below, in the words that say why (the
-        # dice held no longer fit, or nothing is priced).
+        # a total for it is refused below, as coming from a page that showed
+        # another roll, or in the words that say why nothing is priced.
         refuse_unless_seen(
-            asked,
-            read_exchange(pairing).asked_mark,
-            refusals.stated_out_of_step,
-            ACTION_PANELS,
+            asked, row.asked_mark, refusals.stated_out_of_step, ACTION_PANELS
         )
         stated = [*pairing.stated, total]
         dice = StatedDice(stated)
         try:
             event = _resolve(expedition, actor, pairing, None, dice)
         except DieOwed as asked:
+            if not pairing.stated:
+                # The first die: what every die of the attack is thrown
+                # against from here (expeditions.combat.table_mark).
+                pairing.stated_against = row.table_mark
             pairing.stated = stated
-            pairing.save(update_fields=["stated"])
+            pairing.save(update_fields=["stated", "stated_against"])
             return asked.owed
         if dice.left_over:
             # The blow ended before the dice held ran out, which it did not
             # when they were stated: the figures have changed under them.
             # Raised, so that what the action wrote is rolled back.
-            said = words().combat_panel
-            raise ExpeditionRefusal(
-                said.stated_stale.format(reason=said.stated_stale_changed)
-            )
+            raise ExpeditionRefusal(stale_words())
         if pairing.stated:
             pairing.stated = []
             pairing.save(update_fields=["stated"])

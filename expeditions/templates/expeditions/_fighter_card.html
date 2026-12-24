@@ -8,7 +8,9 @@ unfinished or gone is a name and a line saying so, and is not paired.
 Its stance buttons are the card's own controls (StanceControl): each says
 which stance it is and whether a press takes it or lets it go. A party
 member's card has one more (DiceControl): whose dice roll for them when every
-attack is resolved at once.
+attack is resolved at once. A card whose weapon in hand is being reloaded or
+whose last shot is spent has the Game Master's "ready to shoot again"
+(ReadyControl), which sends back how ready the card showed them.
 
 Takes card, expedition, can_change, refusal_words, combat_words, party_words
 and words.
@@ -35,6 +37,14 @@ and words.
             <button type="submit" class="button secondary" data-focus-key="{{ control.stance }}-{{ card.ref }}">{{ control.label }}</button>
         </form>
         {% endfor %}
+    </div>
+    {% endif %}
+    {% if can_change and card.ready %}
+    <div class="expedition-stances">
+        <form method="post" action="{% url 'expeditions:make_ready' expedition.pk %}" data-expedition-action>
+            <input type="hidden" name="fighter" value="{{ card.ref }}"><input type="hidden" name="seen" value="{{ card.ready.seen }}">
+            <button type="submit" class="button secondary" data-focus-key="ready-{{ card.ref }}">{{ card.ready.label }}</button>
+        </form>
     </div>
     {% endif %}
     {% if can_change and card.save_due %}

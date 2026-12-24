@@ -184,6 +184,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 "defending",
                 True,
             ),
+            "make_ready": lambda: combat.make_ready(
+                self.expedition.pk, self.player, combat.member_ref(self.kael.pk), ""
+            ),
             "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player, 0),
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),

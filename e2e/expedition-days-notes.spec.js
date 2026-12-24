@@ -22,20 +22,19 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, daysCount,
-    saveBox, addMember, memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, daysCount, saveBox, addMember,
+    memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
+    PARTY_PANEL, DAYS_PANEL,
 } = require('./expedition');
 
-const LOG_ENTRY = '#expedition-log .expedition-log-entry';
 const MORE = '#expedition-days-more';
-const STEPS = '[data-expedition-panel="days"] input[name="step"]';
+const STEPS = `${DAYS_PANEL} input[name="step"]`;
 const DAY_CHECK = '#expedition-days-check';
 const UNDO = '#expedition-undo';
 const SET_COUNT = '#expedition-days-set-count';
 const SET = '#expedition-days-set';
 const NOTES = '#expedition-notes';
 const NAME = '#expedition-name';
-const DAYS_PANEL = '[data-expedition-panel="days"]';
 const ROLL = '#expedition-encounter-roll';
 const TERRAIN = '#expedition-terrain';
 const ENCOUNTER = '.expedition-encounter';
@@ -158,7 +157,7 @@ print("${ROAD_TAG} " + json.dumps(found()))
  * @returns {{name: string, days: number, notes: string, kinds: string[]}}
  */
 function onTheRecord(dashboard) {
-    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
+    const id = expeditionIdOf(dashboard);
     return readDjangoJson(`
 import json
 from expeditions.models import Expedition
@@ -413,7 +412,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(refusal).toBeVisible();
         await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
         // On its own panel, not on the party's.
-        await expect(page.locator('[data-expedition-panel="party"] [data-expedition-error]:visible')).toHaveCount(0);
+        await expect(page.locator(`${PARTY_PANEL} [data-expedition-error]:visible`)).toHaveCount(0);
         await expect(daysCount(page)).toHaveText('3');
         await page.waitForTimeout(1500);
         await expect(refusal).toBeVisible();
