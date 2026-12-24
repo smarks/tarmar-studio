@@ -1,0 +1,10 @@
+gate: pass
+commit: 31503d9f2adefc86faeff980948bc4c155128f4e
+recorded: 2026-12-24T01:01:31Z
+host: wintermute.local
+canon: tarmar
+canon-dir: /private/tmp/tarmar-ship-x8cand1y/canon
+canon-commit: ea1b440d50e238ebc56da20a7b39417d870fd1ab
+e2e-port: 8405
+default-canon-e2e-port: 8406
+steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (postgres), pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
