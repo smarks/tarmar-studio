@@ -1,16 +1,33 @@
 name: CI
 
+# The whole suite: fast checks, the unit suites and every browser shard
+# (issue #492). It reports `test (default canon)`, the check the ruleset on
+# main requires, and it runs on two occasions only:
+#
+# * started by hand on a pull request's branch, once, just before it merges,
+#   after the branch is up to date with main:
+#
+#     gh workflow run ci.yml --ref <branch>
+#
+#   Updating the branch makes a new head, which has no such check, so the run
+#   goes after the update. DEPLOY.md has the merge steps. Every other push to
+#   a pull request runs only pull-request.yml's fast checks and unit suites,
+#   which never report this check, so no push can satisfy the ruleset without
+#   the browser suite.
+# * on a push to main, where the merge almost always holds the very tree its
+#   pull request's run passed (the ruleset makes a head be up to date before
+#   it merges). scripts/proven_tree.py asks GitHub whether that is so; when it
+#   is, nothing runs again, and when it is not (a direct push, or anything
+#   odd), everything does.
+
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
-  # A run on any branch by hand: `gh workflow run ci.yml --ref <branch>`.
-  workflow_dispatch:
 
-# A newer push to the same branch or pull request supersedes the run in
-# progress: a stale run only spends minutes, or holds up the one self-hosted
-# runner, that the current run needs.
+# A newer run on the same branch supersedes the one in progress: a stale run
+# only spends minutes, or holds up the one self-hosted runner, that the
+# current run needs.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -21,32 +38,67 @@ permissions:
   contents: read
 
 jobs:
-  # The suite as jobs that run at the same time (issue #492): the fast checks
-  # and the unit suites in checks.yml, the browser suite in shards with its
-  # coverage judged once in browser-tests.yml. Each sets up its own tools
+  proof:
+    name: Main holds a tree the suite passed
+    if: github.event_name == 'push'
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    # Reads the merged pull request and the checks on its head.
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      proven: ${{ steps.prove.outputs.proven }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - name: Ask GitHub
+        id: prove
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/proven_tree.py
+
+  # The suite as jobs that run at the same time: the fast checks and the unit
+  # suites in checks.yml, the browser suite in shards with its coverage judged
+  # once in browser-tests.yml. Each sets up its own tools
   # (.github/actions/set-up), on the machine CI_RUNNER chooses (issue #964).
+  # On a push to main they run only when the proof above did not hold.
   checks:
+    needs: [proof]
+    if: ${{ !cancelled() && needs.proof.outputs.proven != 'true' }}
     uses: ./.github/workflows/checks.yml
 
   browser:
+    needs: [proof]
+    if: ${{ !cancelled() && needs.proof.outputs.proven != 'true' }}
     uses: ./.github/workflows/browser-tests.yml
 
   test:
-    # The check branch protection requires on main. It passes only when every
-    # job above passed: a failed, cancelled or skipped one fails it, so the
-    # ruleset still guards a merge with the whole suite behind one name. One
-    # run of the suite, against the generic default canon the repository ships
-    # (issue #921); the Tarmar canon is proven by `./run gate` (DEPLOY.md).
+    # The check branch protection requires on a pull request's head. It
+    # passes only when every job of the suite passed, or, on main, when the
+    # proof held. One run of the suite, against the generic default canon the
+    # repository ships (issue #921); the Tarmar canon is proven by
+    # `./run gate` (DEPLOY.md).
     name: test (default canon)
-    needs: [checks, browser]
+    needs: [proof, checks, browser]
     if: always()
     runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
-      - name: Every job passed
+      - name: The suite passed, or main holds a tree it passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          PROVEN: ${{ needs.proof.outputs.proven }}
+          # Every job of the suite: all of needs but the proof, which is
+          # skipped when the run was started by hand.
+          RESULTS: ${{ needs.checks.result }} ${{ needs.browser.result }}
         run: |
+          if [ "$PROVEN" = true ]; then
+            echo "main holds a tree the suite passed; nothing ran again"
+            exit 0
+          fi
           echo "results: $RESULTS"
           for result in $RESULTS; do
             test "$result" = success

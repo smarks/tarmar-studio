@@ -2213,14 +2213,18 @@ on GitHub's `ubuntu-24.04`; `datahorde`, on a self-hosted runner in a
 container on datahorde. The Mac Studio runner (`scripts/ci-runner/`, #576) no
 longer receives jobs.
 
-Since #492 the suite runs as jobs at the same time. `ci.yml` calls
-`checks.yml` (one job for ruff, pyright, the migration and guides checks and
-Jest; one for pytest and the Postgres tests) and `browser-tests.yml` (the
-Playwright suite in six shards with `--shard`, each keeping the JS coverage it
-wrote, then one job that gathers it and judges `jsCoverageThreshold` with
-`update_js_coverage_threshold.py --merged`). Every job sets up its own tools
-through `.github/actions/set-up`. The last job, `test (default canon)`, is the
-check the ruleset requires, and passes only when every other job did.
+Since #492 the suite runs as jobs at the same time. `checks.yml` has one job
+for ruff, pyright, the migration and guides checks and Jest, and one for
+pytest and the Postgres tests; `browser-tests.yml` runs the Playwright suite
+in six shards with `--shard`, each keeping the JS coverage it wrote, then one
+job that gathers it and judges `jsCoverageThreshold` with
+`update_js_coverage_threshold.py --merged`. Every job sets up its own tools
+through `.github/actions/set-up`. `pull-request.yml` runs `checks.yml` on
+every push to a pull request. `ci.yml` runs both, started by hand on a pull
+request's branch just before the merge, and its last job, `test (default
+canon)`, is the check the ruleset requires; on a push to main it runs them
+again only when `scripts/proven_tree.py` cannot show that main holds a tree
+that check already passed. DEPLOY.md has the merge steps.
 Independently of it, the check that stands between a merge and production runs
 locally: `./run gate`.
 

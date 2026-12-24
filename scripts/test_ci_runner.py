@@ -504,41 +504,68 @@ def test_protection_requires_exactly_the_check_the_workflow_produces(
     assert source.count('"context":') == 1
 
 
-def run_the_gate_step(results: str) -> subprocess.CompletedProcess[str]:
-    """The required check's step, run as GitHub runs it, on ``results``."""
+def run_the_gate_step(
+    results: str, proven: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """The required check's step, run as GitHub runs it.
+
+    Args:
+        results: The suite's job results, space-separated.
+        proven: The proof job's answer: empty when it did not run.
+    """
     (step,) = ci_layout.load(WORKFLOW_PATH)["jobs"]["test"]["steps"]
     return subprocess.run(
         ["bash", "-e", "-c", step["run"]],
-        env={**os.environ, "RESULTS": results},
+        env={**os.environ, "RESULTS": results, "PROVEN": proven},
         capture_output=True,
         text=True,
     )
 
 
 def test_the_required_check_waits_for_every_job_of_the_suite(workflow: dict):
-    # A job added to ci.yml and left out of `needs` would be passed over by
-    # the check the ruleset requires (issue #492).
+    # A job added to ci.yml and left out of `needs`, or out of the results the
+    # step judges, would be passed over by the check the ruleset requires
+    # (issue #492).
     job = workflow["jobs"]["test"]
     suite_jobs = set(workflow["jobs"]) - {"test", "notify"}
     assert set(job["needs"]) == suite_jobs
     # Whatever happened: a skipped required check counts as passing.
     assert job["if"] == "always()"
     (step,) = job["steps"]
-    assert step["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+    judged = re.findall(r"needs\.([\w-]+)\.result", step["env"]["RESULTS"])
+    assert set(judged) == suite_jobs - {"proof"}
+    assert step["env"]["PROVEN"] == "${{ needs.proof.outputs.proven }}"
 
 
 def test_the_required_check_passes_only_when_every_job_succeeded():
     assert run_the_gate_step("success success").returncode == 0
+    assert run_the_gate_step("success success", proven="false").returncode == 0
     for other in ("failure", "cancelled", "skipped"):
         assert run_the_gate_step(f"success {other}").returncode != 0, other
         assert run_the_gate_step(f"{other} success").returncode != 0, other
+        unproven = run_the_gate_step(f"{other} success", proven="false")
+        assert unproven.returncode != 0, other
 
 
-def test_a_cancelled_run_sends_no_mail(workflow: dict):
-    # A newer push cancels the run, and the required check, which runs
-    # whatever happens, then fails without anything being wrong.
-    assert workflow["jobs"]["notify"]["if"] == "${{ !cancelled() }}"
-    assert workflow["jobs"]["notify"]["needs"] == ["test"]
+def test_the_required_check_passes_on_main_when_the_tree_is_proven():
+    # The suite's jobs are skipped then, because nothing needs to run again.
+    assert run_the_gate_step("skipped skipped", proven="true").returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "final_job"),
+    [
+        (ci_layout.CI_WORKFLOW_PATH, "test"),
+        (ci_layout.PULL_REQUEST_WORKFLOW_PATH, "passed"),
+    ],
+    ids=["ci", "pull request"],
+)
+def test_a_cancelled_run_sends_no_mail(path: Path, final_job: str):
+    # A newer push cancels the run, and the final job, which runs whatever
+    # happens, then fails without anything being wrong.
+    notify = ci_layout.load(path)["jobs"]["notify"]
+    assert notify["if"] == "${{ !cancelled() }}"
+    assert notify["needs"] == [final_job]
 
 
 def test_ci_runs_the_default_canon_with_the_variable_unset(workflow: dict):

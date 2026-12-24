@@ -1,7 +1,9 @@
 """Where CI's jobs and steps live, for the tests that hold them to the rest.
 
-Since issue #492 CI is several jobs in several files: ci.yml calls checks.yml
-and browser-tests.yml, and every job sets up its tools through one composite
+Since issue #492 CI is several jobs in several files: ci.yml (the whole
+suite, started by hand before a merge, and on a push to main) and
+pull-request.yml (every push to a pull request) call checks.yml, ci.yml calls
+browser-tests.yml too, and every job sets up its tools through one composite
 action. The tests that read a step or a job's ``runs-on`` find it through
 here, so the layout is written down once.
 """
@@ -16,8 +18,14 @@ WORKFLOWS_DIR = REPOSITORY_ROOT / ".github" / "workflows"
 CI_WORKFLOW_PATH = WORKFLOWS_DIR / "ci.yml"
 CHECKS_WORKFLOW_PATH = WORKFLOWS_DIR / "checks.yml"
 BROWSER_WORKFLOW_PATH = WORKFLOWS_DIR / "browser-tests.yml"
+PULL_REQUEST_WORKFLOW_PATH = WORKFLOWS_DIR / "pull-request.yml"
 # Every file whose jobs run the suite.
-SUITE_WORKFLOW_PATHS = (CI_WORKFLOW_PATH, CHECKS_WORKFLOW_PATH, BROWSER_WORKFLOW_PATH)
+SUITE_WORKFLOW_PATHS = (
+    CI_WORKFLOW_PATH,
+    PULL_REQUEST_WORKFLOW_PATH,
+    CHECKS_WORKFLOW_PATH,
+    BROWSER_WORKFLOW_PATH,
+)
 SET_UP_ACTION_PATH = REPOSITORY_ROOT / ".github" / "actions" / "set-up" / "action.yml"
 # How a job's step names the composite action.
 SET_UP_ACTION_USES = "./.github/actions/set-up"

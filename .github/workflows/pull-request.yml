@@ -1,0 +1,56 @@
+name: Pull request checks
+
+# On every push to a pull request: the fast checks and the unit suites
+# (checks.yml), a few minutes in all (issue #492). The browser suite runs once,
+# just before the merge, in ci.yml, which alone reports the check the ruleset
+# on main requires; nothing here may take that check's name, so no push can
+# satisfy the ruleset without the browser suite.
+
+on:
+  pull_request:
+    branches: [main]
+
+# A newer push to the same pull request supersedes the run in progress.
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  passed:
+    name: Fast checks and unit suites
+    needs: [checks]
+    if: always()
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            test "$result" = success
+          done
+
+  notify:
+    needs: [passed]
+    # Not in a cancelled run, which a newer push superseded (see ci.yml).
+    if: ${{ !cancelled() }}
+    # The notify action asks `gh run list` for this workflow's previous run,
+    # to tell a recovery from a first green; that read needs actions: read.
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    steps:
+      - name: Email on failure or green-after-red
+        uses: smarks/base_repo_template/.github/actions/notify@main
+        with:
+          job-status: ${{ needs.passed.result }}
+          mail-password: ${{ secrets.MAIL_PASSWORD }}

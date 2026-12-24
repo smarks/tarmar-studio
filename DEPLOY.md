@@ -281,6 +281,34 @@ pulled copy failing its own `flock`). `TARMAR_DEPLOY_LOCKED` travels with the
 descriptor; if the descriptor somehow does not arrive, the pulled copy takes
 the lock afresh rather than deploying without one.
 
+### Merging a pull request: the browser suite runs once, before the merge
+
+Since issue #492 a push to a pull request runs only the fast checks and the
+unit suites (`.github/workflows/pull-request.yml`, a few minutes). The whole
+suite, browser shards included, runs once, by hand, just before the merge
+(`.github/workflows/ci.yml`), and it alone reports `test (default canon)`, the
+check the ruleset on main requires. So a pull request cannot merge until that
+run has passed on its final head. The ruleset also wants the head up to date
+with main, and updating it makes a new head with no check, so the order is:
+
+```bash
+gh pr update-branch <number>              # 1. bring the head up to date with main (skip if it already is)
+gh pr view <number> --json headRefOid     # 2. note the new head
+gh workflow run ci.yml --ref <branch>     # 3. run the whole suite on that head
+gh run watch <run-id>                     # 4. wait for it; `test (default canon)` must pass
+gh pr merge <number> --merge              # 5. merge
+```
+
+If main moves before step 5, another update is needed and the run goes again
+on the newer head. A fix that must ship at once goes through the same steps
+on its own pull request; everything else can wait to share one run.
+
+After the merge, the push to main does not run the suite again when the merge
+holds the tree its pull request's run passed, which the up-to-date rule makes
+the usual case: `scripts/proven_tree.py` asks GitHub, and `test (default
+canon)` on main then passes on that proof. When the tree is not proven (a
+direct push, or anything odd), the whole suite runs. Then `./run ship`.
+
 ### The gate, and what "green" means
 
 CI runs where the repository variable `CI_RUNNER` says (issue #964): on
