@@ -16,7 +16,7 @@ from unittest.mock import patch
 from django.utils import timezone
 
 from common.services.ollama_client import HangUp
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, FakeMonotonicClock
 
 from . import views
 from .models import (
@@ -30,7 +30,7 @@ from .models import (
 )
 from .retrieval import RECAP_KIND, is_hidden_message
 from .testing import gm_replies
-from .tests import FakeMonotonicClock, turn_clock
+from .tests import recap_clock, turn_clock
 from .turn_engine.state import (
     CARRIED_FOLD_RECAP_PREFIX,
     CARRIED_RECAP_PREFIX,
@@ -534,10 +534,10 @@ class ContinueEndpointTest(BaseTestCase):
         turn still finishes, because its clock starts once the recap is filed.
         """
         stream.side_effect = gm_replies("On the quay.")
-        now = [1000.0]
+        clock = FakeMonotonicClock()
 
         def slow_recap(prompt: str, **_bound: object) -> str:
-            now[0] += 400.0
+            clock.advance(400.0)
             return WHOLE_RECAP
 
         self.write_recap.side_effect = slow_recap
@@ -547,7 +547,10 @@ class ContinueEndpointTest(BaseTestCase):
         with (
             # Inside its own budget, which is not the turn's.
             self.settings(GM_STREAM_BUDGET_SECONDS=300, GM_RECAP_BUDGET_SECONDS=500),
-            patch("time.monotonic", side_effect=lambda: now[0]),
+            # The turn's clock and the recap's, never time.monotonic itself,
+            # which every other thread in the worker reads too.
+            turn_clock(clock),
+            recap_clock(clock),
         ):
             frames = self.play_first_turn(session)
 

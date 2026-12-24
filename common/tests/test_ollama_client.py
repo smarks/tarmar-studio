@@ -24,8 +24,10 @@ from common.test_helpers import (
     RUNNER_FAILED_ERROR,
     STAND_IN_HOLD_SECONDS,
     STAND_IN_TIMEOUT,
+    FakeMonotonicClock,
     HandFiredDeadlines,
     StallingOllama,
+    client_clock,
     format_refusal,
 )
 
@@ -62,13 +64,6 @@ def _wire_stream(mock_stream: MagicMock, resp: MagicMock) -> None:
 # How long a refusal of ``format`` is trusted in these tests; the production
 # default lives in gm.model_config.
 KEPT_SECONDS = 600
-
-
-# Where a stood-still clock starts in the tests that compare a time left
-# exactly. A real monotonic reading will not do: from one of about 510 s,
-# stop_at - now came out 2.000000000000057 rather than 2 (issue #483),
-# where every sum of whole and half seconds from 1000 is exact.
-FIXED_CLOCK_START = 1000.0
 
 
 class StreamChatTest(TestCase):
@@ -462,13 +457,14 @@ class StreamDeadlineTest(TestCase):
     def test_a_stalled_stream_is_cut_off_at_its_deadline(self):
         hang_up = ollama_client.HangUp()
         token_read = threading.Event()
+        clock = FakeMonotonicClock()
         with (
             patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
             StallingOllama(["A "]) as server,
             HandFiredDeadlines() as deadlines,
+            client_clock(clock),
         ):
             deadlines.pass_deadline_once(token_read)
-            started = time.monotonic()
             said: list[str] = []
             with self.assertRaises(ollama_client.StreamDeadlinePassed):
                 for token in ollama_client.stream_chat(
@@ -476,7 +472,7 @@ class StreamDeadlineTest(TestCase):
                     [],
                     base_url=server.base_url,
                     timeout=STAND_IN_TIMEOUT,
-                    stop_at=started + 60,
+                    stop_at=clock() + 60,
                     hang_up=hang_up,
                 ):
                     said.append(token)
@@ -486,7 +482,7 @@ class StreamDeadlineTest(TestCase):
         self.assertEqual(said, ["A "])
         # The timer was armed for the time left, to hang this call up.
         (timer,) = deadlines.timers
-        self.assertAlmostEqual(timer.due, started + 60, delta=1.0)
+        self.assertEqual(timer.interval, 60)
         self.assertTrue(timer.cancelled)
         self.assertTrue(hang_up.at_deadline)
         # Ollama is told to stop: the server sees the stalled stream hung up,
@@ -730,10 +726,12 @@ class HangUpBeforeTheHeadersTest(TestCase):
     @patch("common.services.ollama_client.open_stream")
     def test_both_calls_send_the_trace(self, mock_stream):
         _wire_stream(mock_stream, _fake_chat_response({"message": {"content": ""}}))
-        list(ollama_client.stream_chat("m", [], stop_at=time.monotonic() + 5))
-        streamed = mock_stream.call_args.kwargs["extensions"]["trace"]
-        ollama_client.chat("m", [], stop_at=time.monotonic() + 5)
-        answered = mock_stream.call_args.kwargs["extensions"]["trace"]
+        clock = FakeMonotonicClock()
+        with client_clock(clock):
+            list(ollama_client.stream_chat("m", [], stop_at=clock() + 5))
+            streamed = mock_stream.call_args.kwargs["extensions"]["trace"]
+            ollama_client.chat("m", [], stop_at=clock() + 5)
+            answered = mock_stream.call_args.kwargs["extensions"]["trace"]
         for trace in (streamed, answered):
             self.assertIsInstance(trace.__self__, ollama_client._CallBound)
 
@@ -745,21 +743,24 @@ class StreamDeadlineBeforeTheResponseTest(TestCase):
     def test_the_read_timeout_is_held_to_the_time_left(self, mock_stream):
         # The client's clock stands still, so the time left is exactly what
         # the call was given: a real one let a loaded machine spend part of
-        # it before the client read it (the sweep of issue #155).
+        # it before the client read it (the sweep of issue #155). It starts
+        # at a fixed reading, not the real clock's, whose sum with 2 need not
+        # come back as 2 (issue #483).
         _wire_stream(mock_stream, _fake_stream_response([]))
-        now = FIXED_CLOCK_START
-        with patch(
-            "common.services.ollama_client.time",
-            Mock(wraps=time, monotonic=lambda: now),
-        ):
-            list(ollama_client.stream_chat("m", [], stop_at=now + 2))
+        clock = FakeMonotonicClock()
+        with client_clock(clock):
+            list(ollama_client.stream_chat("m", [], stop_at=clock() + 2))
         self.assertEqual(mock_stream.call_args.kwargs["timeout"].read, 2)
 
     @patch("common.services.ollama_client.open_stream")
     def test_a_read_timeout_at_the_deadline_is_the_deadline(self, mock_stream):
+        # On the fake clock, so the call is made: a machine held up past a real
+        # deadline raised the same error before sending anything.
         mock_stream.side_effect = httpx.ReadTimeout("no first token")
-        with self.assertRaises(ollama_client.StreamDeadlinePassed):
-            list(ollama_client.stream_chat("m", [], stop_at=time.monotonic() + 2))
+        clock = FakeMonotonicClock()
+        with client_clock(clock), self.assertRaises(ollama_client.StreamDeadlinePassed):
+            list(ollama_client.stream_chat("m", [], stop_at=clock() + 2))
+        mock_stream.assert_called_once()
 
     def test_a_capped_read_that_timed_out_is_the_deadline_whoever_hangs_up(self):
         # Issue #955: the read held to the deadline times out, and a turn
@@ -846,22 +847,28 @@ class ChatDeadlineTest(TestCase):
     def test_an_answer_that_never_begins_times_out_at_the_deadline(self):
         # The read timeout is held to the time left, so a call whose hang-up
         # never fires (a transport with no socket to shut) still ends there.
+        # The client's clock stands still, so the time left is the second the
+        # test gave however long the machine took to make the call; the read
+        # then waits it out on the real clock.
+        clock = FakeMonotonicClock()
         with (
             patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
             patch.object(ollama_client, "CHAT_TIMEOUT", STAND_IN_TIMEOUT),
             StallingOllama([], prefill=True) as server,
             HandFiredDeadlines(),
+            client_clock(clock),
         ):
-            stop_at = time.monotonic() + 1.0
+            asked_at = time.monotonic()
             with self.assertRaises(ollama_client.StreamDeadlinePassed) as raised:
                 ollama_client.chat(
-                    "model", [], base_url=server.base_url, stop_at=stop_at
+                    "model", [], base_url=server.base_url, stop_at=clock() + 1.0
                 )
-            returned = time.monotonic()
+            waited = time.monotonic() - asked_at
             self.assertTrue(server.closed.wait(5))
 
         self.assertIsInstance(raised.exception.__cause__, httpx.ReadTimeout)
-        self.assertGreaterEqual(returned, stop_at)
+        # Not back before the time left had passed.
+        self.assertGreaterEqual(waited, 1.0)
         self.assertEqual(server.hang_ups, ["prefill"])
 
     def test_an_answer_that_stalls_once_begun_is_hung_up_at_the_deadline(self):
@@ -1420,9 +1427,11 @@ class RunnerFailedTest(TestCase):
         self, mock_stream
     ):
         # The client's clock stands still but for the 1.5 s the failed
-        # request took, so the time left is exact.
-        clock = [FIXED_CLOCK_START]
-        stop_at = clock[0] + 2
+        # request took, so the time left is exact: the clock starts at a
+        # fixed reading, where a real one of about 510 s made the first
+        # timeout 2.000000000000057 (issue #483).
+        clock = FakeMonotonicClock()
+        stop_at = clock() + 2
 
         answers = [
             _failed(ollama_client.RUNNER_FAILED_STATUS),
@@ -1431,15 +1440,12 @@ class RunnerFailedTest(TestCase):
 
         def answer_the_first_after_a_while(*_args, **_kwargs):
             if len(answers) == 2:
-                clock[0] += 1.5
+                clock.advance(1.5)
             return answers.pop(0)
 
         mock_stream.side_effect = answer_the_first_after_a_while
         with (
-            patch(
-                "common.services.ollama_client.time",
-                Mock(wraps=time, monotonic=lambda: clock[0]),
-            ),
+            client_clock(clock),
             self.assertLogs("common.services.ollama_client", "WARNING"),
         ):
             said = list(ollama_client.stream_chat("m", [], stop_at=stop_at))
@@ -1452,19 +1458,16 @@ class RunnerFailedTest(TestCase):
 
     @patch("common.services.ollama_client.open_stream")
     def test_a_deadline_gone_by_the_failure_sends_nothing_more(self, mock_stream):
-        clock = [FIXED_CLOCK_START]
-        stop_at = clock[0] + 2
+        clock = FakeMonotonicClock()
+        stop_at = clock() + 2
 
         def fail_past_the_deadline(*_args, **_kwargs):
-            clock[0] += 3
+            clock.advance(3)
             return _failed(ollama_client.RUNNER_FAILED_STATUS)
 
         mock_stream.side_effect = fail_past_the_deadline
         with (
-            patch(
-                "common.services.ollama_client.time",
-                Mock(wraps=time, monotonic=lambda: clock[0]),
-            ),
+            client_clock(clock),
             self.assertLogs("common.services.ollama_client", "WARNING"),
             self.assertRaises(ollama_client.StreamDeadlinePassed),
         ):

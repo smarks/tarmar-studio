@@ -15,14 +15,14 @@ from django.conf import settings
 from django.test import override_settings
 from django.utils import timezone
 
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, FakeMonotonicClock
 
 from . import views
 from .models import PLACEHOLDER_SESSION_NAME, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
 from .retrieval import INTERRUPTED_KIND, PROCEDURE_KIND
 from .testing import gm_replies
-from .tests import FakeMonotonicClock, SlowFakeStream, turn_clock
+from .tests import SlowFakeStream, turn_clock
 from .turn_record import (
     REFUSED_SESSION_BUSY,
     RUNNING_TURN_GRACE_SECONDS,

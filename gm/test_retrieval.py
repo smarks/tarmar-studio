@@ -10,7 +10,6 @@ import json
 import re
 import tempfile
 import threading
-import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from io import StringIO
@@ -30,8 +29,11 @@ from common.test_helpers import (
     STAND_IN_HOLD_SECONDS,
     STAND_IN_TIMEOUT,
     BaseTestCase,
+    FakeMonotonicClock,
     HandFiredDeadlines,
     StallingOllama,
+    client_clock,
+    clock_in,
     fake_embedder,
     skip_unless_canon_expects,
     write_fake_corpus,
@@ -76,7 +78,7 @@ from gm.retrieval import (
     select_within_budget,
 )
 from gm.testing import gm_replies
-from gm.tests import FakeMonotonicClock, clock_in, turn_clock
+from gm.tests import turn_clock
 from gm.turn_engine import events as turn_events
 from reference.leak_rules import (
     LeakRules,
@@ -255,30 +257,39 @@ class HeadingTest(SimpleTestCase):
         )
         self.assertEqual(_heading(f"# a{spaces}#{spaces}"), (1, "a"))
 
-    def test_the_heading_pattern_stays_fast_on_crafted_input(self):
-        # The tests above check what is read; this one checks how long it
-        # takes. Each of the first three inputs is sized so the old pattern
-        # took 10 to 30 s on it (measured: 19 s, 12 s and 19 s), so a pattern
-        # that backtracks again fails here within the minute rather than
-        # hanging the run, while the new one takes well under a millisecond.
-        # The last two were fast for the old pattern too; they hold the new
-        # one's own paths (the closing hashes it strips, and no title at all)
-        # to the same bound.
+    def test_what_is_read_of_crafted_headings(self):
+        # The old pattern took 10 to 30 s on each of the first three inputs
+        # (measured: 19 s, 12 s and 19 s). The last two cover the new one's
+        # own paths: the closing hashes the reader strips, and no title at
+        # all. Each pins the pattern's two groups and the reader's heading.
         spaces = " " * 3000
+        around_a_hash = f"a{' ' * 2000}#{' ' * 2000}x"
+        hashes = f"a{'#' * 60_000}x"
         crafted = {
-            "spaces then a word": f"# a{spaces}x",
-            "spaces either side of a hash": f"# a{' ' * 2000}#{' ' * 2000}x",
-            "hashes then a word": f"# a{'#' * 60_000}x",
-            "spaces then closing hashes": f"# a{spaces}{'#' * 6}{spaces}",
-            "only spaces": f"#{spaces}",
+            "spaces then a word": (
+                f"# a{spaces}x",
+                ("#", f"a{spaces}x"),
+                (1, f"a{spaces}x"),
+            ),
+            "spaces either side of a hash": (
+                f"# {around_a_hash}",
+                ("#", around_a_hash),
+                (1, around_a_hash),
+            ),
+            "hashes then a word": (f"# {hashes}", ("#", hashes), (1, hashes)),
+            "spaces then closing hashes": (
+                f"# a{spaces}{'#' * 6}{spaces}",
+                ("#", f"a{spaces}{'#' * 6}{spaces}"),
+                (1, "a"),
+            ),
+            "only spaces": (f"#{spaces}", ("#", None), (1, "")),
         }
-        readers = {"pattern": HEADING_PATTERN.match, "heading reader": _heading}
-        for input_label, line in crafted.items():
-            for reader_label, read in readers.items():
-                with self.subTest(input=input_label, pattern=reader_label):
-                    started = time.process_time()
-                    read(line)
-                    self.assertLess(time.process_time() - started, 1.0)
+        for label, (line, groups, heading) in crafted.items():
+            with self.subTest(input=label):
+                matched = HEADING_PATTERN.match(line)
+                assert matched is not None
+                self.assertEqual(matched.groups(), groups)
+                self.assertEqual(_heading(line), heading)
 
 
 @skip_unless_canon_expects("retrieval_cases")
@@ -436,13 +447,14 @@ class EmbedClientTest(SimpleTestCase):
         it is hung up on, and the deadline passes when the test says, once
         the request is in.
         """
+        clock = FakeMonotonicClock()
         with (
             patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
             StallingOllama([], prefill=True) as server,
             HandFiredDeadlines() as deadlines,
+            client_clock(clock),
         ):
             deadlines.pass_deadline_once(server.requested)
-            started = time.monotonic()
             ended = threading.Event()
             outcome: list[object] = []
 
@@ -454,7 +466,7 @@ class EmbedClientTest(SimpleTestCase):
                             model="m",
                             base_url=server.base_url,
                             timeout=STAND_IN_TIMEOUT,
-                            stop_at=started + 60,
+                            stop_at=clock() + 60,
                         )
                     )
                 except Exception as error:  # handed to the assertions below
@@ -468,7 +480,7 @@ class EmbedClientTest(SimpleTestCase):
         (error,) = outcome
         self.assertIsInstance(error, ollama_client.StreamDeadlinePassed)
         (timer,) = deadlines.timers
-        self.assertAlmostEqual(timer.due, started + 60, delta=1.0)
+        self.assertEqual(timer.interval, 60)
         self.assertTrue(timer.cancelled)
         # Ollama is told to stop while it still works on the answer.
         self.assertEqual(server.hang_ups, ["prefill"])

@@ -15,7 +15,6 @@ import os
 import signal
 import subprocess
 import sys
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -594,6 +593,19 @@ def test_an_interrupted_step_s_remaining_output_is_still_read(
     assert echoed == ["running", "stopping", "stopped"]
 
 
+def stop_leftover(pid: int) -> None:
+    """Stop a process a gate step left running, failing if it had already ended.
+
+    Each leftover below runs for a fixed time and then ends on its own, so a
+    gate that waited it out comes back late rather than never, and finds no
+    process here to stop: the test fails without timing anything.
+    """
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pytest.fail(f"process {pid} had already ended: the gate waited it out")
+
+
 def test_a_background_process_holding_the_output_does_not_hold_the_gate(
     tmp_path: Path,
 ) -> None:
@@ -603,18 +615,13 @@ def test_a_background_process_holding_the_output_does_not_hold_the_gate(
         "leaves a sleeper",
         ["bash", "-c", "echo started; sleep 30 & echo $!; exit 0"],
     )
-    started = time.monotonic()
 
     result = gate.run_step(step, repository_root=tmp_path, environment=dict(os.environ))
 
-    elapsed = time.monotonic() - started
     started_line, sleeper = result.output_tail
-    os.kill(int(sleeper), signal.SIGTERM)
+    stop_leftover(int(sleeper))
     assert started_line == "started"
     assert result.passed
-    # Well short of the sleeper's thirty seconds: the grace, a check
-    # interval, and room for a loaded machine.
-    assert elapsed < gate.STRAY_OUTPUT_GRACE_SECONDS + gate.STEP_EXIT_CHECK_SECONDS + 5
 
 
 def test_a_background_process_that_keeps_printing_is_cut_off_at_the_cap(
@@ -622,25 +629,22 @@ def test_a_background_process_that_keeps_printing_is_cut_off_at_the_cap(
 ) -> None:
     # A leftover that prints more often than the grace never lets the pipe go
     # quiet; the cap, counted from the step's exit, stops the reading anyway.
+    # The loop prints for a minute at least, twice the cap the gate ships
+    # with, and then ends, so a gate with no cap comes back after it.
     monkeypatch.setattr(gate, "STRAY_OUTPUT_CAP_SECONDS", 1.0)
     pid_file = tmp_path / "leftover.pid"
     script = (
-        "echo started; (while true; do echo tick; sleep 0.2; done) & "
+        "echo started; (for tick in $(seq 300); do echo tick; sleep 0.2; done) & "
         f"echo $! > {pid_file}; exit 0"
     )
     step = gate.GateStep("leaves a chatty loop", ["bash", "-c", script])
-    started = time.monotonic()
 
     result = gate.run_step(step, repository_root=tmp_path, environment=dict(os.environ))
 
-    elapsed = time.monotonic() - started
-    os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGTERM)
+    stop_leftover(int(pid_file.read_text(encoding="utf-8")))
     assert result.passed
     assert result.output_tail[0] == "started"
     assert "tick" in result.output_tail
-    # The loop would print until killed; the cap, a check interval and room
-    # for a loaded machine bound the wait instead.
-    assert elapsed < 1.0 + gate.STEP_EXIT_CHECK_SECONDS + 5
 
 
 def test_a_tree_changed_by_the_suites_is_not_recorded(

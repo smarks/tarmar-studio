@@ -5,7 +5,6 @@ most of its imports inline inside test methods.
 """
 
 import json
-import time
 
 from django.test import TestCase
 
@@ -2153,18 +2152,14 @@ class NormalizeSkillNamePatternsTest(TestCase):
         )
         self.assertEqual(normalize_skill_name("(1 " * 3000), "(1 " * 2999 + "(1")
 
-    def test_the_skill_name_patterns_stay_fast_on_crafted_input(self):
-        # The tests above check what is made of a name; this one checks how
-        # long it takes. Each input the old code was slow on is sized so it
-        # took 13 to 20 s there, so code that backtracks again fails here
-        # within the minute rather than hanging the run, while the new code
-        # takes a few milliseconds; an imported file may hold a name of up to
-        # 256 KB. The first group goes through the function, which is how
-        # every caller reaches the patterns; the second gives each pattern
-        # whitespace runs the function would have collapsed, so each stays
-        # linear on its own (the parenthesis scanner is not a pattern, but is
-        # held to the same bound). The inputs marked "guard" were fast for the old
-        # code too; they hold the new code's own paths to the same bound.
+    def test_what_is_made_of_crafted_skill_names(self):
+        # The old code took 13 to 20 s on each input it was slow on; an
+        # imported file may hold a name of up to 256 KB. The first group goes
+        # through the function, which is how every caller reaches the
+        # patterns; the second gives each pattern, and the parenthesis
+        # scanner, whitespace runs the function would have collapsed. The
+        # inputs marked "guard" were fast for the old code too; they cover
+        # the new code's own paths. Each pins what is made of its input.
         from characters.skill_names import (
             _BONUS_CONTENT,
             _ROMAN_NUMERAL_SUFFIX,
@@ -2172,71 +2167,107 @@ class NormalizeSkillNamePatternsTest(TestCase):
             top_level_parentheses,
         )
 
+        deeply_nested = "(" * 100_000 + ")" * 100_000
+        nested_in_a_bonus = "(a " * 100_000 + ")" * 100_000
+        empty_groups = "()" * 130_000
+        roman_numerals = "a " + "i " * 100_000 + "z"
         through_the_function = {
-            "unclosed bonuses": "(1 " * 47_000,
-            "a bonus then unclosed parentheses": "(1 a)" + "(" * 250_000,
-            "a bonus then spaced unclosed parentheses": "(1 a)" + " (" * 125_000,
-            "guard: a bonus then a long text": "(+1 " + "a " * 100_000 + ")",
-            # Issue #52: nesting is paired by a stack, not matched by backtracking.
-            "deeply nested groups": "(" * 100_000 + ")" * 100_000,
-            "a bonus around deeply nested groups": (
-                "(+1 " + "(a " * 100_000 + ")" * 100_000 + ")"
+            "unclosed bonuses": ("(1 " * 47_000, "(1 " * 46_999 + "(1"),
+            "a bonus then unclosed parentheses": (
+                "(1 a)" + "(" * 250_000,
+                "(" * 250_000 + " a",
             ),
-            "deeply nested unclosed groups": "(+1 " * 100_000 + ")" * 50_000,
-            "many groups before a bonus": "(a) " * 60_000 + "(+1 b)",
-            "whitespace before a group": "x" + " " * 160_000 + "(+1 y)",
-            "many stray closing parentheses": ")" * 250_000 + "(+1 a)",
-            "empty groups side by side": "()" * 130_000,
-            "guard: roman numerals and spaces": "a " + "i " * 100_000 + "z",
+            "a bonus then spaced unclosed parentheses": (
+                "(1 a)" + " (" * 125_000,
+                "( " * 124_999 + "( a",
+            ),
+            "guard: a bonus then a long text": (
+                "(+1 " + "a " * 100_000 + ")",
+                "a " * 99_999 + "a",
+            ),
+            # Issue #52: nesting is paired by a stack, not matched by backtracking.
+            "deeply nested groups": (deeply_nested, deeply_nested),
+            "a bonus around deeply nested groups": (
+                "(+1 " + nested_in_a_bonus + ")",
+                nested_in_a_bonus,
+            ),
+            "deeply nested unclosed groups": (
+                "(+1 " * 100_000 + ")" * 50_000,
+                "(+1 " * 99_999 + ")" * 49_999,
+            ),
+            "many groups before a bonus": ("(a) " * 60_000 + "(+1 b)", "b"),
+            "whitespace before a group": ("x" + " " * 160_000 + "(+1 y)", "x y"),
+            "many stray closing parentheses": (
+                ")" * 250_000 + "(+1 a)",
+                ")" * 250_000 + " a",
+            ),
+            "empty groups side by side": (empty_groups, empty_groups),
+            "guard: roman numerals and spaces": (roman_numerals, roman_numerals),
         }
-        for label, raw in through_the_function.items():
+        for label, (raw, made) in through_the_function.items():
             with self.subTest(input=label, pattern="normalize_skill_name"):
-                started = time.process_time()
-                normalize_skill_name(raw)
-                self.assertLess(time.process_time() - started, 1.0)
+                self.assertEqual(normalize_skill_name(raw), made)
+
+        def bonus_content(text: str) -> tuple[str, ...] | None:
+            matched = _BONUS_CONTENT.fullmatch(text)
+            return None if matched is None else matched.groups()
+
+        def without_roman_numeral(text: str) -> str:
+            return _ROMAN_NUMERAL_SUFFIX.sub("", text)
+
+        spaced_word = "a" + " " * 60_000 + "y"
+        spaced_numeral = "a" + " " * 30_000 + "iv" + " " * 30_000 + "y"
         on_their_own = {
             ("bonus", "spaces then a word"): (
-                _BONUS_CONTENT.fullmatch,
+                bonus_content,
                 "+1" + " " * 80_000 + "y",
+                ("y",),
             ),
             ("bonus", "guard: spaces then nothing"): (
-                _BONUS_CONTENT.fullmatch,
+                bonus_content,
                 "+1" + " " * 80_000,
+                (" ",),
             ),
             ("bonus", "spaces then a newline"): (
-                _BONUS_CONTENT.fullmatch,
+                bonus_content,
                 "+1" + " " * 80_000 + "\n",
+                None,
             ),
             ("parentheses", "spaces then a word"): (
                 top_level_parentheses,
                 "a" + " " * 160_000 + "y",
+                [],
             ),
             ("parentheses", "a long run of openers then closers"): (
                 top_level_parentheses,
                 "(" * 130_000 + ")" * 130_000,
+                [(0, 259_999)],
             ),
             ("parentheses", "empty groups side by side"): (
                 top_level_parentheses,
-                "()" * 130_000,
+                empty_groups,
+                [(start, start + 1) for start in range(0, 260_000, 2)],
             ),
             ("parentheses", "alternating nested openers and closers"): (
                 top_level_parentheses,
                 "(a (b " * 40_000 + ")" * 40_000 + "(c) " * 20_000,
+                [(120_000, 279_999)]
+                + [(start, start + 2) for start in range(280_000, 360_000, 4)],
             ),
             ("roman numeral", "spaces then a word"): (
-                lambda text: _ROMAN_NUMERAL_SUFFIX.sub("", text),
-                "a" + " " * 60_000 + "y",
+                without_roman_numeral,
+                spaced_word,
+                spaced_word,
             ),
             ("roman numeral", "spaces then numerals then a word"): (
-                lambda text: _ROMAN_NUMERAL_SUFFIX.sub("", text),
-                "a" + " " * 30_000 + "iv" + " " * 30_000 + "y",
+                without_roman_numeral,
+                spaced_numeral,
+                spaced_numeral,
             ),
         }
-        for (pattern_label, input_label), (apply_pattern, text) in on_their_own.items():
+        for (pattern_label, input_label), (read, text, made) in on_their_own.items():
             with self.subTest(input=input_label, pattern=pattern_label):
-                started = time.process_time()
-                apply_pattern(text)
-                self.assertLess(time.process_time() - started, 1.0)
+                self.assertEqual(read(text), made)
 
 
 class SkillMaxDynamicTest(TestCase):

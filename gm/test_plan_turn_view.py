@@ -19,6 +19,7 @@ from common.services.ollama_client import (
 )
 from common.test_helpers import (
     BaseTestCase,
+    FakeMonotonicClock,
     format_refusal,
     held_until,
     logged_exception,
@@ -44,7 +45,7 @@ from .testing import (
     watching_the_line,
     with_fixed_gm_refusals,
 )
-from .tests import FakeMonotonicClock, turn_clock
+from .tests import turn_clock
 from .turn_engine import events as turn_events
 from .turn_engine.messages import PLAN_CUT_OFF
 from .turn_engine.model import Cut, Paused

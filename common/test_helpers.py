@@ -11,7 +11,7 @@ import time
 import tomllib
 import unittest
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -727,6 +727,57 @@ def create_character(user, **overrides):
     return Character.objects.create(user=user, **fields)
 
 
+class FakeMonotonicClock:
+    """A stand-in for ``time.monotonic`` that moves only when told to.
+
+    Patched in as the code's clock, it makes a test measure the time the test
+    says passed, however loaded the machine is. It starts at the same fixed
+    reading on every machine, never at the real clock's: a deadline taken from
+    a real reading of about 510 s came out 2.000000000000057 s away rather
+    than 2 (issue #483), where every sum of whole and half seconds from 1000
+    is exact.
+    """
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        """Move the clock forward by ``seconds``."""
+        self.now += seconds
+
+
+@contextmanager
+def clock_in(clock: FakeMonotonicClock, modules: Iterable[str]) -> Iterator[None]:
+    """Make ``clock`` the ``time.monotonic`` of each of ``modules``.
+
+    Only those modules' view of ``time``: patching ``time.monotonic`` itself
+    hands every other thread in the worker the fake clock too.
+    """
+    clock_time = Mock(wraps=time, monotonic=clock)
+    with ExitStack() as patches:
+        for module in modules:
+            patches.enter_context(patch(f"{module}.time", clock_time))
+        yield
+
+
+# The module whose ``time.monotonic`` the Ollama client holds a call's
+# ``stop_at`` against.
+OLLAMA_CLIENT_TIME_MODULES = ("common.services.ollama_client",)
+
+
+def client_clock(clock: FakeMonotonicClock) -> AbstractContextManager[None]:
+    """Make ``clock`` the Ollama client's ``time.monotonic``.
+
+    The client reads the clock once, to turn ``stop_at`` into the time left,
+    so a deadline set from ``clock`` leaves exactly what the test gave it
+    however long the machine took to get there.
+    """
+    return clock_in(clock, OLLAMA_CLIENT_TIME_MODULES)
+
+
 class FakeWallClock:
     """Seconds since the epoch that move only when a test says so."""
 
@@ -1158,13 +1209,10 @@ class _HandFiredTimer:
 
     Attributes:
         interval: The time left the timer was armed with.
-        due: The ``time.monotonic()`` it was armed to fire at: the call's
-            ``stop_at``, give or take the moment between the two readings.
     """
 
     def __init__(self, interval: float, function: Callable[[], None]) -> None:
         self.interval = interval
-        self.due = time.monotonic() + interval
         self.function = function
         self.daemon = False
         self.started = False

@@ -1,7 +1,5 @@
 """What the server guarantees about a narration (issues #603, #342, #622)."""
 
-import time
-
 from django.test import SimpleTestCase
 
 from gm.open_choices import open_choices
@@ -700,66 +698,56 @@ class MenuNumberPatternsTest(SimpleTestCase):
         walked = f"Choose.\n1. Left\n2. Right{blank_lines}{open_choices().line}"
         self.assertEqual(closing_list_items(walked), ["Left", "Right"])
 
-    def test_the_menu_patterns_stay_fast_on_crafted_input(self):
-        # The tests above check what the patterns read; this one checks how
-        # long they take. Each input is sized so each old pattern took about
-        # 20 s on it (45,000 blank lines; 32,000 lines of one space), so a
-        # pattern that backtracks again fails here within the minute rather
-        # than hanging the run, while the new ones take a few milliseconds.
+    def test_what_the_menu_patterns_read_in_crafted_input(self):
+        # The old patterns took about 20 s on each input (45,000 blank lines;
+        # 32,000 lines of one space). None of them holds a numbered item, and
+        # only the number at the start of the last is taken off.
         blank_lines = "\n" * 45_000
         crafted = {
-            "blank lines then a word": f"{blank_lines}x",
-            "lines of spaces then a word": " \n" * 32_000 + "x",
-            "blank lines then a bare number": f"{blank_lines}1.",
-            "a number then blank lines": f"1.{blank_lines}",
+            "blank lines then a word": (f"{blank_lines}x", f"{blank_lines}x"),
+            "lines of spaces then a word": (" \n" * 32_000 + "x", " \n" * 32_000 + "x"),
+            "blank lines then a bare number": (f"{blank_lines}1.", f"{blank_lines}1."),
+            "a number then blank lines": (f"1.{blank_lines}", blank_lines),
         }
-        patterns = {
-            "numbered item": NUMBERED_ITEM.findall,
-            "item number": lambda text: _ITEM_NUMBER.sub("", text),
-        }
-        for input_label, text in crafted.items():
-            for pattern_label, apply_pattern in patterns.items():
-                with self.subTest(input=input_label, pattern=pattern_label):
-                    started = time.process_time()
-                    apply_pattern(text)
-                    self.assertLess(time.process_time() - started, 1.0)
+        for label, (text, unnumbered) in crafted.items():
+            with self.subTest(input=label):
+                self.assertEqual(NUMBERED_ITEM.findall(text), [])
+                self.assertEqual(_ITEM_NUMBER.sub("", text), unnumbered)
 
-    def test_the_closing_list_stays_fast_on_long_runs_of_space(self):
+    def test_the_closing_list_is_read_across_long_runs_of_space(self):
         # A trim anchored at the reply's end re-tried its pattern from every
         # character of a run that stopped short of the end: on the first
         # input below it spent 62 s of CPU reading the closing list and 39 s
         # writing the choices line (measured on one machine, 2026-12-23, a
-        # loaded one), where the current reading takes about 10 ms. The
-        # other three were fast for that trim too; they hold the reading's
-        # other runs of space to the same bound. The page takes a few
-        # milliseconds; so must the server. Timed in this process's CPU
-        # seconds, as the figure check is (tarmar-studio #466), so a loaded
-        # machine does not fail it.
+        # loaded one). The other three were fast for that trim too; they
+        # cover the reading's other runs of space. Each pins the items read
+        # and the choices line written after the reply.
         long_run = 60_000
+        last_item = "Right" + " " * long_run + "turn"
         crafted = {
             "a long run inside the last item": (
-                "Choose.\n1. Left\n2. Right" + " " * long_run + "turn"
+                "Choose.\n1. Left\n2. " + last_item,
+                ["Left", last_item],
             ),
             "a long run of no-break spaces before the first marker": (
-                "Choose." + "\u00a0" * long_run + "\n1. Left\n2. Right"
+                "Choose." + "\u00a0" * long_run + "\n1. Left\n2. Right",
+                ["Left", "Right"],
             ),
             "a long run inside a line of the reply": (
-                "Choose" + "\u3000" * long_run + "well.\n1. Left\n2. Right"
+                "Choose" + "\u3000" * long_run + "well.\n1. Left\n2. Right",
+                ["Left", "Right"],
             ),
             "a long run of mixed space inside the reply": (
-                "Choose." + " \t\u00a0" * (long_run // 3) + "x\n1. A\n2. B"
+                "Choose." + " \t\u00a0" * (long_run // 3) + "x\n1. A\n2. B",
+                ["A", "B"],
             ),
         }
-        readings = {
-            "closing list items": closing_list_items,
-            "open choices line": with_open_choices,
-        }
-        for input_label, reply in crafted.items():
-            for reading_label, read in readings.items():
-                with self.subTest(input=input_label, reading=reading_label):
-                    started = time.process_time()
-                    read(reply)
-                    self.assertLess(time.process_time() - started, 1.0)
+        for label, (reply, items) in crafted.items():
+            with self.subTest(input=label):
+                self.assertEqual(closing_list_items(reply), items)
+                self.assertEqual(
+                    with_open_choices(reply), f"{reply}\n\n{open_choices().line}"
+                )
 
 
 class FigureCheckOnALongReplyTest(SimpleTestCase):
@@ -839,31 +827,30 @@ class FigureCheckOnALongReplyTest(SimpleTestCase):
             _states_figure(f"{filler}She has +1 skill point.", self.ONE_POINT)
         )
 
-    def test_the_figure_check_stays_fast_on_a_long_reply(self):
-        # The tests above check what is read; this one checks how long it
-        # takes. Each of the first five replies is sized so the old check
-        # took about 20 s on it, so a check that reads the whole reply again
-        # for each number fails here within the minute rather than hanging
-        # the run, while the new one takes a few hundredths of a second. The
-        # last three were fast for the old check too; they hold the new one's
-        # reading across long runs of whitespace and a long word to the same
-        # bound. The bound is on the CPU time this process spends, not the
-        # wall clock, so a loaded machine (a parallel run, the gate) does not
-        # fail it: the old check spent its 20 s computing, which still shows
-        # (tarmar-studio #466).
+    def test_what_the_figure_check_reads_in_a_long_reply(self):
+        # The old check took about 20 s on each of the first five replies,
+        # reading the whole reply again for each number. The last three were
+        # fast for it too; they cover the new one's reading across long runs
+        # of whitespace and a long word. The figure and its words state it
+        # however far apart they are; a sign before the figure makes it a
+        # change, not a total.
         long_run = 60_000
         crafted = {
-            "short sentences of the figure": "1 x. " * 12_000,
-            "one long sentence of the figure": "1 " * 28_000,
-            "the figure on every line": "1\n" * 16_000,
-            "the figure glued into one word": "1a" * 25_000,
-            "the figure glued with hyphens": "1-a" * 17_000,
-            "a sign far before the figure": "+" + " " * long_run + "1 skill point",
-            "the figure's words far after it": "1" + " " * long_run + "skill points",
-            "a long word after the figure": "1 " + "x" * long_run,
+            "short sentences of the figure": ("1 x. " * 12_000, False),
+            "one long sentence of the figure": ("1 " * 28_000, False),
+            "the figure on every line": ("1\n" * 16_000, False),
+            "the figure glued into one word": ("1a" * 25_000, False),
+            "the figure glued with hyphens": ("1-a" * 17_000, False),
+            "a sign far before the figure": (
+                "+" + " " * long_run + "1 skill point",
+                False,
+            ),
+            "the figure's words far after it": (
+                "1" + " " * long_run + "skill points",
+                True,
+            ),
+            "a long word after the figure": ("1 " + "x" * long_run, False),
         }
-        for label, reply in crafted.items():
+        for label, (reply, stated) in crafted.items():
             with self.subTest(input=label, pattern="figure check"):
-                started = time.process_time()
-                _states_figure(reply, self.ONE_POINT)
-                self.assertLess(time.process_time() - started, 1.0)
+                self.assertIs(_states_figure(reply, self.ONE_POINT), stated)

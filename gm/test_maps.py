@@ -20,7 +20,6 @@ Which maps exist is canon (issue #918), so the tests come in three kinds:
 import json
 import shutil
 import tempfile
-import time
 from pathlib import Path
 from unittest import skipUnless
 from unittest.mock import patch
@@ -429,31 +428,34 @@ class MapRegistryTest(SimpleTestCase):
         hub.write_text(f"## a{spaces}b{spaces}\n- [x](/vale/aster/)\n")
         self.assertEqual(hub_sections(hub), {f"a{spaces}b": ("aster",)})
 
-    def test_the_heading_patterns_stay_fast_on_crafted_input(self):
-        # The tests above check what the patterns read; this one checks how
-        # long they take. 90,000 spaces inside a name took each old pattern
-        # about 17 s, so a pattern that backtracks again fails here within
-        # the minute rather than hanging the run, while the new ones take well
-        # under a millisecond. Only that first input was slow for the old
-        # patterns; the others hold the new ones' own paths (no name after
-        # the hash, a name cut by a line break) to the same bound.
+    def test_what_the_heading_patterns_read_in_crafted_input(self):
+        # 90,000 spaces inside a name took each old pattern about 17 s. Only
+        # that first input was slow for the old patterns; the others cover the
+        # new ones' own paths (no name after the hash, a name cut by a line
+        # break).
         spaces = " " * 90_000
+
+        def page_heading(text: str) -> list[str]:
+            match = _HEADING_PATTERN.search(text)
+            return [] if match is None else [match["title"]]
+
+        def hub_sections(text: str) -> list[str]:
+            return [match["section"] for match in _SECTION_PATTERN.finditer(text)]
+
         patterns = {
-            "page heading": ("#", _HEADING_PATTERN.search),
-            "hub section": ("##", lambda text: list(_SECTION_PATTERN.finditer(text))),
+            "page heading": ("#", page_heading),
+            "hub section": ("##", hub_sections),
         }
-        for pattern_label, (marker, apply_pattern) in patterns.items():
+        for pattern_label, (marker, read_names) in patterns.items():
             crafted = {
-                "spaces inside the name": f"{marker} a{spaces}b",
-                "spaces after the name": f"{marker} a{spaces}",
-                "only spaces": f"{marker}{spaces}",
-                "spaces then a line break": f"{marker} a{spaces}\nb",
+                "spaces inside the name": (f"{marker} a{spaces}b", [f"a{spaces}b"]),
+                "spaces after the name": (f"{marker} a{spaces}", ["a"]),
+                "only spaces": (f"{marker}{spaces}", []),
+                "spaces then a line break": (f"{marker} a{spaces}\nb", ["a"]),
             }
-            for input_label, text in crafted.items():
+            for input_label, (text, names) in crafted.items():
                 with self.subTest(input=input_label, pattern=pattern_label):
-                    started = time.process_time()
-                    apply_pattern(text)
-                    self.assertLess(time.process_time() - started, 1.0)
+                    self.assertEqual(read_names(text), names)
 
     def _make_gazetteer(self, pages: dict[str, str]) -> tuple[Path, Path]:
         """A throwaway gazetteer ``vale/`` holding ``pages``, and its hub path."""

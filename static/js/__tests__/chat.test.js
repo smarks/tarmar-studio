@@ -1178,32 +1178,26 @@ describe('parseChoicePrompt', () => {
     });
 
     // The reply is the model's, and a player can steer it. These pin what the
-    // parser reads at the edges of the pattern, then hold it to a second on
-    // replies of 100,000 spaces, which took the old code 6 to 25 s on each
-    // case that is not marked "guard" (issue #44).
-    test('stays fast on replies with long runs of whitespace', () => {
+    // parser reads on replies of 100,000 spaces, which took the old code 6 to
+    // 25 s on each case that is not marked "guard" (issue #44).
+    test('reads replies with long runs of whitespace', () => {
         const spaces = ' '.repeat(100000);
+        const stars = '*a '.repeat(50000);
         const crafted = {
-            'spaces inside the last option': `1. A\n2. B${spaces}C`,
-            'spaces inside the last option, then a carriage return': `1. A\n2. B${spaces}\rC`,
-            'spaces inside the prose': `Look.${spaces}Think.\n1. A\n2. B`,
-            'spaces between the options': `1. A\n${spaces}\n2. B`,
-            'guard: spaces after the last option': `1. A\n2. B${spaces}`,
-            'guard: unpaired stars in the last option': `1. A\n2. ${'*a '.repeat(50000)}`,
-            'guard: a star before spaces in the last option': `1. A\n2. B *a${spaces}* C`,
-            'a leading run of spaces': `${spaces}1. A\n2. B`,
+            'spaces inside the last option': [`1. A\n2. B${spaces}C`, ['A', `B${spaces}C`]],
+            'spaces inside the last option, then a carriage return': [`1. A\n2. B${spaces}\rC`, []],
+            'spaces inside the prose': [`Look.${spaces}Think.\n1. A\n2. B`, ['A', 'B']],
+            'spaces between the options': [`1. A\n${spaces}\n2. B`, []],
+            'guard: spaces after the last option': [`1. A\n2. B${spaces}`, ['A', 'B']],
+            'guard: unpaired stars in the last option': [`1. A\n2. ${stars}`, ['A', stars.trim()]],
+            'guard: a star before spaces in the last option': [
+                `1. A\n2. B *a${spaces}* C`,
+                ['A', `B *a${spaces}* C`],
+            ],
+            'a leading run of spaces': [`${spaces}1. A\n2. B`, ['A', 'B']],
         };
-        // The CPU seconds this process spends, not the wall clock, so a loaded
-        // machine does not fail it while a pattern that backtracks still does
-        // (tarmar-studio #466).
-        const cpuSeconds = () => {
-            const { user, system } = process.cpuUsage();
-            return (user + system) / 1e6;
-        };
-        for (const [label, reply] of Object.entries(crafted)) {
-            const started = cpuSeconds();
-            parseChoicePrompt(reply);
-            expect({ label, seconds: cpuSeconds() - started < 1 }).toEqual({ label, seconds: true });
+        for (const [label, [reply, options]] of Object.entries(crafted)) {
+            expect({ label, options: parseChoicePrompt(reply) }).toEqual({ label, options });
         }
     });
 

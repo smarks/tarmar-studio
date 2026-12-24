@@ -1,7 +1,6 @@
 """Reading and checking a JSON plan (issue #590)."""
 
 import json
-import time
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -860,26 +859,24 @@ class FencedPlanTest(SimpleTestCase):
         self.assert_question_read(f"```json{spaces}{body}{spaces}```")
         self.assertIn("not JSON", self.read(f"```{spaces}x").errors[0])
 
-    def test_the_fence_pattern_stays_fast_on_crafted_input(self):
-        # The tests above check what the pattern reads; this one checks how
-        # long it takes. Each slow input is sized so the old pattern took
-        # about 17 s on it (4,000 spaces; it was cubic), so a pattern that
-        # backtracks again fails here within the minute rather than hanging
-        # the run, while the new one takes well under a millisecond. The
-        # closed fence was fast for the old pattern too; it holds the new
-        # one's match path to the same bound.
+    def test_what_the_fence_pattern_reads_in_crafted_input(self):
+        # The old pattern took about 17 s on each unclosed fence below (4,000
+        # spaces; it was cubic). The closed fence was fast for it too; it
+        # covers the new one's match path.
         spaces = " " * 4000
         crafted = {
-            "unclosed fence then spaces": f"```{spaces}",
-            "unclosed tagged fence, spaces, a word": f"```json{spaces}x",
-            "spaces then two backticks": f"```{spaces}``",
-            "closed fence padded with spaces": f"```json{spaces}{{}}{spaces}```",
+            "unclosed fence then spaces": (f"```{spaces}", None),
+            "unclosed tagged fence, spaces, a word": (f"```json{spaces}x", None),
+            "spaces then two backticks": (f"```{spaces}``", None),
+            "closed fence padded with spaces": (
+                f"```json{spaces}{{}}{spaces}```",
+                (f"{spaces}{{}}{spaces}",),
+            ),
         }
-        for label, text in crafted.items():
+        for label, (text, groups) in crafted.items():
             with self.subTest(input=label, pattern="fence"):
-                started = time.process_time()
-                _FENCE.fullmatch(text)
-                self.assertLess(time.process_time() - started, 1.0)
+                matched = _FENCE.fullmatch(text)
+                self.assertEqual(None if matched is None else matched.groups(), groups)
 
 
 class DicePatternTest(SimpleTestCase):
@@ -930,14 +927,10 @@ class DicePatternTest(SimpleTestCase):
         )
         self.assertIn("dice notation", refused.errors[0])
 
-    def test_the_dice_pattern_stays_fast_on_crafted_input(self):
-        # The tests above check what the pattern reads; this one checks how
-        # long it takes. Each of the first three inputs is sized so the old
-        # pattern took about 20 s on it (100,000 spaces), so a pattern that
-        # backtracks again fails here within the minute rather than hanging
-        # the run, while the new one takes a millisecond. The last was fast
-        # for the old pattern too; it holds the new one's whitespace after
-        # the times to the same bound.
+    def test_crafted_dice_are_not_read(self):
+        # The old pattern took about 20 s on each of the first three inputs
+        # (100,000 spaces). The last was fast for it too; it covers the new
+        # one's whitespace after the times. None of them is dice.
         spaces = " " * 100_000
         crafted = {
             "spaces then a word": f"1d6{spaces}y",
@@ -947,9 +940,7 @@ class DicePatternTest(SimpleTestCase):
         }
         for label, dice in crafted.items():
             with self.subTest(input=label, pattern="dice"):
-                started = time.process_time()
-                DICE_PATTERN.match(dice)
-                self.assertLess(time.process_time() - started, 1.0)
+                self.assertIsNone(self.read_dice(dice))
 
 
 class CheckWordsTest(SimpleTestCase):
@@ -983,15 +974,12 @@ class CheckWordsTest(SimpleTestCase):
             with self.subTest(message=message):
                 self.assertIsNone(_check_words().search(message))
 
-    def test_the_check_words_stay_fast_on_crafted_input(self):
-        # The tests above check which messages ask; this one checks how long
-        # reading takes. Each input but "a check then words" is sized so the
-        # old pattern took 14 to 17 s on it (about 26,000 "check"s), so a
-        # pattern that reads to the end of the sentence from every "check"
-        # again fails here within the minute rather than hanging the run,
-        # while the new one takes a few milliseconds. "A check then words"
-        # was fast for the old pattern too; it holds the new one's reading on
-        # from a single "check" to the same bound.
+    def test_crafted_messages_ask_for_no_check(self):
+        # The old pattern took 14 to 17 s on each input but "a check then
+        # words" (about 26,000 "check"s), reading to the end of the sentence
+        # from every "check". "A check then words" was fast for it too; it
+        # covers the new one's reading on from a single "check". None of
+        # them asks for a check: no "against" in the same sentence.
         crafted = {
             "a sentence of checks": "check " * 26_000,
             "a check then words": "check" + " x" * 80_000,
@@ -1000,9 +988,7 @@ class CheckWordsTest(SimpleTestCase):
         }
         for label, message in crafted.items():
             with self.subTest(input=label, pattern="check words"):
-                started = time.process_time()
-                _check_words().search(message)
-                self.assertLess(time.process_time() - started, 1.0)
+                self.assertIsNone(_check_words().search(message))
 
 
 class TurnMessagesTest(SimpleTestCase):

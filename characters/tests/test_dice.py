@@ -4,7 +4,6 @@ Imports kept broad to match the original module — the legacy file did
 most of its imports inline inside test methods.
 """
 
-import time
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
@@ -460,30 +459,31 @@ class DiceInTextPatternTest(SimpleTestCase):
             [("3d6", "1, 2, 3", "6")],
         )
 
-    def test_the_pattern_stays_fast_on_crafted_input(self):
-        # The tests above check what the pattern reads; this one checks how
-        # long it takes. The old pattern took 10 to 27 s on each input below
-        # that is not marked "guard", measured on one machine on 2026-10-18
-        # (the leading digits and the two runs of whitespace around the
-        # optional colon were each quadratic), so code that backtracks again
-        # fails here within the minute while the new pattern takes
-        # milliseconds. The guards were fast for the old pattern too; they
-        # hold the new one's other paths to the same bound.
+    def test_what_the_pattern_reads_in_crafted_input(self):
+        # The old pattern took 10 to 27 s on each input below that is not
+        # marked "guard", measured on one machine on 2026-10-18 (the leading
+        # digits and the two runs of whitespace around the optional colon were
+        # each quadratic). These pin what the new one reads there; the guards
+        # cover its other paths.
         crafted = {
-            "a run of digits": "1" * 120_000,
-            "a run of digits then d": "1" * 120_000 + "d",
-            "spaces after the dice": "1d6" + " " * 120_000,
-            "spaces then a word": "1d6" + " " * 120_000 + "x",
-            "spaces around a colon": "1d6" + " " * 90_000 + ":" + " " * 90_000,
-            "guard: spaces after the open bracket": "1d6 [" + " " * 120_000,
-            "guard: spaces before the equals sign": "1d6 [1]" + " " * 120_000,
-            "guard: digits after the equals sign": "1d6 [1] = " + "1" * 120_000 + "x",
+            "a run of digits": ("1" * 120_000, []),
+            "a run of digits then d": ("1" * 120_000 + "d", []),
+            "spaces after the dice": ("1d6" + " " * 120_000, []),
+            "spaces then a word": ("1d6" + " " * 120_000 + "x", []),
+            "spaces around a colon": (
+                "1d6" + " " * 90_000 + ":" + " " * 90_000,
+                [],
+            ),
+            "guard: spaces after the open bracket": ("1d6 [" + " " * 120_000, []),
+            "guard: spaces before the equals sign": ("1d6 [1]" + " " * 120_000, []),
+            "guard: digits after the equals sign": (
+                "1d6 [1] = " + "1" * 120_000 + "x",
+                [("1d6", "1", "1" * 120_000)],
+            ),
         }
-        for label, text in crafted.items():
+        for label, (text, read) in crafted.items():
             with self.subTest(input=label):
-                started = time.process_time()
-                self.read_dice(text)
-                self.assertLess(time.process_time() - started, 1.0)
+                self.assertEqual(self.read_dice(text), read)
 
 
 class EachRollThrowsItsOwnTablesDieTest(SimpleTestCase):

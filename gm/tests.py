@@ -7,11 +7,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterable, Iterator
-from contextlib import AbstractContextManager, ExitStack, contextmanager
+from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
 from unittest import skipUnless
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -22,6 +22,8 @@ from common.signed_numbers import signed
 from common.test_helpers import (
     CANON_EXPECTATIONS,
     BaseTestCase,
+    FakeMonotonicClock,
+    clock_in,
     skip_unless_canon_expects,
     tracked_text_files,
 )
@@ -1924,39 +1926,11 @@ class GMStreamPayloadTest(BaseTestCase):
         )
 
 
-class FakeMonotonicClock:
-    """A stand-in for ``time.monotonic`` that moves only when told to.
-
-    Patched in as the view's clock, it makes a stream-budget test measure the
-    time the fake model says it took, however loaded the machine is.
-    """
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        """Move the clock forward by ``seconds``."""
-        self.now += seconds
-
-
 # The modules whose ``time.monotonic`` a turn's budget, and the time its
 # retrieval took (issue #315), are read from.
 TURN_TIME_MODULES = ("gm.views", "gm.turn_engine.engine", "gm.retrieval")
 # The module whose ``time.monotonic`` a recap's deadline is read from.
 RECAP_TIME_MODULES = ("gm.services",)
-
-
-@contextmanager
-def clock_in(clock: FakeMonotonicClock, modules: Iterable[str]) -> Iterator[None]:
-    """Make ``clock`` the ``time.monotonic`` of each of ``modules``."""
-    clock_time = Mock(wraps=time, monotonic=clock)
-    with ExitStack() as patches:
-        for module in modules:
-            patches.enter_context(patch(f"{module}.time", clock_time))
-        yield
 
 
 def turn_clock(clock: FakeMonotonicClock) -> AbstractContextManager[None]:

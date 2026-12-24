@@ -14,10 +14,10 @@
  */
 
 const { test, expect, loginAs } = require('./fixtures');
-const { SERVER_SLACK_MS } = require('./fake-ollama-pauses');
-const { runDjangoShell, readDjangoShell } = require('./django');
+const { SLOW_PAUSE_MS, SERVER_SLACK_MS } = require('./fake-ollama-pauses');
+const { runDjangoShell, readDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
-const { freshGmPlayersScript, sessionIdFrom } = require('./gm-session');
+const { freshGmPlayersScript, runningTurnsScript, sessionIdFrom } = require('./gm-session');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /** This worker's and this repeat's own account (issue #889). */
@@ -108,6 +108,9 @@ print('SESSION', session.pk)
     });
 
     test('closing the page mid-turn and coming back finds the reply in the history', async ({ page, context }) => {
+        // Room for each wait on the server below: the first words, the turn
+        // saving after the fake's pause, and the page coming back.
+        test.setTimeout(SLOW_PAUSE_MS + 3 * SERVER_SLACK_MS);
         // The fixture's own page stays open (it collects coverage); the turn
         // is played in a second tab of the same browser, which is closed.
         await loginAs(page, KEEPER);
@@ -118,8 +121,14 @@ print('SESSION', session.pk)
         await expect(player.locator('.message.assistant')).toContainText('The fake Game Master considers it.', { timeout: SERVER_SLACK_MS });
 
         await player.close();
-        // Long enough for the fake model's pause to end and the turn to save.
-        await new Promise((resolve) => setTimeout(resolve, 8000));
+        // Until the turn has saved, however long the fake model's pause and a
+        // busy server take: a fixed sleep of 8 s left a loaded machine 2 s of
+        // room past the 6 s pause, and a page that comes back sooner lists no
+        // session to open.
+        await expect.poll(
+            () => readDjangoJson(runningTurnsScript([KEEPER]), 'RUNNING_TURNS'),
+            { timeout: SLOW_PAUSE_MS + SERVER_SLACK_MS },
+        ).toBe(0);
 
         const again = page;
         await again.goto('/tarmar/gm/');
