@@ -14,6 +14,7 @@ from common.rolling import Roller, parse_dice_specification
 from encounters.generation import (
     MAIN_TABLE_SIZE,
     MAIN_TABLES,
+    ROADS,
     SUBTABLE_SIZE,
     SUBTABLES,
     TERRAINS,
@@ -138,3 +139,55 @@ class GenerateEncounterTest(TestCase):
         roller = Roller(seed=7, on_roll=records.append)
         result = generate_encounter("plains", roller=roller)
         self.assertEqual(tuple(records), result.rolls)
+
+
+class RoadTablesTest(TestCase):
+    """A road is a terrain of its own, mostly people on the road (Spencer,
+    #427), with a little of the terrain it runs through."""
+
+    def test_each_road_is_a_terrain_through_a_terrain_that_is_no_road(self):
+        for road, through in ROADS.items():
+            with self.subTest(road=road):
+                self.assertIn(road, TERRAINS)
+                self.assertIn(through, TERRAINS)
+                self.assertNotIn(through, ROADS)
+
+    def test_most_of_a_road_s_main_table_is_its_people(self):
+        for road in ROADS:
+            people = [
+                entry for entry in MAIN_TABLES[road] if entry.subtable == "humans"
+            ]
+            with self.subTest(road=road):
+                self.assertGreater(len(people), MAIN_TABLE_SIZE // 2)
+
+    def test_the_rest_of_a_road_s_main_table_is_the_terrain_it_runs_through(self):
+        for road, through in ROADS.items():
+            with self.subTest(road=road):
+                for entry in MAIN_TABLES[road]:
+                    if entry.subtable is None:
+                        self.assertIn(entry, MAIN_TABLES[through], entry.name)
+
+    def test_a_road_shares_the_animals_and_special_tables_of_its_terrain(self):
+        for road, through in ROADS.items():
+            for name in ("animals", "special"):
+                with self.subTest(road=road, table=name):
+                    self.assertIs(SUBTABLES[name][road], SUBTABLES[name][through])
+
+    def test_a_road_s_people_are_merchants_tinkers_bandits_and_other_road_goers(self):
+        for road in ROADS:
+            names = {entry.name for entry in SUBTABLES["humans"][road]}
+            with self.subTest(road=road):
+                self.assertLessEqual(
+                    {"Trader caravan", "Tinker", "Bandit band", "Other travelers"},
+                    names,
+                )
+                for entry in SUBTABLES["humans"][road]:
+                    self.assertIsNone(entry.subtable, entry.name)
+                    self.assertIsNone(entry.beast_slug, entry.name)
+                    self.assertIsNotNone(entry.count, entry.name)
+
+    def test_a_road_rolls_through_its_own_people(self):
+        road = next(iter(ROADS))
+        people = {entry.name for entry in SUBTABLES["humans"][road]}
+        seen = {generate_encounter(road, seed=seed).entry.name for seed in range(200)}
+        self.assertTrue(seen & people)

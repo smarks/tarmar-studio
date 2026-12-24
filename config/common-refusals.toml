@@ -70,3 +70,12 @@ lockout_message = "Too many failed sign-in attempts from this address. The count
 # reader closes it (tarmar-studio #201, #333): the button's name for a screen
 # reader. {label} is the words on screen the help is for.
 button = "Help for {label}"
+
+[return_link]
+# The way back from a page somebody was sent to (to make or edit a character,
+# say) when the page they came from has no words of its own for it. The battle
+# setup, a battle and the adventure dashboard each name theirs, in
+# config/battle-refusals.toml and config/expeditions.toml. The link's arrow
+# is part of its label, so the page draws no arrow of its own.
+back = "← Back to where you were"
+note = "The page you left is waiting."

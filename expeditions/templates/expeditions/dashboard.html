@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% load static %}
+{% load wording %}
+{% load autosave_page %}
+
+{% block title %}{{ expedition.name }}{% endblock %}
+
+{% block extra_head %}
+{# parties.css draws the Add a character rows as the party page does; chat.css holds the sheet's own rules (.gm-sheet), which the drawer shows. #}
+<link rel="stylesheet" href="{% static 'css/parties.css' %}">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}">
+<link rel="stylesheet" href="{% static 'css/expedition.css' %}">
+{% endblock %}
+
+{% block main_attrs %}class="page-width-1240"{% endblock %}
+
+{% block content %}
+{# data-update-url: where the boxes that save themselves post (the name, the notes); absent once the expedition has ended. #}
+<div class="expedition-dashboard" id="expedition-dashboard" data-request-failed="{{ words.request_failed }}"{% if can_change %} data-update-url="{% url 'expeditions:update_field' expedition.pk %}"{% endif %}>
+    {# A div, not a header: base.css lays the site's own <header> out as a row. #}
+    <div class="expedition-header">
+        {# data-expedition-name: repainted when the name is saved (static/js/expedition.js). #}
+        <h1 data-expedition-name>{{ expedition.name }}</h1>
+        {% if party %}
+        <p class="party-meta" id="expedition-party-line">{{ party_line }}</p>
+        {% endif %}
+    </div>
+
+    {% if not expedition.is_under_way %}
+    <p class="expedition-notice" id="expedition-ended-notice">{{ words.ended_notice }}</p>
+    {% endif %}
+
+    {% if disbanded_party %}
+    <div class="expedition-notice" id="expedition-party-disbanded">
+        <p>{% filled words.party_disbanded_notice party=disbanded_party.name %}</p>
+        <form method="post" action="{% url 'parties:restore' disbanded_party.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="button">{{ words.restore_party_button }}</button>
+        </form>
+    </div>
+    {% elif not expedition.party %}
+    <div class="expedition-notice" id="expedition-no-party">
+        <p>{{ no_party_notice }}</p>
+        {% if party_picker %}
+        {# Asked first, naming the party chosen in the list (static/js/expedition.js fills {party}): one press ties the expedition to a real party, and there is no way back. #}
+        <form method="post" action="{% url 'expeditions:party_choose' expedition.pk %}" class="expedition-choose-party"
+              data-expedition-choose-party data-expedition-confirm-sentence="{{ words.choose_party_confirm }}" data-expedition-confirm-label="{{ words.choose_party_button }}">
+            {% csrf_token %}
+            <span class="party-field-label" id="expedition-party-label">{{ words.choose_party_label }}</span>
+            {% include "_picker.html" with picker=party_picker %}
+            <button type="submit" class="button">{{ words.choose_party_button }}</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {# What a change did, said once for a screen reader: the log line it wrote (static/js/expedition.js fills it). #}
+    <p class="sr-only" role="status" aria-live="polite" id="expedition-status" data-expedition-status></p>
+
+    <div class="expedition-grid">
+        <section class="expedition-panel expedition-party" aria-labelledby="expedition-party-heading">
+            <h2 id="expedition-party-heading">{{ words.party_heading }}</h2>
+            {# tabindex -1: where the focus goes when a change leaves nothing else of the panel to hold it. #}
+            <div data-expedition-panel="party" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_party_panel.html" %}
+            </div>
+        </section>
+
+        <section class="expedition-panel expedition-encounters" aria-labelledby="expedition-encounters-heading">
+            <h2 id="expedition-encounters-heading">{{ encounters_words.heading }}</h2>
+            <div data-expedition-panel="encounters" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_encounters_panel.html" %}
+            </div>
+            {% if beast_names %}
+            {# What the "by name" box suggests as a name is typed. Outside the panel, so a change does not send the whole catalog again. #}
+            <datalist id="expedition-beast-names">
+                {% for name in beast_names %}<option value="{{ name }}"></option>{% endfor %}
+            </datalist>
+            {% endif %}
+            {% if person_callings %}
+            {# What the "who" box suggests. Outside the panel too. #}
+            <datalist id="expedition-person-callings">
+                {% for calling in person_callings %}<option value="{{ calling }}"></option>{% endfor %}
+            </datalist>
+            {% endif %}
+        </section>
+
+        <section class="expedition-panel expedition-monsters" aria-labelledby="expedition-monsters-heading">
+            <h2 id="expedition-monsters-heading">{{ monsters_words.heading }}</h2>
+            <div data-expedition-panel="monsters" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_monsters_panel.html" %}
+            </div>
+        </section>
+
+        <section class="expedition-panel expedition-days" aria-labelledby="expedition-days-heading">
+            <h2 id="expedition-days-heading">{{ days_words.heading }}</h2>
+            <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_days_panel.html" %}
+            </div>
+        </section>
+
+        {# Not a panel a change draws again: what is being typed here is never drawn over. #}
+        <section class="expedition-panel expedition-notes" aria-labelledby="expedition-notes-heading">
+            <h2 id="expedition-notes-heading">{{ notes_words.heading }}</h2>
+            {% if can_change %}
+            <div class="expedition-field" data-field="notes">
+                {# The line break after the tag is the one a browser drops, so the notes' own first line is kept. #}
+                <textarea id="expedition-notes" class="autosave" data-keeps-refused-text rows="8" maxlength="{{ notes_max_length }}" aria-labelledby="expedition-notes-heading" aria-describedby="expedition-notes-saves">
+{{ expedition.notes }}</textarea>
+            </div>
+            <p class="expedition-saves-note" id="expedition-notes-saves">{{ words.saves_note }}</p>
+            {% elif expedition.notes %}
+            <div class="expedition-notes-kept" id="expedition-notes-kept">{{ expedition.notes|linebreaks }}</div>
+            {% else %}
+            <p class="party-none" id="expedition-notes-none">{{ notes_words.none }}</p>
+            {% endif %}
+        </section>
+
+        <section class="expedition-panel expedition-combat" aria-labelledby="expedition-combat-heading">
+            <h2 id="expedition-combat-heading">{{ combat_words.heading }}</h2>
+            <div data-expedition-panel="combat" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_combat_panel.html" %}
+            </div>
+        </section>
+
+        {# In the page in the order the panels are laid out, so the keyboard and a screen reader meet them as the eye does. #}
+        <section class="expedition-panel expedition-log-panel" aria-labelledby="expedition-log-heading">
+            <h2 id="expedition-log-heading">{{ words.log_heading }}</h2>
+            <div data-expedition-panel="log" data-expedition-error-scope>
+                {% include "expeditions/_log.html" %}
+            </div>
+        </section>
+
+        <section class="expedition-panel expedition-manage" aria-labelledby="expedition-manage-heading">
+            <h2 id="expedition-manage-heading">{{ words.manage_heading }}</h2>
+            {% if can_change %}
+            <div class="expedition-field" data-field="name">
+                <label class="party-field-label" for="expedition-name">{{ create_words.name_label }} <span class="field-required" title="{{ create_words.required_mark }}">*</span></label>
+                <input type="text" id="expedition-name" class="autosave" maxlength="{{ name_max_length }}" value="{{ expedition.name }}" required aria-describedby="expedition-name-note">
+            </div>
+            <p class="expedition-saves-note" id="expedition-name-note">{{ words.saves_note }} {{ create_words.name_note }}</p>
+            {% endif %}
+            <div class="expedition-manage-actions">
+                {% if expedition.is_under_way %}
+                <form method="post" action="{% url 'expeditions:end' expedition.pk %}"
+                      data-confirm="{{ words.end_confirm }}" data-confirm-label="{{ words.end_button }}" data-confirm-beside="true">
+                    {% csrf_token %}
+                    <button type="submit" class="button secondary" id="expedition-end">{{ words.end_button }}</button>
+                </form>
+                {% else %}
+                {# The way back from End: the expedition takes changes again, and the log says it was reopened. #}
+                <form method="post" action="{% url 'expeditions:reopen' expedition.pk %}"
+                      data-confirm="{{ words.reopen_confirm }}" data-confirm-label="{{ words.reopen_button }}" data-confirm-beside="true">
+                    {% csrf_token %}
+                    <button type="submit" class="button" id="expedition-reopen">{{ words.reopen_button }}</button>
+                </form>
+                {% endif %}
+                <form method="post" action="{% url 'expeditions:delete' expedition.pk %}"
+                      data-confirm="{{ delete_question }}" data-confirm-label="{{ words.delete_button }}" data-confirm-danger="true" data-confirm-beside="true">
+                    {% csrf_token %}
+                    <button type="submit" class="button delete-btn" id="expedition-delete">{{ words.delete_button }}</button>
+                </form>
+            </div>
+        </section>
+    </div>
+
+    {# The sheet drawer: empty until a member's name is pressed, then it stays until closed. #}
+    <aside class="expedition-drawer" id="expedition-sheet-drawer" aria-label="{{ words.sheet_heading }}" hidden>
+        <button type="button" class="button secondary expedition-drawer-close" data-expedition-drawer-close data-focus-key="sheet-close">{{ words.sheet_close }}</button>
+        <div class="expedition-drawer-body" data-expedition-drawer-body tabindex="-1"></div>
+    </aside>
+
+    {% include "expeditions/_edit_panel.html" %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/roster-filter.js' %}"></script>
+<script src="{% static 'js/picker.js' %}"></script>
+{# The name and the notes save themselves; the tag also keeps the page out of the browser's cache, so stepping back shows the pools as the records hold them. #}
+{% autosave_script %}
+<script src="{% static 'js/expedition.js' %}"></script>
+{% endblock %}

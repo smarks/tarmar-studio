@@ -8,6 +8,7 @@ selectable on the page whatever page of results it is on.
 from django.db.models import QuerySet
 from django.urls import reverse
 
+from common.helpers import database_integer
 from common.pickers import PickerPage, PickerSource, picker_page
 from parties.models import Party, live_parties
 
@@ -29,10 +30,17 @@ def hook_party_rows() -> QuerySet:
 
 
 def chosen_party(raw_party: str) -> Party | None:
-    """The party the form names, to keep it selectable; None for none."""
-    if not raw_party.isdigit():
+    """The party the form names, to keep it selectable; None for none.
+
+    Anything that is not the id of a party that stands is none: a name, a
+    digit ``int`` refuses ("²"), or a number no database row could carry
+    (:func:`common.helpers.database_integer`, the issue #767 class).
+    """
+    try:
+        party_id = database_integer(raw_party)
+    except ValueError:
         return None
-    return hook_party_rows().filter(pk=int(raw_party)).first()
+    return hook_party_rows().filter(pk=party_id).first()
 
 
 def hook_party_picker(

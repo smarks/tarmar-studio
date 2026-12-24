@@ -22,7 +22,6 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
 from django.views import View
 from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView
@@ -33,6 +32,7 @@ from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from common.audit import audit_logger
 from common.breadcrumbs import BreadcrumbMixin, step, trail
 from common.decorators import internal_errors_logged, rate_limit
+from common.framing import EMBEDDED_PAGE_CONTEXT, may_be_framed_by_own_pages
 from common.helpers import (
     _can_edit_object,
     _json_error,
@@ -47,6 +47,7 @@ from common.number_words import number_in_words
 from common.pagination import PAGE_SIZE, query_without
 from common.pickers import asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
+from common.return_links import ReturnLink, return_link
 from common.rolling import parse_dice_specification
 from common.signed_numbers import signed
 from gm.templatetags.gm_play import play_with_game_master
@@ -68,6 +69,7 @@ from ..constants import (
     unnamed_character,
 )
 from ..dice import build_point_buy_character_stats, roll_all_character_stats
+from ..embedding import is_embedded, with_embed_flag
 from ..equipment import ITEM_CATEGORIES, barred_on_foot, get_item, get_item_name
 from ..equipment_rules import CATALOG_GROUPS, equipment_catalog, equipment_rules
 from ..import_service import (
@@ -390,6 +392,8 @@ class OwnerFilterPickerView(LoginRequiredMixin, AdminOrDMRequiredMixin, View):
 
 
 CHARACTER_CREATE_TEMPLATE = "characters/character_create.html"
+#: What the dashboard's edit panel frames after the sheet in it was deleted (#427).
+DELETED_IN_PANEL_TEMPLATE = "characters/deleted_in_panel.html"
 
 # Every stat a freshly generated character carries over from its stats dict.
 # Both creation paths (rolled and point-buy) produce all of these.
@@ -533,6 +537,7 @@ def _character_create_context(
     next_url: str = "",
     can_exceed_point_buy: bool = False,
     name_optional: bool = False,
+    way_back: ReturnLink | None = None,
 ) -> dict:
     """Context for the creation page, echoing back whatever was submitted.
 
@@ -548,6 +553,8 @@ def _character_create_context(
             leaves the button live, rather than disabling it.
         name_optional: Whether this user may leave the name blank (#786): a
             Game Master may, and the character takes the account's name.
+        way_back: The way back to the page ``next_url`` names, in that
+            page's own words (:mod:`common.return_links`).
 
     Returns:
         The template context.
@@ -556,6 +563,7 @@ def _character_create_context(
     point_buy = character_rules().attributes.point_buy
     return {
         "next_url": next_url,
+        "return_link": way_back,
         # The name (issue #786), echoed back like the visibility below so a
         # rejected submission keeps what was typed.
         "name": submitted.get("name", "") if submitted is not None else "",
@@ -682,6 +690,7 @@ def character_create(request) -> HttpResponse:
                 submitted,
                 error,
                 next_url=next_url,
+                way_back=return_link(request),
                 can_exceed_point_buy=can_exceed_point_buy,
                 # One role check for both allowances: a Game Master's path
                 # through this page is otherwise what it was before #786.
@@ -1044,6 +1053,18 @@ class CharacterEditView(
     login_url = "login"
     active_page = "character_editor"
 
+    def dispatch(self, request, *args, **kwargs):
+        # The embed flag (issue #427): the dashboard's edit panel frames the
+        # sheet, so with the flag, and only with it, this site's own pages may
+        # frame the answer. Every other page, and the sheet without the flag,
+        # still refuses to be framed. The flag changes nothing about who may
+        # open the sheet: get_queryset below decides that either way.
+        if is_embedded(request):
+            return may_be_framed_by_own_pages(super().dispatch)(
+                request, *args, **kwargs
+            )
+        return super().dispatch(request, *args, **kwargs)
+
     def get_queryset(self):
         # Who may OPEN this sheet is the read rule, characters_visible_to:
         # your own, any public one (issue #273), all of them for a DM/admin
@@ -1065,6 +1086,17 @@ class CharacterEditView(
         # every mutation endpoint, so hiding here is presentation, not the
         # security boundary.
         context["can_edit"] = _can_edit_object(self.request, self.object)
+        # Framed in the dashboard's edit panel (issue #427): base.html leaves
+        # out the site's header, menu, breadcrumb and footer, and the page
+        # loads the script that talks to the panel. The delete keeps the flag,
+        # so its answer is a page the panel may frame (delete_character).
+        context[EMBEDDED_PAGE_CONTEXT] = is_embedded(self.request)
+        delete_address = reverse("characters:delete", args=[self.object.pk])
+        context["delete_address"] = (
+            with_embed_flag(delete_address)
+            if context[EMBEDDED_PAGE_CONTEXT]
+            else delete_address
+        )
         # The Fatigue roll's control (issue #636). A player rolls once and a
         # Game Master may ask again (issue #590), so a player who has rolled
         # is offered nothing rather than a button the server would refuse.
@@ -1148,6 +1180,10 @@ class CharacterEditView(
         # ?next=<setup page> renders a persistent way back to the
         # in-progress setup, whose state lives server-side on its draft.
         context["next_url"] = safe_next_url(self.request)
+        # The way back, in the words of the page that sent them here, with
+        # whatever that page does with this character on the way
+        # (common.return_links; the adventure dashboard adds it to its party).
+        context["return_link"] = return_link(self.request, self.object)
         # Skill rows are rendered from server-computed levels: the level ladder
         # (and Arcane's doubled cost) lives in skills.py only, and the page
         # never re-derives it in JavaScript (issues #146, #154).
@@ -1401,16 +1437,42 @@ def delete_character(request, pk):
         if denied is not None:
             return denied
 
-        character.is_deleted = True
-        character.deleted_at = timezone.now()
-        character.save()
+        services.soft_delete(character)
 
         # Audit log when admin/DM deletes another user's character
         _log_character_event(
             request, character, "CHARACTER_DELETE", action="soft-deleted"
         )
 
+    if is_embedded(request):
+        # Deleted in the dashboard's edit panel (#427): the list this would go
+        # to refuses to be framed, so the panel is answered with a page it may
+        # frame, which is not the sheet. The panel sees that, closes itself
+        # and draws the member's card again.
+        return may_be_framed_by_own_pages(_deleted_in_panel)(request, character)
     return redirect("characters:list")
+
+
+def _deleted_in_panel(request: HttpRequest, character: Character) -> HttpResponse:
+    """The page the edit panel frames after the sheet in it was deleted.
+
+    Args:
+        request: The delete's request.
+        character: The character, deleted.
+
+    Returns:
+        The page, drawn as a frame's page.
+    """
+    return render(
+        request,
+        DELETED_IN_PANEL_TEMPLATE,
+        {
+            EMBEDDED_PAGE_CONTEXT: True,
+            "deleted_line": refusal_words().sheet.deleted_in_panel.format(
+                name=character.name
+            ),
+        },
+    )
 
 
 def _looks_like_pk(candidate: object) -> bool:
@@ -1472,7 +1534,7 @@ def bulk_delete_characters(request):
     )
 
     deleted_count = characters.count()
-    characters.update(is_deleted=True, deleted_at=timezone.now())
+    services.soft_delete_all(characters)
 
     for row in cross_user_characters:
         # The rows were read before update() flipped is_deleted, so this logs
@@ -1506,9 +1568,7 @@ def restore_character(request, pk):
         character = locked_character_or_404(pk, is_deleted=True)
         if not (request.user.can_manage_users or character.user_id == request.user.pk):
             return _permission_denied()
-        character.is_deleted = False
-        character.deleted_at = None
-        character.save()
+        services.restore_deleted(character)
 
         _log_character_event(
             request,
@@ -1842,8 +1902,11 @@ def character_revive(request, pk):
     return answer_change(run, json_not_found=False)
 
 
-def _pool_value(data: Mapping, key: str) -> int | None:
+def pool_value(data: Mapping, key: str) -> int | None:
     """One pool from a set-pools body: absent or blank is ``None``.
+
+    The sheet's own control and the adventure dashboard's (tarmar-studio
+    #427) both read a pool with this, so the two refuse the same things.
 
     Raises:
         CharacterChangeError: A value that is not a whole number.
@@ -1885,10 +1948,10 @@ def character_set_pools(request, pk):
     def run() -> HttpResponse:
         result = services.set_current_pools(
             pk,
-            fatigue=_pool_value(data, "fatigue"),
-            body=_pool_value(data, "body"),
-            mana=_pool_value(data, "mana"),
-            owed=_pool_value(data, "owed"),
+            fatigue=pool_value(data, "fatigue"),
+            body=pool_value(data, "body"),
+            mana=pool_value(data, "mana"),
+            owed=pool_value(data, "owed"),
             actor=request.user,
             authorize=may_edit(request),
             is_game_master=is_game_master,

@@ -12,6 +12,7 @@ import random
 from django.db.models import Q
 
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
+from common.rolling import Draws
 
 from .models import Beast
 from .translation import derive_pools, tier_for_stops
@@ -36,7 +37,7 @@ _VARIED_STATS = (
 )
 
 
-def _varied(value: int, rng: random.Random) -> int:
+def _varied(value: int, rng: Draws) -> int:
     """``value`` shifted by a uniform ±VARIATION factor, floored at its band.
 
     Never drops a positive stat to zero, and never moves a zero (a rooted
@@ -98,7 +99,7 @@ def pick_base(
     name: str | None = None,
     category: str | None = None,
     difficulty: str | None = None,
-    rng: random.Random | None = None,
+    rng: Draws | None = None,
 ) -> Beast:
     """Choose the catalog beast to vary: exact name, or random within filters.
 
@@ -129,26 +130,53 @@ def _unique_slug(base_slug: str) -> str:
         suffix += 1
 
 
-def generate_variant(base: Beast, rng: random.Random | None = None) -> Beast:
+def varied_fields(base: Beast, rng: Draws) -> dict[str, int | str]:
+    """The numbers of one ±15% variation of ``base``, saving nothing.
+
+    The arithmetic of a variant in one place: each varied stat drawn
+    independently, the pools derived again from the varied attributes, and
+    the armour tier read again from the varied stops. A saved variant
+    (:func:`generate_variant`) and a monster varied on the adventure
+    dashboard (tarmar-studio #427), which keeps its numbers on a row of its
+    own and saves no ``Beast``, are both built from this.
+
+    Args:
+        base: The beast to vary; the catalog's own, so a variation never
+            compounds another.
+        rng: What the variation is drawn from: a ``random.Random``, whose
+            sequence this keeps draw for draw, or the site's dice
+            (:class:`common.rolling.RollerDraws`).
+
+    Returns:
+        The varied stats by ``Beast`` field name, with ``fatigue_pool``,
+        ``body_pool`` and ``armour_tier`` to match them.
+    """
+    varied: dict[str, int] = {
+        stat: _varied(getattr(base, stat), rng) for stat in _VARIED_STATS
+    }
+    fatigue_pool, body_pool = derive_pools(varied)
+    return {
+        **varied,
+        "fatigue_pool": fatigue_pool,
+        "body_pool": body_pool,
+        "armour_tier": tier_for_stops(varied["stops"]),
+    }
+
+
+def generate_variant(base: Beast, rng: Draws | None = None) -> Beast:
     """Save and return a ±15% variant of ``base``, flagged as generated."""
     rng = rng or random.Random()
-    varied = {stat: _varied(getattr(base, stat), rng) for stat in _VARIED_STATS}
-    fatigue_pool, body_pool = derive_pools(varied)
-    armour_tier = tier_for_stops(varied["stops"])
     variant_number = base.variants.count() + 1
     return Beast.objects.create(
         name=f"{base.name} (variant {variant_number})",
         slug=_unique_slug(base.slug),
         category=base.category,
         description=base.description,
-        fatigue_pool=fatigue_pool,
-        body_pool=body_pool,
-        armour_tier=armour_tier,
         attacks=base.attacks,
         special_abilities=base.special_abilities,
         size_hexes=base.size_hexes,
         source_page=base.source_page,
         is_generated=True,
         base_beast=base,
-        **varied,
+        **varied_fields(base, rng),
     )

@@ -1,0 +1,21 @@
+{% comment %}
+One attack's boxes on the Refine form (issue #427): its name, its damage as
+written (text, and it may be prose, as the bestiary's own is) and its weapon
+class, one of the combat matrix's rows.
+
+Takes place (which attack, from 1: the server reads the three boxes by it),
+attack_name, attack_damage, attack_class, figure, refine and monsters_words.
+{% endcomment %}
+<label>{{ monsters_words.attack_name_label }}
+    <input type="text" name="attack_{{ place }}_name" value="{{ attack_name }}" maxlength="{{ refine.attack_name_max_length }}" autocomplete="off" data-focus-key="refine-attack-{{ place }}-name-{{ figure.pk }}">
+</label>
+<label>{{ monsters_words.attack_damage_label }}
+    <input type="text" name="attack_{{ place }}_damage" value="{{ attack_damage }}" maxlength="{{ refine.attack_damage_max_length }}" autocomplete="off" data-focus-key="refine-attack-{{ place }}-damage-{{ figure.pk }}">
+</label>
+<label>{{ monsters_words.attack_class_label }}
+    <select name="attack_{{ place }}_weapon_class" autocomplete="off" data-focus-key="refine-attack-{{ place }}-class-{{ figure.pk }}">
+        {% for weapon_class in refine.weapon_classes %}
+        <option value="{{ weapon_class }}"{% if weapon_class == attack_class %} selected{% endif %}>{{ weapon_class }}</option>
+        {% endfor %}
+    </select>
+</label>

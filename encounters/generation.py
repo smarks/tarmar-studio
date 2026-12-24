@@ -15,6 +15,15 @@ animals, special), each also per terrain. The deepest chain the tables allow
 is main → humans/animals → special; the special tables are all concrete,
 which ``encounters/tests/test_generation.py`` guards.
 
+**Roads** (tarmar-studio #427, Spencer, 2026-12-23: "Those encounters should
+primarily be people, including merchants and tinkers, as well as bandits").
+A road is a terrain of its own, running through one of the others
+(:data:`ROADS`). Its main table is mostly its own humans subtable (traders,
+tinkers, bandits and other road-goers); its few remaining rows are the
+terrain it runs through, and its animals and special subtables are that
+terrain's own. The road tables are not from the Pillars notes: they are a
+draft for Spencer to curate.
+
 Pure Python below the Django line on purpose, like ``common.rolling``: the
 tables and ``generate_encounter`` know nothing about models or requests. The
 view resolves ``beast_slug`` to a ``Beast`` row itself.
@@ -28,7 +37,13 @@ from common.rolling import Roller, RollRecord
 MAIN_TABLE_SIZE = 20
 SUBTABLE_SIZE = 10
 
-TERRAINS: tuple[str, ...] = ("plains", "forest", "mountains", "desert")
+#: Each road, and the terrain it runs through.
+ROADS: dict[str, str] = {
+    "plains road": "plains",
+    "forest road": "forest",
+    "mountain road": "mountains",
+}
+TERRAINS: tuple[str, ...] = ("plains", "forest", "mountains", "desert", *ROADS)
 
 
 @dataclass(frozen=True)
@@ -83,6 +98,9 @@ _GREMLINS = EncounterEntry(
     note="Pillars homebrew — no bestiary entry yet.",
 )
 _GIANT_SPIDER = EncounterEntry(name="Giant spider", beast_slug="giant-spider-adult")
+_DIRE_WOLVES = EncounterEntry(name="Dire wolves", beast_slug="dire-wolf", count="1d6")
+_SPIDERS = EncounterEntry(name="Spiders", beast_slug="venomous-spider", count="2d6")
+_MOUNTAIN_LION = EncounterEntry(name="Mountain lion", beast_slug="cougar")
 
 MAIN_TABLES: dict[str, tuple[EncounterEntry, ...]] = {
     "plains": (
@@ -111,15 +129,11 @@ MAIN_TABLES: dict[str, tuple[EncounterEntry, ...]] = {
         _WOLF_PACK,  # 1
         _WOLF_PACK,  # 2
         _WOLF_PACK,  # 3
-        EncounterEntry(name="Dire wolves", beast_slug="dire-wolf", count="1d6"),  # 4
-        EncounterEntry(name="Dire wolves", beast_slug="dire-wolf", count="1d6"),  # 5
+        _DIRE_WOLVES,  # 4
+        _DIRE_WOLVES,  # 5
         _HUMANS,  # 6
-        EncounterEntry(  # 7
-            name="Spiders", beast_slug="venomous-spider", count="2d6"
-        ),
-        EncounterEntry(  # 8
-            name="Spiders", beast_slug="venomous-spider", count="2d6"
-        ),
+        _SPIDERS,  # 7
+        _SPIDERS,  # 8
         _GIANT_SPIDER,  # 9
         _GREMLINS,  # 10
         _ANIMALS,  # 11
@@ -134,8 +148,8 @@ MAIN_TABLES: dict[str, tuple[EncounterEntry, ...]] = {
         _SPECIAL,  # 20
     ),
     "mountains": (
-        EncounterEntry(name="Mountain lion", beast_slug="cougar"),  # 1
-        EncounterEntry(name="Mountain lion", beast_slug="cougar"),  # 2
+        _MOUNTAIN_LION,  # 1
+        _MOUNTAIN_LION,  # 2
         EncounterEntry(  # 3
             name="Yeti",
             beast_slug="great-ape",
@@ -222,6 +236,38 @@ MAIN_TABLES: dict[str, tuple[EncounterEntry, ...]] = {
         _GREAT_UNDEAD,  # 19
         _SPECIAL,  # 20
     ),
+    # The roads (a draft for Spencer to curate): mostly the road's own humans,
+    # the rest rows of the terrain it runs through.
+    "plains road": (
+        *(_HUMANS,) * 14,  # 1-14
+        _WOLF_PACK,  # 15
+        _WOLF_PACK,  # 16
+        _ANIMALS,  # 17
+        _ANIMALS,  # 18
+        _SPIDERBAT,  # 19
+        _SPECIAL,  # 20
+    ),
+    "forest road": (
+        *(_HUMANS,) * 13,  # 1-13
+        _WOLF_PACK,  # 14
+        _DIRE_WOLVES,  # 15
+        _SPIDERS,  # 16
+        _ANIMALS,  # 17
+        _ANIMALS,  # 18
+        _GREMLINS,  # 19
+        _SPECIAL,  # 20
+    ),
+    "mountain road": (
+        *(_HUMANS,) * 12,  # 1-12
+        _MOUNTAIN_LION,  # 13
+        _SPIDERBAT,  # 14
+        _GREMLINS,  # 15
+        _ANIMALS,  # 16
+        _ANIMALS,  # 17
+        _ANIMALS,  # 18
+        _TROLL,  # 19
+        _SPECIAL,  # 20
+    ),
 }
 
 _TRADERS = EncounterEntry(
@@ -233,6 +279,12 @@ _BANDITS = EncounterEntry(name="Bandit band", count="2d6")
 _TRIBAL = EncounterEntry(name="Tribal hunting party", count="3d6")
 _ADVENTURERS = EncounterEntry(name="Adventuring party", count="1d6+1")
 _DWARFS = EncounterEntry(name="Dwarven expedition", count="2d6")
+_TRAVELERS = EncounterEntry(name="Other travelers", count="2d6")
+_TINKER = EncounterEntry(
+    name="Tinker",
+    count="1d4",
+    note="Pots mended, knives ground and news traded at the roadside.",
+)
 
 _TURKEYS = EncounterEntry(
     name="Wild turkeys",
@@ -296,6 +348,43 @@ SUBTABLES: dict[str, dict[str, tuple[EncounterEntry, ...]]] = {
             _ADVENTURERS,  # 9
             _SPECIAL,  # 10
         ),
+        # The roads (a draft for Spencer to curate).
+        "plains road": (
+            _TRADERS,  # 1
+            _TRADERS,  # 2
+            _TRADERS,  # 3
+            _TINKER,  # 4
+            _BANDITS,  # 5
+            _BANDITS,  # 6
+            _BANDITS,  # 7
+            _TRAVELERS,  # 8
+            _TRAVELERS,  # 9
+            _ADVENTURERS,  # 10
+        ),
+        "forest road": (
+            _TRADERS,  # 1
+            _TRADERS,  # 2
+            _TINKER,  # 3
+            _BANDITS,  # 4
+            _BANDITS,  # 5
+            _BANDITS,  # 6
+            _BANDITS,  # 7
+            _TRAVELERS,  # 8
+            _TRAVELERS,  # 9
+            _ADVENTURERS,  # 10
+        ),
+        "mountain road": (
+            _TRADERS,  # 1
+            _TRADERS,  # 2
+            _TINKER,  # 3
+            _BANDITS,  # 4
+            _BANDITS,  # 5
+            _BANDITS,  # 6
+            _DWARFS,  # 7
+            _TRAVELERS,  # 8
+            _TRAVELERS,  # 9
+            _ADVENTURERS,  # 10
+        ),
     },
     "animals": {
         "plains": (
@@ -355,8 +444,8 @@ SUBTABLES: dict[str, dict[str, tuple[EncounterEntry, ...]]] = {
                 count="1d6",
                 note="No bestiary entry — sure-footed and unbothered.",
             ),
-            EncounterEntry(name="Mountain lion", beast_slug="cougar"),  # 5
-            EncounterEntry(name="Mountain lion", beast_slug="cougar"),  # 6
+            _MOUNTAIN_LION,  # 5
+            _MOUNTAIN_LION,  # 6
             _TURKEYS,  # 7
             _SMALL_MAMMALS,  # 8
             _SMALL_MAMMALS,  # 9
@@ -411,7 +500,7 @@ SUBTABLES: dict[str, dict[str, tuple[EncounterEntry, ...]]] = {
             EncounterEntry(name="Undead mage"),  # 5
             EncounterEntry(name="Dragon", beast_slug="adult-dragon"),  # 6
             EncounterEntry(name="Eldar group", count="1d6"),  # 7
-            EncounterEntry(name="Other travelers", count="2d6"),  # 8
+            _TRAVELERS,  # 8
             EncounterEntry(name="Dragon", beast_slug="adult-dragon"),  # 9
             EncounterEntry(name="Legendary character"),  # 10
         ),
@@ -423,7 +512,7 @@ SUBTABLES: dict[str, dict[str, tuple[EncounterEntry, ...]]] = {
             EncounterEntry(name="Undead mage"),  # 5
             EncounterEntry(name="Undead mage"),  # 6
             EncounterEntry(name="Eldar group", count="1d6"),  # 7
-            EncounterEntry(name="Other travelers", count="2d6"),  # 8
+            _TRAVELERS,  # 8
             EncounterEntry(name="Dragon", beast_slug="adult-dragon"),  # 9
             EncounterEntry(name="Legendary character"),  # 10
         ),
@@ -435,7 +524,7 @@ SUBTABLES: dict[str, dict[str, tuple[EncounterEntry, ...]]] = {
             EncounterEntry(name="Undead mage"),  # 5
             EncounterEntry(name="Undead mage"),  # 6
             EncounterEntry(name="Eldar group", count="1d6"),  # 7
-            EncounterEntry(name="Other travelers", count="2d6"),  # 8
+            _TRAVELERS,  # 8
             EncounterEntry(name="Dragon", beast_slug="adult-dragon"),  # 9
             EncounterEntry(name="Legendary character"),  # 10
         ),
@@ -447,12 +536,18 @@ SUBTABLES: dict[str, dict[str, tuple[EncounterEntry, ...]]] = {
             EncounterEntry(name="Undead mage"),  # 5
             EncounterEntry(name="Undead mage"),  # 6
             EncounterEntry(name="Eldar group", count="1d6"),  # 7
-            EncounterEntry(name="Other travelers", count="2d6"),  # 8
+            _TRAVELERS,  # 8
             EncounterEntry(name="Dragon", beast_slug="adult-dragon"),  # 9
             EncounterEntry(name="Legendary character"),  # 10
         ),
     },
 }
+
+# A road's animals and its special encounters are the terrain it runs
+# through: the same tables, not copies.
+for _road, _through in ROADS.items():
+    for _shared in ("animals", "special"):
+        SUBTABLES[_shared][_road] = SUBTABLES[_shared][_through]
 
 
 def _require_terrain(terrain: str) -> None:

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ words.title }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/parties.css' %}">
+<link rel="stylesheet" href="{% static 'css/expedition.css' %}">
+{% endblock %}
+
+{% block content %}
+<h1>{{ words.title }}</h1>
+
+<form method="post" class="party-form expedition-form">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <ul class="party-form-errors" role="alert">
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    <label class="party-field">
+        <span class="party-field-label">{{ words.name_label }} <span class="field-required" title="{{ words.required_mark }}">*</span></span>
+        {{ form.name }}
+        <span class="expedition-field-note" id="expedition-name-note">{{ words.name_note }}</span>
+        {% for error in form.name.errors %}<span class="party-form-errors">{{ error }}</span>{% endfor %}
+    </label>
+    <div class="party-field">
+        <span class="party-field-label" id="expedition-party-label">{{ words.party_label }}</span>
+        {% include "_picker.html" with picker=party_picker %}
+    </div>
+    <p>
+        <button type="submit" class="button">{{ words.submit }}</button>
+        <a href="{% url 'expeditions:list' %}" class="button secondary">{{ words.cancel }}</a>
+    </p>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/roster-filter.js' %}"></script>
+<script src="{% static 'js/picker.js' %}"></script>
+{% endblock %}

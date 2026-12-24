@@ -64,6 +64,15 @@ class PickerSource:
         noun: What one row is, for the count ("character").
         noun_plural: The same, for more than one ("characters").
         order_note: How the count line names the order.
+        status_template: Renders the words of the count line, for a picker
+            whose words are its own page's configuration; empty for the
+            line every other picker shows.
+        grows: Whether the list grows in place: under the rows, where the
+            pager would be, one button that brings the next page in after
+            the rows already shown (``picker.js``), and the same when the
+            list is scrolled to its end. For a short list in a scrolling
+            box (the adventure dashboard's Add a character, #427).
+        more_label: What that button says.
     """
 
     rows_template: str
@@ -74,6 +83,9 @@ class PickerSource:
     noun: str
     noun_plural: str
     order_note: str = "newest first"
+    status_template: str = ""
+    grows: bool = False
+    more_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -151,6 +163,7 @@ def picker_page(
     query: str = "",
     page_number: int | str = 1,
     pinned: Sequence[Any] = (),
+    page_size: int = PAGE_SIZE,
 ) -> PickerPage:
     """Search, order and page ``queryset`` for one picker.
 
@@ -164,12 +177,15 @@ def picker_page(
         page_number: The page asked for; anything that is not a page number
             is the nearest page (``Paginator.get_page``).
         pinned: Rows to show whatever the page.
+        page_size: How many rows a page holds; every paged list's size
+            unless a picker shows a shorter list (the adventure dashboard's
+            Add a character search, tarmar-studio #427).
 
     Returns:
         The page.
     """
     cleaned = clean_query(query)
-    page = Paginator(search(queryset, source, cleaned), PAGE_SIZE).get_page(page_number)
+    page = Paginator(search(queryset, source, cleaned), page_size).get_page(page_number)
     return PickerPage(
         source=source,
         element_id=element_id,

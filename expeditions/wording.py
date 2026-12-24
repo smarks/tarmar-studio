@@ -1,0 +1,623 @@
+"""The words the adventure dashboard shows and refuses in (issue #427).
+
+Content, not code (the house rule of 2026-10-17, issue #77): every sentence,
+heading and button of the expedition pages lives in
+``config/expeditions.toml``, one table per page or panel, which Spencer edits
+with no Python. settings.py reads it once at startup into
+``settings.EXPEDITIONS_WORDING`` through :func:`load_expeditions_wording`;
+:func:`common.wording.load_wording` checks it there, so a missing key or a
+stray ``{name}`` stops the server rather than reaching the Game Master.
+
+settings.py imports this module while it is still loading, so nothing here
+reads the settings at import time (``django.conf.settings`` is lazy).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+
+from common.wording import load_wording, sentence
+
+
+@dataclass(frozen=True)
+class RefusalWords:
+    """Why a request to an expedition is refused."""
+
+    game_master_only: str = sentence()
+    ended: str = sentence()
+    no_party: str = sentence()
+    has_party: str = sentence()
+    unknown_party: str = sentence()
+    already_member: str = sentence("name")
+    not_found: str = sentence()
+    cause_required: str = sentence()
+    days_out_of_range: str = sentence("maximum")
+    not_ended: str = sentence()
+    name_required: str = sentence()
+    name_too_long: str = sentence("maximum")
+    name_one_line: str = sentence()
+    notes_too_long: str = sentence("maximum")
+    changed_elsewhere: str = sentence()
+    unknown_terrain: str = sentence()
+    unknown_beast: str = sentence("name")
+    beast_name_required: str = sentence()
+    unknown_kind: str = sentence()
+    no_beast_matches: str = sentence()
+    count_out_of_range: str = sentence("maximum")
+    figure_name_required: str = sentence()
+    figure_name_too_long: str = sentence("maximum")
+    figure_name_taken: str = sentence("name")
+    pools_nothing_given: str = sentence()
+    pool_above_maximum: str = sentence("pool", "maximum", "given")
+    pool_too_far: str = sentence("pool", "given")
+    vary_no_base: str = sentence("name")
+    vary_person: str = sentence("name")
+    person_required: str = sentence()
+    unknown_person: str = sentence("name", "archetypes")
+    refine_person: str = sentence("name")
+    refine_number: str = sentence("stat", "least", "most")
+    refine_unknown_tier: str = sentence()
+    refine_unknown_class: str = sentence("attack")
+    refine_attack_name_required: str = sentence()
+    refine_attack_name_too_long: str = sentence("maximum")
+    refine_damage_too_long: str = sentence("maximum")
+    refine_abilities_too_long: str = sentence("maximum")
+    refine_too_many_attacks: str = sentence("maximum")
+    refine_not_text: str = sentence()
+    tables_monster: str = sentence("name")
+    no_person_tables: str = sentence()
+    unknown_fighter: str = sentence()
+    paired_with_themself: str = sentence()
+    paired_already: str = sentence("attacker", "target")
+    unknown_arc: str = sentence()
+    range_out_of_range: str = sentence("maximum")
+    modifier_out_of_range: str = sentence(
+        "lowest", "highest", required=("lowest", "highest")
+    )
+    unknown_stance: str = sentence()
+    not_seated: str = sentence("name")
+    stance_while_down: str = sentence("name")
+    stance_taken_unknown: str = sentence()
+    rolled_here_members_only: str = sentence()
+    rolled_here_unknown: str = sentence()
+    acts_while_down: str = sentence("name")
+    shot_at_the_table: str = sentence()
+    stated_not_a_number: str = sentence()
+    stated_out_of_step: str = sentence()
+    turn_moved_on: str = sentence("turn")
+    nothing_seen: str = sentence()
+    save_moved_on: str = sentence("name")
+    facts_moved_on: str = sentence()
+    start_over_moved_on: str = sentence()
+    undo_moved_on: str = sentence("line")
+    dice_held: str = sentence()
+    facts_locked: str = sentence()
+    charge_at_the_table: str = sentence()
+    in_a_live_fight: str = sentence("name")
+    no_attack_to_resolve: str = sentence("attacker", "target")
+    not_on_the_menu: str = sentence("attacker", "target")
+    unknown_option: str = sentence()
+    undo_nothing: str = sentence()
+    undo_sealed: str = sentence()
+    undo_dead: str = sentence("name")
+    no_save_due: str = sentence("name")
+    paired_dead: str = sentence("name")
+    already_dead: str = sentence("name")
+    not_dead: str = sentence("name")
+    undo_changed_since: str = sentence()
+
+
+@dataclass(frozen=True)
+class ListPageWords:
+    """The list of expeditions."""
+
+    title: str = sentence()
+    new_button: str = sentence()
+    none: str = sentence()
+    name_column: str = sentence()
+    party_column: str = sentence()
+    started_column: str = sentence()
+    state_column: str = sentence()
+    under_way: str = sentence()
+    ended: str = sentence()
+    no_party: str = sentence()
+    pages_label: str = sentence()
+    deleted_heading: str = sentence()
+    restore_button: str = sentence()
+    restore_confirm: str = sentence("name")
+    deleted_pages_label: str = sentence()
+
+
+@dataclass(frozen=True)
+class CreatePageWords:
+    """The form that starts an expedition."""
+
+    title: str = sentence()
+    name_label: str = sentence()
+    required_mark: str = sentence()
+    name_note: str = sentence()
+    party_label: str = sentence()
+    new_party_option: str = sentence()
+    submit: str = sentence()
+    cancel: str = sentence()
+
+
+@dataclass(frozen=True)
+class DashboardWords:
+    """The dashboard's own frame: its headings, notices and lifecycle."""
+
+    party_line: str = sentence("party")
+    party_heading: str = sentence()
+    log_heading: str = sentence()
+    ended_notice: str = sentence()
+    no_party_notice: str = sentence()
+    no_party_ended_notice: str = sentence()
+    choose_party_label: str = sentence()
+    choose_party_button: str = sentence()
+    choose_party_confirm: str = sentence("party", required=("party",))
+    party_disbanded_notice: str = sentence("party")
+    restore_party_button: str = sentence()
+    manage_heading: str = sentence()
+    end_button: str = sentence()
+    end_confirm: str = sentence()
+    delete_button: str = sentence()
+    delete_confirm: str = sentence()
+    delete_confirm_people: str = sentence()
+    reopen_button: str = sentence()
+    reopen_confirm: str = sentence()
+    saves_note: str = sentence()
+    sheet_heading: str = sentence()
+    sheet_close: str = sentence()
+    request_failed: str = sentence()
+    dismiss_refusal: str = sentence()
+
+
+@dataclass(frozen=True)
+class PartyPanelWords:
+    """The party panel: each member's row and the controls under the list."""
+
+    no_members: str = sentence()
+    owner: str = sentence("player")
+    deleted: str = sentence()
+    incomplete: str = sentence("missing")
+    dead: str = sentence()
+    dead_of: str = sentence("cause")
+    fatigue: str = sentence()
+    body: str = sentence()
+    pool_reading: str = sentence("pool", "current", "maximum")
+    in_hand: str = sentence("weapon")
+    bare_hands: str = sentence()
+    open_sheet: str = sentence("name")
+    set_pools_summary: str = sentence()
+    set_pools_button: str = sentence()
+    survival_save_button: str = sentence()
+    mark_dead_summary: str = sentence()
+    cause_label: str = sentence()
+    mark_dead_button: str = sentence()
+    revive_button: str = sentence()
+    revive_confirm: str = sentence("name")
+    remove_button: str = sentence()
+    remove_confirm: str = sentence("name", "party")
+    add_heading: str = sentence()
+    nothing_to_add: str = sentence()
+    add_named: str = sentence("name")
+    addable_count: str = sentence("count")
+    addable_matching: str = sentence("count", "query")
+    addable_none: str = sentence("query")
+    more_button: str = sentence()
+    add_button: str = sentence()
+    create_character: str = sentence()
+
+
+@dataclass(frozen=True)
+class EncountersPanelWords:
+    """The encounters panel: the roll, and beasts added by hand."""
+
+    heading: str = sentence()
+    terrain_label: str = sentence()
+    roll_button: str = sentence()
+    by_hand_heading: str = sentence()
+    beast_label: str = sentence()
+    count_label: str = sentence()
+    add_button: str = sentence()
+    random_heading: str = sentence()
+    kind_label: str = sentence()
+    any_kind: str = sentence()
+    difficulty_label: str = sentence()
+    any_difficulty: str = sentence()
+    random_button: str = sentence()
+    person_heading: str = sentence()
+    person_label: str = sentence()
+    person_button: str = sentence()
+    ended: str = sentence()
+
+
+@dataclass(frozen=True)
+class MonstersPanelWords:
+    """The monsters panel: each standing encounter and each figure's card."""
+
+    heading: str = sentence()
+    none: str = sentence()
+    encounter_title: str = sentence("entry", "count")
+    met_rolled: str = sentence("terrain", "day")
+    met_by_hand: str = sentence("day")
+    no_stats: str = sentence()
+    no_figures: str = sentence()
+    person_gone: str = sentence()
+    clear_button: str = sentence()
+    clear_confirm: str = sentence("entry")
+    clear_confirm_people: str = sentence("entry")
+    armour: str = sentence()
+    stops: str = sentence()
+    movement: str = sentence()
+    size: str = sentence()
+    attacks_heading: str = sentence()
+    attack: str = sentence("name", "damage", "weapon_class")
+    attack_no_damage: str = sentence("name", "weapon_class")
+    abilities_heading: str = sentence()
+    rename_summary: str = sentence()
+    name_label: str = sentence()
+    rename_button: str = sentence()
+    name_unchanged: str = sentence("name")
+    vary_button: str = sentence()
+    vary_confirm: str = sentence("name")
+    remove_button: str = sentence()
+    remove_confirm: str = sentence("name")
+    remove_person_confirm: str = sentence("name")
+    refine_summary: str = sentence()
+    refine_button: str = sentence()
+    refine_unchanged: str = sentence()
+    fatigue_pool_label: str = sentence()
+    body_pool_label: str = sentence()
+    refine_attack_legend: str = sentence("number")
+    refine_new_attack_legend: str = sentence()
+    refine_attack_note: str = sentence()
+    attack_name_label: str = sentence()
+    attack_damage_label: str = sentence()
+    attack_class_label: str = sentence()
+    abilities_label: str = sentence()
+    tables_roll_button: str = sentence("page")
+    tables_roll_again_button: str = sentence("page")
+    tables_roll_again_confirm: str = sentence("name", "page")
+    tables_die: str = sentence("die", "face")
+
+
+@dataclass(frozen=True)
+class CombatPanelWords:
+    """The combat panel: who is set against whom, and what each needs."""
+
+    heading: str = sentence()
+    turn: str = sentence("turn")
+    next_turn_button: str = sentence()
+    no_dice_note: str = sentence()
+    party_heading: str = sentence()
+    others_heading: str = sentence()
+    nobody: str = sentence()
+    pick_help: str = sentence()
+    picked: str = sentence("name")
+    unconscious: str = sentence()
+    dead: str = sentence()
+    defending: str = sentence()
+    dodging: str = sentence()
+    down: str = sentence()
+    off_balance: str = sentence()
+    defend_button: str = sentence()
+    stop_defending_button: str = sentence()
+    dodge_button: str = sentence()
+    stop_dodging_button: str = sentence()
+    down_button: str = sentence()
+    stand_button: str = sentence()
+    exchanges_heading: str = sentence()
+    none: str = sentence()
+    pair_title: str = sentence("attacker", "target")
+    arc_label: str = sentence()
+    arc_front: str = sentence()
+    arc_side: str = sentence()
+    arc_rear: str = sentence()
+    range_label: str = sentence()
+    modifier_label: str = sentence()
+    facts_button: str = sentence()
+    unpair_button: str = sentence()
+    line: str = sentence("weapon", "needs", "damage")
+    needs: str = sentence("face", "target_number", "bonus")
+    needs_natural: str = sentence("face", "target_number", "bonus")
+    damage: str = sentence("dice")
+    damage_less_armour: str = sentence("dice", "stops")
+    no_blow: str = sentence("attacker", "target")
+    no_shot: str = sentence("attacker", "target")
+    is_dead: str = sentence("name")
+    is_down: str = sentence("name")
+    target_is_down: str = sentence("name")
+    arc_not_placed: str = sentence()
+    options_summary: str = sentence()
+    option: str = sentence("letter", "line")
+    option_cost: str = sentence("cost")
+    on_dashboard: str = sentence()
+    at_table: str = sentence()
+    end_combat_button: str = sentence()
+    end_combat_confirm: str = sentence()
+    no_combat_to_end: str = sentence()
+    stance_unchanged: str = sentence()
+    let_go: str = sentence("name")
+    closed_left: str = sentence()
+    resolve_button: str = sentence()
+    resolve_all_button: str = sentence()
+    act_button: str = sentence("letter")
+    resolved_all: str = sentence("count")
+    resolved_some: str = sentence("count", "passed")
+    resolved_none: str = sentence("passed")
+    no_monster_set: str = sentence()
+    passed_over: str = sentence("attacker", "target", "reason")
+    passed_over_joiner: str = sentence()
+    member_note: str = sentence("name")
+    rolled_here_button: str = sentence()
+    rolled_at_table_button: str = sentence()
+    rolled_here_chip: str = sentence()
+    rolled_here_said: str = sentence("name")
+    rolled_at_table_said: str = sentence("name")
+    rolled_unchanged: str = sentence("name")
+    shot_note: str = sentence()
+    save_due: str = sentence("name")
+    state_summary: str = sentence()
+    state_label: str = sentence("dice", "purpose", "minimum", "maximum")
+    state_adds: str = sentence("modifier")
+    state_note: str = sentence("note")
+    state_button: str = sentence()
+    stated_so_far: str = sentence("totals")
+    start_over_button: str = sentence()
+    started_over: str = sentence()
+    nothing_held: str = sentence()
+    stated_stale: str = sentence("reason")
+    stated_stale_changed: str = sentence()
+    facts_locked_note: str = sentence()
+    owed_said: str = sentence("dice", "purpose")
+    charge_note: str = sentence()
+    attack_named: str = sentence("option", "where")
+    attack_named_with: str = sentence("option", "where", "weapon")
+    attack_where: str = sentence("where")
+    arc_option: str = sentence("arc", "bonus")
+    arc_moot: str = sentence("name", "bonus")
+    from_front: str = sentence()
+    from_side: str = sentence()
+    from_rear: str = sentence()
+    from_down: str = sentence()
+    breakdown: str = sentence("bonus", "position", "where", "modifier", "rest")
+    log_defending: str = sentence()
+    log_not_defending: str = sentence()
+    log_dodging: str = sentence()
+    log_not_dodging: str = sentence()
+    log_down: str = sentence()
+    log_standing: str = sentence()
+    ended: str = sentence()
+
+
+@dataclass(frozen=True)
+class DaysPanelWords:
+    """The days panel: the count and the controls that change it."""
+
+    heading: str = sentence()
+    more_button: str = sentence()
+    set_label: str = sentence()
+    set_button: str = sentence()
+    already: str = sentence("days")
+    changed_since: str = sentence("days")
+    terrain_changed_since: str = sentence()
+    terrain_button: str = sentence()
+    terrain_already: str = sentence("terrain")
+
+
+@dataclass(frozen=True)
+class DayEncountersWords:
+    """The day checks: whether a day added in the wilderness meets anything.
+
+    The odds are the loaded canon's (:mod:`expeditions.encounter_checks`);
+    these are only the words that say them.
+    """
+
+    step_unknown: str = sentence()
+    checked: str = sentence("terrain", "by_day", "in_the_evening", "follow_up")
+    odds: str = sentence("dice", "faces")
+    faces_run: str = sentence("first", "last")
+    odds_never: str = sentence("dice")
+    no_table: str = sentence()
+    no_table_here: str = sentence("terrain")
+    no_terrain: str = sentence()
+    check_by_day: str = sentence()
+    check_in_the_evening: str = sentence()
+    check_follow_up: str = sentence()
+    log_encounter: str = sentence("day", "check", "dice", "roll")
+    log_none: str = sentence("day", "check", "dice", "roll")
+    too_many: str = sentence("maximum")
+    undone_with: str = sentence("line")
+
+
+@dataclass(frozen=True)
+class NotesPanelWords:
+    """The notes panel: the Game Master's own free text."""
+
+    heading: str = sentence()
+    none: str = sentence()
+
+
+@dataclass(frozen=True)
+class LogWords:
+    """The log: one sentence for each kind of event, by the kind's name."""
+
+    none: str = sentence()
+    shown: str = sentence("shown", "total")
+    by: str = sentence("who")
+    started: str = sentence()
+    ended: str = sentence()
+    party_chosen: str = sentence("party")
+    member_added: str = sentence("name")
+    member_removed: str = sentence("name")
+    pools: str = sentence("name", "note")
+    survival_save: str = sentence("name", "note")
+    death: str = sentence("name", "note")
+    revive: str = sentence("name", "note")
+    days: str = sentence("before", "after")
+    terrain_set: str = sentence("terrain")
+    renamed: str = sentence("before", "after")
+    reopened: str = sentence()
+    encounter_rolled: str = sentence("terrain", "entry", "count")
+    table_roll: str = sentence("table", "dice", "roll", "entry")
+    count_roll: str = sentence("dice", "faces", "total")
+    beasts_added: str = sentence("name", "count")
+    random_pick: str = sentence("kind", "difficulty")
+    group_strength: str = sentence("dice", "roll", "strength", "leader")
+    group_member: str = sentence("dice", "roll", "role")
+    encounter_cleared: str = sentence("entry")
+    figure_renamed: str = sentence("before", "after")
+    figure_pools: str = sentence(
+        "name", "fatigue", "fatigue_maximum", "body", "body_maximum"
+    )
+    figure_varied: str = sentence("name", "species")
+    stat_change: str = sentence("stat", "before", "after")
+    figure_removed: str = sentence("name")
+    people_added: str = sentence("name", "count")
+    person_stood: str = sentence("name", "person", "archetype")
+    figure_refined: str = sentence("name")
+    refined_attacks: str = sentence()
+    refined_abilities: str = sentence()
+    person_tables_rolled: str = sentence("name", "page")
+    table_also: str = sentence("column", "entry")
+    stance: str = sentence("name", "stance")
+    turn: str = sentence("turn")
+    fight_closed: str = sentence("name", "reason")
+    undone: str = sentence("line")
+    undo_pools_now: str = sentence("name", "fatigue", "body")
+    undo_left_table: str = sentence("name")
+    undo_button: str = sentence()
+    undo_would: str = sentence("line")
+    undo_cannot: str = sentence("reason")
+    undo_stood_confirm: str = sentence("line", "count")
+    undo_stood_confirm_people: str = sentence("line", "count")
+    undone_mark: str = sentence()
+    final_mark: str = sentence()
+    undo_last_stands: str = sentence("last")
+    undo_last_stands_instead: str = sentence("last", "line")
+    combat_ended: str = sentence("turn")
+    action: str = sentence("attacker", "option", "where", "against", "stated")
+    action_stated: str = sentence()
+    stated_faces: str = sentence("total")
+    save_made: str = sentence()
+    save_failed: str = sentence()
+    save_taken_back: str = sentence()
+    marked_dead: str = sentence("cause")
+    monster_revived: str = sentence()
+    stated_marked: str = sentence("line", "stated")
+    action_against: str = sentence("target")
+
+
+@dataclass(frozen=True)
+class CreateCharacterWords:
+    """The party panel's "Create a character": one press makes a character
+    at random and puts it in the party (``expeditions.new_character``).
+    The button's own words are the party panel's ``create_character``."""
+
+    character_created: str = sentence("name", "archetype")
+    undo_confirm: str = sentence("line", "name")
+    undo_kept: str = sentence("name")
+
+
+@dataclass(frozen=True)
+class ReturnLinkWords:
+    """The way back to a dashboard from a page it sent the Game Master to
+    (``expeditions.return_links``)."""
+
+    back: str = sentence()
+    note: str = sentence()
+
+
+@dataclass(frozen=True)
+class EditPanelWords:
+    """The edit panel: a member's sheet, framed on the dashboard (#427)."""
+
+    open_editor: str = sentence("name", required=("name",))
+    sheet_button: str = sentence()
+    heading: str = sentence("name", required=("name",))
+    frame_title: str = sentence("name", required=("name",))
+    close: str = sentence()
+    waiting: str = sentence()
+    not_kept: str = sentence()
+    no_answer: str = sentence()
+    held_dice_changed: str = sentence()
+
+
+@dataclass(frozen=True)
+class ExpeditionsWording:
+    """The whole file: one table per page or panel."""
+
+    refusals: RefusalWords
+    list_page: ListPageWords
+    create_page: CreatePageWords
+    dashboard: DashboardWords
+    party_panel: PartyPanelWords
+    encounters_panel: EncountersPanelWords
+    monsters_panel: MonstersPanelWords
+    combat_panel: CombatPanelWords
+    days_panel: DaysPanelWords
+    day_encounters: DayEncountersWords
+    notes_panel: NotesPanelWords
+    log: LogWords
+    return_link: ReturnLinkWords
+    create_character: CreateCharacterWords
+    edit_panel: EditPanelWords
+
+
+def load_expeditions_wording(path: Path) -> ExpeditionsWording:
+    """The expedition pages' words, read from ``path``.
+
+    Args:
+        path: The TOML file, normally ``config/expeditions.toml`` or whatever
+            ``EXPEDITIONS_WORDING_FILE`` names.
+
+    Returns:
+        The words, one dataclass per table.
+
+    Raises:
+        ImproperlyConfigured: as :func:`common.wording.load_wording` does.
+    """
+    return load_wording(path, ExpeditionsWording, "EXPEDITIONS_WORDING_FILE")
+
+
+def words() -> ExpeditionsWording:
+    """The loaded words (``settings.EXPEDITIONS_WORDING``)."""
+    return settings.EXPEDITIONS_WORDING
+
+
+#: How many characters the Add a character search shows at once when
+#: ``EXPEDITION_ADD_SEARCH_RESULTS`` names no other number.
+DEFAULT_ADD_SEARCH_RESULTS = 8
+
+
+def positive_search_size(raw: str | None) -> int:
+    """``EXPEDITION_ADD_SEARCH_RESULTS`` as the search's page size.
+
+    Checked as the settings load, so a size no search could use stops the
+    server there, not at the first search.
+
+    Args:
+        raw: The variable as set; ``None`` or empty means the default.
+
+    Returns:
+        The size, a whole number above 0.
+
+    Raises:
+        ImproperlyConfigured: Anything else.
+    """
+    if raw is None or not raw.strip():
+        return DEFAULT_ADD_SEARCH_RESULTS
+    try:
+        size = int(raw)
+    except ValueError:
+        size = 0
+    if size < 1:
+        raise ImproperlyConfigured(
+            f"EXPEDITION_ADD_SEARCH_RESULTS must be a whole number above 0, not {raw!r}"
+        )
+    return size

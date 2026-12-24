@@ -9,6 +9,9 @@
 const { test, expect, createCharacter, searchPicker, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
+/** The hook form's own submit button: the form also holds the party picker's pager. */
+const ROLL = '#hook-form button[type="submit"]';
+
 test.describe('Hook generator', () => {
     test('DM rolls a party-matched hook and sees the roll', async ({ adminPage }) => {
         // A fresh character (level 1), renamed so the party rows are unambiguous.
@@ -43,7 +46,10 @@ test.describe('Hook generator', () => {
             .getAttribute('value');
         await adminPage.selectOption('#hook-form select[name="party"]', optionValue);
         await adminPage.fill('#hook-form input[name="seed"]', '42');
-        await adminPage.click('#hook-form button');
+        // The form also holds the party picker, whose pager buttons are
+        // drawn once there are more parties than a page holds, so the roll
+        // is the form's own submit button.
+        await adminPage.click(ROLL);
 
         // The form serializes its level select too; the party wins when both
         // are present (the view's documented precedence).
@@ -69,7 +75,7 @@ test.describe('Hook generator', () => {
         await expect(adminPage.locator('#hook-result .generator-card h3 a')).toHaveText(hookTitle);
 
         // Generate-another never dead-ends: the form is still there, party kept.
-        await expect(adminPage.locator('#hook-form button')).toContainText('Generate another');
+        await expect(adminPage.locator(ROLL)).toContainText('Generate another');
     });
 
     test('players cannot reach the hook generator', async ({ authenticatedPage }) => {

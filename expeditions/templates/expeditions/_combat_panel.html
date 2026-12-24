@@ -1,0 +1,163 @@
+{% comment %}
+The combat panel's contents (issue #427): the fighters on two sides, the party
+and everyone else, and under them who is set against whom. Every figure and
+every number is the server's, read from the records each time this is drawn
+(expeditions.combat.combat_table): what a fighter has left, what an attacker
+needs on the d20 and what a hit does are the hex board's own seat and the
+engine's own arithmetic, and the template computes none.
+
+A fighter's name is a button. One press chooses an attacker, a second on
+another fighter sets the first against them (expedition.js), which posts the
+hidden form here; the arrows between the cards are drawn from the list of
+pairings under them, which is what a phone and a screen reader have.
+
+Rendered for the dashboard and again, from the records, in the answer to
+every change that touches a fighter. Takes combat (a CombatTable), expedition,
+can_change, arcs (each arc and its word), max_range, max_modifier,
+combat_words, party_words and words.
+{% endcomment %}
+{% load wording %}
+{% with table=combat %}
+{% include "expeditions/_refusal.html" with message="" %}
+<div class="expedition-combat-turn">
+    <strong id="expedition-turn" data-turn="{{ table.turn }}">{% filled combat_words.turn turn=table.turn %}</strong>
+    {% if can_change %}
+    <form method="post" action="{% url 'expeditions:next_turn' expedition.pk %}" data-expedition-action>
+        {# The turn this page shows: "next" is the one after it, and a page drawn before the turn moved on is told so. #}
+        <input type="hidden" name="turn" value="{{ table.turn }}">
+        <button type="submit" class="button secondary" id="expedition-next-turn" data-focus-key="next-turn">{{ combat_words.next_turn_button }}</button>
+    </form>
+    <form method="post" action="{% url 'expeditions:resolve_all' expedition.pk %}" data-expedition-action>
+        <button type="submit" class="button" id="expedition-resolve-all" data-focus-key="resolve-all">{{ combat_words.resolve_all_button }}</button>
+    </form>
+    <form method="post" action="{% url 'expeditions:end_combat' expedition.pk %}" data-expedition-action
+          data-expedition-confirm="{{ combat_words.end_combat_confirm }}" data-expedition-confirm-label="{{ combat_words.end_combat_button }}">
+        <button type="submit" class="button secondary" id="expedition-end-combat" data-focus-key="end-combat">{{ combat_words.end_combat_button }}</button>
+    </form>
+    {% endif %}
+</div>
+{% if can_change %}{% include "expeditions/_outcome.html" with outcome_name=resolved_all_outcome %}{% endif %}
+{% if can_change %}
+<p class="expedition-saves-note" id="expedition-combat-note">{{ combat_words.no_dice_note }}</p>
+<p class="expedition-saves-note" id="expedition-pick-help">{{ combat_words.pick_help }}</p>
+{% else %}
+<p class="party-none" id="expedition-combat-ended">{{ combat_words.ended }}</p>
+{% endif %}
+<div class="expedition-combat-sides" data-expedition-combat data-picked-words="{{ combat_words.picked }}" data-let-go-words="{{ combat_words.let_go }}">
+    {# Drawn by expedition.js from the pairings listed below; nothing a reader needs is only here. #}
+    <svg class="expedition-arrows" data-expedition-arrows aria-hidden="true" focusable="false"></svg>
+    <div class="expedition-combat-side" data-combat-side="party">
+        <h3 id="expedition-combat-party-heading">{{ combat_words.party_heading }}</h3>
+        <ul class="expedition-fighters" aria-labelledby="expedition-combat-party-heading">
+            {% for card in table.party %}{% include "expeditions/_fighter_card.html" %}{% empty %}<li class="party-none">{{ combat_words.nobody }}</li>{% endfor %}
+        </ul>
+    </div>
+    <div class="expedition-combat-side" data-combat-side="others">
+        <h3 id="expedition-combat-others-heading">{{ combat_words.others_heading }}</h3>
+        <ul class="expedition-fighters" aria-labelledby="expedition-combat-others-heading">
+            {% for card in table.others %}{% include "expeditions/_fighter_card.html" %}{% empty %}<li class="party-none">{{ combat_words.nobody }}</li>{% endfor %}
+        </ul>
+    </div>
+</div>
+{% if can_change %}
+{# What two presses, or a drag, send: who attacks whom. #}
+<form method="post" action="{% url 'expeditions:pair' expedition.pk %}" id="expedition-pair-form" data-expedition-action hidden>
+    <input type="hidden" name="attacker" value="">
+    <input type="hidden" name="target" value="">
+</form>
+{% endif %}
+<h3 id="expedition-exchanges-heading">{{ combat_words.exchanges_heading }}</h3>
+<ul class="expedition-exchanges" aria-labelledby="expedition-exchanges-heading">
+    {% for exchange in table.exchanges %}
+    {% with pairing=exchange.pairing %}
+    <li class="expedition-exchange" data-pairing-id="{{ pairing.pk }}" data-attacker="{{ exchange.attacker_ref }}" data-target="{{ exchange.target_ref }}" data-expedition-error-scope>
+        <h4 class="expedition-exchange-title">{% filled combat_words.pair_title attacker=exchange.attacker target=exchange.target %}</h4>
+        {% if exchange.line %}
+        <p class="expedition-exchange-line" data-face="{{ exchange.face }}" data-target-number="{{ exchange.target_number }}" data-bonus="{{ exchange.bonus }}">{{ exchange.line }}</p>
+        {% else %}
+        <p class="expedition-exchange-none">{{ exchange.why_not }}</p>
+        {% endif %}
+        {% if exchange.breakdown %}<p class="expedition-saves-note expedition-exchange-breakdown" data-position-bonus="{{ exchange.position_bonus }}" data-priced-arc="{{ exchange.priced_arc }}">{{ exchange.breakdown }}</p>{% endif %}
+        {% if exchange.arc_note %}<p class="expedition-saves-note expedition-exchange-arc-note">{{ exchange.arc_note }}</p>{% endif %}
+        {% if exchange.table_note %}<p class="expedition-saves-note expedition-exchange-table-note">{{ exchange.table_note }}</p>{% endif %}
+        {% if exchange.member_note %}<p class="expedition-saves-note expedition-exchange-member-note">{{ exchange.member_note }}</p>{% endif %}
+        {# A pairing holding dice whose member's sheet was saved in the edit panel since (#427) says its figures may have changed under them, until the dice are resolved or started over (Pairing.sheet_changed_while_held). #}
+        {% if exchange.stated and exchange.pairing.sheet_changed_while_held %}<p class="expedition-saves-note expedition-sheet-changed" data-sheet-changed>{{ edit_panel_words.held_dice_changed }}</p>{% endif %}
+        {% include "expeditions/_refusal.html" with message="" %}
+        {% if can_change %}
+        {# Whoever of the two is deep enough below nothing owes a survival save: said here, and offered. #}
+        {% for save in exchange.saves %}
+        {% include "expeditions/_save_due.html" with ref=save.ref line=save.words key=pairing.pk saves_seen=save.saves_seen %}
+        {% endfor %}
+        {# While dice thrown at the table are held, the numbers they were thrown against are locked. #}
+        {% if exchange.stated %}<p class="expedition-saves-note expedition-facts-locked">{{ combat_words.facts_locked_note }}</p>{% endif %}
+        <form method="post" action="{% url 'expeditions:pairing_facts' expedition.pk pairing.pk %}" class="expedition-control-form" data-expedition-action>
+            {# The three as this form shows them: it sends all three whichever is changed, and is refused if they have moved since. #}
+            <input type="hidden" name="seen" value="{{ exchange.facts_mark }}">
+            {% if exchange.arc_moot %}
+            {# Down, the target shows its rear to every hex: no choice of arc would change the number, so none is offered. The arc already set is kept. #}
+            <input type="hidden" name="arc" value="{{ pairing.arc }}">
+            <span class="expedition-arc-moot">{{ exchange.arc_moot }}</span>
+            {% else %}
+            <label>{{ combat_words.arc_label }}
+                <select name="arc" autocomplete="off" data-focus-key="arc-{{ pairing.pk }}"{% if exchange.stated %} disabled{% endif %}>
+                    {% for arc, word in arcs %}
+                    <option value="{{ arc }}"{% if arc == pairing.arc %} selected{% endif %}>{{ word }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% endif %}
+            <label>{{ combat_words.range_label }}
+                <input type="number" name="range" value="{{ pairing.range_hexes|default_if_none:'' }}" min="1" max="{{ max_range }}" inputmode="numeric" autocomplete="off" data-focus-key="range-{{ pairing.pk }}"{% if exchange.stated %} disabled{% endif %}>
+            </label>
+            <label>{{ combat_words.modifier_label }}
+                <input type="number" name="modifier" value="{{ pairing.modifier }}" min="-{{ max_modifier }}" max="{{ max_modifier }}" inputmode="numeric" autocomplete="off" data-focus-key="modifier-{{ pairing.pk }}"{% if exchange.stated %} disabled{% endif %}>
+            </label>
+            <button type="submit" class="button" data-focus-key="facts-{{ pairing.pk }}"{% if exchange.stated %} disabled{% endif %}>{{ combat_words.facts_button }}</button>
+        </form>
+        {% if exchange.owed or exchange.stated %}
+        {% if not exchange.at_the_table %}
+        {# A monster's dice are the server's; the Game Master may state his own in their place. #}
+        <details class="expedition-control" data-expedition-details="state-{{ pairing.pk }}"{% if exchange.stated %} open{% endif %}>
+            <summary data-focus-key="state-summary-{{ pairing.pk }}">{{ combat_words.state_summary }}</summary>
+            {% include "expeditions/_stated_dice.html" %}
+        </details>
+        {% else %}
+        {% include "expeditions/_stated_dice.html" %}
+        {% endif %}
+        {% endif %}
+        <div class="expedition-member-controls">
+            {% if exchange.can_resolve and not exchange.stated %}
+            <form method="post" action="{% url 'expeditions:resolve' expedition.pk pairing.pk %}" data-expedition-action>
+                <button type="submit" class="button" data-focus-key="resolve-{{ pairing.pk }}">{{ combat_words.resolve_button }}</button>
+            </form>
+            {% endif %}
+            <form method="post" action="{% url 'expeditions:unpair' expedition.pk pairing.pk %}" data-expedition-action>
+                <button type="submit" class="button secondary" data-focus-key="unpair-{{ pairing.pk }}">{{ combat_words.unpair_button }}</button>
+            </form>
+        </div>
+        {% endif %}
+        {% if exchange.options %}
+        <details class="expedition-control" data-expedition-details="options-{{ pairing.pk }}">
+            <summary data-focus-key="options-{{ pairing.pk }}">{{ combat_words.options_summary }}</summary>
+            <ul class="expedition-options">
+                {% for option in exchange.options %}
+                <li data-option="{{ option.letter }}" data-option-where="{% if option.on_dashboard %}dashboard{% else %}table{% endif %}">{% filled combat_words.option letter=option.letter line=option.line %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %} <span class="party-member-detail">{% if option.on_dashboard %}{{ combat_words.on_dashboard }}{% else %}{{ combat_words.at_table }}{% endif %}</span>
+                    {% if can_change and option.can_act %}
+                    <form method="post" action="{% url 'expeditions:resolve' expedition.pk pairing.pk %}" class="expedition-option-act" data-expedition-action>
+                        <input type="hidden" name="letter" value="{{ option.letter }}">
+                        <button type="submit" class="button secondary" data-focus-key="act-{{ pairing.pk }}-{{ option.letter }}">{% filled combat_words.act_button letter=option.letter %}</button>
+                    </form>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </details>
+        {% endif %}
+    </li>
+    {% endwith %}
+    {% empty %}
+    <li class="party-none" id="expedition-no-exchanges">{{ combat_words.none }}</li>
+    {% endfor %}
+</ul>
+{% endwith %}

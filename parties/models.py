@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Count, Q, QuerySet
 from django.urls import reverse
 
@@ -35,6 +35,7 @@ from .refusal_words import refusal_words
 
 if TYPE_CHECKING:
     from accounts.models import User
+    from characters.models import Character
 
 
 class Party(models.Model):
@@ -182,6 +183,48 @@ def addable_characters(user):
     # A party musters into battle, so an incomplete character -- one still
     # missing attributes or its Fatigue roll -- cannot join (issue #571).
     return characters_visible_to(user).playable()
+
+
+def seat_character(
+    party: Party, character_id: int, *, by: User
+) -> tuple[Character, bool]:
+    """Seat one character in a party: the one way a membership is made.
+
+    The character is one ``by`` may add (:func:`addable_characters`), and
+    its row is locked from that read to the write. A character can be
+    soft-deleted while it is being added: on its own sheet, or by the
+    adventure dashboard when it retires a person nobody has taken up
+    (``expeditions.services.retire_generated``, which locks the same row,
+    tarmar-studio #427). Unlocked, an add that read the character a moment
+    before such a delete left a membership on a deleted character. Locked,
+    one waits for the other: the add finds the character gone, or the delete
+    finds it in a party and leaves it.
+
+    Args:
+        party: The party.
+        character_id: The character's primary key.
+        by: The account adding, recorded on the membership.
+
+    Returns:
+        The character, and whether it was added now; False for one already
+        in the party.
+
+    Raises:
+        Character.DoesNotExist: ``by`` may not add that character, or there
+            is none: a deleted one among them.
+    """
+    with transaction.atomic():
+        # of=("self",): the row itself, whatever the visibility rule joins.
+        character = (
+            addable_characters(by).select_for_update(of=("self",)).get(pk=character_id)
+        )
+        # get_or_create rather than create: it absorbs the duplicate-post
+        # race atomically (its internal savepoint keeps an IntegrityError
+        # from poisoning the surrounding transaction).
+        _membership, created = PartyMembership.objects.get_or_create(
+            party=party, character=character, defaults={"added_by": by}
+        )
+    return character, created
 
 
 def live_parties():

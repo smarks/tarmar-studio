@@ -1,0 +1,6 @@
+{% comment %}The party select of an expedition (issue #427): on the create form, "a new party" first; then the party the form chose (pinned, whatever page it is on) and one page of parties, newest first, each drawn as the hook generator draws it.{% endcomment %}
+<select name="party" id="expedition-party-select" aria-labelledby="expedition-party-label">
+    {% if new_party_option %}<option value="">{{ new_party_option }}</option>{% endif %}
+    {% for party in picker.pinned %}{% include "ruins/_hook_party_option.html" %}{% endfor %}
+    {% for party in picker.rows %}{% include "ruins/_hook_party_option.html" %}{% endfor %}
+</select>

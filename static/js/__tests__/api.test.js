@@ -9,7 +9,7 @@
  */
 
 const {
-    csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, formatSigned,
+    csrfToken, SCRIPT_CALLER_HEADERS, POST_ANSWERED_EVENT, postWithCsrf, postJson, postForSuccess, bindCommitKeys, formatSigned,
     readCaret, putCaret, elementByFocusKey, filledWords, appendFilledWords,
     uiNotify, uiConfirm, uiPrompt,
     showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
@@ -49,6 +49,42 @@ describe('csrfToken', () => {
         document.querySelector('meta[name="csrf-token"]').remove();
 
         expect(csrfToken()).toBe('');
+    });
+});
+
+describe('postWithCsrf announces each answer', () => {
+    // The framed sheet hears its saves by this (issue #427,
+    // expedition-edit-panel.js): every post a page makes comes through here.
+    let heard;
+    beforeEach(() => {
+        fetch.mockClear();
+        heard = jest.fn();
+        document.addEventListener(POST_ANSWERED_EVENT, heard);
+    });
+    afterEach(() => {
+        document.removeEventListener(POST_ANSWERED_EVENT, heard);
+    });
+
+    test.each([[true], [false]])('an answer whose ok is %s, after it came', async (ok) => {
+        let answer;
+        fetch.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+
+        const posted = postWithCsrf('/test-url/', 'test-token', { value: 1 });
+        await Promise.resolve();
+        expect(heard).not.toHaveBeenCalled();
+        answer({ ok });
+        await posted;
+
+        expect(heard).toHaveBeenCalledTimes(1);
+        expect(heard.mock.calls[0][0].detail).toEqual({ ok, url: '/test-url/' });
+    });
+
+    test('a post that got no answer is not announced', async () => {
+        fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+
+        await expect(postWithCsrf('/test-url/', 'test-token')).rejects.toThrow('Failed to fetch');
+
+        expect(heard).not.toHaveBeenCalled();
     });
 });
 

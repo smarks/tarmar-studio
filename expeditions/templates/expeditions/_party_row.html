@@ -1,0 +1,111 @@
+{% comment %}
+One member of the party (issue #427). Three shapes:
+
+- a character that was deleted: the name and a note, nothing else to read;
+- a character whose pools are not known yet (it is not complete): the name,
+  what it still needs, and no pool or save controls;
+- everyone else: Fatigue and Body now against their maxima, the injury
+  table's words for them, the weapon in hand, and the Game Master's controls.
+
+The dead of either of the last two say so, with the cause, and have Revive
+where the living have Mark dead; nobody sets a dead character's pools, which
+the record refuses.
+
+Every figure is the character's own record's (Character.condition); the
+template computes none. Takes row (expeditions.services.MemberRow).
+
+The forms carry no token field: static/js/expedition.js posts each as JSON
+with the page's token in its header (api.js's postJson), the token's one route
+to a script. A refusal is written on this card (data-expedition-error-scope).
+Each control names itself (data-focus-key) and each disclosure too
+(data-expedition-details), so the card drawn again after a change opens what
+was open and gives the keyboard focus back.
+{% endcomment %}
+{% load wording %}
+{% with character=row.character condition=row.condition %}
+<li class="expedition-member{% if not row.shown %} expedition-member-gone{% elif not character.is_alive %} expedition-member-dead{% endif %}" data-character-id="{{ character.pk }}" data-expedition-card="member-{{ character.pk }}"{% if row.shown %} data-expedition-repaint="{% url 'expeditions:member_sheet_changed' expedition.pk character.pk %}"{% endif %} data-expedition-error-scope>
+    <div class="expedition-member-head">
+        {% if row.shown %}
+        {% filled party_words.open_sheet name=character.name as open_sheet_label %}
+        {% filled edit_panel_words.open_editor name=character.name as open_editor_label %}
+        {# The name opens the member's sheet in the edit panel, to be changed there (#427, static/js/expedition-edit-panel.js); Sheet shows it to read, in the drawer. #}
+        <button type="button" class="expedition-member-name" data-expedition-edit-panel="{{ row.editor_address }}" data-expedition-edit-panel-name="{{ character.name }}" data-focus-key="member-{{ character.pk }}" aria-label="{{ open_editor_label }}">{{ character.name }}</button>
+        <button type="button" class="button secondary expedition-member-sheet" data-expedition-sheet="{% url 'expeditions:member_sheet' expedition.pk character.pk %}" data-focus-key="member-sheet-{{ character.pk }}" aria-label="{{ open_sheet_label }}">{{ edit_panel_words.sheet_button }}</button>
+        <span class="party-member-detail">{% filled party_words.owner player=character.user.username %}</span>
+        {% else %}
+        <strong class="expedition-member-name-only">{{ character.name }}</strong>
+        <span class="party-member-detail">{{ party_words.deleted }}</span>
+        {% endif %}
+    </div>
+
+    {% if row.has_pools %}
+    <div class="expedition-pools">
+        {% include "expeditions/_pools.html" with fatigue=condition.fatigue fatigue_maximum=condition.fatigue_maximum body=condition.body body_maximum=condition.body_maximum %}
+        {% if character.mana_text %}<span class="expedition-pool expedition-pool-mana">{{ character.mana_text }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if row.shown %}
+    {% if not character.is_alive %}
+    <p class="expedition-member-state expedition-member-dead-line">{% if character.death_cause %}{% filled party_words.dead_of cause=character.death_cause %}{% else %}{{ party_words.dead }}{% endif %}</p>
+    {% elif row.has_pools %}
+    <p class="expedition-member-state">{{ condition.state|capfirst }}</p>
+    {% endif %}
+    {% if row.has_pools %}
+    <p class="expedition-member-weapon">{% if row.weapon_in_hand %}{% filled party_words.in_hand weapon=row.weapon_in_hand %}{% else %}{% filled party_words.in_hand weapon=party_words.bare_hands %}{% endif %}</p>
+    {% else %}
+    <p class="expedition-member-state expedition-member-incomplete">{% filled party_words.incomplete missing=character.missing_parts|join:", " %}</p>
+    {% endif %}
+    {% endif %}
+
+    {% include "expeditions/_refusal.html" with message="" %}
+
+    {% if can_change %}
+    <div class="expedition-member-controls">
+        {% if row.shown and character.is_alive %}
+        {% if row.has_pools %}
+        <details class="expedition-control" data-expedition-details="pools-{{ character.pk }}">
+            <summary data-focus-key="pools-{{ character.pk }}">{{ party_words.set_pools_summary }}</summary>
+            <form method="post" action="{% url 'expeditions:member_pools' expedition.pk character.pk %}" class="expedition-control-form" data-expedition-action>
+                <label>{{ party_words.fatigue }}
+                    <input type="number" name="fatigue" value="{{ condition.fatigue }}" max="{{ condition.fatigue_maximum }}" inputmode="numeric" autocomplete="off" data-focus-key="fatigue-{{ character.pk }}">
+                </label>
+                <label>{{ party_words.body }}
+                    <input type="number" name="body" value="{{ condition.body }}" max="{{ condition.body_maximum }}" inputmode="numeric" autocomplete="off" data-focus-key="body-{{ character.pk }}">
+                </label>
+                <button type="submit" class="button" data-focus-key="set-{{ character.pk }}">{{ party_words.set_pools_button }}</button>
+            </form>
+        </details>
+        {% if row.save_due %}
+        <form method="post" action="{% url 'expeditions:member_survival_save' expedition.pk character.pk %}" data-expedition-action>
+            {# The turn and the member's saves this page shows: a press from a page that has not seen their last save rolls nothing. #}
+            <input type="hidden" name="turn" value="{{ expedition.turn }}">
+            <input type="hidden" name="saves" value="{{ row.saves_seen }}">
+            <button type="submit" class="button" data-focus-key="save-{{ character.pk }}">{{ party_words.survival_save_button }}</button>
+        </form>
+        {% endif %}
+        {% endif %}
+        <details class="expedition-control" data-expedition-details="dead-{{ character.pk }}">
+            <summary data-focus-key="dead-{{ character.pk }}">{{ party_words.mark_dead_summary }}</summary>
+            <form method="post" action="{% url 'expeditions:member_mark_dead' expedition.pk character.pk %}" class="expedition-control-form" data-expedition-action>
+                <label>{{ party_words.cause_label }}
+                    <input type="text" name="cause" maxlength="{{ death_cause_max_length }}" required autocomplete="off" data-focus-key="cause-{{ character.pk }}">
+                </label>
+                <button type="submit" class="button delete-btn" data-focus-key="mark-dead-{{ character.pk }}">{{ party_words.mark_dead_button }}</button>
+            </form>
+        </details>
+        {% elif row.shown %}
+        {% filled party_words.revive_confirm name=character.name as revive_question %}
+        <form method="post" action="{% url 'expeditions:member_revive' expedition.pk character.pk %}" data-expedition-action
+              data-expedition-confirm="{{ revive_question }}" data-expedition-confirm-label="{{ party_words.revive_button }}">
+            <button type="submit" class="button" data-focus-key="revive-{{ character.pk }}">{{ party_words.revive_button }}</button>
+        </form>
+        {% endif %}
+        {% filled party_words.remove_confirm name=character.name party=party.name as remove_question %}
+        <form method="post" action="{% url 'expeditions:party_remove' expedition.pk character.pk %}" data-expedition-action
+              data-expedition-confirm="{{ remove_question }}" data-expedition-confirm-label="{{ party_words.remove_button }}">
+            <button type="submit" class="button secondary" data-focus-key="remove-{{ character.pk }}">{{ party_words.remove_button }}</button>
+        </form>
+    </div>
+    {% endif %}
+</li>
+{% endwith %}

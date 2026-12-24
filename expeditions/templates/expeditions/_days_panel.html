@@ -1,0 +1,49 @@
+{% comment %}
+The days panel's contents (issue #427): the count of days in the wilderness
+and the controls that change it: a day more, or the count set outright; and
+the terrain the party is in, which the days added are checked in and the next
+encounter is rolled for. A day added or a terrain set by mistake is taken
+back by Undo. A step or a count carries the count the panel showed, and all
+three carry the terrain it showed, so one sent twice or from a stale tab is
+refused and the panel drawn again. Each day
+added rolls the encounter check (expeditions/days.py), and the line under the count says how, or why no
+day is checked. Each change is a POST that writes a log line, and the panel is
+drawn again from the record in the answer. Rendered for the dashboard and
+again in the answer to every change. Takes expedition, can_change, max_days,
+day_step, day_check, days_words, encounters_words (the terrain's label),
+terrains and words (the dashboard's, for the refusal's
+button).
+{% endcomment %}
+{% include "expeditions/_refusal.html" with message="" %}
+<p class="expedition-days-count" id="expedition-days-count">{{ expedition.days_in_wilderness }}</p>
+{% if can_change %}
+<p class="expedition-days-check" id="expedition-days-check">{{ day_check }}</p>
+<div class="expedition-days-steps">
+    <form method="post" action="{% url 'expeditions:days' expedition.pk %}" data-expedition-action>
+        <input type="hidden" name="step" value="{{ day_step }}">
+        <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
+        <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
+        <button type="submit" class="button" id="expedition-days-more" data-focus-key="days-more"{% if expedition.days_in_wilderness >= max_days %} disabled{% endif %}>{{ days_words.more_button }}</button>
+    </form>
+</div>
+<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-set" data-expedition-action>
+    <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
+    <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
+    <label>{{ days_words.set_label }}
+        <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count">
+    </label>
+    <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set">{{ days_words.set_button }}</button>
+</form>
+<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-terrain" data-expedition-action>
+    <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
+    <label>{{ encounters_words.terrain_label }}
+        <select name="terrain" id="expedition-days-terrain" data-focus-key="days-terrain" autocomplete="off" required>
+            {% if not expedition.terrain %}<option value="" selected></option>{% endif %}
+            {% for terrain in terrains %}
+            <option value="{{ terrain }}"{% if terrain == expedition.terrain %} selected{% endif %}>{{ terrain|capfirst }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <button type="submit" class="button secondary" id="expedition-days-terrain-set" data-focus-key="days-terrain-set">{{ days_words.terrain_button }}</button>
+</form>
+{% endif %}

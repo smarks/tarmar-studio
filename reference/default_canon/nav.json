@@ -121,6 +121,16 @@
         "dm_only": true
       },
       {
+        "title": "Encounter Groups",
+        "slug": "encounter-groups",
+        "dm_only": true
+      },
+      {
+        "title": "Encounter Checks",
+        "slug": "encounter-checks",
+        "dm_only": true
+      },
+      {
         "title": "Job Generator",
         "slug": "job-generator",
         "dm_only": true

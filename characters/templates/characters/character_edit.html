@@ -17,17 +17,12 @@
 {% block main_attrs %}class="character-edit-main page-width-1240"{% endblock %}
 
 {% block content %}
-{% if next_url %}
 {% comment %}
-The battle setup's round trip (#270): the way back to the in-progress
-muster, persistent at the top of the sheet. The setup's state lives on its
-server-side draft, so nothing done here can lose it.
+The way back to the page that sent the reader here (the battle setup's round
+trip, #270, whose state lives on its server-side draft, so nothing done here
+can lose it), persistent at the top of the sheet.
 {% endcomment %}
-<p class="setup-return">
-    <a href="{{ next_url }}" class="button" id="setup-return-link">{{ character_pages_words.back_to_battle_setup }}</a>
-    <span class="setup-return-note">{{ character_pages_words.setup_saved }}</span>
-</p>
-{% endif %}
+{% include "characters/_return_link.html" with as_button=True %}
 {# The character's name is this page's heading — an h1 like every other page's title, editable in place. #}
 {% if can_edit %}
 <h1 class="editable-field name-field" data-field="name">
@@ -1013,9 +1008,14 @@ runs.
 </div>
 
 <div class="actions">
-    <a href="{% url 'characters:list' %}" class="button secondary">Back to Characters</a>
+    {% comment %} In the dashboard's edit panel (#427) the panel's own Close is the way
+       back, so there is no link to the list. The delete stays in the panel (it
+       names the frame, where expedition-edit-panel.js sends every other form to
+       the whole window) and keeps the embed flag: its answer is then a page the
+       panel may frame (delete_character). {% endcomment %}
+    {% if not embedded_page %}<a href="{% url 'characters:list' %}" class="button secondary">Back to Characters</a>{% endif %}
     {% if can_edit %}
-    <form method="post" action="{% url 'characters:delete' character.pk %}" class="inline-form" id="delete-character-form">
+    <form method="post" action="{{ delete_address }}"{% if embedded_page %} target="_self"{% endif %} class="inline-form" id="delete-character-form">
         {% csrf_token %}
         {% comment %} A destructive action drawn as a quiet outline rather than as the
            equal of "Back to Characters" beside it (issue #713). {% endcomment %}
@@ -1051,4 +1051,8 @@ option it could otherwise have been handed is rendered as server-side
 <script src="{% static 'js/mechanics.js' %}"></script>
 {{ attack_panel_config|json_script:"attack-panel-config" }}
 <script src="{% static 'js/attack-panel.js' %}"></script>
+{% if embedded_page %}
+{# Framed in the adventure dashboard's edit panel (issue #427): this script tells the panel when a change was saved and answers its Close. #}
+<script src="{% static 'js/expedition-edit-panel.js' %}" data-character-id="{{ character.pk }}"></script>
+{% endif %}
 {% endblock %}

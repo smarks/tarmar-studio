@@ -10,11 +10,14 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 
 from common.rolling import (
+    Draws,
     Roller,
+    RollerDraws,
     RollRecord,
     dice_total_range,
     parse_dice_specification,
     pinned_dice,
+    roll_payload,
     standard_dice_specification,
 )
 
@@ -187,3 +190,90 @@ class PinnedDiceTest(SimpleTestCase):
         with patch.object(random, "randint", side_effect=[4, 5]):
             record = Roller().roll("2d6", purpose="check")
         self.assertEqual(record.faces, (4, 5))
+
+
+class RollerDrawsTest(SimpleTestCase):
+    """A generator's draws made as rolls of the site's roller (tarmar-studio
+    #427): recorded, pinned like any roll, and no roll where there is nothing
+    to decide."""
+
+    def draws(self, seed: int = 9) -> RollerDraws:
+        return RollerDraws(Roller(seed=seed), purpose="a draw")
+
+    def test_a_number_in_a_range_is_one_die_of_as_many_sides_as_outcomes(self):
+        draws = self.draws()
+        drawn = [draws.randint(13, 18) for _again in range(200)]
+        self.assertEqual(set(drawn), set(range(13, 19)))
+        self.assertEqual(len(draws.records), 200)
+        for record, number in zip(draws.records, drawn, strict=True):
+            self.assertEqual(record.specification, "1d6")
+            self.assertEqual(record.purpose, "a draw")
+            self.assertEqual(number, 12 + record.total)
+
+    def test_a_negative_range_is_drawn_like_any_other(self):
+        draws = self.draws()
+        self.assertEqual(
+            {draws.randint(-2, 1) for _again in range(200)}, {-2, -1, 0, 1}
+        )
+
+    def test_one_of_a_list_is_one_die_of_as_many_sides_as_the_list(self):
+        draws = self.draws()
+        beasts = ("ant", "bat", "cat", "dog", "eel")
+        chosen = [draws.choice(beasts) for _again in range(200)]
+        self.assertEqual(set(chosen), set(beasts))
+        for record, beast in zip(draws.records, chosen, strict=True):
+            self.assertEqual(record.specification, "1d5")
+            self.assertEqual(beast, beasts[record.total - 1])
+
+    def test_a_draw_with_one_outcome_is_no_roll(self):
+        draws = self.draws()
+        self.assertEqual(draws.randint(7, 7), 7)
+        self.assertEqual(draws.choice(["only"]), "only")
+        self.assertEqual(draws.records, [])
+
+    def test_the_same_dice_give_the_same_draws(self):
+        first, again, other = self.draws(4), self.draws(4), self.draws(5)
+        sequence = [first.randint(1, 100) for _again in range(20)]
+        self.assertEqual(sequence, [again.randint(1, 100) for _again in range(20)])
+        self.assertNotEqual(sequence, [other.randint(1, 100) for _again in range(20)])
+
+    def test_a_pinned_request_pins_its_draws(self):
+        with pinned_dice(12):
+            pinned = RollerDraws(Roller(), purpose="x").randint(1, 1000)
+        self.assertEqual(
+            pinned, RollerDraws(Roller(seed=12), purpose="x").randint(1, 1000)
+        )
+
+    def test_what_cannot_be_drawn_is_refused_as_random_refuses_it(self):
+        draws = self.draws()
+        with self.assertRaises(ValueError):
+            draws.randint(5, 4)
+        with self.assertRaises(IndexError):
+            draws.choice([])
+        self.assertEqual(draws.records, [])
+
+    def test_the_payload_keeps_what_was_rolled_and_what_came_up(self):
+        draws = self.draws()
+        draws.randint(1, 6)
+        draws.choice("abc")
+        (first, second) = roll_payload(draws.records)
+        self.assertEqual(
+            first,
+            {
+                "purpose": "a draw",
+                "specification": "1d6",
+                "faces": list(draws.records[0].faces),
+                "total": draws.records[0].total,
+            },
+        )
+        self.assertEqual(second["specification"], "1d3")
+        self.assertEqual(roll_payload([]), [])
+
+    def test_a_random_random_is_the_same_kind_of_thing(self):
+        """What the generators are written against: either may be handed in."""
+
+        def three_of(draws: Draws) -> list[int]:
+            return [draws.randint(1, 6), draws.randint(1, 6), draws.choice([1, 2, 3])]
+
+        self.assertEqual(len(three_of(random.Random(1))), 3)
+        self.assertEqual(len(three_of(self.draws())), 3)

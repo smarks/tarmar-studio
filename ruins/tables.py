@@ -15,6 +15,7 @@ shapes those pages use: dice side by side in one pipe table, ranged faces
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -23,11 +24,36 @@ from reference.paths import GM_TOOLS_DIR
 
 TABLES_MARKDOWN_PATH = GM_TOOLS_DIR / "dungeons-ruins.md"
 
+#: What opens a section: a table belongs to the last such heading above it.
+SECTION_HEADING = "## "
 _DIE_HEADER_PATTERN = re.compile(r"^d(\d+)$")
 _SEPARATOR_CELL_PATTERN = re.compile(r"^:?-+:?$")
 # A face cell: one face (``3``) or an inclusive range (``1-2``). Canon pages
 # write ranges with a hyphen, an en dash or the minus sign (U+2212).
 _FACE_PATTERN = re.compile(r"^(\d+)(?:\s*[-–−]\s*(\d+))?$")
+
+
+def face_runs(faces: Iterable[int]) -> list[tuple[int, int]]:
+    """Faces as runs of consecutive numbers, each its first and last face.
+
+    So a d20's faces 1 to 12 are one run, not twelve numbers:
+    ``face_runs([1, 2, 3, 7])`` is ``[(1, 3), (7, 7)]``. Repeats count once.
+    """
+    runs: list[tuple[int, int]] = []
+    for face in sorted(set(faces)):
+        if runs and face == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], face)
+        else:
+            runs.append((face, face))
+    return runs
+
+
+def _runs_written(faces: Iterable[int]) -> str:
+    """Faces written as runs, for this module's own errors: "1–3, 7"."""
+    return ", ".join(
+        str(first) if first == last else f"{first}–{last}"
+        for first, last in face_runs(faces)
+    )
 
 
 @dataclass(frozen=True)
@@ -159,7 +185,8 @@ class _PendingTable:
         if faces != expected_faces:
             raise ValueError(
                 f"Table “{self.title}” is misnumbered: a d{self.die_sides} "
-                f"needs faces {expected_faces[0]}–{expected_faces[-1]}, got {faces}"
+                f"needs faces {expected_faces[0]}–{expected_faces[-1]}, got "
+                f"{_runs_written(faces) or 'none'}"
             )
         ordered = [self.rows[face] for face in expected_faces]
         has_extra_columns = len(self.labels) > 1
@@ -239,9 +266,9 @@ def parse_tables(markdown_text: str) -> dict[str, DiceTable]:
 
     for raw_line in markdown_text.splitlines():
         line = raw_line.strip()
-        if line.startswith("## "):
+        if line.startswith(SECTION_HEADING):
             finalize()
-            section = line[3:].strip()
+            section = line.removeprefix(SECTION_HEADING).strip()
             continue
         if not line.startswith("|"):
             finalize()

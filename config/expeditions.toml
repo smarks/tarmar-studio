@@ -1,0 +1,827 @@
+# The words of the adventure dashboard (issue #427): the expedition list, the
+# form that starts one, the dashboard itself, its party panel and its log.
+#
+# Read once at startup (expeditions.wording.load_expeditions_wording); a
+# missing key, an unknown key or a {name} a sentence may not use stops the
+# server there rather than in front of a Game Master.
+# EXPEDITIONS_WORDING_FILE names another file. Change the wording freely; keep
+# each {name} a sentence uses, or drop it. Changing a sentence never changes
+# who is refused or what is recorded.
+
+[refusals]
+# roles: {game_master}, {dm}, {ai_game_master} (common.role_names).
+game_master_only = "Only a {game_master} or an admin runs an expedition"
+# A change asked of an expedition that has been ended.
+ended = "This expedition has ended; nothing more is recorded on it"
+# A roster change with no party to change.
+no_party = "This expedition has no party; choose one first"
+# Another party chosen for an expedition whose own still exists.
+has_party = "This expedition has its party already"
+# The create form and the choose-party control, for a party that is not on
+# the list.
+unknown_party = "Choose a party from the list"
+# {name}: the character already in the party.
+already_member = "{name} is already in the party"
+# An expedition that does not exist, or a character that is not a current
+# member of its party: one answer for both, so neither is confirmed.
+not_found = "No such expedition, or no such member of its party"
+cause_required = "Say what the character died of"
+# A day count that is no whole number, below 0 or past the most the count
+# holds. {maximum}: that most.
+days_out_of_range = "The day count is a whole number from 0 to {maximum}"
+# Reopen asked of an expedition that is under way.
+not_ended = "This expedition has not ended"
+# The name box, on the form that starts an expedition and on the dashboard.
+name_required = "An expedition needs a name"
+# {maximum}: the most characters a name holds.
+name_too_long = "A name holds up to {maximum} characters"
+name_one_line = "A name is one line, with no line break in it"
+# {maximum}: the most characters the notes hold.
+notes_too_long = "The notes hold up to {maximum} characters"
+# A box saved from a page that no longer shows what the record holds:
+# another tab or another Game Master has changed it since. What was typed is
+# left in the box.
+changed_elsewhere = "This was changed somewhere else since this page was opened, so what you typed is not saved. Copy it, reload the page, and add it to what is there now."
+# An encounter asked for a terrain the tables do not have.
+unknown_terrain = "Choose a terrain from the list"
+# {name}: what was typed for a beast.
+unknown_beast = "The bestiary has no beast named {name}; choose one from the list"
+# "Add a beast by name" sent with no name. It never picks one itself.
+beast_name_required = "Name the beast to add"
+# A random beast asked for a kind or a difficulty the bestiary does not have.
+unknown_kind = "Choose a kind and a difficulty from the lists"
+no_beast_matches = "The bestiary has no beast of that kind and difficulty"
+# {maximum}: the most figures added by hand at once.
+count_out_of_range = "Add from 1 to {maximum} at a time"
+figure_name_required = "A figure needs a name"
+# {maximum}: the most characters a figure's name holds.
+figure_name_too_long = "A figure's name holds up to {maximum} characters"
+# {name}: the name asked for.
+figure_name_taken = "Another figure here is named {name}"
+pools_nothing_given = "Give a current Fatigue or Body to set"
+# {pool}: Fatigue or Body. {maximum}: the pool unhurt. {given}: what was asked.
+pool_above_maximum = "{pool} cannot be above its maximum of {maximum}; {given} was given"
+pool_too_far = "{pool} {given} is further down than a record holds"
+# {name}: the figure, a person. A person has no bestiary numbers to vary.
+vary_person = "{name} is a person with a sheet of their own; change them there"
+# {name}: the figure. Its beast was deleted from the bestiary.
+vary_no_base = "{name}'s beast is no longer in the bestiary, so there is nothing to vary it from"
+# "Add a person" sent with nothing written.
+person_required = "Say who to add: a guard, a bandit, an archer"
+# {name}: what was typed for a person. {archetypes}: what the site builds a
+# person as, by name.
+unknown_person = "{name} is no one the site knows how to build. Try a calling (a guard, a bandit, an archer, a wizard) or one of: {archetypes}"
+# {name}: the figure, a person. Their numbers are their sheet's.
+refine_person = "{name} is a person with a sheet of their own; change them there"
+# A number on the Refine form. {stat}: its name. {least}, {most}: its range.
+refine_number = "{stat} is a whole number from {least} to {most}"
+refine_unknown_tier = "Choose an armour tier from the list"
+# {attack}: the attack's name.
+refine_unknown_class = "Choose a weapon class from the list for {attack}"
+# A damage typed for an attack with no name.
+refine_attack_name_required = "An attack needs a name"
+# {maximum}: the most characters each holds.
+refine_attack_name_too_long = "An attack's name holds up to {maximum} characters"
+refine_damage_too_long = "An attack's damage holds up to {maximum} characters"
+refine_abilities_too_long = "The special abilities hold up to {maximum} characters"
+# {maximum}: the most attacks a figure has.
+refine_too_many_attacks = "A figure has up to {maximum} attacks"
+# A name, a damage or the special abilities sent as something that is not
+# text, which only a request made by hand does.
+refine_not_text = "A name, a damage and the special abilities are each text"
+# {name}: the figure, a monster. The tables are for people.
+tables_monster = "{name} is a monster; those tables are rolled for a person"
+# The loaded rules have no such tables.
+no_person_tables = "The rules loaded here have no tables to roll for a person"
+# The combat panel. A pairing or a stance asked for somebody who is not at
+# this table: not in the party, not standing in an encounter.
+unknown_fighter = "Nobody of that name is at this table"
+paired_with_themself = "Nobody is set against themself"
+# {attacker}, {target}: the two already paired that way round.
+paired_already = "{attacker} is set against {target} already"
+unknown_arc = "Choose front, side or rear"
+# {maximum}: the farthest a shot may be set.
+range_out_of_range = "A range is a whole number of hexes from 1 to {maximum}; leave it empty for a blow hand to hand"
+# {lowest}, {highest}: the band the Game Master's modifier is held to, each
+# end written with its sign by the site's signed-number writer.
+modifier_out_of_range = "Your modifier is a whole number from {lowest} to {highest}"
+unknown_stance = "A figure defends, dodges or goes down"
+# {name}: a member or a person whose character is unfinished or deleted.
+not_seated = "{name} cannot be seated: their character is unfinished or gone"
+# {name}: a figure that is dead or unconscious, and takes no stance.
+stance_while_down = "{name} is out of the fight and takes no stance"
+# A stance asked for with neither "take it" nor "let it go".
+stance_taken_unknown = "Say whether the stance is taken or let go"
+# Whose dice roll for a fighter when every attack is resolved at once: asked
+# of a monster or a person, whose dice are always rolled here; and asked
+# with neither "here" nor "their player".
+rolled_here_members_only = "A monster's and a person's dice are always rolled here"
+rolled_here_unknown = "Say whether their dice are rolled here or by their player"
+# An action asked of a figure that is dead, unconscious or down for good.
+acts_while_down = "{name} is out of the fight and does nothing"
+# A stated total that is no whole number.
+stated_not_a_number = "State what the dice showed as a whole number"
+# A total sent from a page that shows the row as it no longer is: another
+# die was stated, or the dice were started over, since it was drawn.
+stated_out_of_step = "This row has moved on since the page was drawn, and now asks for a different roll. Nothing was taken. The row now shows what it asks for."
+# A change that acts on what its page was showing (the turn, the day count,
+# the dice held, a row's facts, the line Undo offered), asked for without
+# saying what that was. The dashboard's own forms always say, so nothing is
+# drawn again for this one. A press that said what it showed, from a page
+# the record has left behind, is refused in one of the sentences below, and
+# the panels it would have touched are drawn again with it.
+nothing_seen = "The page did not say what it was showing when this was pressed, so nothing was changed. Reload the page and try again."
+# A survival save asked for from a page drawn before the fighter's last save
+# was rolled, or before the turn moved on. The page is drawn again with it,
+# so a further save can be asked for knowingly. {name}: the fighter.
+save_moved_on = "A survival save has been rolled for {name}, or the turn has moved on, since this page was drawn. Nothing was rolled. The page now shows what happened: roll again only if another save is meant."
+# A row's arc, range or modifier sent from a form drawn before they changed.
+facts_moved_on = "This row's arc, range or modifier changed since the page was drawn. Nothing was changed. The row now shows them as they are."
+# Start over pressed on a page drawn before the dice held changed.
+start_over_moved_on = "The dice held for this row have changed since the page was drawn. None were let go. The row now shows the dice held."
+# Next turn pressed on a page drawn before the turn moved on. {turn}: the
+# turn it is now.
+turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun."
+# Undo pressed on a page drawn before the log moved on. {line}: the line
+# Undo would take back now.
+undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone."
+# Resolve, or an option's button, asked for while dice thrown at the table
+# are held for the row.
+dice_held = "Dice stated at the table are held for this row. State the rest, or start over."
+# Arc, range or modifier changed while dice are held.
+facts_locked = "The dice were thrown against these numbers. Start over to change them."
+# Resolve asked for a shot or a throw.
+shot_at_the_table = "Shots and throws are rolled at the table"
+# Resolve asked for a blow from a range: a charge.
+charge_at_the_table = "A charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
+# {name}: a character seated in a battle on the hex board that writes to
+# their record, whose own turns write the same wounds.
+in_a_live_fight = "{name} is in a fight on the hex board; finish it there first"
+# {attacker}, {target}: a pairing with no attack the rules offer now. The
+# engine's menu lists only what it offers, never why, so the sentence names
+# no cause: the position, either figure's state or the weapon may be it,
+# among others.
+no_attack_to_resolve = "{attacker} has no attack at {target} to resolve"
+# An option asked for that the rules do not offer {attacker} against
+# {target} now, or that is played at the table.
+not_on_the_menu = "{attacker} has no such option against {target} now"
+unknown_option = "Choose an option from the list"
+# Undo with nothing left to undo.
+undo_nothing = "There is nothing to undo"
+# The newest line that could be undone touches a character sealed since: a
+# survival save, a death, a revive, or a fight closed with its line in their
+# history.
+undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history. Set their Fatigue and Body by hand."
+# A survival save asked for a monster that owes none now. {name}: the monster.
+no_save_due = "{name} owes no survival save now"
+# A dead fighter chosen as an attacker or a target. {name}: who.
+paired_dead = "{name} is dead, and is set against nobody"
+# Mark dead for a monster dead already, and Revive for one that is not.
+already_dead = "{name} is dead already"
+not_dead = "{name} is not dead"
+# {name}: a character an undo would write to, dead now.
+undo_dead = "{name} has died since; only a revive brings them back. Undo will pass over this line now."
+# What the line left is no longer what the record holds.
+undo_changed_since = "This cannot be undone: what it changed has been changed again since, somewhere else. Set it by hand. Undo will pass over this line now."
+
+[list_page]
+title = "Adventure dashboard"
+new_button = "New expedition"
+none = "No expeditions yet. Start the first one."
+name_column = "Expedition"
+party_column = "Party"
+started_column = "Started"
+state_column = "State"
+under_way = "Under way"
+ended = "Ended"
+# In the Party column, for an expedition whose party is gone.
+no_party = "No party"
+pages_label = "Expedition list pages"
+deleted_heading = "Deleted expeditions"
+restore_button = "Restore"
+# {name}: the expedition.
+restore_confirm = "Restore {name}?"
+deleted_pages_label = "Deleted expedition pages"
+
+[create_page]
+title = "New expedition"
+name_label = "Name"
+# What the asterisk beside the name says when pointed at.
+required_mark = "Required"
+# Under the name box. The name is written into each character's history when
+# a fight closes, and into a cause of death, where the player reads it.
+name_note = "Players will see this name: it is written into their characters' histories."
+party_label = "Party"
+# The first choice in the party list.
+new_party_option = "A new party with this name"
+submit = "Start the expedition"
+cancel = "Cancel"
+
+[dashboard]
+# Under the heading. {party}: the party's name, drawn as a link to its page.
+party_line = "Party: {party}"
+party_heading = "Party"
+log_heading = "Log"
+ended_notice = "This expedition has ended. It is kept as a record; nothing more is recorded on it."
+# The party's owner's account was deleted, and the party with it.
+no_party_notice = "This expedition's party no longer exists. Choose another to go on."
+# The same, for an expedition that has ended: there is nothing to go on with.
+no_party_ended_notice = "This expedition's party no longer exists."
+choose_party_label = "Party"
+choose_party_button = "Use this party"
+# Asked before the party is taken. {party}: the party chosen in the list.
+choose_party_confirm = "Use {party} for this expedition? Members added or removed here are added to or removed from {party} itself, and the choice is not undone here."
+# {party}: the disbanded party's name.
+party_disbanded_notice = "{party} was disbanded. Restore it to go on."
+restore_party_button = "Restore the party"
+manage_heading = "This expedition"
+end_button = "End the expedition"
+# Neither question names the expedition: its name is the page's heading, and
+# it can be changed in the box beside these buttons while a question is open.
+end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
+delete_button = "Delete the expedition"
+delete_confirm = "Delete this expedition? You can restore it from the list."
+# The same for an expedition with people standing on its dashboard, whose
+# generated characters go with it and come back with it.
+delete_confirm_people = "Delete this expedition? You can restore it from the list. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted with it, and restored with it."
+# On an expedition that has ended: the way back.
+reopen_button = "Reopen the expedition"
+reopen_confirm = "Reopen this expedition? It can be changed again until it is ended."
+# Under each box that saves itself: the expedition's name, and the notes.
+saves_note = "Saved when you leave the box."
+# The sheet drawer's accessible name, and its close button.
+sheet_heading = "Character sheet"
+sheet_close = "Close the sheet"
+# What the page says when a request did not get an answer it could read.
+request_failed = "The request did not get through. Nothing was changed; try again."
+# The accessible name of the button that puts a refusal away. A refusal stays
+# on the card it answers until this is pressed or the card is drawn again.
+dismiss_refusal = "Dismiss"
+
+[party_panel]
+no_members = "No members yet. Add the first one below."
+# After a member's name. {player}: the account the character belongs to.
+owner = "{player}'s"
+# A member whose character was deleted: the name, and this.
+deleted = "This character was deleted"
+# A member whose pools are not known yet. {missing}: what the character
+# still needs, as the character list says it.
+incomplete = "Not complete: {missing}"
+dead = "Dead"
+# {cause}: the recorded cause of death.
+dead_of = "Dead: {cause}"
+fatigue = "Fatigue"
+body = "Body"
+# A pool as a screen reader hears its bar. {pool}: Fatigue or Body.
+pool_reading = "{pool} {current} of {maximum}"
+# {weapon}: the weapon in hand, or the words of bare_hands.
+in_hand = "In hand: {weapon}"
+bare_hands = "bare hands"
+# The accessible name of the button that opens a member's sheet.
+open_sheet = "Open {name}'s sheet"
+set_pools_summary = "Set Fatigue / Body"
+set_pools_button = "Set"
+survival_save_button = "Roll survival save"
+mark_dead_summary = "Mark dead"
+cause_label = "Cause of death"
+mark_dead_button = "Mark dead"
+revive_button = "Revive"
+# {name}: the character.
+revive_confirm = "Bring {name} back to life?"
+remove_button = "Remove from party"
+# {name}: the character. {party}: the party.
+remove_confirm = "Remove {name} from {party}?"
+add_heading = "Add a character"
+nothing_to_add = "Every character you can add is already in this party."
+# What a screen reader hears for a row's Add button. {name}: the character.
+add_named = "Add {name}"
+# The count under the list, said as it changes. {count}: how many may be
+# added. With something typed, {query} is what was typed.
+addable_count = "Characters you can add: {count}, newest first. Type to narrow the list."
+addable_matching = "Characters matching “{query}”: {count}."
+addable_none = "No character you can add matches “{query}”."
+# Under the list while there are more to show; scrolling to the end of the
+# list does the same.
+more_button = "Show more"
+add_button = "Add"
+create_character = "Create a character"
+
+[encounters_panel]
+heading = "Encounters"
+terrain_label = "Terrain"
+roll_button = "Roll encounter"
+by_hand_heading = "Add a beast by name"
+beast_label = "Beast"
+count_label = "How many"
+add_button = "Add"
+random_heading = "Add a beast at random"
+kind_label = "Kind"
+# The first choice of each list, and what the log calls it.
+any_kind = "Any kind"
+difficulty_label = "Difficulty"
+any_difficulty = "any difficulty"
+random_button = "Add at random"
+person_heading = "Add a person"
+person_label = "Who"
+person_button = "Add"
+# In the panel once the expedition has ended.
+ended = "The expedition has ended: it meets nothing more."
+
+[monsters_panel]
+heading = "Monsters and people"
+none = "Nobody standing. Roll an encounter, or add a beast or a person."
+# The heading of one encounter. {entry}: the table row's name, or the
+# beast's. {count}: how many appeared.
+encounter_title = "{entry} × {count}"
+# Under the heading. {terrain}: the terrain rolled for. {day}: the day count
+# when it was met.
+met_rolled = "{terrain}, day {day}"
+met_by_hand = "Added by hand, day {day}"
+# A table row the bestiary has no beast for.
+no_stats = "The bestiary has no stat block for this one. It is recorded here with its count; run it from your own notes."
+# A person whose character has been deleted since.
+person_gone = "This person's character was deleted. Only the name is left here."
+# An encounter whose every figure was removed.
+no_figures = "No figure of this encounter is left standing."
+clear_button = "Clear this encounter"
+# {entry}: the encounter's name.
+clear_confirm = "Clear {entry} from the dashboard? Its lines stay in the log."
+# The same for an encounter with people in it, whose generated characters
+# go with it.
+clear_confirm_people = "Clear {entry} from the dashboard? Its lines stay in the log. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted."
+# What a card calls each number of a stat block that is not an attribute.
+armour = "Armour"
+stops = "Stops"
+movement = "Movement"
+size = "Size in hexes"
+attacks_heading = "Attacks"
+# One attack, as the bestiary writes it. {name}, {damage}, {weapon_class}.
+attack = "{name} ({damage}), {weapon_class}"
+# The same for an attack the bestiary gives no damage for.
+attack_no_damage = "{name}, {weapon_class}"
+abilities_heading = "Special abilities"
+rename_summary = "Rename"
+name_label = "Name"
+rename_button = "Rename"
+# Said, not refused, when Rename is pressed with the name unchanged.
+# {name}: the figure's name.
+name_unchanged = "{name} is its name already"
+vary_button = "Vary"
+# {name}: the figure.
+vary_confirm = "Vary {name}? Its numbers are rolled again from the bestiary's, within the bestiary's bounds."
+remove_button = "Remove"
+remove_confirm = "Remove {name} from the dashboard?"
+# The same for a person. {name}: the person.
+remove_person_confirm = "Remove {name} from the dashboard? Their character is deleted too, unless somebody has taken it up (played it, put it in a party or seated it in a battle)."
+# The Refine form on a monster's card: its own stat block, changed by hand.
+refine_summary = "Refine"
+refine_button = "Save"
+# Said, not refused, when Save is pressed with nothing changed.
+refine_unchanged = "Nothing changed"
+# The two pools unhurt, which the card shows as the second of each pair.
+fatigue_pool_label = "Fatigue, unhurt"
+body_pool_label = "Body, unhurt"
+# {number}: which attack, counted from 1.
+refine_attack_legend = "Attack {number}"
+refine_new_attack_legend = "Another attack"
+refine_attack_note = "To take an attack off, clear its name and its damage."
+attack_name_label = "Name"
+attack_damage_label = "Damage"
+attack_class_label = "Weapon class"
+abilities_label = "Special abilities"
+# On a person's card. {page}: the page of tables, as the loaded rules name
+# it.
+tables_roll_button = "Roll {page}"
+tables_roll_again_button = "Roll {page} again"
+# {name}: the person.
+tables_roll_again_confirm = "Roll {page} again for {name}? What was rolled before is replaced."
+# Beside each table's result. {die}: the die. {face}: what came up.
+tables_die = "{die}: {face}"
+
+[combat_panel]
+heading = "Combat"
+# {turn}: the turn the table is in; 0 before the first.
+turn = "Turn {turn}"
+next_turn_button = "Next turn"
+# Until the dashboard resolves blows itself.
+no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: Resolve rolls a blow here, or type what their player's dice showed on their row."
+party_heading = "The party"
+others_heading = "Everyone else"
+nobody = "Nobody here."
+pick_help = "Choose an attacker, then a target. Escape lets go."
+# Said once an attacker is chosen. {name}: the attacker.
+picked = "{name} attacks: choose a target"
+# Said when the attacker chosen is let go, by Escape or a second press.
+let_go = "{name} is let go. Nobody is chosen."
+unconscious = "Unconscious"
+dead = "Dead"
+# The chips on a card.
+defending = "Defending"
+dodging = "Dodging"
+down = "Down"
+off_balance = "Off balance"
+defend_button = "Defend"
+stop_defending_button = "Stop defending"
+dodge_button = "Dodge"
+stop_dodging_button = "Stop dodging"
+down_button = "Goes down"
+stand_button = "Stands up"
+exchanges_heading = "Who is set against whom"
+none = "Nobody is set against anybody yet."
+# {attacker}, {target}: the two paired.
+pair_title = "{attacker} → {target}"
+# Where the attacker stands to the target. The rules give a blow from the
+# side or the rear a bonus, and the choice says how much.
+arc_label = "Attacking the target's"
+arc_front = "front"
+arc_side = "side"
+# The rules have one arc behind a figure, called back or rear.
+arc_rear = "back or rear"
+# One choice. {arc}: one of the three words above. {bonus}: what the rules
+# add to the attacker's roll from there, signed.
+arc_option = "{arc} ({bonus})"
+# In place of the choice when the target is down. {name}: the target.
+# {bonus}: what the rules add, signed.
+arc_moot = "{name} is down. The rules count every hex of a figure that is down as its rear ({bonus}), so where the attacker stands changes nothing."
+# Where a bonus comes from, in the breakdown under a row's line, and after
+# the name of an attack that is not from the front.
+from_front = "from the front"
+from_side = "from the side"
+from_rear = "from the back or rear"
+from_down = "because the target is down"
+# Under a row's line: the roll's bonus by where it comes from. {bonus}: the
+# whole bonus. {position}: what the attacker's position adds. {where}: one
+# of the four above. {modifier}: your own. {rest}: everything else the rules
+# count (skill, DEX, the weapon, wounds, a strike in close, the range).
+breakdown = "Of the {bonus}: {position} {where}, {modifier} your modifier, {rest} everything else the rules count."
+range_label = "Range in hexes (empty: hand to hand)"
+modifier_label = "Your modifier"
+facts_button = "Set"
+unpair_button = "Part them"
+# The line of one pairing. {weapon}: the weapon in hand, or one of the two
+# names below. {needs}: one of the two sentences after them. {damage}: one
+# of the two after those.
+line = "{weapon}: {needs}; {damage}"
+# An attack that is not the plain blow or shot, by the rules' own name for
+# it ({option}: CHARGE ATTACK, ONE LAST SHOT, HTH ATTACK). The first when the
+# weapon in hand strikes; the second for a strike in close, which is made
+# with bare hands or a dagger whatever is in the hand.
+# {where}: nothing, or the words below when it is not from the front.
+attack_named_with = "{option}{where}, {weapon}"
+attack_named = "{option}{where}"
+attack_where = " {where}"
+# {face}: the lowest face that hits. {target_number}, {bonus}: the Target
+# Number and the whole bonus to the roll, your modifier in it.
+needs = "needs {face} or higher on the d20 (TN {target_number}, {bonus})"
+needs_natural = "only a natural {face} hits (TN {target_number}, {bonus})"
+# {dice}: what a hit rolls. {stops}: what the target's armour takes off.
+damage = "a hit does {dice}"
+damage_less_armour = "a hit does {dice}, less {stops} for armour"
+# No number: the engine's menu offers no such attack. It lists only what it
+# offers, never why, so these name no cause: the position, either figure's
+# state or the weapon may be it, among others. {attacker}, {target}: the two.
+no_blow = "{attacker} has no blow to offer at {target}"
+no_shot = "{attacker} has no shot to offer at {target}"
+# {name}: the figure.
+is_dead = "{name} is dead"
+is_down = "{name} is unconscious and does nothing"
+# The target of a pairing. The rules' own menu has no blow at the fallen.
+target_is_down = "{name} is unconscious: nothing is rolled against the fallen here"
+# Said when no hex gives the arc asked for at that distance, for figures of
+# their size.
+arc_not_placed = "That arc could not be laid out for figures of their size, so this is priced front-on. Your modifier is the way to add the difference."
+options_summary = "Everything the attacker may do"
+# One option. {letter}: the engine's letter. {line}: its sentence.
+option = "{letter}: {line}"
+# After it, what it costs. {cost}: in the engine's words.
+option_cost = "costs {cost}"
+# The two kinds of option.
+on_dashboard = "on the dashboard"
+at_table = "at the table"
+end_combat_button = "End combat"
+end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
+# Said when End combat finds nobody at the table and no turn counted.
+no_combat_to_end = "There is no fight to end"
+# Said when a stance asked for is the stance already held, or let go of one
+# not held: nothing changed.
+stance_unchanged = "Nothing to change: that is how they stand already"
+# Why a fight closed by itself, after "is closed:".
+closed_left = "they are no longer at the table"
+# On any row with a blow the dashboard resolves: the server rolls it, for a
+# monster, a person or a party member alike.
+resolve_button = "Resolve"
+# Every monster's and person's attack, and each party member's whose dice
+# are set to be rolled here.
+resolve_all_button = "Resolve every attack rolled here"
+# Beside an option the dashboard resolves. {letter}: the engine's letter.
+act_button = "Do {letter}"
+# Shown under "Resolve every attack rolled here" after a press, and kept until
+# it is put away or the panel is drawn again. {count}: how many were
+# resolved. {passed}: those passed over, each as passed_over says, joined by
+# passed_over_joiner.
+resolved_all = "{count} resolved; each is a line in the log"
+resolved_some = "{count} resolved; each is a line in the log. Passed over: {passed}"
+# A press that resolved nothing, and why.
+resolved_none = "Nothing was resolved. Passed over: {passed}"
+# Nobody whose dice are rolled here is set against anyone: no monster, no
+# person, and no party member set to be rolled here.
+no_monster_set = "Nothing to resolve: no monster is set against anyone, and no party member set to be rolled here"
+# {attacker}, {target}: a pairing passed over. {reason}: why, in the words
+# its own Resolve would have been refused in.
+passed_over = "{attacker} against {target}: {reason}"
+passed_over_joiner = "; "
+# On a row whose attacker is a party member. {name}: the member.
+member_note = "Resolve rolls it here. Or type what {name}'s player rolled, one roll at a time."
+# On a party member's card: whose dice roll for them when every attack is
+# resolved at once. The button says what a press changes it to; the chip
+# shows while the site rolls for them.
+rolled_here_button = "Roll their dice here"
+rolled_at_table_button = "Their player rolls"
+rolled_here_chip = "dice rolled here"
+# Said when it is changed, or was that way already. {name}: the member.
+rolled_here_said = "{name}'s attacks are rolled here when every attack is resolved"
+rolled_at_table_said = "{name}'s attacks are left for their player"
+rolled_unchanged = "Nothing to change for {name}"
+# Stating dice thrown at the table. The first on a monster's or a person's
+# row, where it is the Game Master's own dice in place of the server's.
+state_summary = "State dice rolled at the table"
+# The box's label. {dice}: the dice to throw (1d20, 2d6). {purpose}: the
+# rules' word for the roll (attack, confirm, fumble, damage). {minimum},
+# {maximum}: what those dice can show.
+state_label = "{dice} for the {purpose}: what the dice show ({minimum} to {maximum})"
+# After the label when the roll adds to the dice. {modifier}: signed.
+state_adds = "{modifier} is added here."
+# And the rules' own word on the roll, when they give one.
+state_note = "{note}."
+state_button = "State"
+# {totals}: the dice stated so far for the blow being entered.
+stated_so_far = "Stated so far: {totals}"
+start_over_button = "Start over"
+started_over = "The dice are let go"
+nothing_held = "No dice are held for that row"
+# The dice held can go no further. {reason}: a refusal, or the words below.
+stated_stale = "The dice held no longer fit. {reason} Start over."
+stated_stale_changed = "The figures have changed since they were thrown."
+# Beside the facts while dice are held.
+facts_locked_note = "Arc, range and modifier are locked while dice are held."
+# Said when a die is taken and another is owed.
+owed_said = "Taken. Next: {dice} for the {purpose}"
+# On a row with a range stated, whoever shoots.
+shot_note = "Shots and throws are rolled at the table."
+# On a card and on a row when a fighter is deep enough below nothing to owe
+# a survival save. {name}: who. The button beside it is the party panel's
+# survival_save_button.
+save_due = "{name} owes a survival save."
+# On a row with a range stated whose attacker has no shot and charges.
+charge_note = "The charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
+# What the log says a figure did, after its name.
+log_defending = "defends"
+log_not_defending = "stops defending"
+log_dodging = "dodges"
+log_not_dodging = "stops dodging"
+log_down = "goes down"
+log_standing = "stands up"
+# In the panel once the expedition has ended.
+ended = "The expedition has ended: the table is as it was left."
+
+[days_panel]
+heading = "Days in the wilderness"
+more_button = "+1 day"
+set_label = "Set the count"
+set_button = "Set"
+# Said, not refused, when the count is set to what it is. {days}: the count.
+already = "The count is already {days}"
+# Refused when the count has changed since the page showed it, in another
+# tab or by the same press sent twice: the count is left as it is, nothing
+# is checked, and the panel is drawn again. {days}: the count now.
+changed_since = "The count is {days} now, not the count this page showed, so it was left as it is"
+# Refused, the same way, when the terrain has changed since the page showed
+# it: the days would be checked, or the terrain set, from one the page never
+# showed. The panel drawn again shows the terrain as it is.
+terrain_changed_since = "The terrain has changed since this page showed it, so nothing was changed"
+# The terrain the party is in, which the days added are checked in. Its
+# label is the encounters panel's terrain_label.
+terrain_button = "Set terrain"
+# Said, not refused, when the terrain is set to what it is. {terrain}: it.
+terrain_already = "The terrain is already {terrain}"
+
+# The day checks: each day added to the count is checked for an encounter by
+# day and in the evening, and after an encounter there is a follow-up check.
+# Each encounter met is rolled on the wilderness tables as "Roll encounter"
+# rolls one. The dice and odds are the loaded world's, on its Game Master
+# tools page of encounter checks; these are only the words that say them.
+[day_encounters]
+# A request to step the count by anything but one day more.
+step_unknown = "The day count goes up one day at a time, or is set outright"
+# Under the count, while days are checked. {terrain}: the terrain checked.
+# {by_day}, {in_the_evening}, {follow_up}: each check, worded by "odds" or
+# "odds_never" below.
+checked = "Each day added is checked for the {terrain}: by day {by_day}; in the evening {in_the_evening}; after an encounter, a follow-up {follow_up}"
+# One check in that sentence. {dice}: the die, as "1d10". {faces}: the faces
+# that mean an encounter.
+odds = "{dice}, an encounter on {faces}"
+# Faces in a row in that sentence, as "1–3" rather than "1, 2, 3".
+# {first}, {last}: the run's first and last face.
+faces_run = "{first}–{last}"
+# The same for a check none of whose faces means an encounter.
+odds_never = "{dice}, never an encounter"
+# Under the count, and under a day's line in the log, while no day is
+# checked because the loaded world has no page of encounter checks.
+no_table = "Days added roll no encounter check: the world has no table of encounter checks"
+# The same where the page has no checks for this terrain.
+no_table_here = "Days added roll no encounter check for the {terrain}: the table of encounter checks has none for it"
+# The same while the expedition has no terrain: one is set here, or by
+# rolling an encounter for one.
+no_terrain = "Days added roll no encounter check until a terrain is set"
+# What each check is called in the log lines below.
+check_by_day = "daytime"
+check_in_the_evening = "evening"
+check_follow_up = "follow-up"
+# Under a day's line, one for each check rolled, in order. {day}: the day.
+# {check}: which check, as named above. {dice}: the die. {roll}: what came up.
+log_encounter = "Day {day}, {check} check, {dice}: {roll}, an encounter"
+log_none = "Day {day}, {check} check, {dice}: {roll}, no encounter"
+# Days set past the count all at once, more than may each be checked in one
+# go. {maximum}: that most.
+too_many = "No more than {maximum} days can be added at once while each is checked for an encounter"
+# Under an undo's line, for each encounter a day stood and the undo took back.
+# {line}: that encounter's line.
+undone_with = "Taken back with the day: {line}"
+
+[notes_panel]
+heading = "Notes"
+# On an expedition that has ended with nothing written.
+none = "No notes."
+
+[log]
+none = "Nothing recorded yet."
+# Above the log when it holds more lines than are shown.
+shown = "The newest {shown} of {total} lines"
+# After each line. {who}: the account that did it.
+by = "by {who}"
+started = "The expedition began"
+ended = "The expedition ended"
+# {party}: the party's name.
+party_chosen = "{party} is now the expedition's party"
+# {name}: the character.
+member_added = "{name} joined the party"
+member_removed = "{name} was removed from the party"
+# {note}: what the character's own record says of the change.
+pools = "{name}: {note}"
+survival_save = "{name}: {note}"
+death = "{name}: {note}"
+revive = "{name}: {note}"
+# {before}, {after}: the day count.
+days = "Days in the wilderness: {after} (was {before})"
+# {terrain}: the terrain set on the days panel.
+terrain_set = "Terrain set: {terrain}"
+# {before}, {after}: the expedition's name.
+renamed = "Renamed from {before} to {after}"
+reopened = "The expedition was reopened"
+# {terrain}: the terrain rolled for. {entry}: the row the dice came to.
+# {count}: how many appeared.
+encounter_rolled = "Encounter rolled for the {terrain}: {entry} × {count}"
+# Under that line, one for each table consulted. {table}: the table's name.
+# {dice}: the dice rolled. {roll}: what came up. {entry}: the row it named.
+table_roll = "{table} table, {dice}: {roll}, {entry}"
+# And one for the row's own dice. {faces}: each die. {total}: their sum.
+count_roll = "Number appearing, {dice}: {faces} for {total}"
+# {name}: the beast. {count}: how many.
+beasts_added = "Added by hand: {name} × {count}"
+# Under that line for a beast picked at random. {kind}, {difficulty}: what
+# it was picked among.
+random_pick = "Picked at random among: {kind}, {difficulty}"
+# Under an encounter's line when the band was split by the group tables.
+# {dice}: the dice rolled. {roll}: what came up. {strength}: the band's
+# strength. {leader}: what its leader is.
+group_strength = "Strength, {dice}: {roll}, {strength}; led by {leader}"
+# And one for each other head. {role}: what the head is.
+group_member = "A head, {dice}: {roll}, {role}"
+encounter_cleared = "{entry} cleared from the dashboard"
+# {before}, {after}: a figure's name.
+figure_renamed = "{before} renamed {after}"
+# {name}: the figure. The rest: its pools now, against their maxima.
+figure_pools = "{name}: set to Fatigue {fatigue}/{fatigue_maximum}, Body {body}/{body_maximum}"
+# {name}: the figure. {species}: the beast it was varied from.
+figure_varied = "{name}: varied from the bestiary's {species}"
+# Under that line, one for each number that changed. {stat}: its name.
+stat_change = "{stat}: {before} to {after}"
+figure_removed = "{name} removed from the dashboard"
+# {name}: who was asked for. {count}: how many.
+people_added = "People added by hand: {name} × {count}"
+# Under that line, one for each. {name}: the figure. {person}: the name the
+# generator gave them. {archetype}: what they were built as.
+person_stood = "{name} is {person}, {archetype}"
+# {name}: the figure whose stat block was changed by hand. Under it, a
+# stat_change line for each number, and one of these two.
+figure_refined = "{name}: refined by hand"
+refined_attacks = "Attacks changed"
+refined_abilities = "Special abilities changed"
+# {name}: the person. {page}: the page of tables rolled. Under it, a
+# table_roll line for each table.
+person_tables_rolled = "{name}: {page} rolled"
+# And one for each further column the same roll reads. {column}: its
+# heading. {entry}: the row's text there.
+table_also = "{column}: {entry}"
+# {name}: the figure. {stance}: one of the combat panel's log_ words.
+stance = "{name} {stance}"
+# {turn}: the turn begun.
+turn = "Turn {turn} began"
+# An undo's own line. {line}: the line it undid.
+undone = "Undone: {line}"
+# Under an undo's line, for each figure a blow was handed back to: the pools
+# as they now stand.
+undo_pools_now = "{name} now has Fatigue {fatigue} and Body {body}"
+# And for one whose stance or weapon has changed since the line being undone.
+undo_left_table = "{name}'s stance or weapon has changed since, and is left as it is"
+# Above the log. The button, what it would undo, and why it cannot.
+undo_button = "Undo"
+undo_would = "Undo would take back: {line}"
+undo_cannot = "Undo is stopped here. {reason}"
+# Asked before Undo takes back a line that stood figures. {line}: the line.
+# {count}: how many of its figures are still on the dashboard. The second
+# when any of them is a person.
+undo_stood_confirm = "Undo \"{line}\"? The figures it stood that are still on the dashboard ({count}) are taken off it."
+undo_stood_confirm_people = "Undo \"{line}\"? The figures it stood that are still on the dashboard ({count}) are taken off it. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted."
+# After a line that has been undone.
+undone_mark = "undone"
+# After a line of a kind Undo takes back that it will not take back: a
+# survival save that was failed, or a line set aside because what it changed
+# has been changed again since.
+final_mark = "cannot be undone"
+# Above the log when its newest line is such a line. {last}: that line.
+# {line}: the older line Undo would take back in its place.
+undo_last_stands = "The last line cannot be taken back: {last}"
+undo_last_stands_instead = "The last line cannot be taken back: {last}. Undo would take back an earlier one: {line}"
+# A character's fight closed by itself. {name}: who. {reason}: why, one of
+# the combat panel's closed_ words.
+fight_closed = "{name}'s fight is closed: {reason}"
+# {turn}: the turn the fight ended in.
+combat_ended = "Combat ended in turn {turn}"
+# An action resolved here. {option}: what the rules call it (ATTACK, CHARGE
+# ATTACK, MISSILE ATTACK, READY WEAPON). {against}: the words below for an
+# action aimed at somebody, else nothing. Under the line, the rules' own.
+action = "{attacker}: {option}{where}{against}{stated}"
+action_against = " at {target}"
+# Ends the line when the dice were thrown at the table and typed in, not
+# rolled here; else nothing.
+action_stated = ", dice stated at the table"
+# In the rules' own line for a roll, where the dice rolled here would be
+# listed. {total}: what the dice thrown at the table showed.
+stated_faces = "{total} stated at the table"
+# After a monster's name on its survival save's line; the rules' own lines
+# for the roll are under it. A character's line is their sheet's own.
+save_made = "survival save made"
+save_failed = "survival save failed, and dies"
+# The line a character's history gains when Undo takes back a save.
+save_taken_back = "taken back by the {game_master} on the adventure dashboard"
+# After a monster's name when the Game Master marks it dead. {cause}: his words.
+marked_dead = "marked dead: {cause}"
+monster_revived = "brought back to life, as hurt as it was"
+# A stated roll's line when the rules' own line lists no faces to replace.
+# {line}: the rules' line. {stated}: the words above.
+stated_marked = "{line} ({stated})"
+
+[return_link]
+# On a character page reached with a dashboard as the way back. The link's
+# arrow is part of its label, so the page draws no arrow of its own.
+back = "← Back to the adventure dashboard"
+note = "The expedition is as you left it."
+
+[create_character]
+# The party panel's "Create a character" (its button is the party panel's
+# create_character): one press rolls a character at random, the Game
+# Master's own, and puts it in the party.
+# The log's line. {name}: the character. {archetype}: what it was built as,
+# drawn with the site's dice.
+character_created = "{name} was made at random ({archetype}) and joined the party"
+# Asked before Undo takes that line back. {line}: the line. {name}: the
+# character.
+undo_confirm = "Undo \"{line}\"? {name} is taken out of the party, and the character is deleted unless somebody has taken it up (played it, or put it in another party or a battle)."
+# Under the undo's line when the character was left: somebody had taken it
+# up. {name}: the character.
+undo_kept = "{name} is out of the party; the character is kept, since somebody has taken it up"
+
+[edit_panel]
+# A member's name on the party card opens the member's sheet in a panel on the
+# dashboard, to be edited there. {name}: the character. The name button's
+# accessible name.
+open_editor = "Edit {name}'s sheet"
+# Beside the name: the button that shows the sheet to read, in the drawer.
+# Its accessible name is the party panel's open_sheet.
+sheet_button = "Sheet"
+# The panel's heading. {name}: the character.
+heading = "Editing {name}"
+# The framed sheet's accessible name. {name}: the character.
+frame_title = "{name}'s sheet"
+close = "Close"
+# Said in the panel while a change made on the sheet is still being saved:
+# the panel closes once it is.
+waiting = "Saving the last change before closing…"
+# Said when a change made on the sheet was not saved: the panel stays open.
+not_kept = "A change was not saved; the sheet says which. Close again to close it without that change."
+# Said when the sheet did not say in time that its saves had finished.
+no_answer = "The sheet did not say its saves had finished. Close again to close it anyway."
+# On a combat pairing whose dice are being stated, when the sheet of a
+# fighter in it was changed in the panel since: its figures may differ.
+held_dice_changed = "A sheet in this pairing was changed while these dice were held. Check the numbers, or Start over."

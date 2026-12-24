@@ -1,0 +1,327 @@
+/**
+ * What the adventure dashboard's specs share (tarmar-studio #427): starting
+ * an expedition, adding a member, finding a member's row, and removing what a
+ * spec made.
+ *
+ * The dashboard's words are configuration (config/expeditions.toml), which
+ * Spencer edits with no spec, so nothing here finds a control by what it
+ * says: every selector is an id, a class or the address a control posts to.
+ */
+
+const { expect, searchPicker, untilAnswered } = require('./fixtures');
+const { runDjangoShell, readDjangoJsonOnce } = require('./django');
+
+/** Where the pages live. */
+const EXPEDITIONS_PATH = '/tarmar/gm/expeditions/';
+/** The posts the dashboard's controls make, by the end of the path. */
+const EXPEDITION_POSTS = {
+    add: '/party/add/',
+    createCharacter: '/party/create-character/',
+    remove: '/remove/',
+    pools: '/pools/',
+    survivalSave: '/survival-save/',
+    markDead: '/mark-dead/',
+    revive: '/revive/',
+    days: '/days/',
+    // Encounters and monsters.
+    encounterRoll: '/encounters/roll/',
+    beastsAdd: '/encounters/add/',
+    beastsAddRandom: '/encounters/add-random/',
+    peopleAdd: '/encounters/add-people/',
+    encounterClear: /\/encounters\/\d+\/clear\/$/,
+    figurePools: /\/figures\/\d+\/pools\/$/,
+    figureRename: /\/figures\/\d+\/rename\/$/,
+    figureVary: /\/figures\/\d+\/vary\/$/,
+    figureRefine: /\/figures\/\d+\/refine\/$/,
+    figureTables: /\/figures\/\d+\/tables\/$/,
+    // The combat panel.
+    pair: '/combat/pair/',
+    pairingFacts: /\/combat\/pairings\/\d+\/facts\/$/,
+    unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
+    stance: '/combat/stance/',
+    nextTurn: '/combat/next-turn/',
+    resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
+    state: /\/combat\/pairings\/\d+\/state\/$/,
+    startOver: /\/combat\/pairings\/\d+\/start-over\/$/,
+    resolveAll: '/combat/resolve-all/',
+    rolledHere: '/combat/rolled-here/',
+    endCombat: '/combat/end/',
+    // Who has fallen: the save a fighter owes, a death and a return.
+    fighterSave: '/combat/save/',
+    fighterMarkDead: '/combat/mark-dead/',
+    fighterRevive: '/combat/revive/',
+    undo: /\/expeditions\/\d+\/undo\/$/,
+    figureRemove: /\/figures\/\d+\/remove\/$/,
+    // The name and the notes, each saved when its box is left (autosave.js).
+    field: /\/expeditions\/\d+\/update-field\/$/,
+};
+/** The button that says yes in the page's confirm panel. */
+const CONFIRM_YES = '.notice-confirm .confirm-actions button:not(.secondary)';
+
+/**
+ * Start an expedition; ends on its dashboard.
+ * @param {import('@playwright/test').Page} page - a Game Master's page
+ * @param {string} name - a name no other test shares (e2e/unique-name.js)
+ * @param {{party?: string}} [options] - the name of a party that stands, to
+ *     take it; without one the expedition forms a new party of its own name
+ * @returns {Promise<string>} the dashboard's path
+ */
+async function startExpedition(page, name, { party = '' } = {}) {
+    await page.goto(`${EXPEDITIONS_PATH}create/`);
+    await page.fill('#id_name', name);
+    if (party) await choosePartyNamed(page, party);
+    await page.click('.expedition-form button[type="submit"]');
+    await page.waitForURL(/\/tarmar\/gm\/expeditions\/\d+\/$/);
+    await expect(page.locator('h1')).toHaveText(name);
+    return new URL(page.url()).pathname;
+}
+
+/**
+ * Choose a party by name in an expedition's party picker: search for it, as
+ * a Game Master with more parties than one page would, then select it.
+ * @param {import('@playwright/test').Page} page - on a page with the picker
+ * @param {string} partyName
+ */
+async function choosePartyNamed(page, partyName) {
+    await searchPicker(page, '#expedition-party-picker-search', partyName);
+    const option = page.locator('#expedition-party-select option', { hasText: partyName });
+    await page.selectOption('#expedition-party-select', await option.getAttribute('value'));
+}
+
+/**
+ * Set a member's current Fatigue through the card's own control.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} characterName
+ * @param {number|string} fatigue
+ * @param {{expectStatus?: number}} [options] - the status a refusal under
+ *     test answers with
+ */
+async function setFatigue(page, characterName, fatigue, options = {}) {
+    const row = memberRow(page, characterName);
+    const pools = row.locator('details.expedition-control').first();
+    if (!await pools.evaluate((details) => details.open)) await pools.locator('summary').click();
+    await row.locator('input[name="fatigue"]').fill(String(fatigue));
+    await untilAnswered(page, EXPEDITION_POSTS.pools, () => (
+        row.locator('form[action$="/pools/"] button[type="submit"]').click()
+    ), options);
+}
+
+/**
+ * A member's current Fatigue and its maximum, read off the card: "44/44".
+ * @param {import('@playwright/test').Locator} row
+ * @returns {Promise<{current: number, maximum: number}>}
+ */
+async function fatigueOf(row) {
+    const figure = await row.locator('.expedition-pool-fatigue .expedition-pool-figure').textContent();
+    const [current, maximum] = figure.trim().split('/').map(Number);
+    return { current, maximum };
+}
+
+/**
+ * Run a few lines of Python against the suite's database, for what a spec
+ * needs done that no page does (a party's owner deleting their account).
+ * @param {string} script
+ */
+function inTheDatabase(script) {
+    runDjangoShell(script);
+}
+
+/**
+ * A member's row on the dashboard.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} characterName
+ */
+function memberRow(page, characterName) {
+    return page.locator('.expedition-member', { hasText: characterName });
+}
+
+/**
+ * Add a character to the expedition's party through the dashboard's picker.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} characterName
+ */
+async function addMember(page, characterName) {
+    await searchPicker(page, '#expedition-character-filter', characterName);
+    const shelfRow = page.locator('.party-addable-row', { hasText: characterName });
+    await untilAnswered(page, EXPEDITION_POSTS.add, () => shelfRow.locator('button').click());
+    await expect(memberRow(page, characterName)).toBeVisible();
+}
+
+/**
+ * Dice for an encounter that is a band of people the loaded canon's group
+ * tables split, with what the tables make of the same dice; or null when the
+ * loaded canon has no such tables. Asked of the server's own code, so no row
+ * of any canon is written in a spec. The tables do not change under a
+ * running server, so this is read once for the worker.
+ * @returns {{terrain: string, seed: number, entry: string, count: number,
+ *     strength: string, roles: string[], people: number, beasts: number}|null}
+ */
+function pinnedBand() {
+    return readDjangoJsonOnce(`
+import json
+from common.rolling import Roller
+from encounters.generation import TERRAINS, generate_encounter
+from expeditions.groups import compose_group, load_groups
+
+def found():
+    split = load_groups()
+    for terrain in TERRAINS:
+        for seed in range(1, 300):
+            roller = Roller(seed=seed)
+            rolled = generate_encounter(terrain, roller=roller)
+            if rolled.entry.name in split and 3 <= (rolled.count or 0) <= 6:
+                band = compose_group(rolled.entry.name, rolled.count, roller)
+                people = [m for m in band.members if m.fights_as.archetype]
+                if len(people) >= 2:
+                    return {
+                        "terrain": terrain,
+                        "seed": seed,
+                        "entry": rolled.entry.name,
+                        "count": rolled.count,
+                        "strength": band.strength,
+                        "roles": [m.role for m in band.members],
+                        "people": len(people),
+                        "beasts": len(band.members) - len(people),
+                    }
+    return None
+
+print("PINNED_BAND " + json.dumps(found()))
+`, 'PINNED_BAND');
+}
+
+/**
+ * Every monster's card on the dashboard.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @returns {import('@playwright/test').Locator}
+ */
+function figureCards(page) {
+    return page.locator('.expedition-figure');
+}
+
+/**
+ * Add a catalog beast by name through the encounters panel's own form.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} beastName - a name the bestiary has
+ * @param {number} [count]
+ * @param {{expectStatus?: number}} [options] - the status a refusal under
+ *     test answers with
+ */
+async function addBeastNamed(page, beastName, count = 1, options = {}) {
+    const form = page.locator('#expedition-beast-by-name');
+    await form.locator('input[name="beast"]').fill(beastName);
+    await form.locator('input[name="count"]').fill(String(count));
+    await untilAnswered(page, EXPEDITION_POSTS.beastsAdd, () => (
+        form.locator('button[type="submit"]').click()
+    ), options);
+}
+
+/**
+ * Add people by hand through the encounters panel's own form.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} calling - who: an archetype's name or a calling
+ * @param {number} [count]
+ * @param {{expectStatus?: number}} [options] - the status a refusal under
+ *     test answers with
+ */
+async function addPeople(page, calling, count = 1, options = {}) {
+    const form = page.locator('#expedition-people-by-hand');
+    await form.locator('input[name="person"]').fill(calling);
+    await form.locator('input[name="count"]').fill(String(count));
+    await untilAnswered(page, EXPEDITION_POSTS.peopleAdd, () => (
+        form.locator('button[type="submit"]').click()
+    ), options);
+}
+
+/**
+ * The day count as the dashboard shows it.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @returns {import('@playwright/test').Locator}
+ */
+function daysCount(page) {
+    return page.locator('#expedition-days-count');
+}
+
+/**
+ * Type in one of the dashboard's self-saving boxes and leave it, coming back
+ * once the server has answered the save.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} box - the box's selector: '#expedition-notes' or '#expedition-name'
+ * @param {string} text
+ * @param {{expectStatus?: number}} [options] - the status a refusal under
+ *     test answers with
+ */
+async function saveBox(page, box, text, options = {}) {
+    await page.locator(box).fill(text);
+    await untilAnswered(page, EXPEDITION_POSTS.field, () => page.locator(box).blur(), options);
+}
+
+/**
+ * Delete the expeditions a spec made, and the people their dashboards
+ * generated. An expedition outlives the account that started it (its log is
+ * kept), so the teardown's account delete does not reach it. A generated
+ * person is a character of the account that rolled, which a spec shares with
+ * every other, so each is deleted here: the ones a figure still names, and
+ * the ones whose figure was removed, which carry the expedition's name before
+ * their own (battle.generation.generate_character). Fails if one is left.
+ * @param {string} name - the exact name the spec gave it, one no other
+ *     record's name starts with (e2e/unique-name.js)
+ */
+function deleteExpeditionsNamed(name) {
+    runDjangoShell(`
+from characters.constants import name_within_rule
+from characters.models import Character
+from expeditions.models import Expedition, ExpeditionFigure
+
+name = ${JSON.stringify(name)}
+expeditions = Expedition.objects.filter(name=name)
+named = name_within_rule(name, fallback=name) + " "
+linked = ExpeditionFigure.objects.filter(
+    expedition__in=expeditions, character__isnull=False
+).values_list("character_id", flat=True)
+Character.objects.filter(pk__in=list(linked)).delete()
+Character.objects.filter(name__startswith=named, is_played=False).delete()
+expeditions.delete()
+assert not Character.objects.filter(name__startswith=named).exists(), "a generated character was left behind"
+`);
+}
+
+/**
+ * Put a broadsword in a character's hand, so the engine has a blow to
+ * offer, and give them the same numbers every run. A new character's
+ * attributes are rolled, and what a row needs, who may close with whom and
+ * how much a wound leaves all turn on them: left to the draw, a spec here
+ * could pass for one character and fail for the next.
+ * @param {string} characterName - the exact name the spec gave them
+ */
+function armWithASword(characterName) {
+    runDjangoShell(`
+from characters.models import Character
+
+Character.objects.filter(name=${JSON.stringify(characterName)}).update(
+    equipment=[{"item_id": "broadsword", "quantity": 1}],
+    strength=14, dexterity=12, intelligence=10, wisdom=13, constitution=15, charisma=8,
+    fatigue_roll=7, fatigue_damage=0, body_damage=0,
+)
+`);
+}
+
+module.exports = {
+    EXPEDITIONS_PATH,
+    EXPEDITION_POSTS,
+    CONFIRM_YES,
+    startExpedition,
+    choosePartyNamed,
+    memberRow,
+    addMember,
+    setFatigue,
+    fatigueOf,
+    daysCount,
+    saveBox,
+    figureCards,
+    pinnedBand,
+    addBeastNamed,
+    addPeople,
+    inTheDatabase,
+    deleteExpeditionsNamed,
+    armWithASword,
+};

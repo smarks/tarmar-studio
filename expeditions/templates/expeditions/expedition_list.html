@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load static %}
+{% load local_time %}
+{% load wording %}
+
+{% block title %}{{ words.title }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/parties.css' %}">
+<link rel="stylesheet" href="{% static 'css/expedition.css' %}">
+{% endblock %}
+
+{% block main_attrs %}class="page-width-900"{% endblock %}
+
+{% block content %}
+<h1>{{ words.title }}</h1>
+
+<p>
+    <a href="{% url 'expeditions:create' %}" class="button">{{ words.new_button }}</a>
+</p>
+
+{% if expeditions %}
+<div class="table-wrap scroll-cue">
+    <table class="party-table expedition-table">
+        <thead>
+            <tr>
+                <th>{{ words.name_column }}</th>
+                <th>{{ words.party_column }}</th>
+                <th>{{ words.started_column }}</th>
+                <th>{{ words.state_column }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for expedition in expeditions %}
+            <tr>
+                <td data-label="{{ words.name_column }}"><a href="{{ expedition.get_absolute_url }}">{{ expedition.name }}</a></td>
+                <td data-label="{{ words.party_column }}">{% if expedition.party %}{{ expedition.party.name }}{% else %}{{ words.no_party }}{% endif %}</td>
+                <td data-label="{{ words.started_column }}">{% local_time expedition.created_at "M d, Y" %}</td>
+                <td data-label="{{ words.state_column }}">{% if expedition.is_under_way %}{{ words.under_way }}{% else %}{{ words.ended }}{% endif %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% include "_pagination.html" with pagination_label=words.pages_label qs=list_query %}
+{% else %}
+<p class="party-none">{{ words.none }}</p>
+{% endif %}
+
+{% if deleted_expeditions %}
+<h2>{{ words.deleted_heading }}</h2>
+<ul class="party-disbanded" id="expedition-deleted-list">
+    {% for expedition in deleted_expeditions %}
+    <li class="party-member">
+        <div class="party-member-words">
+            <strong>{{ expedition.name }}</strong>
+        </div>
+        {% filled words.restore_confirm name=expedition.name as restore_question %}
+        <form method="post" action="{% url 'expeditions:restore' expedition.pk %}" class="party-member-action"
+              data-confirm="{{ restore_question }}" data-confirm-label="{{ words.restore_button }}">
+            {% csrf_token %}
+            <button type="submit" class="button">{{ words.restore_button }}</button>
+        </form>
+    </li>
+    {% endfor %}
+</ul>
+{% include "_pagination.html" with page_obj=deleted_page is_paginated=deleted_is_paginated page_param=deleted_page_param qs=deleted_query pagination_label=words.deleted_pages_label %}
+{% endif %}
+{% endblock %}

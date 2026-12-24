@@ -70,6 +70,19 @@
     const SCRIPT_CALLER_HEADERS = Object.freeze({ 'X-Requested-With': 'XMLHttpRequest' });
 
     /**
+     * The event each answered POST is announced by, on the document: its
+     * detail says whether the answer's status was a success, and where the
+     * post went, as the caller gave it ({ok, url}). Every post a page's
+     * scripts make goes through postWithCsrf, so a page can hear that
+     * something was saved without each save path saying so. The
+     * character sheet framed in the dashboard's edit panel (issue #427,
+     * expedition-edit-panel.js) tells the dashboard by it to draw the
+     * member's card again. A post that got no answer (a network failure, a
+     * post given up on) is not announced.
+     */
+    const POST_ANSWERED_EVENT = 'tarmar:post-answered';
+
+    /**
      * POST with Django's CSRF header attached.
      *
      * Returns the raw Response, not parsed JSON: callers need the response
@@ -109,7 +122,13 @@
                 options.body = JSON.stringify(body);
             }
         }
-        return fetch(url, options);
+        const response = await fetch(url, options);
+        if (root.document && typeof root.CustomEvent === 'function') {
+            root.document.dispatchEvent(new root.CustomEvent(POST_ANSWERED_EVENT, {
+                detail: { ok: response.ok, url },
+            }));
+        }
+        return response;
     }
 
     /**
@@ -765,6 +784,7 @@
     root.clearFieldError = clearFieldError;
     root.FIELD_NETWORK_ERROR = FIELD_NETWORK_ERROR;
     root.SCRIPT_CALLER_HEADERS = SCRIPT_CALLER_HEADERS;
+    root.POST_ANSWERED_EVENT = POST_ANSWERED_EVENT;
     root.postWithCsrf = postWithCsrf;
     root.postJson = postJson;
     root.postForSuccess = postForSuccess;
@@ -804,7 +824,7 @@
     // Export for testing (Node.js environment)
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
-            csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
+            csrfToken, SCRIPT_CALLER_HEADERS, POST_ANSWERED_EVENT, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
             requestHeld, holdRequest, paintHeldControl, setRenderedDisabled, submitButtonsOf,
             uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, appendFilledWords,
             showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,

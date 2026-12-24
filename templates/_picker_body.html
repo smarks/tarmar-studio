@@ -2,13 +2,19 @@
 One page of a picker's results (issue #864), rendered by common.pickers for the
 page and for each search: the source's rows, how many match, and the pager.
 The count line is state, rendered from the results; nothing here dismisses
-itself.
+itself. A source may bring its own words for the count line
+(status_template), and may grow in place of paging (grows): one button that
+brings the next page in under the rows already shown.
 {% endcomment %}
 {% include picker.source.rows_template %}
 <p class="picker-status" data-picker-status role="status">
-    {% if picker.total %}{{ picker.total }} {{ picker.noun }}{% if picker.query %} matching “{{ picker.query }}”{% endif %}, {{ picker.source.order_note }}{% elif picker.query %}No {{ picker.source.noun_plural }} match “{{ picker.query }}”.{% endif %}
+    {% if picker.source.status_template %}{% include picker.source.status_template %}{% elif picker.total %}{{ picker.total }} {{ picker.noun }}{% if picker.query %} matching “{{ picker.query }}”{% endif %}, {{ picker.source.order_note }}{% elif picker.query %}No {{ picker.source.noun_plural }} match “{{ picker.query }}”.{% endif %}
 </p>
-{% if picker.page.has_other_pages %}
+{% if picker.source.grows %}
+{% if picker.page.has_next %}
+<button type="button" class="button secondary picker-more" data-picker-more="{{ picker.page.next_page_number }}" data-focus-key="picker-more">{{ picker.source.more_label }}</button>
+{% endif %}
+{% elif picker.page.has_other_pages %}
 <nav class="pagination picker-pager" aria-label="Pages of {{ picker.source.noun_plural }}">
     <button type="button" class="picker-page" data-focus-key="picker-newer" data-picker-page="{% if picker.page.has_previous %}{{ picker.page.previous_page_number }}{% endif %}"{% if not picker.page.has_previous %} disabled{% endif %}>&laquo; Newer</button>
     <span class="page-current">Page {{ picker.page.number }} of {{ picker.page.paginator.num_pages }}</span>

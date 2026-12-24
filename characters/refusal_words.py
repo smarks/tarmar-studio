@@ -259,13 +259,11 @@ class MechanicsWords:
 @dataclass(frozen=True)
 class PagesWords:
     """What the character pages print and their scripts repaint
-    (tarmar-studio #246): the way back to a battle setup and its note, who can
-    see a character (badge and choice), the note for a viewer who cannot edit,
-    and the sheet's equipment and experience text."""
+    (tarmar-studio #246): who can see a character (badge and choice), the note
+    for a viewer who cannot edit, and the sheet's equipment and experience
+    text. The way back to the page that sent the reader is that page's own
+    words (``common.return_links``), not these."""
 
-    back_to_battle_setup: str = sentence()
-    setup_saved: str = sentence()
-    setup_saved_after_link: str = sentence()
     visibility_public: str = sentence()
     visibility_private: str = sentence()
     visibility_question: str = sentence()
@@ -521,11 +519,13 @@ class SkillChecksWords:
 
 @dataclass(frozen=True)
 class SheetWords:
-    """What the character sheet says about its own records (issue #157), and
-    about a roll or a pick it did not send (issue #255)."""
+    """What the character sheet says about its own records (issue #157),
+    about a roll or a pick it did not send (issue #255), and about itself
+    deleted in the adventure dashboard's edit panel (#427)."""
 
     dice_log_dropped: str = sentence("kept", "dropped")
     earlier_save_not_kept: str = sentence()
+    deleted_in_panel: str = sentence("name")
 
 
 @dataclass(frozen=True)

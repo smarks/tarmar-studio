@@ -11,6 +11,7 @@
     "common",
     "conftest.py",
     "encounters",
+    "expeditions",
     "gm",
     "manage.py",
     "parties",

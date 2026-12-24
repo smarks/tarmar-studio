@@ -20,6 +20,9 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from django.urls import reverse
 
+from battle.tests.fixed_refusals import (
+    with_fixed_refusals as with_fixed_battle_refusals,
+)
 from characters import services
 from characters.constants import unnamed_character
 from characters.help_text import GOVERNS_KEY_SUFFIX, WRITTEN_KEY_SUFFIX
@@ -258,9 +261,12 @@ class TheWordsFollowTheConfigurationTest(BaseTestCase):
         )
         self.assertEqual(starting_coin_summary(40), "purse.starting_coin_summary 40")
 
+    @with_fixed_battle_refusals
     def test_the_sheet_and_the_create_page_show_the_configured_words(self):
         """tarmar-studio #246: the words the sheet and the create page took out
-        of their templates are the configuration's, each where it stands."""
+        of their templates are the configuration's, each where it stands. The
+        way back to the battle setup and its note are the setup's own
+        configured words (``battle.return_links``, tarmar-studio #427)."""
         character = create_character(self.player, name="Ivo", equipment=[])
         self.login_as(self.player)
         setup_url = "/tarmar/battles/setup/1/"
@@ -270,7 +276,7 @@ class TheWordsFollowTheConfigurationTest(BaseTestCase):
         self.assertContains(
             sheet,
             f'<a href="{setup_url}" class="button" id="setup-return-link">'
-            "pages.back_to_battle_setup</a>",
+            "return_link.setup</a>",
             html=True,
         )
         self.assertContains(sheet, "pages.public_choice")
@@ -287,18 +293,22 @@ class TheWordsFollowTheConfigurationTest(BaseTestCase):
         create = self.client.get(f"/tarmar/characters/create/?next={setup_url}")
         self.assertContains(
             create,
-            f'<a href="{setup_url}">pages.back_to_battle_setup</a>',
+            f'<a href="{setup_url}" id="setup-return-link">return_link.setup</a>',
             html=True,
         )
         self.assertContains(create, "pages.public_choice")
-        self.assertContains(create, "pages.setup_saved_after_link")
+        self.assertContains(
+            create,
+            '<span class="setup-return-note">return_link.setup_note</span>',
+            html=True,
+        )
         self.assertContains(create, f"pages.private_choice {role_names.DMS}")
         self.assertContains(
             create, "<legend>pages.visibility_question</legend>", html=True
         )
         self.assertContains(
             sheet,
-            '<span class="setup-return-note">pages.setup_saved</span>',
+            '<span class="setup-return-note">return_link.setup_note</span>',
             html=True,
         )
         self.assertContains(

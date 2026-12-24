@@ -1,0 +1,86 @@
+{% comment %}
+The encounters panel's contents (issue #427): what puts monsters on the
+dashboard. Nothing here is typed in as a number or made up: "Roll encounter"
+rolls the site's wilderness tables for the terrain chosen, a beast added by
+hand is the bestiary's own, by name or picked at random among a kind and a
+difficulty, and a person added by hand is a character the site's generator
+rolls for the calling named. Each is a POST that writes a log line; the
+figures appear in the monsters panel. Rendered for the dashboard and again in the answer to a roll
+or an add, so the name typed is cleared for the next.
+
+Takes expedition, can_change, terrains, categories, difficulties, max_added,
+person_max_length, encounters_words and words (the dashboard's, for the
+refusal's button). What the "by name" box and the "who" box suggest are the
+page's own lists (#expedition-beast-names and #expedition-person-callings, in
+dashboard.html), drawn once.
+{% endcomment %}
+{% include "expeditions/_refusal.html" with message="" %}
+{% if can_change %}
+<form method="post" action="{% url 'expeditions:encounter_roll' expedition.pk %}" class="expedition-control-form" data-expedition-action>
+    <label>{{ encounters_words.terrain_label }}
+        <select name="terrain" id="expedition-terrain" data-focus-key="encounter-terrain" autocomplete="off">
+            {% for terrain in terrains %}
+            <option value="{{ terrain }}"{% if terrain == expedition.terrain %} selected{% endif %}>{{ terrain|capfirst }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <button type="submit" class="button" id="expedition-encounter-roll" data-focus-key="encounter-roll">{{ encounters_words.roll_button }}</button>
+</form>
+
+<div class="expedition-by-hand" data-expedition-error-scope>
+    <h3 id="expedition-by-name-heading">{{ encounters_words.by_hand_heading }}</h3>
+    {% include "expeditions/_refusal.html" with message="" %}
+    <form method="post" action="{% url 'expeditions:beasts_add' expedition.pk %}" class="expedition-control-form" id="expedition-beast-by-name" data-expedition-action>
+        <label>{{ encounters_words.beast_label }}
+            <input type="text" name="beast" id="expedition-beast-name" list="expedition-beast-names" required autocomplete="off" data-focus-key="beast-name">
+        </label>
+        <label>{{ encounters_words.count_label }}
+            <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="beast-count">
+        </label>
+        <button type="submit" class="button secondary" data-focus-key="beast-add">{{ encounters_words.add_button }}</button>
+    </form>
+</div>
+
+<div class="expedition-by-hand" data-expedition-error-scope>
+    <h3 id="expedition-at-random-heading">{{ encounters_words.random_heading }}</h3>
+    {% include "expeditions/_refusal.html" with message="" %}
+    <form method="post" action="{% url 'expeditions:beasts_add_random' expedition.pk %}" class="expedition-control-form" id="expedition-beast-at-random" data-expedition-action>
+        <label>{{ encounters_words.kind_label }}
+            <select name="category" data-focus-key="random-kind" autocomplete="off">
+                <option value="">{{ encounters_words.any_kind }}</option>
+                {% for key, label in categories %}
+                <option value="{{ key }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>{{ encounters_words.difficulty_label }}
+            <select name="difficulty" data-focus-key="random-difficulty" autocomplete="off">
+                <option value="">{{ encounters_words.any_difficulty|capfirst }}</option>
+                {% for difficulty in difficulties %}
+                <option value="{{ difficulty }}">{{ difficulty|capfirst }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>{{ encounters_words.count_label }}
+            <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="random-count">
+        </label>
+        <button type="submit" class="button secondary" data-focus-key="random-add">{{ encounters_words.random_button }}</button>
+    </form>
+</div>
+
+<div class="expedition-by-hand" data-expedition-error-scope>
+    <h3 id="expedition-person-heading">{{ encounters_words.person_heading }}</h3>
+    {% include "expeditions/_refusal.html" with message="" %}
+    <form method="post" action="{% url 'expeditions:people_add' expedition.pk %}" class="expedition-control-form" id="expedition-people-by-hand" data-expedition-action>
+        <label>{{ encounters_words.person_label }}
+            <input type="text" name="person" id="expedition-person-calling" list="expedition-person-callings" maxlength="{{ person_max_length }}" required autocomplete="off" data-focus-key="person-calling">
+        </label>
+        <label>{{ encounters_words.count_label }}
+            <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="person-count">
+        </label>
+        <button type="submit" class="button secondary" data-focus-key="person-add">{{ encounters_words.person_button }}</button>
+    </form>
+</div>
+{% else %}
+<p class="party-none" id="expedition-encounters-ended">{{ encounters_words.ended }}</p>
+{% endif %}

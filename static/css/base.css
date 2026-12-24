@@ -648,7 +648,10 @@ th {
     cursor: pointer;
     font-size: 0.875rem;
 }
-.button:hover, a.button:hover {
+/* :where() keeps the rule's weight what it was, so the variants below that
+   keep their own fill on hover still do. A switched-off button has no hover
+   look: it is not there to be pressed (.button:disabled, below). */
+.button:hover:where(:not(:disabled)), a.button:hover {
     background: var(--colour-ink-secondary);
 }
 /* The buttons under a sentence that offers a way on (issue #312): the home
@@ -689,8 +692,20 @@ th {
 .button.danger {
     background: var(--colour-danger);
 }
-.button.danger:hover {
+.button.danger:hover:where(:not(:disabled)) {
     background: var(--colour-danger-strong);
+}
+/* A .button that is switched off reads as off, on every page: dimmed, with
+   the cursor that says it cannot be pressed. It used to look exactly as a
+   live one does (the adventure dashboard's "-1 day" at no days, tarmar-studio
+   #427, and any button a page switches off while its request is out). The
+   same treatment as the board's .battle-button:disabled. A page with a rule
+   of its own for one of its buttons (.bulk-actions, .delete-btn-outline,
+   #point-buy-submit) keeps it: each of those is more specific or comes
+   later. */
+.button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 /* The character sheet's own rules live in character-edit.css (#338 item 10);
    .actions and hr below are shared by many pages. */
@@ -979,6 +994,17 @@ hr {
 .pagination .page-current {
     background: var(--colour-accent-teal);
     color: var(--colour-surface);
+}
+
+/* A page drawn to be framed (body.embedded-page, issue #427): the dashboard's
+   edit panel shows a member's sheet, and the panel has its own heading and
+   Close button, so the site's header and menu, the breadcrumb and the footer
+   are left out. Hidden, not merely covered, so neither the keyboard nor a
+   screen reader meets them. */
+.embedded-page > header,
+.embedded-page .breadcrumb,
+.embedded-page > footer {
+    display: none;
 }
 
 /* Footer styles */

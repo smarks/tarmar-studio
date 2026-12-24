@@ -1,0 +1,264 @@
+"""What the expedition tests share: a Game Master, a party and an expedition."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+from unittest.mock import patch
+
+from django.test import override_settings
+from django.urls import reverse
+
+from bestiary.generation import catalog_queryset
+from bestiary.models import Beast
+from characters import services as character_services
+from characters.combat import MATRIX
+from common.test_helpers import (
+    BaseTestCase,
+    FacesRoller,
+    create_character,
+    make_beast,
+)
+from common.wording import fixed_wording
+from expeditions import combat, encounters, falls, services, undo
+from expeditions.figures import (
+    ARMOUR_TIER,
+    ATTACK_DAMAGE,
+    ATTACK_FIELDS,
+    ATTACK_NAME,
+    ATTACK_WEAPON_CLASS,
+    ATTACKS,
+    NUMBER_LEASTS,
+    SPECIAL_ABILITIES,
+    block_mark,
+)
+from expeditions.models import Encounter, Expedition, ExpeditionFigure, Pairing
+from expeditions.refine import MAX_ATTACKS, WAS, attack_field
+from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
+from expeditions.wording import ExpeditionsWording
+from parties.models import Party, PartyMembership
+
+#: Run under words in which each sentence is its own table and key, since the
+#: shipped file is Spencer's to edit and no test pins its sentences.
+with_fixed_wording = override_settings(
+    EXPEDITIONS_WORDING=fixed_wording(ExpeditionsWording)
+)
+
+
+@contextmanager
+def survival_save_showing(*faces: int) -> Iterator[None]:
+    """Have every survival save rolled inside the block show these dice.
+
+    A save's own dice decide whether the character lives, so a test that
+    goes on to do something with them afterwards names the dice: left to
+    chance, it passes or fails with the roll.
+    """
+    real = character_services.roll_survival_save
+
+    def rolled(character_id: int, **kwargs: Any):
+        return real(character_id, roller=FacesRoller(*faces), **kwargs)
+
+    with patch.object(character_services, "roll_survival_save", rolled):
+        yield
+
+
+def first_catalog_beast() -> Beast:
+    """A beast of the bestiary's own catalog: the first by name."""
+    beast = catalog_queryset().order_by("name").first()
+    assert beast is not None
+    return beast
+
+
+def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
+    """A stat block as its Refine form posts it untouched: every number as
+    the text its box holds, the armour tier, the special abilities, each
+    attack's three boxes by its place, the spare attack's empty ones with
+    the weapon class its list starts on, and the mark of the block the form
+    was drawn from."""
+    given = {name: str(stats[name]) for name in NUMBER_LEASTS}
+    given[WAS] = block_mark(stats)
+    given[ARMOUR_TIER] = stats[ARMOUR_TIER]
+    given[SPECIAL_ABILITIES] = stats[SPECIAL_ABILITIES].strip()
+    for place, attack in enumerate(stats[ATTACKS], start=1):
+        for key in ATTACK_FIELDS:
+            given[attack_field(place, key)] = attack[key].strip()
+    if len(stats[ATTACKS]) < MAX_ATTACKS:
+        spare = len(stats[ATTACKS]) + 1
+        given[attack_field(spare, ATTACK_NAME)] = ""
+        given[attack_field(spare, ATTACK_DAMAGE)] = ""
+        given[attack_field(spare, ATTACK_WEAPON_CLASS)] = next(iter(MATRIX))
+    return given
+
+
+def base_of(figure: ExpeditionFigure) -> Beast:
+    """The catalog beast a figure was copied from, which the test expects
+    to be there still."""
+    assert figure.beast is not None
+    return figure.beast
+
+
+class ExpeditionTestCase(BaseTestCase):
+    """A Game Master, a player with two characters in a party, an expedition."""
+
+    def setUp(self):
+        super().setUp()
+        self.game_master = self.create_dm(username="table-gm")
+        self.player = self.create_player(username="table-player")
+        self.party = Party.objects.create(name="The Grey Company", owner=self.player)
+        self.kael = create_character(self.player, name="Kael")
+        self.mira = create_character(self.player, name="Mira")
+        for character in (self.kael, self.mira):
+            PartyMembership.objects.create(party=self.party, character=character)
+        # Kael's pool maxima, known because the factory's character is complete.
+        self.fatigue, self.body = self.kael.pools()
+        self.expedition = services.create_expedition(
+            self.game_master, "Into the Hills", self.party
+        )
+
+    def url(self, name: str, *args: int, expedition: Expedition | None = None) -> str:
+        """An expedition URL by its short name, for this expedition by default."""
+        target = expedition or self.expedition
+        return reverse(f"expeditions:{name}", args=[target.pk, *args])
+
+    def shown_days(self) -> int:
+        """The day count the dashboard shows now: what a change to the count
+        is asked from (``seen_days``)."""
+        return Expedition.objects.get(pk=self.expedition.pk).days_in_wilderness
+
+    def shown_terrain(self) -> str:
+        """The terrain the dashboard shows now: what every change on the
+        days panel is asked from (``seen_terrain``)."""
+        return Expedition.objects.get(pk=self.expedition.pk).terrain
+
+    def shown(self) -> dict[str, Any]:
+        """What a day count change is asked from, as the days service takes
+        it: the count and the terrain the dashboard shows now."""
+        return {"seen_days": self.shown_days(), "seen_terrain": self.shown_terrain()}
+
+    def assert_refused(
+        self, response: Any, refusal: str, redraw: tuple[str, ...] | None = None
+    ) -> dict[str, Any]:
+        """Hold a refusal's answer to its words and its shape.
+
+        A rule's refusal is a 400 and draws nothing. A press from a page
+        the record has left behind (``redraw`` given) is a 409 that draws
+        exactly those panels again, so the page shows what is so.
+
+        Returns:
+            The answer, for what the panels drawn again must show.
+        """
+        answer = response.json()
+        self.assertEqual(answer["error"], refusal)
+        if redraw is None:
+            self.assertEqual(response.status_code, 400)
+            self.assertNotIn("panels", answer)
+        else:
+            self.assertEqual(response.status_code, 409)
+            self.assertIs(answer["success"], False)
+            self.assertEqual(tuple(answer["panels"]), redraw)
+        return answer
+
+    def shown_undo(self) -> int | None:
+        """The line Undo would take back now, as the page names it: what an
+        undo is asked from (``sequence``). ``None`` when it offers none."""
+        offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
+        return offered.sequence if offered is not None else None
+
+    def post_days(self, body: dict[str, Any]) -> Any:
+        """Post to the days endpoint as the days panel does, carrying the
+        count and the terrain it shows."""
+        return self.post_json(
+            self.url("days"),
+            {
+                DAYS_SEEN: self.shown_days(),
+                DAYS_SEEN_TERRAIN: self.shown_terrain(),
+                **body,
+            },
+        )
+
+    def stand(
+        self,
+        count: int = 1,
+        *,
+        expedition: Expedition | None = None,
+        **beast_fields: Any,
+    ) -> list[ExpeditionFigure]:
+        """Stand ``count`` figures of a test beast on an expedition's dashboard.
+
+        Through the service a Game Master's "add by name" calls, so the log
+        holds its line. The beast is ``common.test_helpers.make_beast``'s,
+        with ``beast_fields`` over its defaults; one of the same slug is used
+        again.
+        """
+        target = expedition or self.expedition
+        slug = str(beast_fields.get("slug", "test-wolf"))
+        beast = Beast.objects.filter(slug=slug).first() or make_beast(**beast_fields)
+        event = encounters.add_beasts(
+            target.pk, self.game_master, count=count, name=beast.slug
+        )
+        return list(
+            ExpeditionFigure.objects.filter(
+                encounter_id=event.payload[encounters.PAYLOAD_ENCOUNTER]
+            )
+        )
+
+    def encounter_of(self, figure: ExpeditionFigure) -> Encounter:
+        """The encounter a figure stands in, read fresh."""
+        return Encounter.objects.get(pk=figure.encounter_id)
+
+    def kinds(self, expedition: Expedition | None = None) -> list[str]:
+        """The kinds in an expedition's log, oldest first."""
+        target = expedition or self.expedition
+        return list(target.events.values_list("kind", flat=True))
+
+
+def set_facts(expedition_id: int, actor: Any, pairing_id: int, **facts: object):
+    """State a pairing's facts, as its form just drawn would: saying the
+    facts it shows. A pairing that is not there is said to show none."""
+    pairing = Pairing.objects.filter(pk=pairing_id).first()
+    seen = combat.facts_mark(pairing) if pairing is not None else ""
+    return combat.set_facts(expedition_id, actor, pairing_id, seen=seen, **facts)
+
+
+def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
+    """Start a pairing's stated dice over, as a page just drawn would:
+    saying the dice it shows as held."""
+    pairing = Pairing.objects.filter(pk=pairing_id).first()
+    seen = combat.stated_mark(pairing.stated) if pairing is not None else ""
+    return combat.start_over(expedition_id, actor, pairing_id, seen)
+
+
+def save_shown(expedition_id: int, fighter: object) -> services.SaveSeen:
+    """What a page just drawn shows of a fighter's survival saves: the turn,
+    and how many the log holds for them in it. A reference that names
+    nobody is said to show none."""
+    expedition = Expedition.objects.get(pk=expedition_id)
+    try:
+        member, figure = combat.fighter_named(expedition, fighter)
+    except services.ExpeditionRefusal:
+        return services.SaveSeen(turn=expedition.turn, saves=0)
+    if member is not None:
+        saves = services.saves_this_turn(expedition, character=member)
+    else:
+        assert figure is not None
+        saves = services.saves_seen_of(expedition, figure)
+    return services.SaveSeen(turn=expedition.turn, saves=saves)
+
+
+def roll_fighter_save(expedition_id: int, actor: Any, fighter: object, **asked: Any):
+    """Roll the save a fighter owes, as a page just drawn would ask."""
+    return falls.roll_save(
+        expedition_id, actor, fighter, save_shown(expedition_id, fighter), **asked
+    )
+
+
+def roll_member_save(expedition_id: int, actor: Any, character_id: int):
+    """Roll a member's save from the party panel, as a page just drawn
+    would ask."""
+    return services.roll_member_survival_save(
+        expedition_id,
+        actor,
+        character_id,
+        save_shown(expedition_id, combat.member_ref(character_id)),
+    )

@@ -1,0 +1,1083 @@
+"""The adventure dashboard's pages and endpoints (issue #427).
+
+Every page and endpoint is a Game Master's or an admin's alone: the pages
+through :class:`common.mixins.DMToolsAccessMixin`, as the other DM tools are,
+and the endpoints through :func:`game_master_endpoint`. The services refuse
+anyone else again (:func:`expeditions.services.require_game_master`), so a
+view that forgot its gate still changes nothing.
+
+No GET here writes or locks anything. A change is a POST that answers in
+JSON with the panels it touched re-rendered from the database, and
+``static/js/expedition.js`` puts them in place, so what is on screen is always
+what the server drew from the records.
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+from collections.abc import Callable
+from http import HTTPStatus
+from typing import Any
+
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
+from django.db.models import F
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBase,
+    JsonResponse,
+)
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.views import View
+from django.views.decorators.http import require_GET, require_POST
+from django.views.generic import DetailView, FormView, ListView
+
+from battle.generation import ARCHETYPES
+from bestiary.generation import DIFFICULTY_BANDS, catalog_queryset
+from bestiary.models import CATEGORY_CHOICES
+from characters.attack import MAX_SITUATIONAL
+from characters.constants import MAX_DEATH_CAUSE_LENGTH
+from characters.models import Character
+from characters.services import CharacterChangeError
+from characters.views.characters import pool_value
+from common.breadcrumbs import BreadcrumbMixin, step, trail
+from common.decorators import internal_errors_logged
+from common.framing import may_frame_own_pages
+from common.helpers import _json_error, _parse_json_body, database_integer
+from common.mixins import DMToolsAccessMixin
+from common.pagination import PAGE_SIZE
+from common.pickers import asked_for, picker_body_response
+from common.refusal_words import refusal_words as common_refusal_words
+from common.wording import fill_with_markup, link_markup
+from encounters.generation import TERRAINS
+from gm.character_sheet import CharacterSheet
+from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES
+from parties.refusal_words import refusal_words as parties_refusal_words
+
+from . import days as day_count
+from . import person_tables, services
+from .combat import arc_choices, combat_table, note_sheet_changed
+from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
+from .events import newest_events
+from .forms import ExpeditionForm
+from .models import (
+    FIGURE_NAME_MAX_LENGTH,
+    MAX_DAYS_IN_WILDERNESS,
+    MAX_RANGE_HEXES,
+    NOTES_MAX_LENGTH,
+    Encounter,
+    Expedition,
+    ExpeditionEvent,
+    ExpeditionFigure,
+    Pairing,
+)
+from .new_character import create_character
+from .panels import (
+    PANEL_COMBAT,
+    PANEL_DAYS,
+    PANEL_ENCOUNTERS,
+    PANEL_LOG,
+    PANEL_MONSTERS,
+    PANEL_PARTY,
+)
+from .pickers import (
+    OFFERS_NEW_PARAMETER,
+    OFFERS_NEW_VALUE,
+    PARTY_FIELD,
+    addable_picker,
+    chosen_party,
+    has_addable,
+    party_picker,
+)
+from .refine import refine_form
+from .undo import offer
+from .wording import words
+
+#: The ``active_page`` every expedition page marks in the site menu.
+ACTIVE_PAGE = "expeditions"
+
+#: The query parameter that turns the list page's second list, the deleted
+#: expeditions, which pages apart from the expeditions themselves.
+DELETED_PAGE_PARAM = "deleted_page"
+#: ListView's own parameter, which turns the expeditions.
+LIST_PAGE_PARAM = "page"
+
+#: The panels an endpoint's answer carries, by the name the page's script
+#: finds each one's element by (``data-expedition-panel``).
+#: (:mod:`expeditions.panels` holds the names.)
+DASHBOARD_TEMPLATE = "expeditions/dashboard.html"
+PANEL_TEMPLATES = {
+    PANEL_PARTY: "expeditions/_party_panel.html",
+    PANEL_LOG: "expeditions/_log.html",
+    PANEL_DAYS: "expeditions/_days_panel.html",
+    PANEL_ENCOUNTERS: "expeditions/_encounters_panel.html",
+    PANEL_MONSTERS: "expeditions/_monsters_panel.html",
+    PANEL_COMBAT: "expeditions/_combat_panel.html",
+}
+#: The panels each kind of change draws again: its own and the log, and no
+#: other, so a figure being typed in another panel is never drawn over.
+#:
+#: The combat panel goes with every change to a fighter (who is in the party,
+#: who stands, what anyone has left): each of its cards and each of its lines
+#: is read from those records, and would otherwise say what was true a moment
+#: ago. What is typed in it and not sent is kept, as in any panel.
+PARTY_CHANGE_PANELS = (PANEL_PARTY, PANEL_COMBAT, PANEL_LOG)
+#: Where the combat panel shows what Resolve every monster's attack did
+#: (``data-expedition-outcome``, :func:`outcome_answer`).
+RESOLVED_ALL_OUTCOME = "resolve-all"
+#: What goes with one card drawn again after a change that was logged.
+CARD_CHANGE_PANELS = (PANEL_COMBAT, PANEL_LOG)
+DAYS_CHANGE_PANELS = (PANEL_DAYS, PANEL_LOG)
+#: Days whose checks met an encounter stood figures, as a roll does.
+DAYS_STOOD_PANELS = (PANEL_DAYS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
+#: A terrain set: the days panel says how days are now checked, and the
+#: encounters panel's terrain starts at it.
+TERRAIN_CHANGE_PANELS = (PANEL_DAYS, PANEL_ENCOUNTERS, PANEL_LOG)
+#: A change to one member draws that member's card again and no other part
+#: of the party panel: what is being typed on another card, or in the search,
+#: stays as it is.
+MEMBER_CARD_TEMPLATE = "expeditions/_party_row.html"
+
+#: What the days endpoint reads off its body: one step, the count outright, or
+#: the terrain the party is in.
+DAYS_STEP = "step"
+DAYS_COUNT = "days"
+DAYS_TERRAIN = "terrain"
+#: The count the page showed when a step or a count was asked for.
+DAYS_SEEN = "seen_days"
+#: The terrain the page showed when any of the three was asked for.
+DAYS_SEEN_TERRAIN = "seen_terrain"
+#: The step as the page's form sends it.
+DAY_STEP_SENT = str(day_count.DAY_STEP)
+
+#: What the autosave endpoint reads off its body, as ``autosave.js`` sends it.
+FIELD_KEY = "field"
+VALUE_KEY = "value"
+#: And what the page adds to it: the text the box started from.
+WAS_KEY = "was"
+
+
+class ExpeditionAccessMixin(DMToolsAccessMixin):
+    """The gate on every expedition page: a signed-in Game Master or admin."""
+
+    active_page = ACTIVE_PAGE
+
+
+def _list_step() -> dict[str, str]:
+    """The trail's step back to the list of expeditions."""
+    return step(words().list_page.title, reverse("expeditions:list"))
+
+
+class ExpeditionListView(BreadcrumbMixin, ExpeditionAccessMixin, ListView):
+    """Every expedition: those under way first, then the ended, newest first."""
+
+    template_name = "expeditions/expedition_list.html"
+    context_object_name = "expeditions"
+    paginate_by = PAGE_SIZE
+
+    def get_queryset(self):
+        return (
+            Expedition.objects.filter(is_deleted=False)
+            .select_related("party")
+            .order_by(F("ended_at").desc(nulls_first=True), "-created_at", "-pk")
+        )
+
+    def get_breadcrumb(self, context):
+        return trail(_list_step())
+
+    @staticmethod
+    def deleted_expeditions():
+        """The deleted expeditions, most lately deleted first; the pk settles
+        a tie, so a row stays on one page (issue #950)."""
+        return Expedition.objects.filter(is_deleted=True).order_by("-deleted_at", "-pk")
+
+    def get_context_data(self, **kwargs):
+        """Both lists are paged, each on its own parameter, and each pager's
+        links keep the other list's page (as the bestiary's two do, #674)."""
+        context = super().get_context_data(**kwargs)
+        deleted_page = Paginator(self.deleted_expeditions(), PAGE_SIZE).get_page(
+            self.request.GET.get(DELETED_PAGE_PARAM)
+        )
+        list_page = context["page_obj"]
+        context.update(
+            words=words().list_page,
+            deleted_expeditions=deleted_page.object_list,
+            deleted_page=deleted_page,
+            deleted_is_paginated=deleted_page.has_other_pages(),
+            deleted_page_param=DELETED_PAGE_PARAM,
+            list_query=self._other_page(DELETED_PAGE_PARAM, deleted_page.number),
+            deleted_query=self._other_page(LIST_PAGE_PARAM, list_page.number),
+        )
+        return context
+
+    @staticmethod
+    def _other_page(parameter: str, number: int) -> str:
+        """What a pager's links carry for the other list: its page, past 1."""
+        return f"{parameter}={number}" if number > 1 else ""
+
+
+class ExpeditionCreateView(BreadcrumbMixin, ExpeditionAccessMixin, FormView):
+    """Start an expedition: a name, and an existing party or a new one."""
+
+    template_name = "expeditions/expedition_form.html"
+    form_class = ExpeditionForm
+
+    def get_breadcrumb(self, context):
+        return trail(_list_step(), step(words().create_page.title))
+
+    def _raw_party(self) -> str:
+        """The party the form names, as sent: ``""`` for a new one."""
+        source = self.request.POST if self.request.method == "POST" else {}
+        return str(source.get(PARTY_FIELD, "")).strip()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        raw_party = self._raw_party()
+        context.update(
+            words=words().create_page,
+            party_picker=party_picker(raw_party, offers_new=True),
+            form_party=raw_party,
+            new_party_option=words().create_page.new_party_option,
+        )
+        return context
+
+    def form_valid(self, form):
+        raw_party = self._raw_party()
+        party = chosen_party(raw_party)
+        if raw_party and party is None:
+            form.add_error(None, words().refusals.unknown_party)
+            return self.form_invalid(form)
+        try:
+            expedition = services.create_expedition(
+                self.request.user, form.cleaned_data["name"], party
+            )
+        except services.ExpeditionRefusal as refusal:
+            form.add_error(None, str(refusal))
+            return self.form_invalid(form)
+        return redirect(expedition)
+
+
+class ExpeditionPartyPickerView(ExpeditionAccessMixin, View):
+    """One page of the party picker, for ``picker.js`` as he types."""
+
+    def get(self, request, *args, **kwargs):
+        raw_party = request.GET.get(PARTY_FIELD, "").strip()
+        offers_new = request.GET.get(OFFERS_NEW_PARAMETER) == OFFERS_NEW_VALUE
+        query, page_number = asked_for(request)
+        picker = party_picker(
+            raw_party, offers_new=offers_new, query=query, page_number=page_number
+        )
+        return picker_body_response(
+            request,
+            picker,
+            {
+                "form_party": raw_party,
+                "new_party_option": (
+                    words().create_page.new_party_option if offers_new else ""
+                ),
+            },
+        )
+
+
+def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str, Any]:
+    """Everything the dashboard and its panels render, read fresh.
+
+    Reads only: nothing is locked and nothing is written.
+
+    Args:
+        request: The request, for who is looking.
+        expedition: The expedition.
+
+    Returns:
+        The context every dashboard template and panel partial reads.
+    """
+    party = services.live_party(expedition)
+    said = words().dashboard
+    context: dict[str, Any] = {
+        "expedition": expedition,
+        # With no party left: an expedition under way is asked for another,
+        # and one that has ended is only told.
+        "no_party_notice": (
+            said.no_party_notice
+            if expedition.is_under_way
+            else said.no_party_ended_notice
+        ),
+        "party": party,
+        "disbanded_party": (
+            expedition.party if expedition.party and party is None else None
+        ),
+        "members": services.member_rows(expedition, request.user),
+        "log": newest_events(expedition),
+        # What Undo would take back now, or why it is stopped: read when the
+        # log is drawn.
+        "undo": functools.partial(offer, expedition),
+        "can_change": expedition.is_under_way,
+        "words": said,
+        # The question before Delete says what goes with it when people
+        # stand on the dashboard.
+        "delete_question": (
+            said.delete_confirm_people
+            if expedition.figures.filter(
+                encounter__cleared_at__isnull=True, character__isnull=False
+            ).exists()
+            else said.delete_confirm
+        ),
+        "party_words": words().party_panel,
+        "days_words": words().days_panel,
+        "day_step": day_count.DAY_STEP,
+        # What the days panel says of the encounter check: read when drawn.
+        "day_check": functools.partial(day_count.check_note, expedition),
+        "encounters_words": words().encounters_panel,
+        "monsters_words": words().monsters_panel,
+        "combat_words": words().combat_panel,
+        "resolved_all_outcome": RESOLVED_ALL_OUTCOME,
+        "refusal_words": words().refusals,
+        "edit_panel_words": words().edit_panel,
+        # Seats every fighter and reads every pairing: only when drawn.
+        "combat": functools.partial(combat_table, expedition),
+        # Each arc with its label: its word and what the engine adds for it.
+        "arcs": arc_choices,
+        "max_range": MAX_RANGE_HEXES,
+        "max_modifier": MAX_SITUATIONAL,
+        # Read when a template draws them, so an answer that carries the
+        # party's panel alone does not read the monsters.
+        "encounter_groups": functools.partial(encounter_groups, expedition),
+        "terrains": TERRAINS,
+        "categories": CATEGORY_CHOICES,
+        "difficulties": list(DIFFICULTY_BANDS),
+        "max_added": MAX_ADDED_AT_ONCE,
+        "person_max_length": FOE_NAME_MAX_LENGTH,
+        "figure_name_max_length": FIGURE_NAME_MAX_LENGTH,
+        "refine": refine_form(),
+        # What the loaded canon calls its tables for a person met, or "":
+        # read from the canon's page when a person's card is drawn, and
+        # once for however many cards one answer draws.
+        "person_tables_title": functools.cache(person_tables.page_title),
+        "notes_words": words().notes_panel,
+        "create_words": words().create_page,
+        "log_words": words().log,
+        "max_days": MAX_DAYS_IN_WILDERNESS,
+        "name_max_length": Expedition._meta.get_field("name").max_length,
+        "notes_max_length": NOTES_MAX_LENGTH,
+        "death_cause_max_length": MAX_DEATH_CAUSE_LENGTH,
+        "active_page": ACTIVE_PAGE,
+    }
+    if party is not None:
+        context["party_line"] = fill_with_markup(
+            words().dashboard.party_line,
+            party=link_markup(party.get_absolute_url(), party.name),
+        )
+    roster = services.roster_party(expedition)
+    if roster is not None:
+        context["can_add"] = True
+        if has_addable(request.user, roster):
+            context["addable_picker"] = addable_picker(request.user, expedition, roster)
+    if expedition.party is None and expedition.is_under_way:
+        context["party_picker"] = party_picker(offers_new=False)
+        context["form_party"] = ""
+    return context
+
+
+class ExpeditionDashboardView(BreadcrumbMixin, ExpeditionAccessMixin, DetailView):
+    """The dashboard: one expedition's party and its log."""
+
+    template_name = DASHBOARD_TEMPLATE
+    context_object_name = "expedition"
+
+    def dispatch(self, request, *args, **kwargs):
+        # The edit panel frames a member's sheet (#427), so this page, and
+        # only this one, may frame this site's own pages.
+        return may_frame_own_pages(super().dispatch)(request, *args, **kwargs)
+
+    def get_queryset(self):
+        return Expedition.objects.filter(is_deleted=False).select_related("party")
+
+    def get_object(self, queryset=None):
+        if not _ids_held(self.kwargs):
+            raise Http404(words().refusals.not_found)
+        return super().get_object(queryset)
+
+    def get_breadcrumb(self, context):
+        return trail(_list_step(), step(context["expedition"].name))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(dashboard_context(self.request, self.object))
+        if self.object.is_under_way:
+            # What the "by name" box suggests as a name is typed: the
+            # catalog's own beasts, never a generated variant. The page's
+            # alone: no answer to a change sends the catalog again.
+            context["beast_names"] = list(
+                catalog_queryset().order_by("name").values_list("name", flat=True)
+            )
+            # And what the "add a person" box suggests: what the site builds
+            # a person as, then every calling it knows one by.
+            context["person_callings"] = [*ARCHETYPES, *sorted(PERSON_ARCHETYPES)]
+        return context
+
+
+def _ids_held(kwargs: dict[str, Any]) -> bool:
+    """Whether every id an address carries is one a database row could have.
+
+    The path's ``<int:…>`` takes any run of digits, and a number past the
+    database's range raises from the driver when it is looked up (the issue
+    #767 class). No row has such an id, so the address names nothing.
+    """
+    try:
+        for value in kwargs.values():
+            database_integer(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _not_found() -> JsonResponse:
+    """The one answer for a missing expedition and for a non-member."""
+    return _json_error(words().refusals.not_found, status=404)
+
+
+def game_master_endpoint(
+    view: Callable[..., HttpResponseBase],
+) -> Callable[..., HttpResponseBase]:
+    """A POST endpoint for a Game Master or an admin, answered in JSON.
+
+    Anyone signed out is sent to sign in; a player is answered 403. Inside,
+    the view calls a service and this turns the service's refusals into
+    answers the page's script can read: a rule's refusal 400 in its own
+    words, a press from a page the record has left behind 409 with the
+    panels it names drawn again (:func:`moved_on_answer`), a missing
+    expedition or a character that is not a member 404, and a refused right
+    403.
+    """
+
+    @login_required
+    @require_POST
+    @internal_errors_logged(json_only=True)
+    @functools.wraps(view)
+    def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        denied = words().refusals.game_master_only
+        if not request.user.can_manage_users:
+            return _json_error(denied, status=403)
+        if not _ids_held(kwargs):
+            return _not_found()
+        try:
+            return view(request, *args, **kwargs)
+        except services.MovedOn as stale:
+            return moved_on_answer(request, kwargs["pk"], stale)
+        except (services.ExpeditionRefusal, CharacterChangeError) as refusal:
+            return _json_error(str(refusal))
+        except PermissionDenied:
+            return _json_error(denied, status=403)
+        except (
+            Expedition.DoesNotExist,
+            Character.DoesNotExist,
+            Encounter.DoesNotExist,
+            ExpeditionFigure.DoesNotExist,
+            Pairing.DoesNotExist,
+            services.NotAMember,
+        ):
+            return _not_found()
+
+    return guarded
+
+
+def said_answer(
+    request: HttpRequest, pk: int, said: str, names: tuple[str, ...]
+) -> JsonResponse:
+    """The answer to a change that may have written no log line: what the
+    page says of it, and the panels it touched drawn again from the records.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        said: What the page's live status says; ``""`` to say nothing.
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+    """
+    return outcome_answer(request, pk, said, names, {})
+
+
+def outcome_answer(
+    request: HttpRequest,
+    pk: int,
+    said: str,
+    names: tuple[str, ...],
+    outcomes: dict[str, str],
+) -> JsonResponse:
+    """As :func:`said_answer`, with lines the page shows as well as says.
+
+    Each outcome is written into the element the panels drawn name for it
+    (``data-expedition-outcome``), where it stays until its own button puts
+    it away or its panel is drawn again, as a refusal does.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        said: What the page's live status says; ``""`` to say nothing.
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+        outcomes: The lines to show, by the name of the element each goes in.
+    """
+    return JsonResponse(
+        {
+            "success": True,
+            "said": said,
+            "panels": _panels(request, pk, names),
+            "outcomes": outcomes,
+        }
+    )
+
+
+def panels_answer(
+    request: HttpRequest, pk: int, event: ExpeditionEvent, names: tuple[str, ...]
+) -> JsonResponse:
+    """The answer to a change: the panels it touched, drawn again from the records.
+
+    ``said`` is the log line the change wrote, which the page reads out in
+    its live status so a screen reader hears what happened.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        event: The log line the change wrote.
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+    """
+    return said_answer(request, pk, event.message, names)
+
+
+def member_card_name(character_id: int) -> str:
+    """What the page calls a member's card (``data-expedition-card``)."""
+    return f"member-{character_id}"
+
+
+def card_answer(
+    request: HttpRequest,
+    pk: int,
+    said: str,
+    card_context: Callable[[dict[str, Any]], tuple[str, str, dict[str, Any]] | None],
+    *,
+    logged: bool = True,
+) -> JsonResponse:
+    """The answer to a change to one card: that card drawn again, with the
+    log and the combat panel (:data:`CARD_CHANGE_PANELS`).
+
+    The rest of the card's panel is not sent and so is not drawn again: a
+    figure being typed on another card, or a name in a search, is left
+    exactly as it is.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        said: What the page says of the change: the log line it wrote.
+        card_context: Given the dashboard's context as it now stands, the
+            card's name on the page, its template and what the template
+            needs beside that context; or ``None`` when the card is no
+            longer there to draw.
+        logged: False when nothing changed and nothing was written to the
+            log: no panel is then sent, and so none is drawn again.
+    """
+    expedition = Expedition.objects.select_related("party").get(pk=pk)
+    context = dashboard_context(request, expedition)
+    cards = {}
+    found = card_context(context)
+    if found is not None:
+        name, template, its_own = found
+        cards[name] = render_to_string(
+            template, {**context, **its_own}, request=request
+        )
+    panels = {
+        name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
+        for name in (CARD_CHANGE_PANELS if logged else ())
+    }
+    return JsonResponse(
+        {"success": True, "said": said, "cards": cards, "panels": panels}
+    )
+
+
+def member_card_answer(
+    request: HttpRequest, pk: int, event: ExpeditionEvent, character_id: int
+) -> JsonResponse:
+    """The answer to a change to one member: that member's card, and the log.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        event: The log line the change wrote.
+        character_id: The member the change was to.
+    """
+
+    def member_card(context: dict[str, Any]):
+        row = _member_row(context, character_id)
+        if row is None:
+            return None
+        return member_card_name(character_id), MEMBER_CARD_TEMPLATE, {"row": row}
+
+    return card_answer(request, pk, event.message, member_card)
+
+
+def _member_row(
+    context: dict[str, Any], character_id: int
+) -> services.MemberRow | None:
+    """The party panel's row for a member, or ``None`` when it has none.
+
+    Args:
+        context: The dashboard's context (:func:`dashboard_context`).
+        character_id: The member's character.
+    """
+    return next(
+        (row for row in context["members"] if row.character.pk == character_id),
+        None,
+    )
+
+
+def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, str]:
+    """The named panels' markup, drawn from the records as they now stand."""
+    expedition = Expedition.objects.select_related("party").get(pk=pk)
+    context = dashboard_context(request, expedition)
+    return {
+        name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
+        for name in names
+    }
+
+
+def _character_id(raw: object) -> int:
+    """A character's id off a request body.
+
+    Raises:
+        ExpeditionRefusal: It is not a number a character's id could be.
+    """
+    try:
+        return database_integer(raw)
+    except ValueError:
+        raise services.ExpeditionRefusal(
+            common_refusal_words().requests.numeric_character_id
+        ) from None
+
+
+@game_master_endpoint
+def party_add(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Add a character to the expedition's party."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = services.add_member(
+        pk, request.user, _character_id(data.get("character_id"))
+    )
+    return panels_answer(request, pk, event, PARTY_CHANGE_PANELS)
+
+
+@game_master_endpoint
+def party_create_character(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Make a character at random and put it in the expedition's party, in
+    one press (:func:`expeditions.new_character.create_character`)."""
+    event = create_character(pk, request.user)
+    return panels_answer(request, pk, event, PARTY_CHANGE_PANELS)
+
+
+@game_master_endpoint
+def party_remove(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
+    """Take a character off the expedition's party."""
+    event = services.remove_member(pk, request.user, character_id)
+    return panels_answer(request, pk, event, PARTY_CHANGE_PANELS)
+
+
+@game_master_endpoint
+def member_pools(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
+    """Set a member's current Fatigue and/or Body."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    # Read as the sheet's own control reads them (pool_value), so the two
+    # refuse the same things in the same words.
+    event = services.set_member_pools(
+        pk,
+        request.user,
+        character_id,
+        fatigue=pool_value(data, "fatigue"),
+        body=pool_value(data, "body"),
+    )
+    return member_card_answer(request, pk, event, character_id)
+
+
+#: What a survival save's button sends back to say what its page showed:
+#: the turn, and the fighter's saves the log held in it.
+SAVE_SEEN_TURN = "turn"
+SAVE_SEEN_SAVES = "saves"
+
+
+def save_seen(data: dict[str, Any]) -> services.SaveSeen:
+    """What the page that asked for a survival save was showing, off the
+    request's body."""
+    return services.SaveSeen(
+        turn=whole_number(data.get(SAVE_SEEN_TURN)),
+        saves=whole_number(data.get(SAVE_SEEN_SAVES)),
+    )
+
+
+def moved_on_answer(
+    request: HttpRequest, pk: int, stale: services.MovedOn
+) -> JsonResponse:
+    """The answer to a press from a page the record has left behind: the
+    refusal, and the panels it names drawn again from the record, so that
+    the next press is made on what is so. The page's script draws them and
+    says the refusal on the panel the press came from (``expedition.js``).
+
+    One answer for every such press (:func:`game_master_endpoint`): the
+    turn, Undo, a stated die, Start over, a row's facts, a survival save,
+    and the days panel's count and terrain.
+    """
+    return JsonResponse(
+        {
+            "success": False,
+            "error": str(stale),
+            "panels": _panels(request, pk, stale.panels),
+        },
+        status=HTTPStatus.CONFLICT,
+    )
+
+
+@game_master_endpoint
+def member_survival_save(
+    request: HttpRequest, pk: int, character_id: int
+) -> HttpResponseBase:
+    """Roll a dying member's survival save, asked from the turn and the
+    saves the page showed (``turn``, ``saves``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = services.roll_member_survival_save(
+        pk, request.user, character_id, save_seen(data)
+    )
+    return member_card_answer(request, pk, event, character_id)
+
+
+@game_master_endpoint
+def member_mark_dead(
+    request: HttpRequest, pk: int, character_id: int
+) -> HttpResponseBase:
+    """Record a member's death."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    cause = data.get("cause")
+    event = services.mark_member_dead(
+        pk, request.user, character_id, cause if isinstance(cause, str) else ""
+    )
+    return member_card_answer(request, pk, event, character_id)
+
+
+@game_master_endpoint
+def member_revive(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
+    """Bring a dead member back to life."""
+    event = services.revive_member(pk, request.user, character_id)
+    return member_card_answer(request, pk, event, character_id)
+
+
+#: A whole number as a form sends one: a sign and digits, of any length.
+_WHOLE = re.compile(r"[+-]?[0-9]+")
+
+#: The longest run of digits read as the number it writes. A longer one is
+#: read as a number past every count, total and range the dashboard holds:
+#: ``int`` itself refuses a run of thousands of digits, and that refusal
+#: would not be in anyone's words.
+WHOLE_NUMBER_DIGITS = 18
+
+
+def whole_number(given: object) -> object:
+    """A whole number off a request's body, however large or small.
+
+    Returns:
+        The integer, for an ``int`` (no ``bool``) or text that writes one;
+        anything else as it came, for the service to refuse in its words.
+        Not held to any range here: the service's refusal says the range.
+        Text of more than :data:`WHOLE_NUMBER_DIGITS` digits is read as a
+        one followed by that many noughts, with its sign: past every range
+        and equal to nothing a page was shown, so the service still refuses
+        it, with the field's own reason.
+    """
+    if not isinstance(given, str):
+        return given
+    written = given.strip()
+    if not _WHOLE.fullmatch(written):
+        return given
+    digits = written.lstrip("+-")
+    if len(digits) > WHOLE_NUMBER_DIGITS:
+        past_every_range = 10**WHOLE_NUMBER_DIGITS
+        return -past_every_range if written.startswith("-") else past_every_range
+    return int(written)
+
+
+@game_master_endpoint
+def days(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Change the day count: one day more (``step``), or the count itself
+    (``days``), each from the count the page showed (``seen_days``); or set
+    the terrain the party is in (``terrain``). Each is asked from the
+    terrain the page showed (``seen_terrain``). Each day added is checked
+    for an encounter in that terrain (:mod:`expeditions.days`).
+
+    A change asked from a count or a terrain the record no longer holds
+    (another tab, or a press sent again after its answer was lost) changes
+    nothing: it is refused with the days panel drawn again from the record,
+    as every press from a page gone stale is (:func:`moved_on_answer`).
+    """
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    # What the page showed, as it came: the service holds each to the
+    # record, and refuses a page that said nothing of it.
+    seen_terrain = data.get(DAYS_SEEN_TERRAIN)
+    if DAYS_TERRAIN in data:
+        terrain = str(data[DAYS_TERRAIN])
+        event = day_count.set_terrain(
+            pk, request.user, terrain, seen_terrain=seen_terrain
+        )
+        if event is None:
+            return JsonResponse(
+                {
+                    "success": True,
+                    "said": words().days_panel.terrain_already.format(terrain=terrain),
+                    "panels": _panels(request, pk, (PANEL_DAYS,)),
+                }
+            )
+        return panels_answer(request, pk, event, TERRAIN_CHANGE_PANELS)
+    seen = whole_number(data.get(DAYS_SEEN))
+    if DAYS_STEP in data:
+        if str(data[DAYS_STEP]) != DAY_STEP_SENT:
+            raise services.ExpeditionRefusal(words().day_encounters.step_unknown)
+        event = day_count.step_days(
+            pk,
+            request.user,
+            day_count.DAY_STEP,
+            seen_days=seen,
+            seen_terrain=seen_terrain,
+        )
+    else:
+        try:
+            count = database_integer(data.get(DAYS_COUNT))
+        except ValueError:
+            raise services.days_out_of_range() from None
+        event = day_count.set_days(
+            pk, request.user, count, seen_days=seen, seen_terrain=seen_terrain
+        )
+        if event is None:
+            # The count asked for is the count: said plainly, with the
+            # panel drawn again so its box shows the record's figure,
+            # and no log line, since nothing changed.
+            return JsonResponse(
+                {
+                    "success": True,
+                    "said": words().days_panel.already.format(days=count),
+                    "panels": _panels(request, pk, (PANEL_DAYS,)),
+                }
+            )
+    return panels_answer(
+        request,
+        pk,
+        event,
+        DAYS_STOOD_PANELS if day_count.stood_any(event) else DAYS_CHANGE_PANELS,
+    )
+
+
+@game_master_endpoint
+def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Save the name or the notes, in the shape ``autosave.js`` reads.
+
+    Takes ``{"field": "name"|"notes", "value": "...", "was": "..."}``, where
+    ``was`` is what the box held when the page drew it or last saved it, and
+    answers ``success`` with the stored ``value``, or a 400 with the
+    ``error`` shown beside the box. A rename also carries the log line it
+    wrote (``said``) and the log drawn again; no other panel, so nothing a
+    Game Master is in the middle of is drawn over by a save he has left.
+    """
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    field = data.get(FIELD_KEY)
+    value = data.get(VALUE_KEY)
+    was = data.get(WAS_KEY)
+    if not isinstance(value, str) or not isinstance(was, str):
+        raise services.ExpeditionRefusal(
+            parties_refusal_words().views.text_value_required
+        )
+    saved = services.update_field(
+        pk, request.user, field if isinstance(field, str) else "", value, was=was
+    )
+    answer: dict[str, Any] = {"success": True, "value": saved.value}
+    if saved.event is not None:
+        answer["said"] = saved.event.message
+        answer["panels"] = _panels(request, pk, (PANEL_LOG,))
+    return JsonResponse(answer)
+
+
+def game_master_page(
+    view: Callable[..., HttpResponseBase],
+) -> Callable[..., HttpResponseBase]:
+    """A function view for a Game Master or an admin, as the pages are gated.
+
+    Anyone signed out is sent to sign in; a player gets the site's 403.
+    """
+
+    @login_required
+    @functools.wraps(view)
+    def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        services.require_game_master(request.user)
+        if not _ids_held(kwargs):
+            raise Http404(words().refusals.not_found)
+        return view(request, *args, **kwargs)
+
+    return guarded
+
+
+@require_GET
+@game_master_page
+def addable_picker_page(request: HttpRequest, pk: int) -> HttpResponse:
+    """One page of the Add a character picker, for ``picker.js``."""
+    expedition = get_object_or_404(
+        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
+    )
+    party = services.roster_party(expedition)
+    if party is None:
+        raise Http404(words().refusals.not_found)
+    query, page_number = asked_for(request)
+    picker = addable_picker(
+        request.user, expedition, party, query=query, page_number=page_number
+    )
+    return picker_body_response(
+        request,
+        picker,
+        {
+            "expedition": expedition,
+            "party": party,
+            "party_words": words().party_panel,
+            "user": request.user,
+        },
+    )
+
+
+@require_GET
+@game_master_page
+def member_sheet(request: HttpRequest, pk: int, character_id: int) -> HttpResponse:
+    """A member's whole sheet, for the dashboard's drawer."""
+    expedition = get_object_or_404(
+        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
+    )
+    try:
+        character = services.member_character(expedition, character_id)
+    except services.NotAMember:
+        raise Http404(words().refusals.not_found) from None
+    return render(
+        request,
+        "expeditions/_sheet_drawer.html",
+        {
+            "sheet": CharacterSheet.from_character(character),
+            "words": words().dashboard,
+        },
+    )
+
+
+@game_master_endpoint
+def member_sheet_changed(
+    request: HttpRequest, pk: int, character_id: int
+) -> HttpResponseBase:
+    """A member's sheet was saved in the dashboard's edit panel (#427): the
+    member's card and the combat panel, drawn again.
+
+    The sheet saves through its own endpoints, which know nothing of the
+    expedition, so the dashboard says so here and is answered with what the
+    save may have changed: the card (pools, the weapon in hand) and every
+    combat row, whose numbers come from the sheet. A pairing holding dice with
+    the member in it is marked (:func:`expeditions.combat.note_sheet_changed`)
+    and says its figures may have changed until its dice are let go. No log
+    line is written, so the log is not sent.
+
+    A member whose character was deleted from the panel is still on the
+    roster, and their card is drawn as the dashboard draws it after a delete.
+    """
+    expedition = get_object_or_404(
+        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
+    )
+    # Asked first, so nothing is marked for a character not on the roster.
+    services.require_on_roster(expedition, character_id)
+    note_sheet_changed(expedition, character_id)
+    context = dashboard_context(request, expedition)
+    row = _member_row(context, character_id)
+    if row is None:
+        raise services.NotAMember
+    return JsonResponse(
+        {
+            "success": True,
+            "cards": {
+                member_card_name(character_id): render_to_string(
+                    MEMBER_CARD_TEMPLATE, {**context, "row": row}, request=request
+                )
+            },
+            "panels": {
+                PANEL_COMBAT: render_to_string(
+                    PANEL_TEMPLATES[PANEL_COMBAT], context, request=request
+                )
+            },
+        }
+    )
+
+
+def _lifecycle(
+    change: Callable[[int, Any], object], *, lands_on_dashboard: bool
+) -> Callable[..., HttpResponseBase]:
+    """A form post that ends, deletes or restores an expedition.
+
+    Args:
+        change: The service that makes the change.
+        lands_on_dashboard: Whether the post lands on the expedition's
+            dashboard afterwards, or on the list.
+
+    Returns:
+        The view.
+    """
+
+    @require_POST
+    @game_master_page
+    def post(request: HttpRequest, pk: int) -> HttpResponseBase:
+        try:
+            change(pk, request.user)
+        except Expedition.DoesNotExist:
+            raise Http404(words().refusals.not_found) from None
+        except services.ExpeditionRefusal:
+            # Ended already, or reopened already: the dashboard shows which.
+            return redirect("expeditions:dashboard", pk=pk)
+        if lands_on_dashboard:
+            return redirect("expeditions:dashboard", pk=pk)
+        return redirect("expeditions:list")
+
+    return post
+
+
+expedition_end = _lifecycle(services.end_expedition, lands_on_dashboard=True)
+expedition_reopen = _lifecycle(services.reopen_expedition, lands_on_dashboard=True)
+expedition_delete = _lifecycle(services.delete_expedition, lands_on_dashboard=False)
+expedition_restore = _lifecycle(services.restore_expedition, lands_on_dashboard=True)
+
+
+@require_POST
+@game_master_page
+def party_choose(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Give an expedition whose party is gone another one (a form post).
+
+    A party that is not on the list changes nothing, and the dashboard still
+    shows the notice asking for one.
+    """
+    party = chosen_party(str(request.POST.get(PARTY_FIELD, "")).strip())
+    try:
+        if party is None:
+            # Nothing on the list was named; the expedition must still exist.
+            get_object_or_404(Expedition, pk=pk, is_deleted=False)
+        else:
+            services.choose_party(pk, request.user, party.pk)
+    except Expedition.DoesNotExist:
+        raise Http404(words().refusals.not_found) from None
+    except services.ExpeditionRefusal:
+        pass
+    return redirect("expeditions:dashboard", pk=pk)
