@@ -22,8 +22,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+import ci_layout
 import pytest
-import yaml
 
 CI_RUNNER_DIR = Path(__file__).resolve().parent / "ci-runner"
 INSTALLER_PATH = CI_RUNNER_DIR / "install-runner.sh"
@@ -31,9 +31,7 @@ PROTECT_PATH = CI_RUNNER_DIR / "protect-main.sh"
 REPOSITORY_PATH = CI_RUNNER_DIR / "repository.sh"
 PLIST_PATH = CI_RUNNER_DIR / "com.origamisoftware.tarmar-ci-runner.plist"
 README_PATH = CI_RUNNER_DIR / "README.md"
-WORKFLOW_PATH = (
-    Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
-)
+WORKFLOW_PATH = ci_layout.CI_WORKFLOW_PATH
 
 
 def shell_constant(source: str, name: str) -> str:
@@ -63,7 +61,7 @@ def daemon() -> dict:
 
 @pytest.fixture(scope="module")
 def workflow() -> dict:
-    return yaml.safe_load(WORKFLOW_PATH.read_text())
+    return ci_layout.load(WORKFLOW_PATH)
 
 
 # The commands the installer uses to look at or change the Mac: the directory
@@ -376,11 +374,20 @@ RUNS_ON = (
 )
 
 
-def test_every_job_runs_where_ci_runner_says(workflow: dict):
+def test_every_job_runs_where_ci_runner_says():
     # Unset: GitHub's machines. "datahorde": the container runner there. No
     # value selects the Mac Studio runner, whose labels are not datahorde's.
-    for job_name, job in workflow["jobs"].items():
-        assert job["runs-on"] == RUNS_ON, job_name
+    # A job that calls one of the suite's own workflows runs nowhere itself;
+    # that workflow's jobs are held here too (issue #492).
+    suite_workflows = {
+        f"./{path.relative_to(ci_layout.REPOSITORY_ROOT).as_posix()}"
+        for path in ci_layout.SUITE_WORKFLOW_PATHS
+    }
+    for job_name, job in ci_layout.jobs().items():
+        if "uses" in job:
+            assert job["uses"] in suite_workflows, job_name
+        else:
+            assert job["runs-on"] == RUNS_ON, job_name
 
 
 def test_the_datahorde_labels_are_not_the_mac_runners(installer_source: str):
@@ -389,9 +396,26 @@ def test_the_datahorde_labels_are_not_the_mac_runners(installer_source: str):
     assert set(DATAHORDE_LABELS) - mac_labels == {"Linux", "tarmar-datahorde"}
 
 
-def test_the_job_sets_up_its_own_tools_in_either_mode(workflow: dict):
+def test_every_suite_job_sets_up_its_own_tools_first():
+    # Each job is a machine of its own (issue #492): right after its checkout
+    # it sets up its tools, through the one composite action.
+    for job in (
+        ci_layout.LINT_JOB,
+        ci_layout.PYTEST_JOB,
+        ci_layout.BROWSER_SHARD_JOB,
+        ci_layout.BROWSER_COVERAGE_JOB,
+    ):
+        steps = ci_layout.job_steps(job)
+        assert steps[0]["uses"].startswith("actions/checkout@"), job
+        assert ci_layout.set_up_index(steps) == 1, job
+    shard_steps = ci_layout.job_steps(ci_layout.BROWSER_SHARD_JOB)
+    shard_set_up = shard_steps[ci_layout.set_up_index(shard_steps)]
+    assert shard_set_up["with"]["browser"] == "true"
+
+
+def test_the_job_sets_up_its_own_tools_in_either_mode():
     # Neither machine is trusted to hold uv, Node or the browser already.
-    steps = workflow["jobs"]["test"]["steps"]
+    steps = ci_layout.set_up_steps()
     uses = [step.get("uses", "") for step in steps]
     assert any(action.startswith("astral-sh/setup-uv@") for action in uses)
     assert any(action.startswith("actions/setup-node@") for action in uses)
@@ -483,18 +507,17 @@ def test_protection_requires_exactly_the_check_the_workflow_produces(
 def test_ci_runs_the_default_canon_with_the_variable_unset(workflow: dict):
     # The public configuration: no TARMAR_CANON_DIR anywhere, and no canon in
     # the checkout, so reference.paths falls back to reference/default_canon.
-    job = workflow["jobs"]["test"]
-    assert job["name"] == "test (default canon)"
-    assert "TARMAR_CANON_DIR" not in job.get("env", {})
-    assert not any("TARMAR_CANON_DIR" in step.get("run", "") for step in job["steps"])
+    assert workflow["jobs"]["test"]["name"] == "test (default canon)"
+    for path in (*ci_layout.SUITE_WORKFLOW_PATHS, ci_layout.SET_UP_ACTION_PATH):
+        assert "TARMAR_CANON_DIR" not in path.read_text(), path.name
 
 
-def test_the_guides_check_runs_unconditionally(workflow: dict):
+def test_the_guides_check_runs_unconditionally():
     # build/ holds only the player-facing guides since #921, the same under
     # any canon.
     guides = next(
         step
-        for step in workflow["jobs"]["test"]["steps"]
+        for step in ci_layout.job_steps(ci_layout.LINT_JOB)
         if "build_guides.py" in step.get("run", "")
     )
     assert "if" not in guides

@@ -1,0 +1,96 @@
+name: Browser tests
+
+# The Playwright suite split across machines that run at the same time, then
+# its JS coverage judged once over every shard's data (issue #492). Called by
+# ci.yml; it has no trigger of its own. On one machine the suite took about
+# an hour (2026-12-24).
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # Clear of the main checkout's :8000 and the :82xx ports worktrees use by
+  # hand, so a CI run never reuses or collides with a dev server someone is
+  # working against. The fake Ollama sits at +1000.
+  E2E_PORT: "8290"
+  # Where e2e/coverage.js writes each test's coverage (its COVERAGE_DIR) and
+  # nyc reads it from (its default temp-dir). scripts/test_playwright_config.py
+  # holds the three together.
+  JS_COVERAGE_DIR: .nyc_output
+
+jobs:
+  shard:
+    name: Playwright ${{ matrix.shard }} of ${{ strategy.job-total }}
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    # This stops a run that has hung, not one that is slow.
+    timeout-minutes: 60
+    strategy:
+      # Every shard runs to its end, so one failure does not hide another's.
+      fail-fast: false
+      matrix:
+        # The count is here alone: each shard reads it as strategy.job-total.
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - uses: ./.github/actions/set-up
+        with:
+          browser: "true"
+
+      # Runs this shard's share of the tests and checks that they wrote
+      # coverage; the threshold is judged once, by the coverage job below.
+      - name: Playwright with JS coverage
+        run: uv run python scripts/update_js_coverage_threshold.py --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Keep this shard's JS coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: js-coverage-${{ matrix.shard }}
+          path: ${{ env.JS_COVERAGE_DIR }}/
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+      # Nothing is retried (issue #393), so a failing browser test's trace is
+      # the evidence for fixing it. e2e/traces.js keeps it in Playwright's
+      # output folder on the runner, which goes when the job does; this keeps
+      # that folder for a week. Its path is playwright.config.js's outputDir.
+      - name: Keep the failing browser tests' traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  coverage:
+    name: JS coverage
+    needs: [shard]
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - uses: ./.github/actions/set-up
+        with:
+          weasyprint: "false"
+
+      - name: Gather every shard's JS coverage
+        uses: actions/download-artifact@v4
+        with:
+          pattern: js-coverage-*
+          path: ${{ env.JS_COVERAGE_DIR }}
+          merge-multiple: true
+
+      # --merged judges the gathered coverage against package.json's
+      # jsCoverageThreshold and never rewrites it.
+      - name: JS coverage meets its threshold
+        run: uv run python scripts/update_js_coverage_threshold.py --merged

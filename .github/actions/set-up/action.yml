@@ -1,0 +1,91 @@
+name: Set up the checks' tools
+description: >-
+  uv, Python and the locked dependencies, WeasyPrint's system libraries, Node
+  and the npm dependencies, and when asked the Playwright browser. Every CI job
+  runs after its own checkout and sets up its own tools in either mode
+  (CI_RUNNER), so no job depends on what a machine happens to hold. One copy,
+  used by every job (issue #492).
+
+inputs:
+  weasyprint:
+    description: Whether the job renders with WeasyPrint and needs its libraries.
+    default: "true"
+  browser:
+    description: Whether the job drives the Playwright browser.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # Python 3.14, as the Mac, the gate and production run. Left to choose,
+    # uv takes the newest CPython, and on 2026-10-09 that was 3.15.0, for
+    # which Pillow (weasyprint's) has no wheel: the sync died compiling it.
+    - name: Install uv
+      uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+        python-version: "3.14"
+
+    - name: Sync Python dependencies
+      shell: bash
+      run: uv sync --locked --group cli
+
+    # WeasyPrint's system libraries (issue #218), from the one list the
+    # datahorde image installs from and DEPLOY.md installs on a new host.
+    # GitHub's Ubuntu 24.04 image has Pango but not libharfbuzz-subset0,
+    # which WeasyPrint 70 warns a later release will require. Only Ubuntu's
+    # own index is updated: the image's third-party apt sources once failed
+    # a hosted build before any of our code ran (2026-09-09). On datahorde
+    # the image already holds the libraries and the job has no root.
+    - name: Install WeasyPrint's system libraries
+      if: inputs.weasyprint == 'true' && runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        packages=scripts/ci-runner-linux/weasyprint-apt-packages.txt
+        ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+        test -f "$ubuntu_sources" || { echo "no $ubuntu_sources on this image" >&2; exit 1; }
+        only_ubuntu=$(mktemp -d)
+        cp "$ubuntu_sources" "$only_ubuntu/"
+        echo "Updating the package index from $ubuntu_sources alone:"
+        cat "$ubuntu_sources"
+        sudo apt-get update -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="$only_ubuntu"
+        echo "Installing from $packages: $(tr '\n' ' ' < "$packages")"
+        xargs sudo apt-get install -y --no-install-recommends < "$packages"
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+
+    - name: Install npm dependencies
+      shell: bash
+      run: npm ci --prefer-offline --no-audit --no-fund
+
+    # The browser comes from actions/cache, keyed by the resolved
+    # @playwright/test version so an upgrade is never served a stale one.
+    # Restoring it skips `--with-deps`'s apt-get, whose third-party
+    # repositories once failed a hosted build before any of our code ran
+    # (2026-09-09). On datahorde the runner's image already holds the
+    # browser's system libraries and the job has no root, so it never asks
+    # for them. --only-shell: the suite runs headless with no `channel`.
+    - name: Resolve Playwright version
+      if: inputs.browser == 'true'
+      id: playwright-version
+      shell: bash
+      run: |
+        version=$(node -p "require('./node_modules/@playwright/test/package.json').version")
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright browser
+      if: inputs.browser == 'true'
+      id: playwright-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-playwright-v1-${{ steps.playwright-version.outputs.version }}
+
+    - name: Install Playwright browser
+      if: inputs.browser == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} --only-shell chromium

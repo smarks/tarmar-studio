@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # A run on any branch by hand: `gh workflow run ci.yml --ref <branch>`.
+  workflow_dispatch:
 
 # A newer push to the same branch or pull request supersedes the run in
 # progress: a stale run only spends minutes, or holds up the one self-hosted
@@ -19,178 +21,36 @@ permissions:
   contents: read
 
 jobs:
+  # The suite as jobs that run at the same time (issue #492): the fast checks
+  # and the unit suites in checks.yml, the browser suite in shards with its
+  # coverage judged once in browser-tests.yml. Each sets up its own tools
+  # (.github/actions/set-up), on the machine CI_RUNNER chooses (issue #964).
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  browser:
+    uses: ./.github/workflows/browser-tests.yml
+
   test:
-    # One run of the suite, against the generic default canon the repository
-    # ships (issue #921). The Tarmar canon left for the private
-    # smarks/tarmar-canon, and CI holds no credentials for it: with
-    # TARMAR_CANON_DIR unset and no canon in the checkout, reference.paths
-    # resolves reference/default_canon, which is the configuration of every
-    # public checkout. The Tarmar canon is proven by `./run gate` with
-    # TARMAR_CANON_DIR set (DEPLOY.md). Issue #920 ran this job twice, once
-    # with the checkout's own canon; with none left in the checkout that entry
-    # only repeated this one.
+    # The check branch protection requires on main. It passes only when every
+    # job above passed: a failed, cancelled or skipped one fails it, so the
+    # ruleset still guards a merge with the whole suite behind one name. One
+    # run of the suite, against the generic default canon the repository ships
+    # (issue #921); the Tarmar canon is proven by `./run gate` (DEPLOY.md).
     name: test (default canon)
-    # Where the job runs is the repository variable CI_RUNNER (issue #964):
-    #   unset, or anything else  GitHub-hosted Ubuntu 24.04, billed minutes
-    #   datahorde                the self-hosted runner in a container on
-    #                            datahorde (the next change under #964)
-    # Switch with `gh variable set CI_RUNNER --body datahorde` and back with
-    # `gh variable delete CI_RUNNER`. The steps are the same in both: each
-    # sets up its own uv, Python, Node and Playwright browser, so neither mode
-    # depends on what a machine happens to hold. The required check keeps its
-    # name either way, so branch protection is unaffected. The image is
-    # pinned rather than ubuntu-latest, which GitHub moves to Ubuntu 26 on
-    # 2026-10-19; a cached browser skips --with-deps and relies on the
-    # image's own libraries, so the move is made on purpose, not by GitHub.
+    needs: [checks, browser]
+    if: always()
     runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
-    # This stops a run that has hung, not one that is slow. The longest run
-    # by 2026-12-16 took 56 minutes. On 2026-12-24 a run reached the old
-    # 90-minute limit (Pytest 25, the browser tests 64) and was cut off
-    # after its tests had finished, while the coverage report was made.
-    timeout-minutes: 150
-    env:
-      # Clear of the main checkout's :8000 and the :82xx ports worktrees use by
-      # hand, so a CI run never reuses or collides with a dev server someone is
-      # working against. The fake Ollama sits at +1000.
-      E2E_PORT: "8290"
-
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          clean: true
-
-      # Python 3.14, as the Mac, the gate and production run. Left to choose,
-      # uv takes the newest CPython, and on 2026-10-09 that was 3.15.0, for
-      # which Pillow (weasyprint's) has no wheel: the sync died compiling it.
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-          python-version: "3.14"
-
-      - name: Sync Python dependencies
-        run: uv sync --locked --group cli
-
-      # WeasyPrint's system libraries (issue #218), from the one list the
-      # datahorde image installs from and DEPLOY.md installs on a new host.
-      # GitHub's Ubuntu 24.04 image has Pango but not libharfbuzz-subset0,
-      # which WeasyPrint 70 warns a later release will require. Only Ubuntu's
-      # own index is updated: the image's third-party apt sources once failed
-      # a hosted build before any of our code ran (2026-09-09). On datahorde
-      # the image already holds the libraries and the job has no root.
-      - name: Install WeasyPrint's system libraries
-        if: runner.environment == 'github-hosted'
-        run: |
-          packages=scripts/ci-runner-linux/weasyprint-apt-packages.txt
-          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
-          test -f "$ubuntu_sources" || { echo "no $ubuntu_sources on this image" >&2; exit 1; }
-          only_ubuntu=$(mktemp -d)
-          cp "$ubuntu_sources" "$only_ubuntu/"
-          echo "Updating the package index from $ubuntu_sources alone:"
-          cat "$ubuntu_sources"
-          sudo apt-get update -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="$only_ubuntu"
-          echo "Installing from $packages: $(tr '\n' ' ' < "$packages")"
-          xargs sudo apt-get install -y --no-install-recommends < "$packages"
-
-      # In both modes: a library WeasyPrint asks for and cannot find is a
-      # warning on import, which the suite's own check makes fail (issues
-      # #218, #254). This step runs that one test before the long steps.
-      - name: WeasyPrint loads every library it asks for
-        run: uv run pytest -q --no-cov -n0 character_export/tests.py -k WeasyPrintLoadsTest
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Install npm dependencies
-        run: npm ci --prefer-offline --no-audit --no-fund
-
-      - name: Ruff
-        run: uv run ruff check .
-
-      - name: Ruff format
-        run: uv run ruff format --check .
-
-      - name: Pyright
-        run: uv run pyright
-
-      - name: No model change without a migration
-        run: DEBUG=true uv run python manage.py makemigrations --check --dry-run
-
-      # build/ holds only the player-facing guides, built from public pages,
-      # so they check the same under any canon (issue #921). The Game Master's
-      # guides live in the canon's own repository.
-      - name: Guides are current
-        run: uv run python scripts/build_guides.py --check
-
-      # The threshold is fixed and changed by hand, never ratcheted here.
-      - name: Pytest
-        run: ./run test -q --cov-fail-under=98
-
-      # The tests only Postgres can run, which the step above leaves out
-      # (pyproject.toml's addopts), as the gate runs them on the Mac's own
-      # (issue #436). GitHub's Ubuntu image holds PostgreSQL with its service
-      # off; this starts it and gives the runner's account a role that may
-      # make the test database, reached over the socket with peer
-      # authentication. Serial and without coverage: the few marked tests, not
-      # a second run of the suite. The datahorde runner has no root and runs on
-      # production's host, so in that mode only the gate runs them.
-      - name: Pytest on Postgres
-        if: runner.environment == 'github-hosted'
+      - name: Every job passed
         env:
-          DATABASE_URL: postgres://%2Fvar%2Frun%2Fpostgresql/postgres
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          sudo systemctl start postgresql.service
-          pg_isready --host=/var/run/postgresql --timeout=30
-          sudo -u postgres createuser --createdb "$(whoami)"
-          uv run --locked --group prod pytest -q -n0 --no-cov -m postgres
-
-      - name: Jest
-        run: npm test -- --coverage
-
-      # The browser comes from actions/cache, keyed by the resolved
-      # @playwright/test version so an upgrade is never served a stale one.
-      # Restoring it skips `--with-deps`'s apt-get, whose third-party
-      # repositories once failed a hosted build before any of our code ran
-      # (2026-09-09). On datahorde the runner's image already holds the
-      # browser's system libraries and the job has no root, so it never asks
-      # for them. --only-shell: the suite runs headless with no `channel`.
-      - name: Resolve Playwright version
-        id: playwright-version
-        run: |
-          version=$(node -p "require('./node_modules/@playwright/test/package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browser
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-v1-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright browser
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} --only-shell chromium
-
-      # --check judges coverage against package.json's jsCoverageThreshold
-      # and never rewrites it.
-      - name: Playwright with JS coverage
-        run: uv run python scripts/update_js_coverage_threshold.py --check
-
-      # Nothing is retried (issue #393), so a failing browser test's trace is
-      # the evidence for fixing it. e2e/traces.js keeps it in Playwright's
-      # output folder on the runner, which goes when the job does; this keeps
-      # that folder for a week. Its path is playwright.config.js's outputDir.
-      - name: Keep the failing browser tests' traces
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-traces
-          path: test-results/
-          retention-days: 7
-          if-no-files-found: ignore
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            test "$result" = success
+          done
 
   notify:
     needs: [test]

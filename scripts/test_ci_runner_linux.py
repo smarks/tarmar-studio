@@ -1,4 +1,4 @@
-"""The datahorde container runner's files agree with each other and ci.yml (#964).
+"""The datahorde container runner's files agree with each other and CI (#964).
 
 Datahorde is the production host, so most of what is held here is what the
 runner's container is denied: the Docker socket, host paths, the host's
@@ -13,6 +13,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import ci_layout
 import pytest
 import yaml
 
@@ -28,7 +29,6 @@ SERVICE_PATH = RUNNER_DIR / "tarmar-ci-runner.service"
 MAC_INSTALLER_PATH = SCRIPTS_DIR / "ci-runner" / "install-runner.sh"
 REPOSITORY_PATH = SCRIPTS_DIR / "ci-runner" / "repository.sh"
 REPOSITORY_ROOT = SCRIPTS_DIR.parent
-WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 PACKAGE_LOCK_PATH = REPOSITORY_ROOT / "package-lock.json"
 DEPLOY_GUIDE_PATH = REPOSITORY_ROOT / "DEPLOY.md"
 RUNNER_IMAGE_WORKFLOW_PATH = (
@@ -85,8 +85,10 @@ def unit_lines(key: str) -> list[str]:
 
 @pytest.fixture(scope="module")
 def workflow_labels() -> set[str]:
-    """The labels ci.yml asks for when CI_RUNNER is datahorde."""
-    runs_on = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["test"]["runs-on"]
+    """The labels CI's jobs ask for when CI_RUNNER is datahorde."""
+    (runs_on,) = {
+        job["runs-on"] for job in ci_layout.jobs().values() if "runs-on" in job
+    }
     match = re.search(r"fromJSON\('(\[.*?\])'\)", runs_on)
     assert match, runs_on
     return set(json.loads(match.group(1)))
@@ -235,12 +237,14 @@ def weasyprint_packages() -> list[str]:
     return WEASYPRINT_PACKAGES_PATH.read_text().split()
 
 
-def ci_test_job_step(name: str) -> tuple[int, dict]:
-    """The ci.yml test job's step called ``name``, with its position."""
-    steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["test"]["steps"]
-    return next(
-        (index, step) for index, step in enumerate(steps) if step.get("name") == name
-    )
+def set_up_step(name: str) -> tuple[int, dict]:
+    """The composite set-up action's step called ``name``, with its position."""
+    return ci_layout.named_step(ci_layout.set_up_steps(), name)
+
+
+def pytest_job_step(name: str) -> tuple[int, dict]:
+    """The pytest job's step called ``name``, with its position."""
+    return ci_layout.named_step(ci_layout.job_steps(ci_layout.PYTEST_JOB), name)
 
 
 def test_the_weasyprint_list_holds_its_libraries_with_harfbuzz_subset():
@@ -275,8 +279,10 @@ def test_a_change_to_the_list_rebuilds_the_image_on_its_pull_request():
 def test_hosted_ci_installs_the_list_from_ubuntus_index_and_datahorde_never_asks():
     """GitHub's image lacks libharfbuzz-subset0; its third-party apt sources
     once failed a build (2026-09-09); the container has no root."""
-    _index, step = ci_test_job_step("Install WeasyPrint's system libraries")
-    assert step["if"] == "runner.environment == 'github-hosted'"
+    _index, step = set_up_step("Install WeasyPrint's system libraries")
+    assert step["if"] == (
+        "inputs.weasyprint == 'true' && runner.environment == 'github-hosted'"
+    )
     script = step["run"]
     assert f"packages={WEASYPRINT_PACKAGES_RELATIVE}\n" in script
     assert f'{APT_INSTALL_FROM}"$packages"' in script
@@ -286,15 +292,20 @@ def test_hosted_ci_installs_the_list_from_ubuntus_index_and_datahorde_never_asks
 
 
 def test_ci_fails_in_both_modes_when_weasyprint_lacks_a_library():
-    install_index, _install = ci_test_job_step("Install WeasyPrint's system libraries")
-    sync_index, _sync = ci_test_job_step("Sync Python dependencies")
-    pytest_index, _pytest = ci_test_job_step("Pytest")
-    guard_index, guard = ci_test_job_step("WeasyPrint loads every library it asks for")
+    install_index, _install = set_up_step("Install WeasyPrint's system libraries")
+    sync_index, _sync = set_up_step("Sync Python dependencies")
+    steps = ci_layout.job_steps(ci_layout.PYTEST_JOB)
+    set_up_index = ci_layout.set_up_index(steps)
+    # The pytest job asks for WeasyPrint's libraries (the action's default).
+    assert "with" not in steps[set_up_index]
+    pytest_index, _pytest = pytest_job_step("Pytest")
+    guard_index, guard = pytest_job_step("WeasyPrint loads every library it asks for")
     assert "if" not in guard
     assert guard["run"] == (
         "uv run pytest -q --no-cov -n0 character_export/tests.py -k WeasyPrintLoadsTest"
     )
-    assert sync_index < install_index < guard_index < pytest_index
+    assert sync_index < install_index
+    assert set_up_index < guard_index < pytest_index
 
 
 def test_the_deploy_guide_names_the_list_for_a_new_host():
@@ -302,15 +313,10 @@ def test_the_deploy_guide_names_the_list_for_a_new_host():
 
 
 def test_the_browser_lands_where_ci_caches_it():
-    # ci.yml caches ~/.cache/ms-playwright, Playwright's default on Linux.
+    # CI caches ~/.cache/ms-playwright, Playwright's default on Linux.
     dockerfile = DOCKERFILE_PATH.read_text()
     assert not re.search(r"^ENV\s+PLAYWRIGHT_BROWSERS_PATH", dockerfile, re.MULTILINE)
-    workflow = yaml.safe_load(WORKFLOW_PATH.read_text())
-    cache = next(
-        step
-        for step in workflow["jobs"]["test"]["steps"]
-        if step.get("name") == "Cache Playwright browser"
-    )
+    _index, cache = set_up_step("Cache Playwright browser")
     assert cache["with"]["path"] == "~/.cache/ms-playwright"
 
 
@@ -398,7 +404,10 @@ def test_ci_installs_the_npm_packages_before_any_pytest_step():
     the Playwright package, and skips where it is missing, as on the deploy
     host. CI installing it first is what keeps that skip from ever happening
     there."""
-    install_index, _install = ci_test_job_step("Install npm dependencies")
+    _index, install = set_up_step("Install npm dependencies")
+    assert "if" not in install  # every job that sets up gets them
+    steps = ci_layout.job_steps(ci_layout.PYTEST_JOB)
+    set_up_index = ci_layout.set_up_index(steps)
     for pytest_step in ("Pytest", "Pytest on Postgres"):
-        pytest_index, _step = ci_test_job_step(pytest_step)
-        assert install_index < pytest_index, pytest_step
+        pytest_index, _step = pytest_job_step(pytest_step)
+        assert set_up_index < pytest_index, pytest_step

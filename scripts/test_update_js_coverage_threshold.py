@@ -20,9 +20,21 @@ def make_run(returncode: int = 0, output: str = PASSING_OUTPUT):
 
 
 def stub_hook(monkeypatch, *, run, coverage=None, threshold=45):
-    monkeypatch.setattr(hook, "run_e2e_tests", lambda: run)
+    """Stand in for the suite, nyc and package.json.
+
+    Returns:
+        The shard each run of the suite was asked for, in order.
+    """
+    shards_run = []
+
+    def run_e2e_tests(shard=None):
+        shards_run.append(shard)
+        return run
+
+    monkeypatch.setattr(hook, "run_e2e_tests", run_e2e_tests)
     monkeypatch.setattr(hook, "get_reported_coverage", lambda: coverage)
     monkeypatch.setattr(hook, "get_current_threshold", lambda _path: threshold)
+    return shards_run
 
 
 def test_test_count_parses_playwright_header():
@@ -295,3 +307,91 @@ def test_the_statements_pattern_reads_nothing_from_a_long_run_of_digits():
     # The old pattern split a run of digits between "\d+" and "\d*": about 10 s
     # on this (measured on one machine, 2026-10-18).
     assert hook.coverage_from_summary_text("Statements : " + "1" * 55_000) is None
+
+
+# A shard and the merged run (issue #492): CI runs the suite in shards that
+# each check only that they wrote coverage, and judges the threshold once over
+# what they all wrote.
+
+
+def test_a_shard_is_passed_to_playwright_and_the_suite_alone_is_not() -> None:
+    assert "--shard=2/6" in hook.playwright_command("2/6")
+    assert not any(part.startswith("--shard") for part in hook.playwright_command(None))
+
+
+def test_a_shard_runs_its_share_and_leaves_the_threshold_to_the_merge(
+    monkeypatch, capsys
+):
+    shards_run = stub_hook(monkeypatch, run=make_run(), coverage=30, threshold=45)
+
+    assert hook.main(shard="2/6") == 0
+
+    assert shards_run == ["2/6"]
+    printed = capsys.readouterr().out
+    assert "JS coverage of shard 2/6: 30.00%" in printed
+    assert "dropped" not in printed
+
+
+def test_a_shard_that_wrote_no_coverage_fails(monkeypatch, capsys):
+    stub_hook(monkeypatch, run=make_run(), coverage=None)
+
+    assert hook.main(shard="1/6") == 1
+    assert "instrumentation is broken" in capsys.readouterr().out
+
+
+def test_a_failing_shard_fails(monkeypatch, capsys):
+    stub_hook(monkeypatch, run=make_run(returncode=1), coverage=90)
+
+    assert hook.main(shard="3/6") == 1
+    assert "exited 1" in capsys.readouterr().out
+
+
+def test_the_merged_run_runs_no_tests_and_judges_the_threshold(monkeypatch, capsys):
+    shards_run = stub_hook(monkeypatch, run=make_run(), coverage=30, threshold=45)
+
+    assert hook.main(merged=True) == 1
+
+    assert shards_run == []
+    assert "JS coverage dropped: 30% < 45%" in capsys.readouterr().out
+
+
+def test_the_merged_run_never_rewrites_the_threshold(monkeypatch, capsys):
+    monkeypatch.setattr(hook, "IS_CI", False)
+    stub_hook(monkeypatch, run=make_run(), coverage=60, threshold=45)
+    written = []
+    monkeypatch.setattr(
+        hook, "update_threshold", lambda _path, threshold: written.append(threshold)
+    )
+
+    assert hook.main(merged=True) == 0
+    assert written == []
+
+
+def test_the_merged_run_fails_without_coverage_to_judge(monkeypatch, capsys):
+    stub_hook(monkeypatch, run=make_run(), coverage=None)
+
+    assert hook.main(merged=True) == 1
+    assert "instrumentation is broken" in capsys.readouterr().out
+
+
+def test_a_shard_and_a_merged_run_are_not_one_run():
+    with pytest.raises(ValueError):
+        hook.main(shard="1/6", merged=True)
+    with pytest.raises(SystemExit):
+        hook.parse_arguments(["--shard", "1/6", "--merged"])
+
+
+@pytest.mark.parametrize("shard", ["1/6", "6/6", "12/12"])
+def test_a_shard_is_read_as_playwright_takes_it(shard):
+    assert hook.parse_arguments(["--shard", shard]).shard == shard
+
+
+@pytest.mark.parametrize("shard", ["0/6", "7/6", "1", "1/0", "a/b", "1/6/2"])
+def test_a_shard_playwright_would_refuse_is_refused_here(shard):
+    with pytest.raises(SystemExit):
+        hook.parse_arguments(["--shard", shard])
+
+
+def test_check_is_read_from_the_command_line():
+    arguments = hook.parse_arguments(["--check"])
+    assert (arguments.check, arguments.shard, arguments.merged) == (True, None, False)
