@@ -33,7 +33,9 @@ module.exports = defineConfig({
   // than ten logins hashing at once read as ten failures and a correct login
   // gets 429. Playwright's default (one worker per core, 14 on the Mac Studio)
   // did exactly that. The limiter is left as it is on purpose; see #432.
-  workers: process.env.CI ? 1 : 4,
+  // In CI 2 (issue #492): each shard has a four-core runner to itself, and
+  // the suite already runs at 4 on the Mac.
+  workers: process.env.CI ? 2 : 4,
   reporter: 'list',
   globalSetup: './e2e/global-setup.js',
   globalTeardown: './e2e/global-teardown.js',

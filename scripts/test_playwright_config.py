@@ -35,7 +35,8 @@ OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
 CONFIG_ENVS = (CI_ENV, E2E_PORT_ENV, OUTPUT_DIR_ENV)
 # What of the config a test reads, as JavaScript over the loaded ``config``.
 SETTINGS = (
-    "{retries: config.retries, trace: config.use.trace, outputDir: config.outputDir}"
+    "{retries: config.retries, trace: config.use.trace, outputDir: config.outputDir,"
+    " workers: config.workers}"
 )
 SERVERS = "config.webServer"
 # The runs a config is read for: a Mac on the default port, a worktree or the
@@ -120,6 +121,15 @@ def web_servers(overrides: Mapping[str, str]) -> list[dict[str, object]]:
 def test_no_browser_test_is_retried(in_ci: bool) -> None:
     # A retry turned a failure into "flaky" and the run green (#393).
     assert resolved_config(in_ci=in_ci)["retries"] == 0
+
+
+@pytest.mark.parametrize(
+    ("in_ci", "workers"), [(True, 2), (False, 4)], ids=["CI", "local"]
+)
+def test_the_workers_stay_under_the_login_limiter(in_ci: bool, workers: int) -> None:
+    # More than ten sign-ins hashing at once read as failures (#432); each CI
+    # shard has a four-core runner to itself (#492).
+    assert resolved_config(in_ci=in_ci)["workers"] == workers
 
 
 @pytest.mark.parametrize("in_ci", [True, False], ids=["CI", "local"])
