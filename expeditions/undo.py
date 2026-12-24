@@ -70,6 +70,7 @@ from .models import (
     KIND_TERRAIN_SET,
     KIND_TURN,
     KIND_UNDONE,
+    STARTING_TERRAIN,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -381,7 +382,12 @@ def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> No
 
 def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> list[str]:
     """Set the count back, taking back with it every encounter its days'
-    checks stood, each as Undo takes back an encounter rolled."""
+    checks stood, each as Undo takes back an encounter rolled.
+
+    Undoing a count set lower sets it higher again, and it is done even on an
+    expedition with no terrain, where "+1 day" is refused (#490), on purpose:
+    it puts back a count the log holds, adds no day of its own and rolls
+    nothing."""
     if expedition.days_in_wilderness != event.payload[PAYLOAD_AFTER]:
         raise _changed_since()
     lines = []
@@ -395,11 +401,21 @@ def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> li
     return lines
 
 
+def _terrain_put_back(before: str) -> str:
+    """The terrain an undo puts back for a line that logged ``before``.
+
+    A line written before every expedition had a terrain (#490) may have
+    logged none: an undo puts the expedition on the plains it would have
+    started on, never back to no terrain, where no day could be added.
+    """
+    return before or STARTING_TERRAIN
+
+
 def _undo_terrain(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
-    """Put back the terrain the days panel changed."""
+    """Put back the terrain the days panel changed (:func:`_terrain_put_back`)."""
     if expedition.terrain != event.payload[PAYLOAD_AFTER]:
         raise _changed_since()
-    expedition.terrain = event.payload[PAYLOAD_BEFORE]
+    expedition.terrain = _terrain_put_back(event.payload[PAYLOAD_BEFORE])
     expedition.save(update_fields=["terrain", "updated_at"])
 
 
@@ -408,14 +424,18 @@ def _undo_encounter_rolled(
 ) -> None:
     """Take back an encounter rolled, and put back the terrain it made the
     expedition's, while the record still holds the terrain it was rolled
-    for. A line written before rolls kept the terrain puts none back."""
+    for (:func:`_terrain_put_back`). A line written before rolls kept the
+    terrain puts none back."""
     payload = event.payload
     terrain_put_back = PAYLOAD_TERRAIN_BEFORE in payload
     if terrain_put_back and expedition.terrain != payload[PAYLOAD_TERRAIN_AFTER]:
         raise _changed_since()
     _undo_generated(expedition, actor, event)
-    if terrain_put_back and expedition.terrain != payload[PAYLOAD_TERRAIN_BEFORE]:
-        expedition.terrain = payload[PAYLOAD_TERRAIN_BEFORE]
+    if not terrain_put_back:
+        return
+    before = _terrain_put_back(payload[PAYLOAD_TERRAIN_BEFORE])
+    if expedition.terrain != before:
+        expedition.terrain = before
         expedition.save(update_fields=["terrain", "updated_at"])
 
 

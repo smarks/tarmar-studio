@@ -1,7 +1,10 @@
 """Migration 0014 puts every expedition with no terrain on the plains (#490).
 
 Forwards, an expedition written with no terrain is put on the plains, one
-with a terrain keeps it, and the column's default becomes the plains.
+with a terrain keeps it, and the column's default becomes the plains. The
+release before it, still serving during a blue/green deploy, names the
+column on every insert and writes blank, which the default does not touch:
+that row stays blank until a later migration runs the fill again.
 Backwards, the default goes back to blank and the terrains stay: the code
 before reads the plains like any other terrain, and one the Game Master
 chose cannot be told from one the migration wrote.
@@ -47,14 +50,25 @@ class PlainsMigrationTest(TransactionTestCase):
         super().tearDown()
 
     def insert_without_a_terrain(self, name: str) -> None:
-        """Write an expedition naming no terrain, as a release that does not
-        know the column does: the database's default fills it."""
+        """Write an expedition whose insert names no terrain column: the
+        database's default fills it."""
         with connection.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO expeditions_expedition "
                 "(name, is_deleted, created_at, updated_at) "
                 "VALUES (%s, %s, %s, %s)",
                 [name, False, timezone.now(), timezone.now()],
+            )
+
+    def insert_as_the_release_before(self, name: str) -> None:
+        """Write an expedition as the release before 0014 does: naming the
+        terrain column, with its own default of blank."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO expeditions_expedition "
+                "(name, terrain, is_deleted, created_at, updated_at) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                [name, "", False, timezone.now(), timezone.now()],
             )
 
     def terrains(self, state: ProjectState) -> dict[str, str]:
@@ -80,6 +94,10 @@ class PlainsMigrationTest(TransactionTestCase):
         self.assertEqual(expedition_now._meta.get_field("terrain").default, PLAINS)
         self.insert_without_a_terrain("written after")
         self.assertEqual(self.terrains(after)["written after"], PLAINS)
+        # The release before, still serving, writes blank, and it stays
+        # blank: the column's default does not touch a value written.
+        self.insert_as_the_release_before("written by the release before")
+        self.assertEqual(self.terrains(after)["written by the release before"], "")
 
         backwards = self.migrate_to(BEFORE)
         self.assertEqual(
@@ -89,6 +107,7 @@ class PlainsMigrationTest(TransactionTestCase):
                 "in the forest": FOREST,
                 "on the plains": PLAINS,
                 "written after": PLAINS,
+                "written by the release before": "",
             },
         )
         # The default is blank again, in the model and the database.

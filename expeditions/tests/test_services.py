@@ -931,7 +931,7 @@ class DaysTest(ExpeditionTestCase):
         written = Expedition.objects.get(name="Written by the old release")
         self.assertEqual(written.days_in_wilderness, 0)
         self.assertEqual(written.notes, "")
-        # A new expedition is out on the plains, whoever writes it (#490).
+        # An insert that names no terrain is out on the plains (#490).
         self.assertEqual(written.terrain, STARTING_TERRAIN)
 
     def test_a_step_is_one_day_more_and_nothing_else(self):

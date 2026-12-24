@@ -593,20 +593,24 @@ print("COMBAT_SEEDS " + json.dumps(seeds))
 `, 'COMBAT_SEEDS');
 }
 
-/** The first word of the line aDayThatMeetsNothing's read prints. */
-const QUIET_DAY_TAG = 'QUIET_DAY';
+/** The first word of the line daysThatMeetNothing's read prints. */
+const QUIET_DAYS_TAG = 'QUIET_DAYS';
 
 /**
- * A seed under which a day added to a new expedition meets nothing: its
- * check by day and its check in the evening, the request's first two rolls,
- * each come up "no encounter" on the loaded canon's page for the terrain a
- * new expedition starts on (#490). With what the days panel says of that
- * terrain's checks, and the two lines the checks write on day one. Pinned on
- * the days address (dice.js pinDice), every day added meets nothing, so Undo
- * stays one press and no figure stands by chance.
+ * A seed under which the days one request adds each meet nothing: every
+ * day's check by day and check in the evening come up "no encounter" on the
+ * loaded canon's page for `terrain` (by default the plains a new expedition
+ * starts on, #490), so none calls for a follow-up or stands an encounter.
+ * The seed holds for one request of up to `days` days: pinned on the days
+ * address (dice.js pinDice) it is sent afresh with every request, whose
+ * rolls start again from it, so every "+1 day", and every count set no more
+ * than `days` higher, meets nothing; Undo stays one press and no figure
+ * stands by chance. With what the days panel says of the terrain's checks,
+ * and the two lines the first day's checks write.
+ * @param {{terrain?: string, days?: number}} [options]
  * @returns {{terrain: string, seed: number, note: string, lines: string[]}}
  */
-function aDayThatMeetsNothing() {
+function daysThatMeetNothing({ terrain, days = 1 } = {}) {
     return readDjangoJsonOnce(`
 import json
 from common.rolling import Roller, pinned_dice
@@ -615,36 +619,37 @@ from expeditions.encounter_checks import load_checks
 from expeditions.models import STARTING_TERRAIN, Expedition
 from expeditions.wording import words
 
-def found():
+def found(terrain, days):
     said = words().day_encounters
-    here = (load_checks() or {}).get(STARTING_TERRAIN)
+    here = (load_checks() or {}).get(terrain)
     if here is None:
-        raise SystemExit("the loaded canon does not check the starting terrain")
+        raise SystemExit(f"the loaded canon does not check the {terrain}")
     checks = ((here.by_day, said.check_by_day), (here.in_the_evening, said.check_in_the_evening))
-    for seed in range(1, 2000):
+    for seed in range(1, 5000):
         with pinned_dice(seed):
             faces = [
                 Roller().roll(check.dice, purpose=day_count.CHECK_PURPOSES[check.kind]).total
+                for _day in range(days)
                 for check, _name in checks
             ]
-        if not any(check.meets(face) for (check, _name), face in zip(checks, faces)):
+        if not any(check.meets(face) for (check, _name), face in zip(checks * days, faces)):
             return {
-                "terrain": STARTING_TERRAIN,
+                "terrain": terrain,
                 "seed": seed,
-                "note": day_count.check_note(Expedition(terrain=STARTING_TERRAIN)),
+                "note": day_count.check_note(Expedition(terrain=terrain)),
                 "lines": [
                     said.log_none.format(day=1, check=name, dice=check.dice, roll=face)
                     for (check, name), face in zip(checks, faces)
                 ],
             }
-    raise SystemExit("no seed under 2000 meets nothing on the starting terrain")
+    raise SystemExit(f"no seed under 5000 meets nothing for {days} days on the {terrain}")
 
-print("${QUIET_DAY_TAG} " + json.dumps(found()))
-`, QUIET_DAY_TAG);
+print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain) : 'STARTING_TERRAIN'}, ${Number(days)})))
+`, QUIET_DAYS_TAG);
 }
 
 module.exports = {
-    aDayThatMeetsNothing,
+    daysThatMeetNothing,
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,
     CONFIRM_YES,

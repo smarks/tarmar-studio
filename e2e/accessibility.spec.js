@@ -38,7 +38,7 @@ const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, EXCHANGE, PICK, OTHERS_SIDE, partyButtons, othersButtons, DAYS_PANEL,
-    STATE_FORM,
+    STATE_FORM, daysThatMeetNothing,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -192,6 +192,8 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await loginAs(page, TEST_ADMIN);
         expeditionName = uniqueName('Axe Ended Expedition');
         const dashboard = await startExpedition(page, expeditionName);
+        // A day whose checks meet nothing, so no figure stands by chance.
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
         // A count past the most the server holds: refused, in words, on the panel.

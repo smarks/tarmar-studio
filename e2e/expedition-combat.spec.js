@@ -25,7 +25,7 @@ const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, seedsFor, LOG_ENTRY, COMBAT,
     EXCHANGE, LINE, PICK, PARTY_SIDE, OTHERS_SIDE, memberButton, partyButtons, othersButtons,
-    MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER, STATE_FORM, aDayThatMeetsNothing,
+    MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER, STATE_FORM, daysThatMeetNothing,
 } = require('./expedition');
 
 const ARROW = '[data-expedition-arrows] line';
@@ -445,7 +445,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await expect(othersButtons(page)).toHaveCount(2);
 
         // A day counted, whose checks meet nothing, is one press.
-        await pinDice(page, '**/days/', aDayThatMeetsNothing().seed);
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'undone');

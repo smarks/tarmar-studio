@@ -6,6 +6,14 @@ in play before he saw it. A day may no longer be added to an expedition with
 no terrain, so a new expedition starts on the plains, and every expedition
 already written with no terrain is put on the plains here.
 
+Production deploys blue/green against one database, so the release before
+this one still serves while the new one starts, and it names the column on
+every insert with its own default of blank: an expedition it starts
+meanwhile has no terrain, whatever the column's default. The new release
+refuses a day to it until a terrain is set, and says so beside "+1 day". A
+later migration runs this fill again, once no release that writes blank
+serves.
+
 Run backwards, the field's default goes back to blank and the terrains
 written here stay: the plains is a terrain the code before this reads like
 any other, and an expedition the Game Master had put on the plains himself

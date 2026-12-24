@@ -25,7 +25,7 @@ const {
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
-    PARTY_PANEL, DAYS_PANEL, aDayThatMeetsNothing,
+    PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing,
 } = require('./expedition');
 
 const MORE = '#expedition-days-more';
@@ -158,6 +158,18 @@ print("${RECORD_TAG} " + json.dumps({
 }
 
 /**
+ * Pin dice on the days address under which every day `page` adds meets
+ * nothing (expedition.js daysThatMeetNothing): a new expedition is out on the
+ * plains, whose checks would otherwise stand an encounter by chance.
+ * @param {import('@playwright/test').Page} page
+ * @param {{terrain?: string, days?: number}} [options] - the terrain the days
+ *     are added in, and the most one press adds
+ */
+async function pinQuietDays(page, options) {
+    await pinDice(page, DAYS_ADDRESS, daysThatMeetNothing(options).seed);
+}
+
+/**
  * Write the day count of the expedition a dashboard path names straight to
  * its record, as no control does: how a spec reaches a count the page could
  * only reach by adding more days at once than may each be checked.
@@ -188,7 +200,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
     });
 
     test('a Game Master counts the days, and the count is the record\'s', async ({ page }) => {
-        const quiet = aDayThatMeetsNothing();
+        const quiet = daysThatMeetNothing();
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Day Count'));
 
@@ -328,7 +340,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(daysCount(page)).toHaveText('0');
         await expect(page.locator(PERSON)).toHaveCount(0);
         // Undone, the terrain is the plains the expedition started on.
-        const { note: onThePlains } = aDayThatMeetsNothing();
+        const { note: onThePlains } = daysThatMeetNothing();
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
         await expect(page.locator(DAY_CHECK)).toHaveText(onThePlains);
         await page.reload();
@@ -342,9 +354,8 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await other.goto(dashboard);
         await expect(daysCount(other)).toHaveText('0');
         // Days whose checks meet nothing, so no figure stands by chance.
-        const { seed } = aDayThatMeetsNothing();
-        await pinDice(page, DAYS_ADDRESS, seed);
-        await pinDice(other, DAYS_ADDRESS, seed);
+        await pinQuietDays(page);
+        await pinQuietDays(other);
 
         // A day added in the first tab; the second still shows none.
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
@@ -381,6 +392,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(DAYS_TERRAIN_SET));
         await expect(page.locator(DAYS_TERRAIN)).toHaveValue(terrain);
         await expect(other.locator(DAYS_TERRAIN)).toHaveValue(started);
+        await pinQuietDays(other, { terrain });
 
         // Its day more is refused: no day added or checked, and the panel
         // drawn again shows the terrain as it is, the refusal said on it.
@@ -402,6 +414,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
     test('a count the server refuses is said on the days panel and stays until put away', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Day Refusal'));
+        await pinQuietDays(page, { days: 3 });
         await page.fill(SET_COUNT, '3');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         await expect(daysCount(page)).toHaveText('3');
@@ -441,6 +454,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
     test('notes save when the box is left, and are not drawn over by a change elsewhere', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Notes'));
+        await pinQuietDays(page);
         const notes = 'The ford is out.\nGo round by the mill <b>before dusk</b> & keep the mule.';
 
         await saveBox(page, NOTES, notes);
@@ -540,6 +554,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await createNamedCharacter(page, first);
         await createNamedCharacter(page, second);
         await startExpedition(page, named('E2E Typing Kept'));
+        await pinQuietDays(page);
         await addMember(page, first);
         await addMember(page, second);
 
@@ -603,6 +618,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
     test('an ended expedition keeps its count and its notes and offers no way to change them', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Ended Notes'));
+        await pinQuietDays(page);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
         await saveBox(page, NOTES, 'Home by the north road.\n\nNobody lost.');
         await page.click('#expedition-end');
@@ -635,6 +651,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         test.setTimeout(120000);
         await loginAs(page, TEST_ADMIN);
         await startExpedition(page, named('E2E Phone Days'));
+        await pinQuietDays(page);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
         await saveBox(page, NOTES, 'A long line of notes that has to wrap on a narrow screen without pushing the page sideways at all.');
 

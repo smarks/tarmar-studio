@@ -954,7 +954,9 @@ class UndoARollTest(CheckedDays):
                 undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
 
                 self.assertFalse(self.standing(rolled))
-                self.assertEqual(self.shown_terrain(), before)
+                # A roll that found no terrain puts the expedition on the
+                # plains it would have started on, never back to none (#490).
+                self.assertEqual(self.shown_terrain(), before or STARTING_TERRAIN)
 
     def test_a_terrain_changed_since_sets_the_roll_aside_and_leaves_both(self):
         rolled = self.roll(ROAD)
@@ -1258,6 +1260,24 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
         self.assertEqual(undone.lines, [])
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.terrain, TERRAIN)
+
+    def test_undo_of_a_terrain_set_on_no_terrain_puts_back_the_plains(self):
+        """A line logged before every expedition had a terrain (#490) says
+        it was set from none: undone, the expedition is on the plains it
+        would have started on, where a day may be added, not on none."""
+        Expedition.objects.filter(pk=self.expedition.pk).update(terrain="")
+        event = day_count.set_terrain(
+            self.expedition.pk,
+            self.game_master,
+            TERRAIN,
+            seen_terrain=self.shown_terrain(),
+        )
+        assert event is not None
+        self.assertEqual(event.payload[PAYLOAD_BEFORE], "")
+
+        undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+
+        self.assertEqual(self.shown_terrain(), STARTING_TERRAIN)
 
     def test_a_terrain_changed_since_is_set_aside(self):
         event = day_count.set_terrain(
