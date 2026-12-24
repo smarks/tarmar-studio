@@ -124,6 +124,98 @@ if (typeof module !== 'undefined' && module.exports) {
     return root.document.getElementById(DASHBOARD_ID);
   }
 
+  /* The days panel's controls (#490). No control is on unless pressing it is
+   * a valid choice, and one that is off says why in the line its
+   * aria-describedby names. The server draws each control so; these work the
+   * count's "Set" and "Set terrain" out again as the box is typed in or the
+   * list chosen from, from the reasons the form carries (expeditions/days.py
+   * days_controls). Kept to themselves so a change elsewhere in this file
+   * does not meet them. */
+  const DAYS_COUNT_FORM = 'form[data-expedition-days-count]';
+  const DAYS_TERRAIN_FORM = 'form[data-expedition-days-terrain]';
+  const DAYS_SWITCHED_FORMS = `${DAYS_COUNT_FORM}, ${DAYS_TERRAIN_FORM}`;
+  /** A count as the box must hold it to be set: digits and nothing else. */
+  const WHOLE_COUNT = /^[0-9]+$/;
+
+  /**
+   * Why the count's "Set" is off for what its box holds, or '' while it may
+   * be pressed: a count the box takes (a whole number, no more than its own
+   * most, where it has one), other than the count, and no higher one on an
+   * expedition with no terrain.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyCountIsOff(form) {
+    const box = form.querySelector('input[name="days"]');
+    const typed = box.value.trim();
+    const most = box.max === '' ? Infinity : Number(box.max);
+    if (!WHOLE_COUNT.test(typed) || Number(typed) > most) return form.dataset.whyInvalid || '';
+    const count = Number(typed);
+    const shown = Number(form.querySelector('input[name="seen_days"]').value);
+    if (count === shown) return form.dataset.whySame || '';
+    if (count > shown && form.dataset.whyNoTerrain) return form.dataset.whyNoTerrain;
+    return '';
+  }
+
+  /**
+   * Why "Set terrain" is off for what its list shows, or '' while it may be
+   * pressed: a terrain, and not the one set.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyTerrainIsOff(form) {
+    const chosen = form.querySelector('select[name="terrain"]').value;
+    if (!chosen) return form.dataset.whyChoose || '';
+    if (chosen === form.querySelector('input[name="seen_terrain"]').value) {
+      return form.dataset.whySame || '';
+    }
+    return '';
+  }
+
+  /**
+   * Switch a form's button off with its reason beside it, or on with the
+   * reason put away.
+   * @param {HTMLFormElement} form
+   * @param {string} why
+   */
+  function switchDaysControl(form, why) {
+    const button = form.querySelector('button[type="submit"]');
+    if (!button) return;
+    button.disabled = Boolean(why);
+    const line = root.document.getElementById(button.getAttribute('aria-describedby'));
+    if (!line) return;
+    line.textContent = why;
+    line.hidden = !why;
+  }
+
+  /**
+   * Work out again whether one of the days panel's forms may be sent.
+   * @param {HTMLFormElement} form
+   */
+  function refreshDaysForm(form) {
+    switchDaysControl(form, form.matches(DAYS_COUNT_FORM) ? whyCountIsOff(form) : whyTerrainIsOff(form));
+  }
+
+  /**
+   * Work out again every one of the days panel's forms inside `scope`: when
+   * the page is drawn, and when a panel is drawn again with what was typed
+   * put back in its box.
+   * @param {ParentNode} scope
+   */
+  function refreshDaysControls(scope) {
+    scope.querySelectorAll(DAYS_SWITCHED_FORMS).forEach(refreshDaysForm);
+  }
+
+  /**
+   * A box typed in or a list chosen from: its form's button follows it.
+   * @param {Event} event
+   */
+  function onDaysControlChanged(event) {
+    const target = event.target instanceof root.Element ? event.target : null;
+    const form = target ? target.closest(DAYS_SWITCHED_FORMS) : null;
+    if (form) refreshDaysForm(form);
+  }
+
   /** What the page says when a request got no answer it could read. */
   function requestFailedWords() {
     const page = dashboard();
@@ -397,6 +489,7 @@ if (typeof module !== 'undefined' && module.exports) {
       const control = elementByFocusKey(page, key);
       if (control && !control.disabled && !(sent && sent.contains(control))) control.value = value;
     });
+    refreshDaysControls(page);
     restoreFocus(page, before);
     markPicked(page);
     drawArrows(page);
@@ -955,6 +1048,9 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!page) return;
     initFields(page);
     initCombat(page);
+    refreshDaysControls(page);
+    page.addEventListener('input', onDaysControlChanged);
+    page.addEventListener('change', onDaysControlChanged);
     page.addEventListener('submit', (event) => {
       const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
       if (submitted && submitted.matches(CHOOSE_PARTY)) {
@@ -1005,6 +1101,7 @@ if (typeof module !== 'undefined' && module.exports) {
     dismissError, showOutcomes, dismissOutcome, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
     pick, pair, endDrag, drawArrows, arrowGeometry, arrowHeadPath, edgePoint,
     CHARACTER_SAVED_EVENT, repaintMember,
+    whyCountIsOff, whyTerrainIsOff, refreshDaysControls,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

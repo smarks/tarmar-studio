@@ -779,6 +779,17 @@ button.expedition-fighter-name[aria-pressed="true"] {
     width: 6rem;
 }
 
+/* Why a control beside it is switched off (#490): a line of its own under
+   the control, in a forms' secondary ink, there for as long as the control
+   is off. */
+.expedition-why {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+    overflow-wrap: anywhere;
+}
+
 /* A box that saves itself when it is left: the name, and the notes. */
 .expedition-field {
     margin-bottom: 0.25rem;

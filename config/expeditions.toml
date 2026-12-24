@@ -638,6 +638,19 @@ terrain_changed_since = "The terrain has changed since this page showed it, so n
 terrain_button = "Set terrain"
 # Said, not refused, when the terrain is set to what it is. {terrain}: it.
 terrain_already = "The terrain is already {terrain}"
+# Beside a control that is switched off, saying why (Spencer, 2026-12-24:
+# no control is enabled unless pressing it is a valid choice, #490). "+1
+# day" with no terrain says day_encounters.no_terrain instead.
+# "+1 day" at the most the count holds. {maximum}: that most.
+more_at_most = "The count holds no more than {maximum} days"
+# "Set" while the box holds the count as it is. {days}: the count.
+set_same = "The count is {days} already: type another to set it"
+# "Set" while the box holds no count the panel takes. {maximum}: the most.
+set_invalid = "The count is a whole number from 0 to {maximum}"
+# "Set terrain" while the list shows the terrain set. {terrain}: it.
+terrain_same = "The party is in the {terrain} already: choose another to set it"
+# "Set terrain" while the list shows no terrain at all.
+terrain_choose = "Choose a terrain to set it"
 
 # The day checks: each day added to the count is checked for an encounter by
 # day and in the evening, and after an encounter there is a follow-up check.

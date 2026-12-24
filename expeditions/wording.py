@@ -418,6 +418,11 @@ class DaysPanelWords:
     terrain_changed_since: str = sentence()
     terrain_button: str = sentence()
     terrain_already: str = sentence("terrain")
+    more_at_most: str = sentence("maximum")
+    set_same: str = sentence("days")
+    set_invalid: str = sentence("maximum")
+    terrain_same: str = sentence("terrain")
+    terrain_choose: str = sentence()
 
 
 @dataclass(frozen=True)

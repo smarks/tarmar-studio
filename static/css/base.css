@@ -21,7 +21,7 @@
     --colour-surface: #fff; /* Page ground and dropdown-menu background; also the inverse text colour on dark-filled buttons. */
     --colour-ink: #333; /* Default text ink; also a solid button's fill and the input focus border -- the same literal dark neutral. */
     --colour-ink-secondary: #555; /* Secondary text (labels, table headers); also a solid button's hover fill. */
-    --colour-ink-muted: #666; /* Muted text (badges, footer links, subtitles); also the secondary-button fill. */
+    --colour-ink-muted: #666; /* Muted text (badges, footer links, subtitles). */
     --colour-ink-breadcrumb: #6b6b6b; /* Breadcrumb trail text -- close to but distinct from --colour-ink-muted. */
     --colour-ink-faint: #6d6d6d; /* Faintest text: formula hints, footer copy, gaits with nothing to report. Was #888 (3.54:1 on the page ground), then #767676 (issue #709) -- which cleared 4.5:1 on the page ground alone and measured 4.17:1 on --colour-surface-muted and 3.99:1 on --colour-surface-tint. #6d6d6d is the lightest grey that clears 4.5:1 on all three (issue #730). */
     --colour-ink-disabled: #999; /* Text of an inactive control, and the "saving" field-state border. WCAG 1.4.3 exempts an inactive component, which is the whole point of greying it out -- so this one stays light, and live text never borrows it (issues #709, #732). */
@@ -686,8 +686,18 @@ th {
     font-size: 1rem;
     border: none;
 }
+/* A secondary button is outlined: the page's ground inside a ring of the
+   solid button's ink, with that ink for its words. It was a muted grey
+   fill, which a Game Master read as switched off (#490). The ring is drawn
+   inside the box, so the button keeps the size a solid one has. A switched
+   off one is dimmed like any other (.button:disabled, below). */
 .button.secondary {
-    background: var(--colour-ink-muted);
+    background: var(--colour-surface);
+    color: var(--colour-ink);
+    box-shadow: inset 0 0 0 2px var(--colour-ink);
+}
+.button.secondary:hover:where(:not(:disabled)) {
+    background: var(--colour-surface-tint);
 }
 .button.danger {
     background: var(--colour-danger);

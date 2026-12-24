@@ -35,6 +35,7 @@ back with the day, after the question every line that stood figures asks
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from common.rolling import Roller, RollRecord, roll_payload
@@ -141,6 +142,73 @@ def how_days_are_checked(
         by_day=_odds(checks.by_day, said),
         in_the_evening=_odds(checks.in_the_evening, said),
         follow_up=_odds(checks.follow_up, said),
+    )
+
+
+@dataclass(frozen=True)
+class DaysControls:
+    """Why each of the days panel's controls is switched off, or ``""`` where
+    it is on (Spencer, 2026-12-24, #490: no control is enabled unless pressing
+    it is a valid choice, and one that is off says why where it stands).
+
+    The page draws each control from these, and ``expedition.js`` works the
+    count's and the terrain's out again as they are typed or chosen, from the
+    sentences below. The server refuses or answers the same cases itself,
+    since a page can be stale (:func:`step_days`, :func:`set_days`,
+    :func:`set_terrain`).
+
+    Attributes:
+        more: Why "+1 day" is off: the count is at the most it holds, or the
+            expedition has no terrain.
+        count_same: Why "Set" is off while its box holds the count, as it
+            does when drawn.
+        count_invalid: Why it is off while the box holds no count it takes.
+        count_no_terrain: Why it is off while the box holds a count higher
+            than the count on an expedition with no terrain; ``""`` where
+            there is a terrain.
+        terrain_same: Why "Set terrain" is off while the list shows the
+            terrain set, as it does when drawn; ``""`` where none is set.
+        terrain_choose: Why it is off while the list shows no terrain.
+    """
+
+    more: str
+    count_same: str
+    count_invalid: str
+    count_no_terrain: str
+    terrain_same: str
+    terrain_choose: str
+
+    @property
+    def terrain(self) -> str:
+        """Why "Set terrain" is off as the panel is drawn."""
+        return self.terrain_same or self.terrain_choose
+
+
+def days_controls(expedition: Expedition) -> DaysControls:
+    """Why each of the days panel's controls is off as it is drawn.
+
+    Reads only.
+    """
+    said = words().days_panel
+    no_terrain = words().day_encounters.no_terrain
+    days = expedition.days_in_wilderness
+    if days >= MAX_DAYS_IN_WILDERNESS:
+        more = said.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS)
+    elif not expedition.terrain:
+        more = no_terrain
+    else:
+        more = ""
+    return DaysControls(
+        more=more,
+        count_same=said.set_same.format(days=days),
+        count_invalid=said.set_invalid.format(maximum=MAX_DAYS_IN_WILDERNESS),
+        count_no_terrain="" if expedition.terrain else no_terrain,
+        terrain_same=(
+            said.terrain_same.format(terrain=expedition.terrain)
+            if expedition.terrain
+            else ""
+        ),
+        terrain_choose=said.terrain_choose,
     )
 
 

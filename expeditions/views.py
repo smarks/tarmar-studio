@@ -333,6 +333,8 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "day_step": day_count.DAY_STEP,
         # What the days panel says of the encounter check: read when drawn.
         "day_check": functools.partial(day_count.check_note, expedition),
+        # Why each of its controls is off, or "": read when drawn.
+        "days_controls": functools.partial(day_count.days_controls, expedition),
         "encounters_words": words().encounters_panel,
         "monsters_words": words().monsters_panel,
         "combat_words": words().combat_panel,

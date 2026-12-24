@@ -1902,6 +1902,128 @@ describe('a member\'s sheet saved in the edit panel (#427)', () => {
     });
 });
 
+describe('the days panel switches its Set buttons off unless pressing them is a valid choice (#490)', () => {
+    const SAME = 'configured: the count is that already';
+    const INVALID = 'configured: a whole number from 0 to 9999';
+    const NO_TERRAIN = 'configured: no day until a terrain is set';
+    const TERRAIN_SAME = 'configured: in the forest already';
+    const CHOOSE = 'configured: choose a terrain';
+
+    /** The days panel's two Set forms as the server draws them: each button
+     *  off, its reason beside it, and the reasons on the form. */
+    function switchedPanel({ count = 4, terrain = 'forest' } = {}) {
+        return `${refusal()}
+            <form action="${DAYS_URL}" data-expedition-action data-expedition-days-count
+                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}">
+                <input type="hidden" name="seen_days" value="${count}">
+                <input type="hidden" name="seen_terrain" value="${terrain}">
+                <input type="number" name="days" value="${count}" max="${MOST_DAYS}" data-focus-key="days-count">
+                <button type="submit" data-focus-key="days-set" aria-describedby="days-set-why" disabled>Set</button>
+                <p id="days-set-why">${SAME}</p>
+            </form>
+            <form action="${DAYS_URL}" data-expedition-action data-expedition-days-terrain
+                  data-why-same="${terrain ? TERRAIN_SAME : ''}" data-why-choose="${CHOOSE}">
+                <input type="hidden" name="seen_terrain" value="${terrain}">
+                <select name="terrain" data-focus-key="days-terrain">
+                    ${terrain ? '' : '<option value="" selected></option>'}
+                    <option value="plains">Plains</option>
+                    <option value="forest"${terrain === 'forest' ? ' selected' : ''}>Forest</option>
+                </select>
+                <button type="submit" data-focus-key="days-terrain-set" aria-describedby="days-terrain-why" disabled>Set terrain</button>
+                <p id="days-terrain-why">${terrain ? TERRAIN_SAME : CHOOSE}</p>
+            </form>`;
+    }
+
+    function loadSwitched(options) {
+        loadPage();
+        document.querySelector('[data-expedition-panel="days"]').innerHTML = switchedPanel(options);
+        expedition.refreshDaysControls(document);
+    }
+
+    const why = (id) => document.getElementById(id);
+
+    function typeCount(value) {
+        byKey('days-count').value = value;
+        byKey('days-count').dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function chooseTerrain(value) {
+        byKey('days-terrain').value = value;
+        byKey('days-terrain').dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function expectOff(button, line, reason) {
+        expect(button.disabled).toBe(true);
+        expect(line.hidden).toBe(false);
+        expect(line.textContent).toBe(reason);
+    }
+
+    function expectOn(button, line) {
+        expect(button.disabled).toBe(false);
+        expect(line.hidden).toBe(true);
+        expect(line.textContent).toBe('');
+    }
+
+    test('as drawn, both are off and say why: the box holds the count and the list the terrain', () => {
+        loadSwitched();
+        expectOff(byKey('days-set'), why('days-set-why'), SAME);
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
+    });
+
+    test('Set comes on for another count the box takes, and goes off again for the count', () => {
+        loadSwitched();
+        typeCount('7');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        typeCount('2');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        typeCount('4');
+        expectOff(byKey('days-set'), why('days-set-why'), SAME);
+    });
+
+    test('Set stays off for anything that is not a count the box takes', () => {
+        loadSwitched();
+        ['', '-1', '3.5', '1e2', 'x', String(MOST_DAYS + 1)].forEach((typed) => {
+            typeCount(typed);
+            expectOff(byKey('days-set'), why('days-set-why'), INVALID);
+        });
+        typeCount(String(MOST_DAYS));
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
+    test('with no terrain, a higher count is off and says why, and a lower one is on', () => {
+        loadSwitched({ count: 4, terrain: '' });
+        typeCount('5');
+        expectOff(byKey('days-set'), why('days-set-why'), NO_TERRAIN);
+        typeCount('3');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), CHOOSE);
+        chooseTerrain('plains');
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+    });
+
+    test('Set terrain comes on for another terrain, and goes off again for the one set', () => {
+        loadSwitched();
+        chooseTerrain('plains');
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+        chooseTerrain('forest');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
+    });
+
+    test('a panel drawn again with a count typed and not sent puts it back, and Set follows it', async () => {
+        loadSwitched();
+        typeCount('9');
+        global.fetch.mockReturnValue(recorded({ days: switchedPanel() }, 'a change elsewhere'));
+        // Another form's answer draws the days panel again.
+        document.querySelector('[data-expedition-days-terrain]').dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+        );
+        await flush();
+        await flush();
+        expect(byKey('days-count').value).toBe('9');
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+});
+
 describe('a page that is not the dashboard', () => {
     test('loads without a fault and does nothing', () => {
         document.body.innerHTML = '<main><form data-expedition-action action="/x/"></form></main>';
