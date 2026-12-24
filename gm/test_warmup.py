@@ -7,11 +7,12 @@ Nothing here reaches Ollama: every request goes through an
 
 import json
 import tempfile
+import time
 from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from django.core.management import call_command
@@ -126,6 +127,19 @@ class BuildFillerTest(SimpleTestCase):
             warmup.build_filler(["tiny", "text"], target_tokens=100)
 
 
+def warmup_clock(sleep: Mock, monotonic: Mock):
+    """Make ``sleep`` and ``monotonic`` the ``time`` that ``gm.warmup`` reads.
+
+    Only the warmup module's: patching them on the ``time`` module itself
+    handed every other thread in the worker the scripted clock too, and one
+    that read it took a reading the test had counted on (a stand-in server
+    still winding down from an earlier test reads ``time.monotonic``).
+    """
+    return patch.object(
+        warmup, "time", Mock(wraps=time, sleep=sleep, monotonic=monotonic)
+    )
+
+
 class WaitForOllamaTest(SimpleTestCase):
     def _fake_clock(self, step: float = 1.0) -> tuple[Callable[[], float], list]:
         ticks: list[float] = [0.0]
@@ -186,10 +200,10 @@ class WaitForOllamaTest(SimpleTestCase):
 
     def test_defaults_to_the_time_module(self):
         fake = RecordingOllama([], version_failures=1)
+        sleep = Mock()
         with (
             fake.client() as client,
-            patch.object(warmup.time, "sleep") as sleep,
-            patch.object(warmup.time, "monotonic", side_effect=[0.0, 0.0, 5.0]),
+            warmup_clock(sleep, Mock(side_effect=[0.0, 0.0, 5.0])),
         ):
             version = warmup.wait_for_ollama(client, wait_seconds=10)
         self.assertEqual(version, "0.33.3")
@@ -530,10 +544,8 @@ class WarmGMCommandTest(SimpleTestCase):
         fake = RecordingOllama(
             three_turns_then_probe(system_prompt_tokens()), version_failures=2
         )
-        with (
-            patch.object(warmup.time, "sleep") as sleep,
-            patch.object(warmup.time, "monotonic", return_value=0.0),
-        ):
+        sleep = Mock()
+        with warmup_clock(sleep, Mock(return_value=0.0)):
             output = self._run(fake, "--wait", "120")
         self.assertEqual(fake.version_attempts, 3)
         self.assertEqual(sleep.call_count, 2)

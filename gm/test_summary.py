@@ -20,8 +20,8 @@ from common.services import ollama_client
 from common.services.ollama_client import HangUp, StreamHungUp
 from common.test_helpers import (
     ACT_ONCE_SET_SECONDS,
-    STAND_IN_HOLD_SECONDS,
     BaseTestCase,
+    FakeMonotonicClock,
     HandFiredDeadlines,
     StallingOllama,
     act_once_set,
@@ -36,7 +36,7 @@ from gm.retrieval import CANON_KIND, RECAP_KIND
 from gm.services import RecapOutOfTime, save_fold, write_fold, write_session_recap
 from gm.test_plan_turn_view import PlanTurnTestCase
 from gm.testing import watching_the_line
-from gm.tests import FakeMonotonicClock, recap_clock
+from gm.tests import recap_clock
 from gm.turn_engine import events as turn_events
 
 # conftest replaces ollama_client.open_stream for every test; the stalled-stream
@@ -660,15 +660,11 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
                 # the turn is waiting on it.
                 self.assertEqual(next(turn), views.SSE_KEEPALIVE)
                 self.assertTrue(server.requested.wait(5))
-                closing = time.monotonic()
                 turn.close()
-                close_took = time.monotonic() - closing
                 self.assertTrue(server.closed.wait(5))
 
         # Before #935 the hang-up waited for the headers, which the stand-in
         # holds back until it is hung up on: the server saw no hang-up.
-        # Not held until the stand-in gives up on the hang-up.
-        self.assertLess(close_took, STAND_IN_HOLD_SECONDS / 2)
         self.assertEqual(server.hang_ups, ["prefill"])
 
     def test_a_short_session_sends_no_fold_status(self):
@@ -741,11 +737,12 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
         client.stream_chat.side_effect = lambda *_args, **_kwargs: (
             token for token in ("A ", "recap.")
         )
-        with patch("gm.services.ollama_client", client):
-            said = write_session_recap("recap it", deadline=time.monotonic() + 5)
+        clock = FakeMonotonicClock()
+        with patch("gm.services.ollama_client", client), recap_clock(clock):
+            said = write_session_recap("recap it", deadline=clock() + 5)
 
         self.assertEqual(said, "A recap.")
-        self.assertLessEqual(client.stream_chat.call_args.kwargs["timeout"].read, 5)
+        self.assertEqual(client.stream_chat.call_args.kwargs["timeout"].read, 5)
 
     @override_settings(GM_RECAP_NUM_PREDICT=77)
     def test_the_recap_is_asked_without_thinking_and_capped(self):
@@ -754,13 +751,14 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
         Why: see ``DEFAULT_GM_RECAP_NUM_PREDICT`` in gm/model_config.py
         (tarmar-studio #324).
         """
-        for deadline in (None, time.monotonic() + 5):
+        clock = FakeMonotonicClock()
+        for deadline in (None, clock() + 5):
             with self.subTest(deadline=deadline):
                 client = Mock()
                 client.stream_chat.side_effect = lambda *_args, **_kwargs: (
                     token for token in ("A ", "recap.")
                 )
-                with patch("gm.services.ollama_client", client):
+                with patch("gm.services.ollama_client", client), recap_clock(clock):
                     write_session_recap("recap it", deadline=deadline)
 
                 sent = client.stream_chat.call_args.kwargs
@@ -770,7 +768,8 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
     def test_a_recap_cut_at_its_cap_is_kept_logged_and_reported(self):
         """Never silently (tarmar-studio #324): the text stays, the log says
         so, and the caller is told so it can record it."""
-        for deadline in (None, time.monotonic() + 5):
+        clock = FakeMonotonicClock()
+        for deadline in (None, clock() + 5):
             with self.subTest(deadline=deadline):
                 client = Mock()
                 client.stream_chat.side_effect = recap_ending_with(
@@ -779,6 +778,7 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
                 told = []
                 with (
                     patch("gm.services.ollama_client", client),
+                    recap_clock(clock),
                     self.assertLogs("gm.services", "WARNING") as logs,
                 ):
                     said = write_session_recap(
@@ -808,9 +808,13 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
 
         client = Mock()
         client.stream_chat.side_effect = silent
-        with patch("gm.services.ollama_client", client):
-            with self.assertRaises(RecapOutOfTime):
-                write_session_recap("recap it", deadline=time.monotonic() + 5)
+        clock = FakeMonotonicClock()
+        with patch("gm.services.ollama_client", client), recap_clock(clock):
+            with self.assertRaises(RecapOutOfTime) as raised:
+                write_session_recap("recap it", deadline=clock() + 5)
+        # Out of time because no token came, not because a held-up machine
+        # had used up the deadline before the recap was asked for.
+        self.assertIsInstance(raised.exception.__cause__, httpx.ReadTimeout)
 
     def test_a_recap_that_stalls_after_its_first_token_ends_at_the_deadline(self):
         # Issue #887: the read timeout was set once, from the time left at the

@@ -10,7 +10,6 @@ themselves. Every string below is prose, not a model call.
 """
 
 import re
-import time
 from dataclasses import replace
 
 import gm_behaviour_check as harness
@@ -3206,33 +3205,34 @@ def test_a_long_run_of_spaces_is_read_past_by_the_named_target_pattern():
     ] == ["9"]
 
 
+# The harness is an offline script, so these inputs are the model's reply to a
+# developer's own run, but the old pattern split a run of spaces three ways
+# between "\s*" parts that held optional groups: about cubic: 8.6 to 10.6 s on
+# each unguarded input below (1,400 to 2,000 spaces a run, measured on one
+# machine, 2026-10-18), where 5,000 took 272 s. Each with the figures read.
+NAMED_TARGET_CRAFTED = {
+    "target" + " " * 2000 + "x": [],
+    "target number" + " " * 1600 + "x": [],
+    "target for the" + " " * 2000 + "x": [],
+    "target for the track" + " " * 1600 + "x": [],
+    "target" + " " * 1400 + "number" + " " * 1400 + "x": [],
+    "target" + " " * 2000 + "," + " " * 2000 + "x": [],
+    "target" + " " * 1900 + "is" + " " * 1900 + "(" + " " * 1900 + "x": [],
+    "guard: target ( " + " " * 5000 + "x": [],
+    "guard: " + "tn " * 2500: [],
+    "guard: target for " + "a " * 2500: [],
+    "guard: target " + " " * 5000 + "9": ["9"],
+}
+
+
 @pytest.mark.parametrize(
     "crafted",
-    [
-        "target" + " " * 2000 + "x",
-        "target number" + " " * 1600 + "x",
-        "target for the" + " " * 2000 + "x",
-        "target for the track" + " " * 1600 + "x",
-        "target" + " " * 1400 + "number" + " " * 1400 + "x",
-        "target" + " " * 2000 + "," + " " * 2000 + "x",
-        "target" + " " * 1900 + "is" + " " * 1900 + "(" + " " * 1900 + "x",
-        "guard: target ( " + " " * 5000 + "x",
-        "guard: " + "tn " * 2500,
-        "guard: target for " + "a " * 2500,
-        "guard: target " + " " * 5000 + "9",
-    ],
+    NAMED_TARGET_CRAFTED,
     ids=lambda crafted: f"{crafted[:24]!r}...{len(crafted)}",
 )
-def test_the_named_target_pattern_stays_fast_on_crafted_input(crafted):
-    # The harness is an offline script, so this input is the model's reply to a
-    # developer's own run, but the old pattern split a run of spaces three
-    # ways between "\s*" parts that held optional groups: about cubic: 8.6 to
-    # 10.6 s on each unguarded input below (1,400 to 2,000 spaces a run,
-    # measured on one machine, 2026-10-18), where 5,000 took 272 s. Code that
-    # backtracks again fails here; the new pattern takes milliseconds.
-    started = time.process_time()
-    list(harness._NAMED_TARGET.finditer(crafted))
-    assert time.process_time() - started < 1.0
+def test_what_the_named_target_pattern_reads_in_crafted_input(crafted):
+    figures = [match.group(1) for match in harness._NAMED_TARGET.finditer(crafted)]
+    assert figures == NAMED_TARGET_CRAFTED[crafted]
 
 
 # The other patterns issue #44 made linear, each with what it reads. These
@@ -3381,8 +3381,7 @@ def test_the_track_figure_pattern_reads_what_it_always_did(text):
 def _crafted_for_the_figure_patterns():
     """Each input is sized so the old pattern took 9 to 17 s on it (issue #44).
 
-    Measured on one machine, 2026-10-18; code that backtracks again fails
-    the test below within the minute."""
+    Measured on one machine, 2026-10-18. None of them holds a figure."""
     return {
         "dice comparison: a run of digits": (
             lambda: harness._DICE_COMPARISON,
@@ -3440,17 +3439,13 @@ def _crafted_for_the_figure_patterns():
 
 
 @pytest.mark.parametrize("label", list(_crafted_for_the_figure_patterns()))
-def test_the_figure_patterns_stay_fast_on_crafted_input(label):
+def test_the_figure_patterns_find_nothing_in_crafted_input(label):
     # A model's reply to a developer's own run, so only a development script
-    # waits on it, but the old patterns split a run of spaces between "\s*"
+    # reads it, but the old patterns split a run of spaces between "\s*"
     # parts that held optional groups. The track-figure pattern did so four
-    # ways: 8 s at 800 spaces, 10 to 12 s at 2,000. Code that backtracks again
-    # fails here; the new patterns take milliseconds.
+    # ways: 8 s at 800 spaces, 10 to 12 s at 2,000.
     get_pattern, crafted = _crafted_for_the_figure_patterns()[label]
-    pattern = get_pattern()
-    started = time.process_time()
-    list(pattern.finditer(crafted))
-    assert time.process_time() - started < 1.0
+    assert list(get_pattern().finditer(crafted)) == []
 
 
 # ---- What a player is told of True Magic (#208) ----

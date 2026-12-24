@@ -18,7 +18,12 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 from common.roles import AI_GAME_MASTER
-from common.test_helpers import BaseTestCase, held_until, wait_until_set
+from common.test_helpers import (
+    BaseTestCase,
+    FakeMonotonicClock,
+    held_until,
+    wait_until_set,
+)
 
 from . import views
 from .models import GMSession, GMTurnRecord
@@ -32,7 +37,7 @@ from .test_turn_engine import (
     run_turn,
 )
 from .testing import watching_the_line
-from .tests import FakeMonotonicClock, turn_clock
+from .tests import turn_clock
 from .turn_engine import events
 from .turn_engine.engine import TurnBudgetExceeded
 from .turn_engine.model_queue import TURNS_AHEAD_KEY, ModelQueueWait

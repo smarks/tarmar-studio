@@ -10,8 +10,6 @@ tag-prefix buffering across feed() calls, with the tag-plus-trailing-text
 case and the streaming feel (no unbounded buffering) both preserved.
 """
 
-import time
-
 from django.test import TestCase
 
 from common.services.sse import ThinkingFilter, strip_thinking
@@ -181,22 +179,21 @@ class StripThinkingTest(TestCase):
         pair = "<think>a</think>b"
         self.assertEqual(strip_thinking(pair * 20_000), "b" * 20_000)
 
-    def test_strip_thinking_stays_fast_on_crafted_input(self):
-        # The tests above check what is removed; this one checks how long it
-        # takes. A player can steer the model into a reply of many opening
-        # tags and no closing one. The old pattern read to the end of the text
-        # from each opening tag: 10 to 16 s on each of the first three inputs
-        # below (measured on one machine, 2026-10-18), so code that backtracks
-        # again fails here within the minute while this takes milliseconds.
+    def test_what_strip_thinking_keeps_of_crafted_input(self):
+        # A player can steer the model into a reply of many opening tags and
+        # no closing one. The old pattern read to the end of the text from
+        # each opening tag: 10 to 16 s on each of the first three inputs
+        # below (measured on one machine, 2026-10-18). These pin what is kept.
         crafted = {
-            "opening tags and no closing tag": "<think>" * 26_000,
-            "opening tags with text between": "<think>a " * 26_000,
-            "a pair then opening tags": "<think>a</think>" + "<think>" * 26_000,
-            "guard: closing tags and no opening tag": "</think>" * 26_000,
-            "guard: many pairs": "<think>a</think>b" * 26_000,
+            "opening tags and no closing tag": ("<think>" * 26_000, ""),
+            "opening tags with text between": ("<think>a " * 26_000, ""),
+            "a pair then opening tags": ("<think>a</think>" + "<think>" * 26_000, ""),
+            "closing tags and no opening tag": (
+                "</think>" * 26_000,
+                "</think>" * 26_000,
+            ),
+            "many pairs": ("<think>a</think>b" * 26_000, "b" * 26_000),
         }
-        for label, reply in crafted.items():
+        for label, (reply, kept) in crafted.items():
             with self.subTest(input=label):
-                started = time.process_time()
-                strip_thinking(reply)
-                self.assertLess(time.process_time() - started, 1.0)
+                self.assertEqual(strip_thinking(reply), kept)

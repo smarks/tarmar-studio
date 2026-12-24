@@ -16,8 +16,10 @@ from common.test_helpers import (
     ACT_ONCE_SET_SECONDS,
     STAND_IN_TIMEOUT,
     BaseTestCase,
+    FakeMonotonicClock,
     HandFiredDeadlines,
     StallingOllama,
+    client_clock,
     held_until,
 )
 
@@ -26,6 +28,7 @@ from .models import GMEvent, GMSession, GMTurnRecord
 from .open_choices import open_choices
 from .refusal_words import refusal_words
 from .testing import FIXED_GM_REFUSALS, add_character, with_fixed_gm_refusals
+from .tests import turn_clock
 from .turn_engine import events
 from .turn_engine.engine import (
     ActionResult,
@@ -185,7 +188,7 @@ def engine_for(model, executor=None, sink=None, **options) -> TurnEngine:
         model,
         sink if sink is not None else events.MemorySink(),
         executor if executor is not None else ScriptedExecutor(),
-        started_at=time.monotonic(),
+        started_at=options.pop("started_at", time.monotonic()),
         budget_seconds=options.pop("budget_seconds", 60),
         **options,
     )
@@ -1034,23 +1037,29 @@ class StalledStreamReleasesTheModelTest(SimpleTestCase):
         self.assertFalse(server.responding.is_set())
 
     def test_a_turn_out_of_time_hangs_up_at_its_deadline(self):
+        clock = FakeMonotonicClock()
         with (
             patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
             patch.object(ollama_client, "CHAT_TIMEOUT", STAND_IN_TIMEOUT),
             StallingOllama(["A "]) as server,
             override_settings(OLLAMA_BASE_URL=server.base_url),
             HandFiredDeadlines() as deadlines,
+            client_clock(clock),
+            turn_clock(clock),
         ):
-            engine = engine_for(OllamaModel(name="m"), keepalive_seconds=0.05)
+            engine = engine_for(
+                OllamaModel(name="m"), keepalive_seconds=0.05, started_at=clock()
+            )
             deadlines.pass_deadline_once(server.responding)
             with self.assertRaises(TurnBudgetExceeded):
                 run_turn(engine, request())
             self.assertTrue(server.closed.wait(5))
 
         self.assertEqual(engine.state, TurnState.FAILED)
-        # The call's deadline is the turn's.
+        # The call's deadline is the turn's: on one clock that stands still,
+        # the time left is the whole of it.
         (timer,) = deadlines.timers
-        self.assertAlmostEqual(timer.due, engine.deadline, delta=1.0)
+        self.assertEqual(clock() + timer.interval, engine.deadline)
         self.assertEqual(server.hang_ups, ["stall"])
 
     def test_an_error_ollama_sends_inside_the_stream_fails_the_turn(self):

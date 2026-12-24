@@ -80,6 +80,25 @@ GMTurnRecord.objects.filter(
 }
 
 /**
+ * The Django shell lines that print how many turns of these accounts are
+ * still running, as ``RUNNING_TURNS <count>``, for readDjangoJson. A turn's
+ * record leaves "running" only once its history is saved, so a count of 0
+ * means each reply is in its session.
+ *
+ * @param {{username: string}[]} accounts
+ * @returns {string}
+ */
+function runningTurnsScript(accounts) {
+    const usernames = JSON.stringify(accounts.map((account) => account.username));
+    return `
+from gm.models import GMTurnRecord
+print("RUNNING_TURNS", GMTurnRecord.objects.filter(
+    user__username__in=${usernames}, outcome=GMTurnRecord.OUTCOME_RUNNING
+).count())
+`;
+}
+
+/**
  * The Django shell lines that make each of these accounts a GM player with
  * no sessions: the accounts made afresh (specAccountsScript, which reads each
  * one's ``dm``), then every GM session they hold deleted. A spec runs them
@@ -131,6 +150,7 @@ module.exports = {
     sseBody,
     sendAndAwaitSavedReply,
     finishRunningTurnsScript,
+    runningTurnsScript,
     freshGmPlayersScript,
     seedDyingCharacter,
 };
