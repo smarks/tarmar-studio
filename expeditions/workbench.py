@@ -88,6 +88,7 @@ from .resolve import (
     BODY_LOST,
     FATIGUE_LOST,
     PAYLOAD_SEATS,
+    PAYLOAD_SETUP,
     SEAT_REF,
     engine_lines,
     live_fight_refusal,
@@ -438,10 +439,12 @@ def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
 
 def _action_this_turn(expedition: Expedition, ref: str) -> int | None:
     """The log line that is a fighter's action this turn, by its sequence:
-    the newest action they took since the turn began that has not been
-    undone, else the newest Defend or Dodge taken by hand and not let go
-    since (each is the figure's action for the turn); ``None`` when they
-    have not acted.
+    the newest action since the turn began, not undone, that they took or
+    that they answered with Defend or Dodge as the combat workbench's
+    response (which writes no stance line of its own: the action's line
+    carries it, in what the workbench set up); else the newest Defend or
+    Dodge taken by hand and not let go since. Each is the figure's action
+    for the turn. ``None`` when they have not acted.
 
     A figure takes one action a turn: the rules' turn sequence has each
     execute its chosen action in the Actions phase (the engine's
@@ -452,7 +455,16 @@ def _action_this_turn(expedition: Expedition, ref: str) -> int | None:
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
     )
     for action in this_turn.filter(kind=KIND_ACTION).order_by(f"-{EVENT_SEQUENCE}"):
-        if (action.payload.get(PAYLOAD_SEATS) or [{}])[0].get(SEAT_REF) == ref:
+        sides = action.payload.get(PAYLOAD_SEATS) or [{}]
+        if sides[0].get(SEAT_REF) == ref:
+            return action.sequence
+        stance = (action.payload.get(PAYLOAD_SETUP) or {}).get(SETUP_STANCE)
+        if (
+            len(sides) > 1
+            and sides[1].get(SEAT_REF) == ref
+            and stance is not None
+            and (stance[1].get(DEFENDING) or stance[1].get(DODGING))
+        ):
             return action.sequence
     stances = [
         line

@@ -359,6 +359,72 @@ class OneActionATurnTest(ResolveTestCase):
         )
 
 
+class AResponseIsTheDefendersActionTest(ResolveTestCase):
+    """Defend or Dodge given as the workbench's response is the defender's
+    action for the turn, as Defend taken by hand is: the blow's line holds
+    it, in what the workbench set up."""
+
+    def kael_strikes_the_wolf_who_defends(self):
+        read = self.kael_at_the_wolf()
+        letter = self.the_attack(read).letter
+        self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
+        read = self.choose(
+            actor=self.kael_ref,
+            target=self.wolf_ref,
+            letter=letter,
+            response=DEFENDING,
+        )
+        assert read.exchange is not None and read.exchange.face is not None
+        self.assertGreater(read.exchange.face, 2)
+        # A plain miss: the one die is every die, and the wolf stands.
+        return self.resolve_now(Named((2,)))
+
+    def mira_at_the_wolf(self) -> workbench.WorkbenchReading:
+        self.choose(actor=self.mira_ref)
+        read = self.choose(actor=self.mira_ref, target=self.wolf_ref)
+        letter = self.the_attack(read).letter
+        return self.choose(actor=self.mira_ref, target=self.wolf_ref, letter=letter)
+
+    def test_the_defender_has_acted_and_another_attacker_is_told(self):
+        event = self.kael_strikes_the_wolf_who_defends()
+        self.assertIn(combat.SETUP_STANCE, event.payload[PAYLOAD_SETUP])
+        said = words().workbench
+        self.choose(actor=self.wolf_ref)
+        read = self.read()
+        self.assertEqual(
+            read.actor_acted,
+            said.actor_has_acted.format(
+                name=self.wolf.display_name, next_actor=said.next_actor_button
+            ),
+        )
+        self.assertEqual(read.dice_why_not, read.actor_acted)
+        read = self.mira_at_the_wolf()
+        self.assertEqual(
+            read.order_note,
+            said.target_has_acted.format(name=self.wolf.display_name),
+        )
+        # Undone, neither the blow nor the response was ever taken.
+        self.undo_last()
+        read = self.read()
+        self.assertEqual(read.order_note, "")
+        self.choose(actor=self.wolf_ref)
+        self.assertEqual(self.read().actor_acted, "")
+
+    def test_no_response_is_no_action(self):
+        read = self.kael_at_the_wolf()
+        letter = self.the_attack(read).letter
+        self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
+        self.choose(
+            actor=self.kael_ref,
+            target=self.wolf_ref,
+            letter=letter,
+            response=workbench.RESPONSE_NONE,
+        )
+        self.resolve_now(Named((2,)))
+        self.choose(actor=self.wolf_ref)
+        self.assertEqual(self.read().actor_acted, "")
+
+
 class TheResolvingsRefusalsMirroredTest(ResolveTestCase):
     def test_a_character_on_a_live_board_waits_as_the_resolving_refuses(self):
         self.chosen()

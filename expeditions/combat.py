@@ -2374,6 +2374,9 @@ def read_exchange(
             on_dashboard=resolved_here(pairing, menu, option),
             # Anyone's option that rolls nothing is taken with a button; a
             # member's too, since a weapon a fumble took must be picked up.
+            # It depends on which option is priced, so only the panel's old
+            # row reads it (the workbench reads on_dashboard); it goes with
+            # that row in slice 5.
             can_act=option is not attack and may_act(option),
             aimed=option.target_id == TARGET_ID,
         )
