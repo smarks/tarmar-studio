@@ -12,7 +12,7 @@
  * An action that posts nothing to the path named fails at the test's timeout,
  * instead of passing on a page that happened to look right.
  *
- * A post the spec aborts with ``route.abort`` has no answer, and the same
+ * A request the spec aborts with ``route.abort`` has no answer, and the same
  * five seconds would cover the browser failing it: the gate once found the
  * failure's notice a moment after giving up on it (issue #376).
  * ``untilAborted`` waits for the browser to report the request as failed.
@@ -322,5 +322,5 @@ async function confirmTurn(confirm, options) {
 }
 
 module.exports = {
-    POSTS, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+    POSTS, isRequestTo, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 };
