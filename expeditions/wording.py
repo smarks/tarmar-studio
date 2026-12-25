@@ -89,6 +89,7 @@ class RefusalWords:
     rolled_here_unknown: str = sentence()
     acts_while_down: str = sentence("name")
     stated_not_a_number: str = sentence()
+    held_faces_do_not_fit: str = sentence()
     stated_out_of_step: str = sentence()
     turn_moved_on: str = sentence("turn")
     nothing_seen: str = sentence()
@@ -554,6 +555,9 @@ class LogWords:
     monster_revived: str = sentence()
     stated_marked: str = sentence("line", "stated")
     action_against: str = sentence("target")
+    dice_set_aside: str = sentence("attacker", "target", "totals")
+    dice_set_aside_joiner: str = sentence()
+    dice_let_go_at_turn: str = sentence("attacker", "target")
 
 
 @dataclass(frozen=True)
@@ -607,6 +611,12 @@ class WorkbenchWords:
     target_has_acted: str = sentence("name", required=("name",))
     target_acts_later: str = sentence("name", "actor", required=("name",))
     choose_button: str = sentence()
+    choose_response_first: str = sentence()
+    every_die_in: str = sentence()
+    rolls_no_dice: str = sentence()
+    dice_held: str = sentence("actor", "target")
+    dice_legend: str = sentence()
+    roll_button: str = sentence()
 
 
 @dataclass(frozen=True)

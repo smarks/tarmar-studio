@@ -10,6 +10,9 @@ and the answer draws the panel again; the draft as this page shows it goes
 with it, so a page another tab has moved on is refused. A control that
 cannot be used yet is disabled, and says why beside it.
 
+While dice are held for the pair the choices are locked, and the dice
+(_workbench_dice.html) say what is held, what is owed and how to let go.
+
 Takes bench (a WorkbenchReading), expedition, arcs, max_range,
 max_modifier, combat_words, workbench_words, party_words and words.
 {% endcomment %}
@@ -19,6 +22,9 @@ max_modifier, combat_words, workbench_words, party_words and words.
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" id="expedition-workbench-form" class="expedition-workbench-form" data-expedition-action data-workbench-form>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
+        {% if bench.held %}<p class="expedition-saves-note" id="expedition-workbench-held">{{ bench.held }}</p>{% endif %}
+        {# While dice are held every choice they were thrown for is locked, the reason above. #}
+        <fieldset class="expedition-workbench-choices"{% if bench.held %} disabled aria-describedby="expedition-workbench-held"{% endif %}>
         <div class="expedition-workbench-selects">
             <label>{{ workbench_words.actor_label }}
                 <select name="actor" id="expedition-workbench-actor" autocomplete="off" data-focus-key="workbench-actor">
@@ -96,7 +102,9 @@ max_modifier, combat_words, workbench_words, party_words and words.
         </div>
         {# Without scripts a control's change is sent by this button; with them, each control sends itself. #}
         <noscript><button type="submit" class="button">{{ workbench_words.choose_button }}</button></noscript>
+        </fieldset>
     </form>
+    {% include "expeditions/_workbench_dice.html" %}
     <form method="post" action="{% url 'expeditions:workbench_next_actor' expedition.pk %}" class="expedition-workbench-next" data-expedition-action>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <button type="submit" class="button secondary" id="expedition-workbench-next-actor" data-focus-key="workbench-next-actor"{% if bench.next_actor_why_not %} disabled aria-describedby="expedition-workbench-next-why-not"{% endif %}>{{ workbench_words.next_actor_button }}</button>

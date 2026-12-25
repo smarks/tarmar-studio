@@ -677,6 +677,29 @@ button.expedition-fighter-name[aria-pressed="true"] {
     overflow-wrap: anywhere;
 }
 
+/* The choices, one group so held dice can lock them all; no frame of its own. */
+.expedition-workbench-choices {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.expedition-workbench-dice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin: 0.5rem 0 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--colour-hairline);
+}
+
+.expedition-workbench-dice p {
+    flex-basis: 100%;
+    margin: 0;
+}
+
 .expedition-workbench-next {
     margin-top: 0.5rem;
 }

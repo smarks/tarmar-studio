@@ -39,6 +39,7 @@ from expeditions.models import Expedition, Pairing, Seat
 expedition = Expedition.objects.get(pk=${id})
 draft = expedition.workbenches.first()
 read = workbench.reading(expedition, draft.game_master) if draft else None
+pairing = Pairing.objects.filter(expedition=expedition).first()
 print("WORKBENCH " + json.dumps({
     "actor": read.actor if read else "",
     "target": read.target if read else "",
@@ -47,8 +48,24 @@ print("WORKBENCH " + json.dumps({
     "line": read.exchange.line if read and read.exchange and read.priced else "",
     "seats": Seat.objects.filter(expedition=expedition).count(),
     "pairings": Pairing.objects.filter(expedition=expedition).count(),
+    "held": pairing.stated if pairing else [],
+    "faces": pairing.held_faces if pairing else [],
+    "setAside": expedition.events.filter(kind="dice_set_aside").count(),
 }))
 `, 'WORKBENCH');
+}
+
+/** A dashboard with a member armed with a sword and one beast; the bench. */
+async function aTable(page, name) {
+    const member = uniqueName('Swordhand');
+    await loginAs(page, TEST_ADMIN);
+    await createNamedCharacter(page, member);
+    armWithASword(member);
+    const dashboard = await startExpedition(page, name);
+    await addMember(page, member);
+    const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+    await addBeastNamed(page, beast, 1);
+    return { dashboard, bench: page.locator(COMBAT).locator(BENCH) };
 }
 
 test.describe('The adventure dashboard: the combat workbench', () => {
@@ -61,17 +78,9 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
     test('an actor, a target, an option and a response chosen, and nothing at the table changed', async ({ page }) => {
         test.setTimeout(180000);
-        const member = uniqueName('Swordhand');
         const name = uniqueName('E2E Workbench');
         expeditionNames.push(name);
-        await loginAs(page, TEST_ADMIN);
-        await createNamedCharacter(page, member);
-        armWithASword(member);
-        const dashboard = await startExpedition(page, name);
-        await addMember(page, member);
-        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
-        await addBeastNamed(page, beast, 1);
-        const bench = page.locator(COMBAT).locator(BENCH);
+        const { dashboard, bench } = await aTable(page, name);
 
         // Before an actor: Select target, the options and the responses
         // wait, each saying why.
@@ -116,5 +125,53 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await page.reload();
         await expect(page.locator(COMBAT).locator(ACTOR)).toHaveValue(actorRef);
         await expect(page.locator(COMBAT).locator(TARGET)).toHaveValue(targetRef);
+    });
+
+    test('dice typed and rolled are held, the choices locked, and Start over lets them go', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench dice');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
+        const actorRef = await bench.locator(`${ACTOR} option:not([disabled])`).nth(1).getAttribute('value');
+        await choose(() => bench.locator(ACTOR).selectOption(actorRef));
+        const targetRef = await bench.locator(`${TARGET} option:not([disabled])`).nth(1).getAttribute('value');
+        await choose(() => bench.locator(TARGET).selectOption(targetRef));
+        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        // Roll dice waits for the response, and says why where it stands.
+        await expect(bench.locator('#expedition-workbench-roll')).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-dice-why-not')).toBeVisible();
+        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await expect(bench.locator('#expedition-workbench-roll')).toBeEnabled();
+
+        // A die thrown at the table: the face the line says hits.
+        const face = await bench.locator('#expedition-workbench-line').getAttribute('data-face');
+        const box = bench.locator('#expedition-workbench-state');
+        await box.locator('input[name="total"]').fill(face);
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click());
+        await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
+        await expect(bench.locator('.expedition-workbench-choices')).toHaveAttribute('disabled', '');
+        let record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ pairings: 1, held: [Number(face)] });
+
+        // Start over: the dice go, and so does what was set up for them.
+        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        await expect(bench.locator('#expedition-workbench-held')).toHaveCount(0);
+        await expect(bench.locator('.expedition-workbench-choices')).not.toHaveAttribute('disabled');
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ seats: 0, pairings: 0, held: [], setAside: 0 });
+
+        // Roll dice: every die owed, held with its faces.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
+        await expect(bench.locator('#expedition-workbench-held-dice')).toBeVisible();
+        record = onTheRecord(dashboard);
+        expect(record.held.length).toBeGreaterThan(0);
+        record.faces.forEach((faces, index) => {
+            expect(faces.reduce((sum, die) => sum + die, 0)).toBe(record.held[index]);
+        });
+        // Let go, the rolled dice are said in the log, not thrown away unseen.
+        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ pairings: 0, setAside: 1 });
     });
 });

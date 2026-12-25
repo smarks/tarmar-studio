@@ -239,6 +239,42 @@ def workbench_next_actor(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 
 @game_master_endpoint
+def workbench_state(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Hold one total thrown at the table (``total``) for the attack chosen
+    on the workbench; the first commits the choices. The page sends the
+    draft, the dice held and the roll asked for as it showed them."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    read = workbench.state_held_die(
+        pk,
+        request.user,
+        data.get(SEEN),
+        whole_number(data.get(TOTAL)),
+        whole_number(data.get(HELD)),
+        data.get(ASKED),
+    )
+    return said_answer(request, pk, workbench.dice_said(read), ARRANGED_PANELS)
+
+
+@game_master_endpoint
+def workbench_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Roll every die the attack chosen on the workbench still owes, on the
+    site's roller, and hold them; the first commits the choices."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    read = workbench.roll_dice(
+        pk,
+        request.user,
+        data.get(SEEN),
+        whole_number(data.get(HELD)),
+        data.get(ASKED),
+    )
+    return said_answer(request, pk, workbench.dice_said(read), ARRANGED_PANELS)
+
+
+@game_master_endpoint
 def resolve_pairing(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
     """Resolve a pairing's attack, or the option of the engine's menu its
     body names (``letter``), with the server's dice."""

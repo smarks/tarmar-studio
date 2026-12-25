@@ -205,6 +205,8 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "order",
                 "joined",
                 "total",
+                "target",
+                "totals",
             ),
             "x",
         )

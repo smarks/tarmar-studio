@@ -129,6 +129,9 @@ rolled_here_unknown = "Say whether their dice are rolled here or by their player
 acts_while_down = "{name} is out of the fight and does nothing"
 # A stated total that is no whole number.
 stated_not_a_number = "State what the dice showed as a whole number"
+# A die the site rolled for a blow on the combat workbench, held, whose
+# faces no longer fit the roll the blow asks for.
+held_faces_do_not_fit = "The dice rolled for this blow no longer fit the roll it asks for: Start over to let them go."
 # A total sent from a page that shows the row as it no longer is: another
 # die was stated, or the dice were started over, since it was drawn.
 stated_out_of_step = "This row has moved on since the page was drawn, and now asks for a different roll. Nothing was taken. The row now shows what it asks for."
@@ -856,6 +859,14 @@ initiative_set = "The {game_master} set {name}'s initiative for turn {turn} to {
 # action aimed at somebody, else nothing. Under the line, the rules' own.
 action = "{attacker}: {option}{where}{against}{stated}"
 action_against = " at {target}"
+# Dice the site rolled for a blow on the combat workbench, set aside unused
+# by Start over, so that no roll is thrown away unseen. {totals}: each die's
+# total, joined by dice_set_aside_joiner.
+dice_set_aside = "Dice rolled for {attacker}'s blow at {target} set aside unused: {totals}"
+dice_set_aside_joiner = ", "
+# Under the turn's line: dice still held for a blow when the turn moved on,
+# let go with what was set up to hold them.
+dice_let_go_at_turn = "Dice held for {attacker}'s blow at {target} were let go"
 # Ends the line when the dice were thrown at the table and typed in, not
 # rolled here; else nothing.
 action_stated = ", dice stated at the table"
@@ -962,3 +973,11 @@ target_has_acted = "{name} has acted this turn: a response now is the {game_mast
 target_acts_later = "{name} acts after {actor} this turn: a response now is {name}'s action for the turn."
 # Without scripts, the button that sends a choice.
 choose_button = "Choose"
+choose_response_first = "Choose the target's response first."
+# The dice held are every die the attack rolls.
+every_die_in = "Every die is in."
+rolls_no_dice = "The option chosen rolls no dice here."
+# Above the locked choices while dice are held for the pair.
+dice_held = "Dice are held for {actor} against {target}: Start over to change the choices."
+dice_legend = "Dice"
+roll_button = "Roll dice"

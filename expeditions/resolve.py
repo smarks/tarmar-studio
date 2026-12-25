@@ -544,14 +544,20 @@ def state_die(
         stated = [*pairing.stated, total]
         dice = StatedDice(stated)
         try:
-            event = _resolve(expedition, actor, pairing, None, dice)
+            # Dice the combat workbench holds are for its option, which the
+            # row reads and prices too; a row's own are for the paired attack.
+            event = _resolve(
+                expedition, actor, pairing, pairing.held_letter or None, dice
+            )
         except DieOwed as asked:
             if not pairing.stated:
                 # The first die: what every die of the attack is thrown
                 # against from here (expeditions.combat.table_mark).
                 pairing.stated_against = row.table_mark
             pairing.stated = stated
-            pairing.save(update_fields=["stated", "stated_against"])
+            # The die typed here was stated, not rolled: its faces are none.
+            pairing.held_faces = [*pairing.held_faces[: len(stated) - 1], None]
+            pairing.save(update_fields=["stated", "stated_against", "held_faces"])
             return asked.owed
         if dice.left_over:
             # The blow ended before the dice held ran out, which it did not

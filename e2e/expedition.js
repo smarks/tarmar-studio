@@ -44,6 +44,8 @@ const EXPEDITION_POSTS = {
     setInitiative: '/combat/set-initiative/',
     workbenchChoose: '/combat/workbench/',
     workbenchNextActor: '/combat/workbench/next-actor/',
+    workbenchState: '/combat/workbench/state/',
+    workbenchRoll: '/combat/workbench/roll/',
     resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
     ready: '/combat/ready/',
     state: /\/combat\/pairings\/\d+\/state\/$/,

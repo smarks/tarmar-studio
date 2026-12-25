@@ -72,6 +72,9 @@ KIND_INITIATIVE_SET = "initiative_set"
 #: The lines that hold a turn's initiative: undoable only until the next
 #: turn begins (expeditions.combat.next_turn).
 INITIATIVE_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET)
+#: Dice the site rolled for a blow on the combat workbench, set aside unused
+#: by Start over: said, so that no roll is thrown away unseen.
+KIND_DICE_SET_ASIDE = "dice_set_aside"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -107,6 +110,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_READIED,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
+    KIND_DICE_SET_ASIDE,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
@@ -595,6 +599,17 @@ class Seat(models.Model):
         return f"seat {self.pk}"
 
 
+#: What a pairing's dice take with them when they are let go (Pairing.save).
+LET_GO_WITH_THE_DICE = (
+    "sheet_changed_while_held",
+    "stated_against",
+    "held_letter",
+    "held_response",
+    "held_setup",
+    "held_faces",
+)
+
+
 class Pairing(models.Model):
     """An attacker set against a target: one arrow of the combat panel.
 
@@ -642,6 +657,24 @@ class Pairing(models.Model):
     stated_against = models.CharField(
         max_length=64, blank=True, default="", db_default=""
     )
+    # Dice held by the combat workbench (#427), cleared by save() with the
+    # dice. The attacker's option they are for, by the engine's letter: ""
+    # for the paired attack, which is what a row of the panel holds dice for.
+    held_letter = models.CharField(max_length=8, blank=True, default="", db_default="")
+    # The target's response they were thrown against: "none" or a stance by
+    # the engine's field name; "" for dice held on a row of the panel.
+    held_response = models.CharField(
+        max_length=16, blank=True, default="", db_default=""
+    )
+    # What the workbench changed to hold the first die (the pairing made, its
+    # facts and the reverse's range, the target's stance, seats saved), so
+    # that letting the dice go hands it back
+    # (expeditions.combat.let_go_of_dice).
+    held_setup = models.JSONField(default=dict, blank=True, db_default={})
+    # For each die held, in order: the faces the site rolled for it, or null
+    # for a total stated at the table (expeditions.dice.HeldDie). A release
+    # that predates it writes dice without it, which read as stated.
+    held_faces = models.JSONField(default=list, blank=True, db_default=[])
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -663,8 +696,9 @@ class Pairing(models.Model):
         return f"pairing {self.pk}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save the pairing; the dice let go take the sheet-changed mark and
-        the table they were thrown against with them, whichever path
+        """Save the pairing; the dice let go take the sheet-changed mark, the
+        table they were thrown against and what the workbench held them for
+        with them, whichever path
         resolved them or started over.
 
         The mark is written whenever no dice are left, whatever this copy of
@@ -679,13 +713,12 @@ class Pairing(models.Model):
         if not self.stated:
             self.sheet_changed_while_held = False
             self.stated_against = ""
+            self.held_letter = self.held_response = ""
+            self.held_setup = {}
+            self.held_faces = []
             update_fields = kwargs.get("update_fields")
             if update_fields is not None and "stated" in update_fields:
-                kwargs["update_fields"] = {
-                    *update_fields,
-                    "sheet_changed_while_held",
-                    "stated_against",
-                }
+                kwargs["update_fields"] = {*update_fields, *LET_GO_WITH_THE_DICE}
         super().save(*args, **kwargs)
 
 

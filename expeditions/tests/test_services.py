@@ -202,6 +202,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "next_actor": lambda: workbench.next_actor(
                 self.expedition.pk, self.player, ""
             ),
+            "state_held_die": lambda: workbench.state_held_die(
+                self.expedition.pk, self.player, "", 10, 0, ""
+            ),
+            "roll_dice": lambda: workbench.roll_dice(
+                self.expedition.pk, self.player, "", 0, ""
+            ),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
             "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
             "create_character": lambda: new_character.create_character(
@@ -269,8 +275,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # require_game_master is the gate itself and locked is what every
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
-        # is looking. save_for_character, close_fight, close_fights and
-        # clear_departed are parts
+        # is looking. save_for_character, close_fight, close_fights,
+        # clear_departed and let_go_of_dice are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
         # it was; so are take_off_roster and roll_encounter_on, which
@@ -283,6 +289,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "close_fight",
             "close_fights",
             "clear_departed",
+            "let_go_of_dice",
             "save_for_character",
             "take_off_roster",
             "roll_encounter_on",

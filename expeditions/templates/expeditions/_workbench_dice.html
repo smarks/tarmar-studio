@@ -1,0 +1,47 @@
+{% comment %}
+The combat workbench's dice (issue #427): Roll dice, which rolls every die
+the attack chosen still owes on the site's roller, and the box for one die
+thrown at the table, each enabled only while the attack owes a die and
+saying why where it stands otherwise; the dice held so far; and Start over,
+which lets them go and hands back what was set up to hold them. The first
+die commits the choices. Every post carries the draft, the dice held and the
+roll asked for as this page shows them, so a page another tab has moved on
+is refused and drawn again.
+
+Takes bench, expedition, combat_words and workbench_words.
+{% endcomment %}
+{% load wording %}
+{% with exchange=bench.exchange %}
+<fieldset class="expedition-workbench-dice" id="expedition-workbench-dice" data-stated-count="{{ exchange.stated|length|default:0 }}">
+    <legend>{{ workbench_words.dice_legend }}</legend>
+    {% if exchange.stated %}<p class="expedition-stated-so-far" id="expedition-workbench-held-dice">{% filled combat_words.stated_so_far totals=exchange.stated|join:", " %}</p>{% endif %}
+    {% if bench.dice_why_not %}<p class="expedition-saves-note" id="expedition-workbench-dice-why-not">{{ bench.dice_why_not }}</p>{% endif %}
+    <form method="post" action="{% url 'expeditions:workbench_roll' expedition.pk %}" class="expedition-control-form" data-expedition-action>
+        <input type="hidden" name="seen" value="{{ bench.mark }}">
+        <input type="hidden" name="held" value="{{ exchange.stated|length|default:0 }}">
+        <input type="hidden" name="asked" value="{{ exchange.asked_mark }}">
+        <button type="submit" class="button" id="expedition-workbench-roll" data-focus-key="workbench-roll"{% if bench.dice_why_not %} disabled aria-describedby="expedition-workbench-dice-why-not"{% endif %}>{{ workbench_words.roll_button }}</button>
+    </form>
+    {% if not bench.dice_why_not %}
+    {% with owed=exchange.owed %}
+    <form method="post" action="{% url 'expeditions:workbench_state' expedition.pk %}" class="expedition-control-form" id="expedition-workbench-state" data-expedition-action
+          data-owed-dice="{{ owed.dice }}" data-owed-purpose="{{ owed.purpose }}">
+        <input type="hidden" name="seen" value="{{ bench.mark }}">
+        <input type="hidden" name="held" value="{{ exchange.stated|length }}">
+        <input type="hidden" name="asked" value="{{ exchange.asked_mark }}">
+        <label>{% filled combat_words.state_label dice=owed.dice purpose=owed.purpose minimum=owed.minimum maximum=owed.maximum %}
+            <input type="number" name="total" min="{{ owed.minimum }}" max="{{ owed.maximum }}" required inputmode="numeric" autocomplete="off" data-focus-key="workbench-stated">
+        </label>
+        <button type="submit" class="button" data-focus-key="workbench-state">{{ combat_words.state_button }}</button>
+    </form>
+    {% endwith %}
+    {% endif %}
+    {% if exchange.stated %}
+    <form method="post" action="{% url 'expeditions:start_over' expedition.pk exchange.pairing.pk %}" class="expedition-control-form" data-expedition-action>
+        {# The dice this page shows as held: those are the ones it lets go of. #}
+        <input type="hidden" name="stated" value="{{ exchange.stated_mark }}">
+        <button type="submit" class="button secondary" id="expedition-workbench-start-over" data-focus-key="workbench-start-over">{{ combat_words.start_over_button }}</button>
+    </form>
+    {% endif %}
+</fieldset>
+{% endwith %}

@@ -527,7 +527,9 @@ class TurnAndFightTest(WorkbenchTestCase):
         self.assertFalse(Workbench.objects.exists())
 
 
-class WorkbenchPanelTest(CombatPanelTestCase):
+class WorkbenchPanelTestCase(CombatPanelTestCase):
+    """The workbench as the dashboard draws it, and posts from its forms."""
+
     def bench(self, panel: str | None = None) -> str:
         return found(
             r'<section class="expedition-workbench".*?</section>',
@@ -542,6 +544,8 @@ class WorkbenchPanelTest(CombatPanelTestCase):
             found(r'<form[^>]*id="expedition-workbench-form".*?</form>', bench)
         )
 
+
+class WorkbenchPanelTest(WorkbenchPanelTestCase):
     def test_before_an_actor_each_control_says_why_it_waits(self):
         bench = self.bench()
         said = words().workbench
@@ -604,6 +608,11 @@ class WorkbenchPanelTest(CombatPanelTestCase):
 
     def test_a_player_reaches_neither(self):
         self.switch_to(self.player)
-        for name in ("workbench_choose", "workbench_next_actor"):
+        for name in (
+            "workbench_choose",
+            "workbench_next_actor",
+            "workbench_state",
+            "workbench_roll",
+        ):
             with self.subTest(name=name):
                 self.assertEqual(self.post(name, {"seen": ""}).status_code, 403)
