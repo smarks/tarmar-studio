@@ -649,6 +649,10 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             r'aria-describedby="expedition-workbench-set-unchanged"',
         )
         self.assertIn(escape(words().workbench.set_unchanged), form)
+        # The reason the page shows if it cannot read the form, as configured.
+        self.assertIn(
+            f'data-unreadable="{escape(words().workbench.set_unreadable)}"', form
+        )
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )

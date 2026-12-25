@@ -18,7 +18,7 @@
  * which puts back what was typed without firing an input: on once either
  * box differs, off again, the reason back, when both match once more. A
  * form missing either number or either box keeps Set off, with the reason
- * it carries for that (`data-unreadable`).
+ * it carries for that (`data-unreadable`), or the one already shown.
  */
 (function (root) {
   const WORKBENCH_FORM = 'form[data-workbench-form]';
@@ -56,7 +56,7 @@
       && SET_BOXES.every((name, index) => boxes[index].value === form.dataset[name]);
     button.disabled = !readable || unchanged;
     if (!reason) return;
-    if (!readable) reason.textContent = reason.dataset.unreadable || '';
+    if (!readable && reason.dataset.unreadable) reason.textContent = reason.dataset.unreadable;
     reason.hidden = readable && !unchanged;
     if (reason.hidden) {
       button.removeAttribute('aria-describedby');
@@ -84,7 +84,13 @@
     root.document.addEventListener('change', onChange);
     root.document.addEventListener('input', onInput);
     const painted = root.expedition && root.expedition.PAINTED_EVENT;
-    if (painted) root.document.addEventListener(painted, paintAll);
+    if (painted) {
+      root.document.addEventListener(painted, paintAll);
+    } else {
+      // Loaded without expedition.js before it: Set is not worked out again
+      // after a redraw puts typed values back.
+      root.console.error('expedition-combat.js: expedition.PAINTED_EVENT is not available');
+    }
     paintAll();
   }
 

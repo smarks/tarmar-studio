@@ -6,6 +6,14 @@
 
 const { init, onChange, onInput, paintSet } = require('../expedition-combat.js');
 
+// Most tests load this file without expedition.js, which init says in the
+// console; the one test that asks for it reads what was said.
+let logged;
+beforeEach(() => {
+    logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => logged.mockRestore());
+
 describe('the combat workbench', () => {
     beforeEach(() => {
         document.body.innerHTML = `
@@ -104,6 +112,41 @@ describe('the damage set by hand', () => {
         expect(reason.textContent).toBe('Reload');
         expect(button.getAttribute('aria-describedby')).toBe('unchanged');
         expect(() => paintSet(document.getElementById('set'))).not.toThrow();
+    });
+});
+
+describe('the damage set by hand, as the page loads', () => {
+    test('a box that already differs turns Set on', () => {
+        document.body.innerHTML = damageForm();
+        document.getElementById('fatigue').value = '6';
+        init();
+        expect(document.getElementById('button').disabled).toBe(false);
+        expect(document.getElementById('unchanged').hidden).toBe(true);
+    });
+
+    test('a part missing keeps Set off with its reason', () => {
+        document.body.innerHTML = damageForm({ without: 'box' });
+        document.getElementById('button').disabled = false;
+        init();
+        expect(document.getElementById('button').disabled).toBe(true);
+        expect(document.getElementById('unchanged').textContent).toBe('Reload');
+    });
+
+    test('a reason with no words for an unreadable form keeps the words it shows', () => {
+        document.body.innerHTML = damageForm({ without: 'number' });
+        document.getElementById('unchanged').removeAttribute('data-unreadable');
+        init();
+        expect(document.getElementById('button').disabled).toBe(true);
+        expect(document.getElementById('unchanged').textContent).toBe('Change a box');
+    });
+
+    test('without expedition.js before it, it says so in the console', () => {
+        document.body.innerHTML = damageForm();
+        delete window.expedition;
+        init();
+        expect(logged).toHaveBeenCalledWith(
+            expect.stringContaining('PAINTED_EVENT'),
+        );
     });
 });
 

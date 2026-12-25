@@ -280,12 +280,13 @@ class MatchedDice:
     the wrong roll. So from the first roll that differs on, every die is
     thrown on the site's roller and marked as new, and the dice kept that
     were never asked for are left over (:attr:`left_over`).
+
+    Known limit: a roll is matched by its dice and purpose alone, so a roll
+    skipped just before another of the same dice and purpose goes unseen
+    (the next answers with the skipped one's die), and once the two part
+    they are never brought back in step.
     """
 
-    # Known limit: a roll is matched by its dice and purpose alone, so a roll
-    # skipped just before another of the same dice and purpose goes unseen
-    # (the next answers with the skipped one's die), and once the two part
-    # they are never brought back in step.
     def __init__(self, kept: Sequence[KeptRoll], roller: Roller) -> None:
         self._kept = list(kept)
         self._roller = roller
