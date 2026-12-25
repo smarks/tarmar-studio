@@ -168,7 +168,10 @@ read_gate_record() {
 
 # Refuse a commit whose suites nobody ran. `./run gate` runs ruff, pyright, the
 # migration and guide checks, pytest, Jest and Playwright, and on a green run
-# records the commit it ran on in $GATE_NOTES_REF. The record lives in git,
+# records the commit it ran on in $GATE_NOTES_REF. `./run ship` may copy the
+# record of a pull request's head onto its merge when both hold the same tree
+# (issue #488); the copy names its source in `reused-from:`, and it is read
+# here like any other. The record lives in git,
 # fetched from origin, rather than in a file under the app dir: a file on this
 # host could be stale or hand-written, and a deploy would wave it through.
 require_gate_record() {

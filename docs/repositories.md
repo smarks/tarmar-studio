@@ -46,6 +46,11 @@ whether it deployed is not known (exit 4; a failed request is retried with a
 growing wait, five times, before ship gives up, and the run itself carries
 on); or `interrupted` (exit 130), naming the Deploy run if one had already
 started, since that run carries on.
+When `main`'s head, or the head of the pull request merged as it, already
+holds a record from a fresh gate on the same tree, canon, machine and
+toolchain, at most 24 hours old, ship reuses it and starts Deploy without
+gating again (DEPLOY.md says exactly when); `./run ship --regate` gates
+anyway.
 `./run ship --rehearse` does everything but start Deploy: the full gate
 runs and its pass is recorded, and production is not touched.
 `./run ship --rehearse --ref <commit>` gates that commit the same way instead

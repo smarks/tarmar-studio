@@ -414,6 +414,24 @@ gate starts, and removes what it made. `docs/repositories.md` lists every
 repository a deployment depends on and how a change in each reaches
 production.
 
+**Ship reuses a fresh record for the same tree (issue #488).** Before it
+gates, ship fetches the records and looks at two commits: `main`'s head, and
+the head of the pull request merged as it (asked of GitHub the way
+`scripts/proven_tree.py` asks; `main`'s previous commit is never one). A
+record there stands for `main`'s head only when it passed, its tree is the
+head's, it ran the Tarmar canon at the canon's head, it came from a fresh
+worktree (`worktree: fresh`: ship's own, with no `.env` and nothing but
+`.venv` and `node_modules` ignored), on this machine with the same
+`toolchain:` (no version unread), at most 24 hours ago, and its `steps:` are
+the gate's own steps now. A record on the pull request's head is copied onto
+the merge with `commit:` changed and `reused-from:` and `reused:` added, its
+`recorded:` time kept, and pushed; then Deploy starts as the gate would start
+it. Anything else, a failed fetch of the records included, runs the full
+gate. `./run ship --regate` runs the full gate anyway, and its record replaces
+a copied one. So the gate a pull request's head gets before it merges,
+`./run ship --rehearse --ref <commit>`, is usually the only one: the deploy
+after the merge then takes a minute or two plus the Deploy run.
+
 **The gate starts the deploy.** When the recorded commit is still the head of
 `main` on GitHub and the first pass ran the Tarmar canon, `./run gate` starts
 the Deploy workflow once the record is pushed (`gh workflow run deploy.yml

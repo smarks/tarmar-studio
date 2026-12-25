@@ -176,6 +176,28 @@ START_POSTGRES_HINT = "brew services start postgresql@16"
 # ``canon-commit:`` for a canon that is not a git checkout of its own.
 CANON_COMMIT_NONE = "none"
 
+# A record's fields, by the key each line starts with. deploy.sh reads
+# ``canon:`` and ``canon-commit:``; ship reads the rest before it reuses a
+# record (issue #488). A record ship derives for a merge from its pull
+# request's head adds ``reused-from:`` and ``reused:``.
+RECORD_GATE = "gate"
+GATE_PASS = "pass"
+RECORD_COMMIT = "commit"
+RECORD_TREE = "tree"
+RECORD_RECORDED = "recorded"
+RECORD_HOST = "host"
+RECORD_TOOLCHAIN = "toolchain"
+RECORD_WORKTREE = "worktree"
+RECORD_CANON = "canon"
+RECORD_CANON_DIR = "canon-dir"
+RECORD_CANON_COMMIT = "canon-commit"
+RECORD_E2E_PORT = "e2e-port"
+RECORD_DEFAULT_CANON_E2E_PORT = "default-canon-e2e-port"
+RECORD_STEPS = "steps"
+RECORD_REUSED_FROM = "reused-from"
+RECORD_REUSED = "reused"
+RECORD_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
 # Every ``git status`` the gate reads lists untracked files, whatever the
 # checkout's ``status.showUntrackedFiles`` says: set to ``no``, it would hide
 # an untracked file from the dirty-tree check and the freshness read alike.
@@ -503,6 +525,11 @@ def gate_steps(
     ]
 
 
+def gate_postgres_url(environment: dict[str, str]) -> str:
+    """The Postgres the gate's Postgres step runs on, from ``environment``."""
+    return environment.get(GATE_POSTGRES_URL_ENV) or DEFAULT_GATE_POSTGRES_URL
+
+
 def refuse_a_remote_postgres(postgres_url: str) -> None:
     """Refuse a Postgres on another machine for the gate's Postgres step.
 
@@ -661,7 +688,10 @@ def e2e_ports_header(steps: Sequence[GateStep]) -> str:
 
 
 def build_step_environment(
-    *, debug: bool = False, canon_dir: Path | None = None
+    *,
+    debug: bool = False,
+    canon_dir: Path | None = None,
+    base: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """The environment ``./run`` builds, loaded from the wrapper itself.
 
@@ -679,6 +709,7 @@ def build_step_environment(
         debug: Passed through to the wrapper's ``build_env``.
         canon_dir: The canon directory the steps should run against, or None
             to leave ``TARMAR_CANON_DIR`` as the caller has it.
+        base: The environment to build on, or None for this process's.
 
     Returns:
         The environment to hand each step.
@@ -689,7 +720,7 @@ def build_step_environment(
         raise GateError(f"could not load {RUN_SCRIPT}")
     wrapper = importlib.util.module_from_spec(specification)
     loader.exec_module(wrapper)
-    environment: dict[str, str] = wrapper.build_env(debug=debug)
+    environment: dict[str, str] = wrapper.build_env(debug=debug, base=base)
     if canon_dir is not None:
         environment[CANON_DIR_ENV] = str(canon_dir)
     return environment
@@ -956,23 +987,47 @@ def gate_note_body(
     Returns:
         A plain ``key: value`` block, one field per line.
     """
-    return "\n".join(
+    return format_gate_record(
         [
-            "gate: pass",
-            f"commit: {commit_sha}",
-            f"tree: {tree}",
-            f"recorded: {recorded_at.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}",
-            f"host: {host}",
-            f"toolchain: {toolchain}",
-            f"worktree: {worktree}",
-            f"canon: {canon_name}",
-            f"canon-dir: {canon_dir}",
-            f"canon-commit: {canon_commit}",
-            f"e2e-port: {e2e_port}",
-            f"default-canon-e2e-port: {default_canon_e2e_port}",
-            f"steps: {', '.join(step_names)}",
+            (RECORD_GATE, GATE_PASS),
+            (RECORD_COMMIT, commit_sha),
+            (RECORD_TREE, tree),
+            (RECORD_RECORDED, format_record_time(recorded_at)),
+            (RECORD_HOST, host),
+            (RECORD_TOOLCHAIN, toolchain),
+            (RECORD_WORKTREE, worktree),
+            (RECORD_CANON, canon_name),
+            (RECORD_CANON_DIR, str(canon_dir)),
+            (RECORD_CANON_COMMIT, canon_commit),
+            (RECORD_E2E_PORT, e2e_port),
+            (RECORD_DEFAULT_CANON_E2E_PORT, default_canon_e2e_port),
+            (RECORD_STEPS, format_step_names(step_names)),
         ]
     )
+
+
+def format_gate_record(fields: Sequence[tuple[str, str]]) -> str:
+    """A record's text: one ``key: value`` line per field, in order."""
+    return "\n".join(f"{key}: {value}" for key, value in fields)
+
+
+def format_record_time(moment: datetime) -> str:
+    """A time as a record writes it, in UTC."""
+    return moment.astimezone(UTC).strftime(RECORD_TIME_FORMAT)
+
+
+def parse_record_time(text: str) -> datetime:
+    """A record's time back as an aware datetime.
+
+    Raises:
+        ValueError: ``text`` is not a time as ``format_record_time`` writes it.
+    """
+    return datetime.strptime(text, RECORD_TIME_FORMAT).replace(tzinfo=UTC)
+
+
+def format_step_names(step_names: Sequence[str]) -> str:
+    """The ``steps:`` value for steps that passed, in running order."""
+    return ", ".join(step_names)
 
 
 def fetch_gate_notes(repository_root: Path, remote: str = DEFAULT_REMOTE) -> bool:
@@ -1458,9 +1513,7 @@ def run_gate(
         environ=first_mode_environment,
         content_dir=repository_root / "reference" / "content",
     )
-    postgres_url = (
-        first_mode_environment.get(GATE_POSTGRES_URL_ENV) or DEFAULT_GATE_POSTGRES_URL
-    )
+    postgres_url = gate_postgres_url(first_mode_environment)
     try:
         e2e_port, default_canon_e2e_port = choose_e2e_ports(
             repository_root,
@@ -1669,7 +1722,7 @@ def check_gate_record(
         return 1
     announce(f"gate record for {commit_sha}:")
     print(record)
-    canon_name = parse_gate_record(record).get("canon")
+    canon_name = parse_gate_record(record).get(RECORD_CANON)
     if canon_name != TARMAR_CANON_NAME:
         announce(
             f"the record for {commit_sha} ran against the {canon_name or 'unnamed'} "
