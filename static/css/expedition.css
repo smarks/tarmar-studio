@@ -979,6 +979,24 @@
         min-height: 44px;
         box-sizing: border-box;
     }
+
+    /* The workbench's options and responses: each line as tall as a thumb
+       needs, and its radio's own box as tall as the line, the circle drawn
+       a little larger in the middle of it, so the radio is a target too and
+       not only its words. */
+    .expedition-workbench-option,
+    .expedition-workbench-response {
+        align-items: center;
+    }
+
+    .expedition-workbench-option input[type="radio"],
+    .expedition-workbench-response input[type="radio"] {
+        flex: 0 0 auto;
+        width: 1.25rem;
+        min-height: 44px;
+        margin: 0;
+        box-sizing: border-box;
+    }
 }
 
 /* A phone: one column of panels, and the drawer takes the whole screen. */

@@ -38,7 +38,7 @@ const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
-    chooseOnTheWorkbench, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
+    chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -268,6 +268,73 @@ dead.save(update_fields=["is_dead"])
             const found = await violations(page);
             expect(found, `${viewport.name}:\n${describe(found)}`).toEqual([]);
         }
+    });
+
+    test('the combat workbench has no axe violations as a blow is chosen, rolled and written, and the actor let act again', async ({ page }) => {
+        test.setTimeout(150000);
+        const member = uniqueName('Axe Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        expeditionName = uniqueName('Axe Workbench Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, firstBeast, 1);
+        const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
+        const actAgain = bench.locator('#expedition-workbench-act-again');
+        const outcome = bench.locator('#expedition-workbench-outcome');
+
+        /** The workbench, as it stands, held to zero at each width. */
+        const atEveryWidth = async (state) => {
+            for (const viewport of VIEWPORTS) {
+                await page.setViewportSize({ width: viewport.width, height: viewport.height });
+                const found = await violations(page, { include: WORKBENCH });
+                expect(found, `${viewport.name}, ${state}:\n${describe(found)}`).toEqual([]);
+            }
+        };
+
+        // The member's blow at the beast chosen, no response: the boxes,
+        // the options and responses, the dice and Resolve on, and act again
+        // off with its reason beside it.
+        const memberRef = await fighterRef(partyCards(page).first());
+        await chooseThePricedAttack(page, dashboard, {
+            actor: memberRef,
+            target: await fighterRef(othersCards(page).first()),
+        });
+        await expect(actAgain).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
+        await atEveryWidth('a blow chosen');
+
+        // Every die rolled and held: the choices locked with the reason
+        // above them, what is held, Start over, and the outcome shown before
+        // anything is written.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
+        await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
+        await expect(outcome).toHaveAttribute('data-written', 'false');
+        await atEveryWidth('its dice held');
+
+        // Resolved: the outcome written, the damage set by hand beside it,
+        // and act again on.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await expect(outcome).toHaveAttribute('data-written', 'true');
+        await expect(bench.locator('#expedition-workbench-set')).toBeVisible();
+        await expect(actAgain).toBeEnabled();
+        await atEveryWidth('its outcome written');
+
+        // The leave given: act again off again, saying it is given, and
+        // Resolve on for one more action.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
+        await expect(actAgain).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
+        await atEveryWidth('the actor let act again');
+
+        // Nobody the target: the actor's own options, and the responses off
+        // with their reason in their place.
+        const nobody = await bench.locator('#expedition-workbench-target option:not([value=""]):not([value^="member-"]):not([value^="figure-"])').getAttribute('value');
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
+        await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();
+        await atEveryWidth('nobody the target');
     });
 
     test('the expedition list and the form that starts one have no axe violations', async ({ page }) => {

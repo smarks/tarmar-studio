@@ -403,19 +403,34 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await expect(combat.locator(PAIRING)).toHaveCount(1);
         await expect(combat.locator(`${PARTY_SIDE} [data-fighter]`)).toHaveCount(1);
         await expect(combat.locator(`${OTHERS_SIDE} [data-fighter]`)).toHaveCount(2);
-        // The panel's own controls: the workbench's layout on a phone is
-        // its own slice's (tarmar-studio #427, slice 6), held there.
-        const controls = combat.locator(':is(button, select, input, summary):visible:not(#expedition-workbench *)');
-        await inEitherFont(page, async (font) => {
-            expect(await scrollsSideways(page), `the page scrolls sideways${font}`).toBe(false);
+        // Every control of the panel, the workbench's included: its lists,
+        // its options and responses (their radios as well as their lines),
+        // its numbers, the box for a die, Start over, act again and Next
+        // actor; and once the blow is written, the boxes that set its
+        // damage by hand.
+        const controls = combat.locator(':is(button, select, input, summary):visible');
+        const thumbSized = (state) => inEitherFont(page, async (font) => {
+            const where = `${state}${font}`;
+            expect(await scrollsSideways(page), `the page scrolls sideways, ${where}`).toBe(false);
             const count = await controls.count();
-            expect(count, `the panel draws its controls${font}`).toBeGreaterThan(8);
+            expect(count, `the panel draws its controls, ${where}`).toBeGreaterThan(8);
             for (let index = 0; index < count; index += 1) {
-                await expectTouchTarget(controls.nth(index), `control ${index}${font}`);
-                const box = await controls.nth(index).boundingBox();
-                expect(box.x + box.width, `control ${index} ends on the screen${font}`)
+                const control = controls.nth(index);
+                const name = `control ${index} (${await control.evaluate((element) => element.id || element.name || element.tagName)}), ${where}`;
+                await expectTouchTarget(control, name);
+                const box = await control.boundingBox();
+                expect(box.x + box.width, `${name} ends on the screen`)
                     .toBeLessThanOrEqual(PHONE_SCREEN.width);
             }
         });
+        await thumbSized('a die held');
+
+        // The rest of the dice rolled and the blow written: its outcome,
+        // the damage set by hand beside it, and act again on.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => combat.locator('#expedition-workbench-roll').click());
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
+        await expect(combat.locator('#expedition-workbench-set-fatigue')).toBeVisible();
+        await expect(combat.locator('#expedition-workbench-act-again')).toBeEnabled();
+        await thumbSized('the blow written');
     });
 });
