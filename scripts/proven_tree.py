@@ -19,7 +19,8 @@ whether that is so for one commit, and prints ``proven=true`` or
 A pull_request run tests GitHub's merge of the head into main
 (refs/pull/N/merge), not the head itself, yet its tree is the head's: the
 ruleset merges only a head that is up to date with main, main only moves
-forward, so the main the run merged into was already in the head, and
+forward (the ruleset's non_fast_forward rule refuses a push that rewrites
+it), so the main the run merged into was already in the head, and
 merging a commit into its own descendant changes nothing in the tree. A head
 that was behind main when its run went cannot merge until it is updated,
 which makes a new head and a new run.

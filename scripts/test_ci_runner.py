@@ -698,29 +698,26 @@ def test_the_required_check_passes_on_main_when_the_tree_is_proven():
 
 
 @pytest.mark.parametrize(
-    ("path", "final_job"),
+    ("path", "needs", "condition"),
     [
-        (ci_layout.CI_WORKFLOW_PATH, "test"),
-        (ci_layout.PULL_REQUEST_WORKFLOW_PATH, "passed"),
+        (
+            ci_layout.CI_WORKFLOW_PATH,
+            ["scope", "test"],
+            "${{ !cancelled() && needs.scope.outputs.unlabelled != 'true' }}",
+        ),
+        (ci_layout.PULL_REQUEST_WORKFLOW_PATH, ["passed"], "${{ !cancelled() }}"),
     ],
     ids=["ci", "pull request"],
 )
-def test_a_cancelled_run_sends_no_mail(path: Path, final_job: str):
+def test_a_cancelled_or_unlabelled_run_sends_no_mail(
+    path: Path, needs: list[str], condition: str
+):
     # A newer push cancels the run, and the final job, which runs whatever
-    # happens, then fails without anything being wrong.
+    # happens, then fails without anything being wrong. In ci.yml notify also
+    # stands aside for every unlabelled run: a fork's cannot cancel itself.
     notify = ci_layout.load(path)["jobs"]["notify"]
-    assert notify["if"].startswith("${{ !cancelled()")
-    assert final_job in notify["needs"]
-
-
-def test_an_unlabelled_run_sends_no_mail(workflow: dict):
-    # A fork's unlabelled run cannot cancel itself, so notify itself must
-    # stand aside for every unlabelled run.
-    notify = workflow["jobs"]["notify"]
-    assert notify["needs"] == ["scope", "test"]
-    assert notify["if"] == (
-        "${{ !cancelled() && needs.scope.outputs.unlabelled != 'true' }}"
-    )
+    assert notify["needs"] == needs
+    assert notify["if"] == condition
 
 
 def test_ci_runs_the_default_canon_with_the_variable_unset(workflow: dict):

@@ -2,8 +2,8 @@ name: Pull request checks
 
 # On every push to a pull request: the fast checks and the unit suites
 # (checks.yml), a few minutes in all (issue #492). The browser suite runs once,
-# just before the merge, in ci.yml on the pull request labelled full-suite,
-# which alone reports the check the ruleset on main requires; nothing here may
+# just before the merge, in ci.yml on a pull request labelled for it (ci.yml
+# and DEPLOY.md name the label), which alone reports the check the ruleset on main requires; nothing here may
 # take that check's name, so no push can satisfy the ruleset without the
 # browser suite.
 
