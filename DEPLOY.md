@@ -293,28 +293,39 @@ also wants the head up to date with main, and updating it makes a new head,
 so the order is:
 
 ```bash
-gh pr update-branch <number>                     # 1. bring the head up to date with main (skip if it already is)
-gh pr edit <number> --add-label full-suite       # 2. start the whole suite (already labelled: step 1's push restarted it)
-gh pr checks <number> --required --watch         # 3. wait; `test (default canon)` must pass on the head
-gh pr merge <number> --merge                     # 4. merge
+gh pr update-branch <number>                 # 1. bring the head up to date with main
+gh pr edit <number> --add-label full-suite   # 2. start the suite (if labelled, 1 did)
+gh pr view <number> --json headRefName,headRefOid
+gh run list --workflow ci.yml --branch <branch> --event pull_request \
+  --limit 1 --json databaseId,headSha,status # 3. find the run: list until headSha is the head
+gh run watch <run-id> --exit-status          # 4. `test (default canon)` must pass
+gh pr merge <number> --merge                 # 5. merge
 ```
 
 Add the label when the batch is ready to merge, not before: every push to a
-labelled pull request runs the whole suite again. If main moves before step
-4, update again; the labelled pull request runs the suite on the new head by
-itself. A fix that must ship at once goes through the same steps on its own
-pull request; everything else can wait to share one run.
+labelled pull request runs the whole suite again, and so does adding any
+other label to it. If main moves before step 5, update again; the labelled
+pull request runs the suite on the new head by itself. A newer run on the
+same pull request cancels the one in progress, so if the run for the head
+ended cancelled, start it again with `gh run rerun <run-id>`, or remove the
+label and add it back. A fix that must ship at once goes through the same
+steps on its own pull request; everything else can wait to share one run.
 
 On a pull request without the label, ci.yml still starts on every push (no
 trigger can ask for a label) and cancels itself at once: its `test (default
 canon)` fails, which the ruleset does not accept, while the run itself ends
-cancelled, not failed. Starting ci.yml by hand (`gh workflow run ci.yml --ref <branch>`)
-runs the suite on a branch for a look, but GitHub does not count a hand-started
-run's check for a pull request, so it cannot open one for merging.
+cancelled, not failed. A fork's token cannot cancel a run, so a fork's
+unlabelled run ends red instead; it sends no mail. Starting ci.yml by hand
+(`gh workflow run ci.yml --ref <branch>`) runs the suite on a branch for a
+look, but GitHub does not count a hand-started run's check for a pull
+request, so it cannot open one for merging.
 
-A pull request from a fork is labelled the same way; only people with write
-access can add a label, so a fork cannot start the suite itself. Before
-labelling one, or approving its runs, read its whole diff, not only
+A pull request from a fork is labelled the same way. The label saves CI
+minutes; it is not a safeguard. A pull request's run uses that pull
+request's own `ci.yml`, so a fork can drop the label check, or anything
+else, from its copy. Reading the whole diff before it merges is the only
+defence for a fork's required check. Before labelling one, or approving its
+runs, read its whole diff, not only
 `.github/workflows/`. Every run uses the files of the commit it runs on: the
 workflows, but also the tests, `conftest.py`, the pytest and Playwright
 configuration and the npm scripts. A fork can make the suite pass while

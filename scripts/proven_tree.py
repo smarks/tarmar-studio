@@ -16,6 +16,14 @@ whether that is so for one commit, and prints ``proven=true`` or
   name from any workflow and event, a fork's pull request included, so the
   name alone proves nothing.
 
+A pull_request run tests GitHub's merge of the head into main
+(refs/pull/N/merge), not the head itself, yet its tree is the head's: the
+ruleset merges only a head that is up to date with main, main only moves
+forward, so the main the run merged into was already in the head, and
+merging a commit into its own descendant changes nothing in the tree. A head
+that was behind main when its run went cannot merge until it is updated,
+which makes a new head and a new run.
+
 Anything else, a direct push included, is ``false``, and CI runs everything;
 so is GitHub not answering, or answering in a shape this does not expect.
 Standard library only.

@@ -28,12 +28,12 @@ SUITE_WORKFLOW_PATHS = (
 )
 SET_UP_ACTION_PATH = REPOSITORY_ROOT / ".github" / "actions" / "set-up" / "action.yml"
 # How a job's step names the composite action.
+SET_UP_ACTION_USES = "./.github/actions/set-up"
+
 # The label that starts the full suite on a pull request (issue #492): written
-# in ci.yml's label check and DEPLOY.md's merge steps, held together by
+# once in ci.yml's env and in DEPLOY.md's merge steps, held together by
 # scripts/test_ci_triggers.py.
 FULL_SUITE_LABEL = "full-suite"
-
-SET_UP_ACTION_USES = "./.github/actions/set-up"
 
 # The jobs, as (file, job id): the unit suites, and one browser shard.
 PYTEST_JOB = (CHECKS_WORKFLOW_PATH, "pytest")

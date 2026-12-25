@@ -115,8 +115,14 @@ def test_a_pull_request_runs_the_suite_only_with_the_label(tmp_path: Path) -> No
     (label,) = [step for step in scope["steps"] if step.get("id") == "label"]
     assert label["if"] == "github.event_name == 'pull_request'"
     assert label["env"]["LABELLED"] == (
-        "${{ contains(github.event.pull_request.labels.*.name, "
-        f"'{ci_layout.FULL_SUITE_LABEL}') }}}}"
+        "${{ contains(github.event.pull_request.labels.*.name, env.FULL_SUITE_LABEL) }}"
+    )
+    # The label is written once in ci.yml, as the workflow's env.
+    workflow = ci_layout.load(ci_layout.CI_WORKFLOW_PATH)
+    assert workflow["env"]["FULL_SUITE_LABEL"] == ci_layout.FULL_SUITE_LABEL
+    assert ci_layout.CI_WORKFLOW_PATH.read_text().count(ci_layout.FULL_SUITE_LABEL) == (
+        # The env line, and the header comment naming it.
+        2
     )
     # Run as GitHub runs it: unlabelled is true exactly when the label is absent.
     for labelled, unlabelled in (("true", "false"), ("false", "true")):

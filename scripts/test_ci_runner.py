@@ -504,8 +504,12 @@ def test_protection_requires_exactly_the_check_the_workflow_produces(
     assert source.count('"context":') == 1
 
 
-# A stand-in for gh on the final step's PATH: it records what it was asked.
-STAND_INS = {"gh": '#!/bin/sh\necho "$@" >> "$GH_CALLS"\n'}
+# Stand-ins for gh on the final step's PATH: each records what it was asked;
+# the refused one then fails, as a fork's read-only token makes gh do.
+STAND_INS = {
+    "gh": '#!/bin/sh\necho "$@" >> "$GH_CALLS"\n',
+    "gh-refused": '#!/bin/sh\necho "$@" >> "$GH_CALLS"\nexit 1\n',
+}
 
 
 def run_final_step(
@@ -515,6 +519,7 @@ def run_final_step(
     proven: str = "",
     unlabelled: str = "",
     tools: Path | None = None,
+    fork: str = "false",
 ) -> subprocess.CompletedProcess[str]:
     """A workflow's final job's one step, run as GitHub runs it.
 
@@ -524,7 +529,8 @@ def run_final_step(
         results: The judged jobs' results, space-separated.
         proven: The scope job's proof, for ci.yml: empty when it did not run.
         unlabelled: The scope job's label answer, for ci.yml.
-        tools: A folder holding the gh stand-in, put first on PATH.
+        tools: A folder holding a gh stand-in, put first on PATH.
+        fork: Whether the pull request comes from a fork, for ci.yml.
     """
     (step,) = ci_layout.load(path)["jobs"][job_id]["steps"]
     environment = {
@@ -532,7 +538,9 @@ def run_final_step(
         "RESULTS": results,
         "PROVEN": proven,
         "UNLABELLED": unlabelled,
+        "FORK": fork,
         "RUN_ID": "123",
+        "FULL_SUITE_LABEL": ci_layout.FULL_SUITE_LABEL,
     }
     if tools is not None:
         environment["PATH"] = f"{tools}{os.pathsep}{os.environ['PATH']}"
@@ -552,14 +560,18 @@ def run_the_gate_step(
     return run_final_step(WORKFLOW_PATH, "test", results, proven)
 
 
+def stand_in_folder(folder: Path, which: str) -> Path:
+    """``folder`` holding the ``which`` stand-in as ``gh``."""
+    tool = folder / "gh"
+    tool.write_text(STAND_INS[which])
+    tool.chmod(0o755)
+    return folder
+
+
 @pytest.fixture
 def stand_ins(tmp_path: Path) -> Path:
-    """A folder holding the gh stand-in."""
-    for name, body in STAND_INS.items():
-        tool = tmp_path / name
-        tool.write_text(body)
-        tool.chmod(0o755)
-    return tmp_path
+    """A folder holding a gh stand-in that does what it is asked."""
+    return stand_in_folder(tmp_path, "gh")
 
 
 def test_the_pull_request_verdict_waits_for_every_job_and_passes_only_on_success():
@@ -627,6 +639,38 @@ def test_an_unlabelled_pull_request_cancels_its_run_and_never_passes(
     assert (stand_ins / "gh-calls").read_text() == "run cancel 123\n"
 
 
+@pytest.mark.parametrize("which", list(STAND_INS))
+@pytest.mark.parametrize("fork", ["true", "false"])
+def test_an_unlabelled_run_never_passes_whatever_the_cancel_does(
+    tmp_path: Path, which: str, fork: str
+):
+    tools = stand_in_folder(tmp_path, which)
+    completed = run_final_step(
+        WORKFLOW_PATH,
+        "test",
+        "skipped skipped",
+        unlabelled="true",
+        tools=tools,
+        fork=fork,
+    )
+    assert completed.returncode != 0
+    calls = tools / "gh-calls"
+    # A fork's token cannot cancel, so a fork's run does not try.
+    if fork == "true":
+        assert not calls.exists()
+    else:
+        assert calls.read_text() == "run cancel 123\n"
+
+
+def test_the_step_tells_a_fork_from_this_repository(workflow: dict):
+    (step,) = workflow["jobs"]["test"]["steps"]
+    assert step["env"]["FORK"] == (
+        "${{ github.event_name == 'pull_request' "
+        "&& github.event.pull_request.head.repo.full_name != github.repository }}"
+    )
+    assert "$FULL_SUITE_LABEL" in step["run"]
+
+
 def test_a_labelled_pull_request_is_judged_on_the_suite(stand_ins: Path):
     for unlabelled in ("false", ""):
         passed = run_final_step(
@@ -665,8 +709,18 @@ def test_a_cancelled_run_sends_no_mail(path: Path, final_job: str):
     # A newer push cancels the run, and the final job, which runs whatever
     # happens, then fails without anything being wrong.
     notify = ci_layout.load(path)["jobs"]["notify"]
-    assert notify["if"] == "${{ !cancelled() }}"
-    assert notify["needs"] == [final_job]
+    assert notify["if"].startswith("${{ !cancelled()")
+    assert final_job in notify["needs"]
+
+
+def test_an_unlabelled_run_sends_no_mail(workflow: dict):
+    # A fork's unlabelled run cannot cancel itself, so notify itself must
+    # stand aside for every unlabelled run.
+    notify = workflow["jobs"]["notify"]
+    assert notify["needs"] == ["scope", "test"]
+    assert notify["if"] == (
+        "${{ !cancelled() && needs.scope.outputs.unlabelled != 'true' }}"
+    )
 
 
 def test_ci_runs_the_default_canon_with_the_variable_unset(workflow: dict):
