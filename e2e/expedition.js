@@ -42,7 +42,6 @@ const EXPEDITION_POSTS = {
     setInitiative: '/combat/set-initiative/',
     workbenchChoose: '/combat/workbench/',
     workbenchNextActor: '/combat/workbench/next-actor/',
-    workbenchActAgain: '/combat/workbench/act-again/',
     workbenchState: '/combat/workbench/state/',
     workbenchRoll: '/combat/workbench/roll/',
     workbenchResolve: '/combat/workbench/resolve/',
@@ -687,7 +686,6 @@ print("COMBAT_RECORD " + json.dumps({
     "response": bench.response if bench else "",
     "resolveWhyNot": bench.resolve_why_not if bench else "",
     "nextActorWhyNot": bench.next_actor_why_not if bench else "",
-    "actAgainWhyNot": bench.act_again_why_not if bench else "",
     # Why the actor or target the draft names reads as not chosen: felled
     # since, or dead.
     "unchosenWhyNot": bench.unchosen_why_not if bench else "",
@@ -697,7 +695,6 @@ print("COMBAT_RECORD " + json.dumps({
     "actions": expedition.events.filter(kind="action", undone_at__isnull=True).count(),
     "setAside": expedition.events.filter(kind="dice_set_aside").count(),
     "settings": expedition.events.filter(kind="damage_set", undone_at__isnull=True).count(),
-    "leaves": expedition.events.filter(kind="act_again", undone_at__isnull=True).count(),
     # The newest action's line: the pairing it was for, its sides and rolls.
     "newestPairing": action.payload.get(PAYLOAD_PAIRING) if action else None,
     "newestSides": len(action.payload.get(PAYLOAD_SEATS, [])) if action else 0,

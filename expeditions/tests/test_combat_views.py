@@ -159,7 +159,15 @@ class ThePanelTest(CombatPanelTestCase):
         said = words().combat_panel
         self.assertIn(escape(said.none), panel)
         self.assertIn(escape(said.turn.format(turn=0)), panel)
-        self.assertIn(escape(said.no_dice_note), panel)
+        # The note names the buttons by their configured words (#519).
+        self.assertIn(
+            escape(
+                said.no_dice_note.format(
+                    roll=words().workbench.roll_button, state=said.state_button
+                )
+            ),
+            panel,
+        )
         self.assertIn(f'action="{self.url("next_turn")}"', panel)
 
     def test_a_card_shows_the_fighter_as_the_engine_would_seat_them(self):
@@ -1027,6 +1035,28 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
 
     def state(self, fields: Mapping[str, object]):
         return self.post_json(self.url("workbench_state"), fields)
+
+    def test_the_box_is_named_by_its_label_above_the_row(self):
+        """The label stands above the row of dice controls, outside the
+        box's form so the box sits on one line with the buttons (#519), and
+        still names the box."""
+        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
+        owed = read_exchange(self.fresh(self.mine)).owed
+        assert owed is not None
+        said = words().combat_panel.state_label.format(
+            dice=owed.dice,
+            purpose=owed.purpose,
+            minimum=owed.minimum,
+            maximum=owed.maximum,
+        )
+        label = found(r'<label class="expedition-workbench-state-label"[^>]*>', bench)
+        self.assertIn('for="expedition-workbench-stated"', label)
+        self.assertIn(f"{label}{escape(said)}</label>", bench)
+        box = found(r'<form[^>]*id="expedition-workbench-state".*?</form>', bench)
+        self.assertRegex(
+            box, r'<input type="number" name="total" id="expedition-workbench-stated"'
+        )
+        self.assertNotIn("<label", box)
 
     def test_a_total_from_a_page_the_dice_have_left_behind_is_refused(self):
         """The box as drawn says the draft, how many dice it shows as held

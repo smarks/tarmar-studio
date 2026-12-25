@@ -84,10 +84,6 @@ KIND_DICE_LET_GO = "dice_let_go"
 #: The damage of a blow resolved here set by the Game Master's hand: the
 #: action played again with the loss he set (expeditions.damage_set).
 KIND_DAMAGE_SET = "damage_set"
-#: The Game Master's leave for a fighter who has taken their action this turn
-#: to take one more, given on the combat workbench: it lifts the one-action
-#: refusal for that fighter's next action (expeditions.workbench.act_again).
-KIND_ACT_AGAIN = "act_again"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -126,7 +122,6 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_DICE_SET_ASIDE,
     KIND_DICE_LET_GO,
     KIND_DAMAGE_SET,
-    KIND_ACT_AGAIN,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
@@ -159,8 +154,7 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: of such an action set by hand holds the same for each figure, from what
 #: the blow had left to what the setting leaves.
 #: Initiative rolled, and initiative set by hand, hold the turn's initiative
-#: before and after. The Game Master's leave to act again changes nothing at
-#: the table: taken back, the fighter's next action is refused again.
+#: before and after.
 #:
 #: A fight closed has written its one line in a character's history, which
 #: cannot be taken back: it is never undone, and nothing before it that
@@ -189,7 +183,6 @@ UNDOABLE_KINDS = frozenset(
         KIND_INITIATIVE_ROLLED,
         KIND_INITIATIVE_SET,
         KIND_DAMAGE_SET,
-        KIND_ACT_AGAIN,
     }
 )
 

@@ -1,11 +1,11 @@
 {% comment %}
-The combat workbench's dice (issue #427): Roll dice, which rolls every die
+The combat workbench's dice (issue #427): Roll for me, which rolls every die
 the attack chosen still owes on the site's roller, and the box for one die
 thrown at the table, each enabled only while the attack owes a die and
 saying why where it stands otherwise; the dice held so far; and Start over,
 which lets them go and hands back what was set up to hold them. The first
 die commits the choices. With every die held, what they would do is shown
-before anything is written; Resolve writes it, or with no die held rolls
+before anything is written; Resolve the attack writes it, or with no die held rolls
 every die on the site's roller and writes it in one press, and the action
 just resolved is shown from its line, with the control that sets its damage
 by hand. Every post carries the draft, the dice
@@ -22,6 +22,9 @@ Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
     {# A member's sheet saved in the edit panel since the dice were held: their figures may have changed under them, until the dice are resolved or let go (Pairing.sheet_changed_while_held). #}
     {% if exchange.stated and exchange.pairing.sheet_changed_while_held %}<p class="expedition-saves-note expedition-sheet-changed" id="expedition-workbench-sheet-changed" data-sheet-changed>{{ edit_panel_words.held_dice_changed }}</p>{% endif %}
     {% if bench.dice_why_not %}<p class="expedition-saves-note" id="expedition-workbench-dice-why-not">{{ bench.dice_why_not }}</p>{% endif %}
+    {% with owed=exchange.owed %}
+    {# The box's label on a line of its own above the row, so the box sits on one line with Roll for me, Use this roll and Resolve (issue #519). #}
+    {% if not bench.dice_why_not %}<label class="expedition-workbench-state-label" for="expedition-workbench-stated">{% filled combat_words.state_label dice=owed.dice purpose=owed.purpose minimum=owed.minimum maximum=owed.maximum %}</label>{% endif %}
     <form method="post" action="{% url 'expeditions:workbench_roll' expedition.pk %}" class="expedition-control-form" data-expedition-action>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <input type="hidden" name="held" value="{{ exchange.stated|length|default:0 }}">
@@ -29,22 +32,19 @@ Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
         <button type="submit" class="button" id="expedition-workbench-roll" data-focus-key="workbench-roll"{% if bench.dice_why_not %} disabled aria-describedby="expedition-workbench-dice-why-not"{% endif %}>{{ workbench_words.roll_button }}</button>
     </form>
     {% if not bench.dice_why_not %}
-    {% with owed=exchange.owed %}
     <form method="post" action="{% url 'expeditions:workbench_state' expedition.pk %}" class="expedition-control-form" id="expedition-workbench-state" data-expedition-action
           data-owed-dice="{{ owed.dice }}" data-owed-purpose="{{ owed.purpose }}">
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <input type="hidden" name="held" value="{{ exchange.stated|length }}">
         <input type="hidden" name="asked" value="{{ exchange.asked_mark }}">
-        <label>{% filled combat_words.state_label dice=owed.dice purpose=owed.purpose minimum=owed.minimum maximum=owed.maximum %}
-            <input type="number" name="total" min="{{ owed.minimum }}" max="{{ owed.maximum }}" required inputmode="numeric" autocomplete="off" data-focus-key="workbench-stated">
-        </label>
+        <input type="number" name="total" id="expedition-workbench-stated" min="{{ owed.minimum }}" max="{{ owed.maximum }}" required inputmode="numeric" autocomplete="off" data-focus-key="workbench-stated">
         <button type="submit" class="button" data-focus-key="workbench-state">{{ combat_words.state_button }}</button>
         {% if owed.modifier or owed.note %}
         <span class="expedition-saves-note" id="expedition-workbench-state-adds">{% if owed.modifier %}{% filled combat_words.state_adds modifier=owed.modifier|signed %}{% endif %}{% if owed.note %} {% filled combat_words.state_note note=owed.note %}{% endif %}</span>
         {% endif %}
     </form>
-    {% endwith %}
     {% endif %}
+    {% endwith %}
     {% with outcome=bench.outcome %}
     {% if outcome %}
     <div class="expedition-workbench-outcome" id="expedition-workbench-outcome" data-written="{{ outcome.written|yesno:'true,false' }}">

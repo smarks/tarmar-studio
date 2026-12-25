@@ -403,10 +403,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const combat = page.locator(COMBAT);
         // Every control of the panel, the workbench's included: its lists,
         // its options and responses (their radios as well as their lines),
-        // its numbers, the box for a die, Start over, act again and Next
-        // actor; and once the blow is written, the boxes that set its
-        // damage by hand. The 44px rule holds across the tablet band, the
-        // phone's included, so both are measured.
+        // its numbers, the box for a die, Start over and Next actor; and
+        // once the blow is written, the boxes that set its damage by hand.
+        // The 44px rule holds across the tablet band, the phone's included,
+        // so both are measured.
         const controls = combat.locator(':is(button, select, input, summary):visible');
         const thumbSized = async (state) => {
             for (const screen of [PHONE_SCREEN, TABLET_SCREEN]) {
@@ -434,8 +434,8 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await thumbSized('a die held');
 
         // The rest of the dice typed, each the least it can show, and the
-        // blow written: its outcome, the damage set by hand beside it, and
-        // act again on. Rolled, a confirmed natural 20 could fell the beast
+        // blow written: its outcome, and the damage set by hand beside it.
+        // Rolled, a confirmed natural 20 could fell the beast
         // on some throws and not others; the least each die shows cannot.
         const owed = combat.locator(WORKBENCH_STATE);
         while (await owed.count()) {
@@ -443,7 +443,6 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         }
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         await expect(combat.locator('#expedition-workbench-set-fatigue')).toBeVisible();
-        await expect(combat.locator('#expedition-workbench-act-again')).toBeEnabled();
         await thumbSized('the blow written');
     });
 });

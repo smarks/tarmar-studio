@@ -73,7 +73,6 @@ from .encounters import PAYLOAD_ENCOUNTER
 from .events import record_event
 from .models import (
     EVENT_SEQUENCE,
-    KIND_ACT_AGAIN,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
@@ -204,8 +203,6 @@ _TOUCHES_NOBODY: frozenset[str] = frozenset(
         KIND_INITIATIVE_SET,
         KIND_FIGURE_RENAMED,
         KIND_UNDONE,
-        # The Game Master's leave to act again changes nothing at the table.
-        KIND_ACT_AGAIN,
     }
 )
 #: Kinds of line about one character, named by the line.

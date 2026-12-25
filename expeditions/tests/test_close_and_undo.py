@@ -23,7 +23,6 @@ from expeditions import (
     refine,
     services,
     undo,
-    workbench,
 )
 from expeditions import days as day_count
 from expeditions.combat import figure_ref
@@ -41,7 +40,6 @@ from expeditions.models import (
     KIND_UNDONE,
     UNDOABLE_KINDS,
     Encounter,
-    Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
@@ -814,18 +812,6 @@ class UndoEveryKindTest(FightTestCase):
             self.expedition.pk, self.game_master, card.ref, card.ready.seen
         )
 
-    def wolf_given_leave(self) -> ExpeditionEvent:
-        """The Game Master's leave for the wolf, which has acted, to act
-        again this turn."""
-
-        def mark() -> str:
-            expedition = Expedition.objects.get(pk=self.expedition.pk)
-            return workbench.reading(expedition, self.game_master).mark
-
-        wolf = figure_ref(self.wolf.pk)
-        workbench.choose(self.expedition.pk, self.game_master, mark(), {"actor": wolf})
-        return workbench.act_again(self.expedition.pk, self.game_master, mark())
-
     def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
         """One line of every kind Undo takes back in one press, by kind,
         oldest first."""
@@ -851,7 +837,6 @@ class UndoEveryKindTest(FightTestCase):
                 1,
                 0,
             ),
-            self.wolf_given_leave(),
             self.kael_made_ready(),
             self.roll_initiative_as_shown(),
             self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),

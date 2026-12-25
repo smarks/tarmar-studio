@@ -90,7 +90,7 @@ workbench_words, edit_panel_words, party_words and words.
 {# One action chosen at a time: the actor, the target, the option and the response (expeditions.workbench). #}
 {% if can_change %}{% include "expeditions/_workbench.html" with bench=bench %}{% endif %}
 {% if can_change %}
-<p class="expedition-saves-note" id="expedition-combat-note">{{ combat_words.no_dice_note }}</p>
+<p class="expedition-saves-note" id="expedition-combat-note">{% filled combat_words.no_dice_note roll=workbench_words.roll_button state=combat_words.state_button %}</p>
 {% else %}
 <p class="party-none" id="expedition-combat-ended">{{ combat_words.ended }}</p>
 {% endif %}

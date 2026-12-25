@@ -585,11 +585,6 @@ class RefusedTest(DamageSetTestCase):
         )
         self.refused_alike(action, later)
 
-    def test_the_game_master_s_leave_to_act_again_does_not_stand_in_the_way(self):
-        action = self.bitten()
-        workbench.act_again(self.expedition.pk, self.game_master, self.read().mark)
-        self.assertEqual(self.setting(action).why_not, "")
-
     def test_a_later_line_on_someone_else_does_not_stand_in_the_way(self):
         action = self.bitten()
         combat.set_stance(

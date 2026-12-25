@@ -120,14 +120,6 @@ and words.
         </fieldset>
     </form>
     {% include "expeditions/_workbench_dice.html" %}
-    {% if bench.actor_box %}
-    {# The Game Master's leave for an actor who has taken their action this turn to take one more; off, the reason beside it, until they have. #}
-    <form method="post" action="{% url 'expeditions:workbench_act_again' expedition.pk %}" class="expedition-workbench-act-again" data-expedition-action>
-        <input type="hidden" name="seen" value="{{ bench.mark }}">
-        <button type="submit" class="button secondary" id="expedition-workbench-act-again" data-focus-key="workbench-act-again"{% if bench.act_again_why_not %} disabled aria-describedby="expedition-workbench-act-again-why-not"{% endif %}>{% filled workbench_words.act_again_button name=bench.actor_box.card.name %}</button>
-        {% if bench.act_again_why_not %}<span class="expedition-saves-note" id="expedition-workbench-act-again-why-not">{{ bench.act_again_why_not }}</span>{% endif %}
-    </form>
-    {% endif %}
     <form method="post" action="{% url 'expeditions:workbench_next_actor' expedition.pk %}" class="expedition-workbench-next" data-expedition-action>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <button type="submit" class="button secondary" id="expedition-workbench-next-actor" data-focus-key="workbench-next-actor"{% if bench.next_actor_why_not %} disabled aria-describedby="expedition-workbench-next-why-not"{% endif %}>{{ workbench_words.next_actor_button }}</button>
