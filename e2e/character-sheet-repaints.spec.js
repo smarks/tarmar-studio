@@ -13,7 +13,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
-    untilAnswered, saveCell,
+    untilAnswered, untilAborted, saveCell,
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
@@ -354,9 +354,10 @@ session.characters.add(character)`,
         await loginAs(page, TEST_USER);
         const catalog = '**/characters/equipment/catalog/';
         await page.route(catalog, (route) => route.abort());
-        const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/equipment/catalog/'));
-        await page.goto(`/tarmar/characters/${characterId}/`);
-        await failed;
+        await untilAborted(
+            page, '/equipment/catalog/', () => page.goto(`/tarmar/characters/${characterId}/`),
+            { method: 'GET' },
+        );
 
         const notice = page.locator('#equipment-catalog-error');
         await expect(notice).toBeVisible();

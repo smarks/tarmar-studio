@@ -12,7 +12,9 @@
  * row, beast or sentence is written in this file.
  */
 
-const { test, expect, loginAs, TEST_ADMIN, untilAnswered } = require('./fixtures');
+const {
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, untilAborted,
+} = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const { pinDice } = require('./dice');
@@ -29,6 +31,8 @@ const RENAME_CONTROL = 'details[data-expedition-details^="figure-rename-"]';
 const POOLS_CONTROL = 'details[data-expedition-details^="figure-pools-"]';
 const ENCOUNTER = '.expedition-encounter';
 const ROLL_ADDRESS = '**/encounters/roll/';
+/** The end of the path of the check whether a person can be built. */
+const PERSON_CHECK = '/encounters/person-check/';
 const BY_NAME = '#expedition-beast-by-name';
 const AT_RANDOM = '#expedition-beast-at-random';
 const PEOPLE = '#expedition-people-by-hand';
@@ -296,15 +300,9 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         await expect(page.locator(PERSON_WHY)).toBeHidden();
         // A check that gets no answer leaves Add off, saying so; the next
         // key asks again.
-        // The check is a GET, which untilAborted (posts only) does not
-        // watch: the wait is on the browser's own requestfailed event.
-        const isCheck = (url) => url.pathname.endsWith('/encounters/person-check/');
+        const isCheck = (url) => url.pathname.endsWith(PERSON_CHECK);
         await page.route(isCheck, (route) => route.abort());
-        const checkFailed = page.waitForEvent(
-            'requestfailed', (request) => isCheck(new URL(request.url())),
-        );
-        await who.fill('bandit');
-        await checkFailed;
+        await untilAborted(page, PERSON_CHECK, () => who.fill('bandit'), { method: 'GET' });
         await expect(page.locator(PERSON_ADD)).toBeDisabled();
         await expect(page.locator(PERSON_WHY)).toHaveText(words.request_failed);
         await page.unroute(isCheck);
