@@ -23,6 +23,7 @@ from expeditions.combat_views import (
     HAPPENED_PANELS,
     UNDO_PANELS,
 )
+from expeditions.log_entries import entry_of
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
@@ -747,9 +748,12 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         line = self.expedition.events.filter(kind="action").get()
         self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
         self.assertEqual(answer["said"], line.message)
-        self.assertTrue(line.lines)
-        for under in line.lines:
-            self.assertIn(escape(under), answer["panels"][PANEL_LOG])
+        # The log draws the line as its summary with the detail under it
+        # (expeditions.log_entries, #521).
+        entry = entry_of(line)
+        self.assertTrue(entry.details)
+        for drawn in (entry.heading, *(detail.text for detail in entry.details)):
+            self.assertIn(escape(drawn), answer["panels"][PANEL_LOG])
         # The party panel is the record's: whatever the dice came to.
         kael = Character.objects.get(pk=self.kael.pk)
         party = words().party_panel

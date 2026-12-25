@@ -39,6 +39,7 @@ from .combat import ATTACKER_ID, fighter_named
 from .dice import KeptRolls
 from .encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS
 from .events import record_event
+from .initiative import ROLL_EVENT
 from .models import (
     KIND_DEATH,
     KIND_REVIVE,
@@ -160,7 +161,9 @@ def _monster_s_save(
             PAYLOAD_SAVED: survived,
             PAYLOAD_ROLLS: roll_payload(dice.records),
         },
-        lines=[event["message"] for event in told],
+        # The roll alone: the engine's line for what came of it says what the
+        # line above it says (tarmar-studio #521).
+        lines=[event["message"] for event in told if event["event_type"] == ROLL_EVENT],
         name=name,
         note=said.save_made if survived else said.save_failed,
     )

@@ -21,6 +21,7 @@ from common.test_helpers import too_long_refusal
 from expeditions import combat, encounters, falls, services, undo, workbench
 from expeditions.combat import ATTACKER_ID, combat_table, read_exchange
 from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS, encounter_groups
+from expeditions.initiative import ROLL_EVENT
 from expeditions.models import (
     KIND_DEATH,
     KIND_REVIVE,
@@ -57,6 +58,11 @@ from .test_resolve import A_HIT, DAMAGE, Named, ResolveTestCase
 #: failed by anybody.
 MADE = [(1,)]
 FAILED = [(6,)]
+
+
+def rolled_lines(told: list[dict]) -> list[str]:
+    """The engine's lines for its rolls, of all it told."""
+    return [line["message"] for line in told if line["event_type"] == ROLL_EVENT]
 
 
 class FallTestCase(ResolveTestCase):
@@ -230,7 +236,9 @@ class AMonsterSSaveTest(FallTestCase):
             event.message,
             said.survival_save.format(name=self.wolf.display_name, note=said.save_made),
         )
-        self.assertEqual(event.lines, [line["message"] for line in told])
+        # The engine's roll alone: its line for what came of it says what
+        # the line itself says (#521).
+        self.assertEqual(event.lines, rolled_lines(told))
         self.assertTrue(event.lines)
         self.assertEqual(self.dice.asked, ["survival"])
         self.assertEqual(
@@ -257,7 +265,9 @@ class AMonsterSSaveTest(FallTestCase):
                 name=self.wolf.display_name, note=said.log.save_failed
             ),
         )
-        self.assertEqual(event.lines, [line["message"] for line in told])
+        # The engine's roll alone: its line for what came of it says what
+        # the line itself says (#521).
+        self.assertEqual(event.lines, rolled_lines(told))
         self.assertFalse(event.payload[PAYLOAD_SAVED])
         # A death is not undone.
         self.assertFalse(event.undoable)
