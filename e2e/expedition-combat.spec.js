@@ -32,7 +32,7 @@ const {
     PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_OUTCOME, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
     stateOnTheWorkbench, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
-    daysThatMeetNothing,
+    daysThatMeetNothing, untilPainted, chooseAndPaint,
 } = require('./expedition');
 
 /** The numbers the workbench's line carries on the page. */
@@ -110,11 +110,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // From the side: the bonus is the engine's side bonus better, shown
         // in the choice's own label and broken out under the line.
         const arc = combat.locator('select[name="arc"]');
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         // The attack priced from there is the engine's own for it, so it is
         // chosen again after each change of the facts.
         const atTheBeast = { actor: memberRef, target: beastRef };
-        await choose(() => arc.selectOption('side'));
+        await chooseAndPaint(page, () => arc.selectOption('side'));
         await chooseThePricedAttack(page, dashboard, atTheBeast);
         record = onTheRecord(dashboard);
         expect(record.bench.arc).toBe('side');
@@ -131,11 +130,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await expect(arc.locator('option[value="rear"]')).toContainText(`(${signed(record.rear_bonus)})`);
         await expect(arc.locator('option[value="front"]')).toContainText(`(${signed(0)})`);
         // From the rear, the rear's; then back to the side for what follows.
-        await choose(() => arc.selectOption('rear'));
+        await chooseAndPaint(page, () => arc.selectOption('rear'));
         await chooseThePricedAttack(page, dashboard, atTheBeast);
         await expect(breakdown).toHaveAttribute('data-position-bonus', String(record.rear_bonus));
         expect(onTheRecord(dashboard).bench.bonus - before.bonus).toBe(record.rear_bonus);
-        await choose(() => arc.selectOption('side'));
+        await chooseAndPaint(page, () => arc.selectOption('side'));
         await chooseThePricedAttack(page, dashboard, atTheBeast);
         await expect(breakdown).toHaveAttribute('data-priced-arc', 'side');
 
@@ -184,7 +183,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await expect(beast.locator('[data-focus-key^="defending-"]')).toBeFocused();
         // Against a target who stands defending, the workbench prices the
         // blow with the engine's defend bonus.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => (
+        await chooseAndPaint(page, () => (
             combat.locator('#expedition-workbench-responses input[value="defending"]').check()
         ));
         record = onTheRecord(dashboard);
@@ -251,7 +250,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             while (await combat.locator(WORKBENCH_STATE).count()) {
                 await stateOnTheWorkbench(page, await total.getAttribute('max'));
             }
-            await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
+            await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         };
 
         // A hit: the wound is on the member's record at once, the party
@@ -366,7 +365,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             await stateOnTheWorkbench(page, await total.getAttribute('min'));
         }
         expect(damageRolls).toBe(2);
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         await expect(combat.locator(WORKBENCH_OUTCOME)).toHaveAttribute('data-written', 'true');
         const record = onTheRecord(dashboard);
         expect(record.newest_action_rolls.map((roll) => roll.purpose)).toEqual(['attack', 'confirm', 'damage', 'damage']);
@@ -378,7 +377,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         test.setTimeout(120000);
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Combat Ended');
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => page.locator(`${COMBAT} #expedition-workbench-resolve`).click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => page.locator(`${COMBAT} #expedition-workbench-resolve`).click());
         await page.click('#expedition-end');
         await page.click(CONFIRM_YES);
         await expect(page.locator('#expedition-ended-notice')).toBeVisible();
@@ -440,7 +439,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         while (await owed.count()) {
             await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
         }
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         await expect(combat.locator('#expedition-workbench-set-fatigue')).toBeVisible();
         await expect(combat.locator('#expedition-workbench-act-again')).toBeEnabled();
         await thumbSized('the blow written');
