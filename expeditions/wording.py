@@ -532,6 +532,7 @@ class LogWords:
     undone: str = sentence("line")
     undo_pools_now: str = sentence("name", "fatigue", "body")
     undo_left_table: str = sentence("name")
+    undo_pairing_left: str = sentence("attacker", "target")
     undo_button: str = sentence()
     undo_would: str = sentence("line")
     undo_cannot: str = sentence("reason")
@@ -617,6 +618,13 @@ class WorkbenchWords:
     dice_held: str = sentence("actor", "target")
     dice_legend: str = sentence()
     roll_button: str = sentence()
+    resolve_button: str = sentence()
+    resolve_waits: str = sentence("dice", "purpose")
+    outcome_before_heading: str = sentence()
+    outcome_written_heading: str = sentence()
+    outcome_would_take: str = sentence("name", "fatigue", "body")
+    outcome_took: str = sentence("name", "fatigue", "body")
+    outcome_unhurt: str = sentence()
 
 
 @dataclass(frozen=True)

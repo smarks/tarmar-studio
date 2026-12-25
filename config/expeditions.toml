@@ -822,6 +822,9 @@ undone = "Undone: {line}"
 undo_pools_now = "{name} now has Fatigue {fatigue} and Body {body}"
 # And for one whose stance or weapon has changed since the line being undone.
 undo_left_table = "{name}'s stance or weapon has changed since, and is left as it is"
+# For a pairing the combat workbench set up for the blow being undone,
+# which holds other facts or dice since, and is left at the table.
+undo_pairing_left = "{attacker} against {target} has changed since, and is left as it is"
 # Above the log. The button, what it would undo, and why it cannot.
 undo_button = "Undo"
 undo_would = "Undo would take back: {line}"
@@ -981,3 +984,15 @@ rolls_no_dice = "The option chosen rolls no dice here."
 dice_held = "Dice are held for {actor} against {target}: Start over to change the choices."
 dice_legend = "Dice"
 roll_button = "Roll dice"
+resolve_button = "Resolve"
+# Beside Resolve while some of the dice are held and one is still owed.
+# {dice}: the dice to throw; {purpose}: what they are for.
+resolve_waits = "Resolve waits for the die still owed: {dice} for {purpose}."
+# Under the dice: what every die held would do, nothing written yet; and,
+# once resolved, the action as its line was written.
+outcome_before_heading = "If resolved now:"
+outcome_written_heading = "Resolved:"
+# What the action takes from a figure it hurts. {name}: who.
+outcome_would_take = "{name} would take {fatigue} Fatigue and {body} Body."
+outcome_took = "{name} took {fatigue} Fatigue and {body} Body."
+outcome_unhurt = "Nobody is hurt."

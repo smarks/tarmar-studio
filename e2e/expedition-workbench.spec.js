@@ -5,6 +5,9 @@
  * response chosen, each control sending itself as it changes, and each
  * control that cannot be used yet disabled with its reason beside it.
  *
+ * Resolve writes the action, its outcome shown first; Undo takes back the
+ * blow and what was set up for it: the target's stance and the engagement.
+ *
  * A group of choices is disabled by its fieldset, which Playwright's
  * toBeDisabled does not read, so the attribute is held to instead.
  *
@@ -35,11 +38,14 @@ function onTheRecord(dashboard) {
 import json
 from expeditions import workbench
 from expeditions.models import Expedition, Pairing, Seat
+from expeditions.seating import DEFENDING
+from expeditions.wording import words
 
 expedition = Expedition.objects.get(pk=${id})
 draft = expedition.workbenches.first()
 read = workbench.reading(expedition, draft.game_master) if draft else None
 pairing = Pairing.objects.filter(expedition=expedition).first()
+member_seat = Seat.objects.filter(expedition=expedition, member__isnull=False).first()
 print("WORKBENCH " + json.dumps({
     "actor": read.actor if read else "",
     "target": read.target if read else "",
@@ -51,6 +57,9 @@ print("WORKBENCH " + json.dumps({
     "held": pairing.stated if pairing else [],
     "faces": pairing.held_faces if pairing else [],
     "setAside": expedition.events.filter(kind="dice_set_aside").count(),
+    "actions": expedition.events.filter(kind="action", undone_at__isnull=True).count(),
+    "memberDefends": bool(member_seat and member_seat.table_state.get(DEFENDING)),
+    "defendingWord": words().combat_panel.defending,
 }))
 `, 'WORKBENCH');
 }
@@ -181,5 +190,51 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ pairings: 0, setAside: 1 });
+    });
+
+    test('dice rolled, the outcome shown, Resolve, and Undo hands back the stance and the engagement', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench resolve');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
+        // The beast against the member, who Defends.
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(TARGET).selectOption(memberRef));
+        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        const defend = bench.locator('#expedition-workbench-responses input[value="defending"]');
+        await expect(defend).toBeEnabled();
+        await choose(() => defend.check());
+        // Resolve can be pressed with no die held: the site would roll them.
+        await expect(bench.locator('#expedition-workbench-resolve')).toBeEnabled();
+
+        // Every die rolled: what they would do is shown, nothing written.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
+        const outcome = bench.locator('#expedition-workbench-outcome');
+        await expect(outcome).toHaveAttribute('data-written', 'false');
+        const lines = await outcome.locator('li').allInnerTexts();
+        expect(lines.length).toBeGreaterThan(0);
+        let record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 0, pairings: 1, memberDefends: true });
+
+        // Resolve writes what was shown, and the stance and the engagement stand.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await expect(outcome).toHaveAttribute('data-written', 'true');
+        await expect(outcome.locator('li')).toHaveText(lines);
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 1, pairings: 1, held: [], memberDefends: true });
+        await expect(page.locator(COMBAT).locator('.expedition-exchange')).toHaveCount(1);
+        await expect(bench.locator('#expedition-workbench-target-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(1);
+
+        // Undo: the blow, the stance and the engagement are gone, on the
+        // page and on the record.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 0, pairings: 0, seats: 0, memberDefends: false });
+        await expect(page.locator(COMBAT).locator('.expedition-exchange')).toHaveCount(0);
+        await expect(bench.locator('#expedition-workbench-target-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(0);
+        await expect(bench.locator('#expedition-workbench-outcome')).toHaveCount(0);
     });
 });

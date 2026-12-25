@@ -610,7 +610,7 @@ class HeldDiceAnswerTest(HeldDiceTestCase):
         self.assertEqual(owed.exception.owed.modifier, 1)
 
 
-class HeldDicePanelTest(WorkbenchPanelTestCase):
+class HeldDicePanelTestCase(WorkbenchPanelTestCase):
     def chosen(self) -> str:
         """The wolf's attack on Kael chosen, no response; the bench drawn."""
         seen = workbench.reading(self.expedition, self.game_master).mark
@@ -635,6 +635,8 @@ class HeldDicePanelTest(WorkbenchPanelTestCase):
             )
         return self.bench()
 
+
+class HeldDicePanelTest(HeldDicePanelTestCase):
     def test_a_die_typed_on_the_page_is_held_and_start_over_lets_it_go(self):
         bench = self.chosen()
         self.assertNotRegex(bench, r'id="expedition-workbench-roll"[^>]* disabled')

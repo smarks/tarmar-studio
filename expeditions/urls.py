@@ -21,6 +21,7 @@ from .combat_views import (
     unpair,
     workbench_choose,
     workbench_next_actor,
+    workbench_resolve,
     workbench_roll,
     workbench_state,
 )
@@ -215,6 +216,11 @@ urlpatterns = [
     ),
     path("<int:pk>/combat/workbench/state/", workbench_state, name="workbench_state"),
     path("<int:pk>/combat/workbench/roll/", workbench_roll, name="workbench_roll"),
+    path(
+        "<int:pk>/combat/workbench/resolve/",
+        workbench_resolve,
+        name="workbench_resolve",
+    ),
     path(
         "<int:pk>/sheet/<int:character_id>/",
         member_sheet,

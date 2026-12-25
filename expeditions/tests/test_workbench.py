@@ -156,7 +156,7 @@ class ActorsTest(WorkbenchTestCase):
         mira = seated(Seat(expedition=self.expedition, member=self.mira), 1)
         self.assertLess(kept[self.mira_ref], mira.adjusted_dexterity)
 
-    def test_a_tie_on_the_pinned_adj_dex_goes_to_the_lower_combatant_id(self):
+    def test_a_tie_on_the_pinned_adj_dex_is_not_broken_by_adj_dex_now(self):
         """A tie on the pinned adjDEX is not broken by adjDEX now: Mira,
         listed after Kael, ties him on the adjDEX kept at the roll and has
         risen past him since, and still acts after him.
@@ -618,6 +618,7 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
             "workbench_next_actor",
             "workbench_state",
             "workbench_roll",
+            "workbench_resolve",
         ):
             with self.subTest(name=name):
                 self.assertEqual(self.post(name, {"seen": ""}).status_code, 403)

@@ -46,6 +46,7 @@ const EXPEDITION_POSTS = {
     workbenchNextActor: '/combat/workbench/next-actor/',
     workbenchState: '/combat/workbench/state/',
     workbenchRoll: '/combat/workbench/roll/',
+    workbenchResolve: '/combat/workbench/resolve/',
     resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
     ready: '/combat/ready/',
     state: /\/combat\/pairings\/\d+\/state\/$/,

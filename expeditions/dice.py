@@ -11,7 +11,9 @@ The engine asks one roller for every die of an action. Two answer it here:
   engine asked for can show, and when the engine asks for a die nobody has
   stated yet, the action stops there (:class:`DieOwed`) and says which.
 
-Both keep every roll, for the action's log line.
+Both keep every roll, for the action's log line, and say of each whether
+it was stated at the table (``stated_rolls``). So does :class:`HeldDice`,
+the combat workbench's, which mixes the two die by die.
 """
 
 from __future__ import annotations
@@ -36,12 +38,14 @@ class KeptRolls:
     keeps them all, whether the dice are the site's or ones a test names.
     """
 
-    #: The server threw these.
-    stated = False
-
     def __init__(self, roller: Roller) -> None:
         self._roller = roller
         self.records: list[RollRecord] = []
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table: none."""
+        return [False] * len(self.records)
 
     def roll(self, specification: str, **asked: Any) -> RollRecord:
         """Roll as the roller under this one does, and keep the record."""
@@ -101,9 +105,6 @@ class StatedDice:
     total is the face.
     """
 
-    #: Nobody rolled these here.
-    stated = True
-
     def __init__(self, totals: Sequence[int] = ()) -> None:
         self._waiting = list(totals)
         self.records: list[RollRecord] = []
@@ -112,6 +113,11 @@ class StatedDice:
     def left_over(self) -> int:
         """How many totals stated the engine has not asked for."""
         return len(self._waiting)
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table: all."""
+        return [True] * len(self.records)
 
     def roll(
         self,
@@ -202,6 +208,12 @@ class HeldDice:
     def left_over(self) -> int:
         """How many dice held the engine has not asked for."""
         return len(self._waiting)
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table, die by
+        die: a total typed in was, a die the site rolled was not."""
+        return [not die.rolled_here for die in self.held]
 
     def roll(
         self,

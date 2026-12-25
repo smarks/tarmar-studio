@@ -194,14 +194,16 @@ class TheLinesOfAStatedRollTest(StatedTestCase):
     def test_the_faces_are_replaced_by_the_words_for_a_stated_total(self):
         stated = words().log.stated_faces.format(total=7)
         self.assertEqual(
-            resolve._said(self.told("Kael damage 2d6+2: [7] +2 = 9"), self.dice()),
+            resolve.engine_lines(
+                self.told("Kael damage 2d6+2: [7] +2 = 9"), self.dice()
+            ),
             ["Kael attacks", f"Kael damage 2d6+2: {stated} +2 = 9"],
         )
 
     def test_a_line_the_engine_writes_some_other_way_is_marked_all_the_same(self):
         stated = words().log.stated_faces.format(total=7)
         self.assertEqual(
-            resolve._said(self.told("Kael's damage came to 9"), self.dice()),
+            resolve.engine_lines(self.told("Kael's damage came to 9"), self.dice()),
             [
                 "Kael attacks",
                 words().log.stated_marked.format(
@@ -212,7 +214,9 @@ class TheLinesOfAStatedRollTest(StatedTestCase):
 
     def test_a_roll_that_is_not_one_of_the_stated_ones_is_left_as_written(self):
         self.assertEqual(
-            resolve._said(self.told("Kael damage 2d6+2: [7] +2 = 12", 12), self.dice()),
+            resolve.engine_lines(
+                self.told("Kael damage 2d6+2: [7] +2 = 12", 12), self.dice()
+            ),
             ["Kael attacks", "Kael damage 2d6+2: [7] +2 = 12"],
         )
 

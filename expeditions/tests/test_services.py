@@ -208,6 +208,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "roll_dice": lambda: workbench.roll_dice(
                 self.expedition.pk, self.player, "", 0, ""
             ),
+            "resolve_chosen": lambda: workbench.resolve_chosen(
+                self.expedition.pk, self.player, "", 0, ""
+            ),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
             "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
             "create_character": lambda: new_character.create_character(

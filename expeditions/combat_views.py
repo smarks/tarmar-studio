@@ -275,6 +275,25 @@ def workbench_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 
 @game_master_endpoint
+def workbench_resolve(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Resolve the action chosen on the workbench: with the dice held, or
+    with none held, every die rolled on the site's roller in the same press.
+    The page sends the draft, the dice held and the roll asked for as it
+    showed them."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = workbench.resolve_chosen(
+        pk,
+        request.user,
+        data.get(SEEN),
+        whole_number(data.get(HELD)),
+        data.get(ASKED),
+    )
+    return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@game_master_endpoint
 def resolve_pairing(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
     """Resolve a pairing's attack, or the option of the engine's menu its
     body names (``letter``), with the server's dice."""

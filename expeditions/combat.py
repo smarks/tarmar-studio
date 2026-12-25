@@ -36,9 +36,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Any, TypeGuard
 
 import tarmar_rules
 from django.db.models import Q
@@ -474,6 +474,14 @@ def set_facts(
         return pairing
 
 
+def at_another_distance(
+    reverse: Pairing | None, pairing: Pairing
+) -> TypeGuard[Pairing]:
+    """Whether the pairing the other way round (:func:`reverse_of`) is there
+    and states another distance than a pairing does."""
+    return reverse is not None and reverse.range_hexes != pairing.range_hexes
+
+
 def reverse_refusal(pairing: Pairing, reverse: Pairing | None) -> str:
     """Why a pairing's range cannot be given to the pairing the other way
     round, in words: that one holds dice, thrown against the distance as it
@@ -484,9 +492,7 @@ def reverse_refusal(pairing: Pairing, reverse: Pairing | None) -> str:
             never saved (the combat workbench's draft).
         reverse: The pairing the other way round (:func:`reverse_of`).
     """
-    if reverse is None or reverse.range_hexes == pairing.range_hexes:
-        return ""
-    if not reverse.stated:
+    if not at_another_distance(reverse, pairing) or not reverse.stated:
         return ""
     return words().refusals.reverse_facts_locked.format(
         attacker=seat_name(reverse.attacker), target=seat_name(reverse.target)
@@ -507,7 +513,7 @@ def even_the_reverse(pairing: Pairing, reverse: Pairing | None) -> bool:
     """
     if why_not := reverse_refusal(pairing, reverse):
         raise ExpeditionRefusal(why_not)
-    if reverse is None or reverse.range_hexes == pairing.range_hexes:
+    if not at_another_distance(reverse, pairing):
         return False
     reverse.range_hexes = pairing.range_hexes
     reverse.save(update_fields=["range_hexes"])
@@ -580,7 +586,9 @@ def set_rolled_here(
 #: pairing to hold the first die; the facts it found on a pairing it did not
 #: make; the range it found on the pairing the other way round, when it moved
 #: it; the target's table state before and after it took the response as
-#: their stance; and the seats it saved for the first time.
+#: their stance; the seats it saved for the first time; and the facts it
+#: left on the pairing, so that what it made is handed back only while it
+#: still holds them.
 SETUP_MADE = "made"
 #: A pairing's two fighters, as the queries that name them select them.
 PAIRING_FIGHTERS = (
@@ -595,6 +603,7 @@ SETUP_FACTS = "facts"
 SETUP_REVERSE_RANGE = "reverse_range"
 SETUP_STANCE = "stance"
 SETUP_SEATS = "seats"
+SETUP_LEFT = "left"
 
 
 @dataclass(frozen=True)
@@ -615,20 +624,99 @@ class LetGo:
     stance_kept: bool
 
 
+@dataclass(frozen=True)
+class HandedBack:
+    """What was left as it is, not handed back, of what the combat
+    workbench set up to hold a blow's first die (:func:`hand_back_setup`).
+
+    Attributes:
+        stance_kept: The target's stance has changed since.
+        pairing_kept: The pairing holds other facts or dice than the
+            workbench left on it, so it is left at the table as it is.
+    """
+
+    stance_kept: bool
+    pairing_kept: bool
+
+
+def _facts(pairing: Pairing) -> list[Any]:
+    """A pairing's arc, range and modifier, as ``Pairing.held_setup`` keeps
+    them."""
+    return [pairing.arc, pairing.range_hexes, pairing.modifier]
+
+
+def hand_back_setup(
+    pairing_id: int, target_seat_id: int, setup: Mapping[str, Any]
+) -> HandedBack:
+    """Hand back what the combat workbench set up to hold a blow's first
+    die (``Pairing.held_setup``), each part only while it still holds what
+    the workbench left; called with the expedition's row locked, once the
+    dice are let go or the blow they were for is undone.
+
+    The target's stance is put back only while their table state is what
+    the workbench left. The pairing, while it holds no dice and the facts
+    the workbench left on it, is deleted if the workbench made it, and is
+    otherwise given back the facts it had; the pairing the other way round
+    gets its range back while it holds no dice and still stands at the
+    distance the workbench gave it. A seat the workbench saved for the
+    first time is deleted only when it holds nothing else: no pairing
+    either way, no table state, no fight begun through it and no weapon on
+    the ground.
+
+    Args:
+        pairing_id: The pairing the blow was for; it may be gone.
+        target_seat_id: The target's seat; it may be gone.
+        setup: What the workbench set up.
+    """
+    stance_kept = False
+    if SETUP_STANCE in setup:
+        before, left = setup[SETUP_STANCE]
+        seat = Seat.objects.filter(pk=target_seat_id).first()
+        if seat is not None and seat.table_state == left:
+            seat.table_state = before
+            seat.save(update_fields=["table_state"])
+        elif seat is not None:
+            stance_kept = True
+    pairing = Pairing.objects.filter(pk=pairing_id).first()
+    left_facts = setup.get(SETUP_LEFT)
+    as_left = (
+        pairing is not None
+        and not pairing.stated
+        and (left_facts is None or _facts(pairing) == list(left_facts))
+    )
+    if pairing is not None and as_left:
+        reverse = reverse_of(pairing)
+        if (
+            SETUP_REVERSE_RANGE in setup
+            and reverse is not None
+            and not reverse.stated
+            and reverse.range_hexes == pairing.range_hexes
+        ):
+            reverse.range_hexes = setup[SETUP_REVERSE_RANGE]
+            reverse.save(update_fields=["range_hexes"])
+        if setup.get(SETUP_MADE):
+            pairing.delete()
+        elif SETUP_FACTS in setup:
+            pairing.arc, pairing.range_hexes, pairing.modifier = setup[SETUP_FACTS]
+            pairing.save(update_fields=["arc", "range_hexes", "modifier"])
+    for seat in Seat.objects.filter(pk__in=setup.get(SETUP_SEATS, [])):
+        if (
+            not seat.table_state
+            and seat.started_pools is None
+            and not seat.ground_weapons
+            and not Pairing.objects.filter(Q(attacker=seat) | Q(target=seat)).exists()
+        ):
+            seat.delete()
+    return HandedBack(
+        stance_kept=stance_kept, pairing_kept=pairing is not None and not as_left
+    )
+
+
 def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetGo:
     """Let go of the dice held for a pairing's blow, and hand back what the
     combat workbench changed to hold the first of them
-    (``Pairing.held_setup``).
-
-    The target's stance is put back only while their table state is still
-    what the workbench left; the facts are put back on the pairing, and the
-    range on the pairing the other way round while it still holds what the
-    workbench gave it and no dice of its own; the pairing is deleted when
-    the workbench made it; and a seat it saved for the first time is
-    deleted only when it holds nothing else: no pairing either way, no
-    table state, no fight begun through it and no weapon on the ground.
-    Dice the site rolled are said in a line of their own, so that no roll is
-    thrown away unseen; dice typed in are not.
+    (:func:`hand_back_setup`). Dice the site rolled are said in a line of
+    their own, so that no roll is thrown away unseen; dice typed in are not.
 
     Args:
         expedition: The expedition, its row locked by the caller.
@@ -642,39 +730,10 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
         if die.rolled_here
     )
     attacker, target = seat_name(pairing.attacker), seat_name(pairing.target)
-    stance_kept = False
-    if SETUP_STANCE in setup:
-        before, left = setup[SETUP_STANCE]
-        seat = Seat.objects.get(pk=pairing.target_id)
-        if seat.table_state == left:
-            seat.table_state = before
-            seat.save(update_fields=["table_state"])
-        else:
-            stance_kept = True
-    reverse = reverse_of(pairing)
-    if (
-        SETUP_REVERSE_RANGE in setup
-        and reverse is not None
-        and not reverse.stated
-        and reverse.range_hexes == pairing.range_hexes
-    ):
-        reverse.range_hexes = setup[SETUP_REVERSE_RANGE]
-        reverse.save(update_fields=["range_hexes"])
+    # Saving no dice lets go of what they were held for, the setup with them.
     pairing.stated = []
-    if setup.get(SETUP_MADE):
-        pairing.delete()
-    else:
-        if SETUP_FACTS in setup:
-            pairing.arc, pairing.range_hexes, pairing.modifier = setup[SETUP_FACTS]
-        pairing.save(update_fields=["stated", "arc", "range_hexes", "modifier"])
-    for seat in Seat.objects.filter(pk__in=setup.get(SETUP_SEATS, [])):
-        if (
-            not seat.table_state
-            and seat.started_pools is None
-            and not seat.ground_weapons
-            and not Pairing.objects.filter(Q(attacker=seat) | Q(target=seat)).exists()
-        ):
-            seat.delete()
+    pairing.save(update_fields=["stated"])
+    back = hand_back_setup(pairing.pk, pairing.target_id, setup)
     if rolled:
         record_event(
             expedition,
@@ -685,7 +744,7 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
             target=target,
             totals=words().log.dice_set_aside_joiner.join(map(str, rolled)),
         )
-    return LetGo(attacker, target, rolled, stance_kept)
+    return LetGo(attacker, target, rolled, back.stance_kept)
 
 
 def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) -> bool:
@@ -742,10 +801,27 @@ def kept_with_response(seat: Seat, response: str) -> dict[str, Any]:
     return kept_after(figure, seated(seat, ATTACKER_ID, with_table_state=False))
 
 
-def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> None:
+@dataclass(frozen=True)
+class Played:
+    """A pairing's attack played on scratch figures (:func:`play_held`).
+
+    Attributes:
+        told: The engine's events, in order.
+        losses: For the attacker and then the target, their name and the
+            Fatigue and the Body the attack took from them.
+    """
+
+    told: list[dict[str, Any]]
+    losses: tuple[tuple[str, int, int], ...]
+
+
+def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> Played:
     """Play a pairing's attack on scratch figures with the dice given, as
     far as they go: the option of that letter aimed at the target, or the
     paired attack for ``""``. Nothing is written.
+
+    Returns:
+        What the engine told and what the attack took from each figure.
 
     Raises:
         DieOwed: The dice ran out with a die still owed.
@@ -770,7 +846,15 @@ def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> None:
                 attacker=seat_name(pairing.attacker), target=seat_name(pairing.target)
             )
         )
-    play(laid, attacker, attack, dice, modifier=pairing.modifier)
+    before = [(figure.fatigue, figure.body) for figure in (attacker, target)]
+    told = play(laid, attacker, attack, dice, modifier=pairing.modifier)
+    return Played(
+        told=told,
+        losses=tuple(
+            (figure.name, fatigue - figure.fatigue, body - figure.body)
+            for figure, (fatigue, body) in zip((attacker, target), before, strict=True)
+        ),
+    )
 
 
 def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
@@ -2021,8 +2105,7 @@ def may_act(option: Any) -> bool:
 def _distance_note(pairing: Pairing, attacker: str, target: str) -> str:
     """What a row says when its reverse pairing states another distance
     (:attr:`Exchange.distance_note`)."""
-    reverse = reverse_of(pairing)
-    if reverse is None or reverse.range_hexes == pairing.range_hexes:
+    if not at_another_distance(reverse_of(pairing), pairing):
         return ""
     return words().combat_panel.distance_note.format(attacker=attacker, target=target)
 

@@ -4,9 +4,12 @@ the attack chosen still owes on the site's roller, and the box for one die
 thrown at the table, each enabled only while the attack owes a die and
 saying why where it stands otherwise; the dice held so far; and Start over,
 which lets them go and hands back what was set up to hold them. The first
-die commits the choices. Every post carries the draft, the dice held and the
-roll asked for as this page shows them, so a page another tab has moved on
-is refused and drawn again.
+die commits the choices. With every die held, what they would do is shown
+before anything is written; Resolve writes it, or with no die held rolls
+every die on the site's roller and writes it in one press, and the action
+just resolved is shown from its line. Every post carries the draft, the dice
+held and the roll asked for as this page shows them, so a page another tab
+has moved on is refused and drawn again.
 
 Takes bench, expedition, combat_words and workbench_words.
 {% endcomment %}
@@ -36,6 +39,23 @@ Takes bench, expedition, combat_words and workbench_words.
     </form>
     {% endwith %}
     {% endif %}
+    {% with outcome=bench.outcome %}
+    {% if outcome %}
+    <div class="expedition-workbench-outcome" id="expedition-workbench-outcome" data-written="{{ outcome.written|yesno:'true,false' }}">
+        <p class="expedition-workbench-outcome-heading">{% if outcome.written %}{{ workbench_words.outcome_written_heading }}{% else %}{{ workbench_words.outcome_before_heading }}{% endif %}</p>
+        <ul class="expedition-workbench-outcome-lines">{% for line in outcome.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+        {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
+    </div>
+    {% endif %}
+    {% endwith %}
+    <form method="post" action="{% url 'expeditions:workbench_resolve' expedition.pk %}" class="expedition-control-form" data-expedition-action>
+        <input type="hidden" name="seen" value="{{ bench.mark }}">
+        <input type="hidden" name="held" value="{{ exchange.stated|length|default:0 }}">
+        <input type="hidden" name="asked" value="{{ exchange.asked_mark }}">
+        {# One reason is written once: Resolve waits for what the dice wait for, until the dice are partly held. #}
+        <button type="submit" class="button" id="expedition-workbench-resolve" data-focus-key="workbench-resolve"{% if bench.resolve_why_not == bench.dice_why_not and bench.resolve_why_not %} disabled aria-describedby="expedition-workbench-dice-why-not"{% elif bench.resolve_why_not %} disabled aria-describedby="expedition-workbench-resolve-why-not"{% endif %}>{{ workbench_words.resolve_button }}</button>
+        {% if bench.resolve_why_not and bench.resolve_why_not != bench.dice_why_not %}<span class="expedition-saves-note" id="expedition-workbench-resolve-why-not">{{ bench.resolve_why_not }}</span>{% endif %}
+    </form>
     {% if exchange.stated %}
     <form method="post" action="{% url 'expeditions:start_over' expedition.pk exchange.pairing.pk %}" class="expedition-control-form" data-expedition-action>
         {# The dice this page shows as held: those are the ones it lets go of. #}

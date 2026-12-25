@@ -41,6 +41,7 @@ engine asks for no more. A party member's row offers both.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,7 +67,7 @@ from .combat import (
     seat_ref,
     stale_words,
 )
-from .dice import DieOwed, KeptRolls, Owed, StatedDice
+from .dice import DieOwed, HeldDice, HeldDie, KeptRolls, Owed, StatedDice, held_dice
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
 from .panels import ACTION_PANELS
@@ -94,6 +95,9 @@ PAYLOAD_PAIRING = "pairing_id"
 PAYLOAD_LETTER = "letter"
 PAYLOAD_OPTION = "option"
 PAYLOAD_SEATS = "seats"
+#: What the combat workbench set up to hold the action's first die
+#: (``Pairing.held_setup``), which an undo of the action hands back.
+PAYLOAD_SETUP = "setup"
 #: And of each of its two figures.
 SEAT = "seat"
 SEAT_REF = "ref"
@@ -325,33 +329,43 @@ def _pairing(expedition: Expedition, pairing_id: int) -> Pairing:
     ).get(pk=pairing_id)
 
 
-def _said(told: list[dict[str, Any]], dice: KeptRolls | StatedDice) -> list[str]:
+#: Whose dice an action is resolved with: the site's, dice thrown at the
+#: table, or the combat workbench's, which mixes the two die by die.
+Dice = KeptRolls | StatedDice | HeldDice
+
+
+def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
     """The engine's lines for an action, as the log shows them.
 
-    A roll thrown here is the engine's line as written. The engine prints a
-    stated roll the same way, as if the server had thrown it, so each stated
-    roll's line has its faces replaced by the configured words for a total
-    stated at the table.
+    A roll thrown here is the engine's line as written, its faces with it.
+    The engine prints a stated roll the same way, as if the server had
+    thrown it, so each stated roll's line, die by die, has its faces
+    replaced by the configured words for a total stated at the table.
     """
-    if not dice.stated:
+    flags = dice.stated_rolls
+    if not any(flags):
         return [event["message"] for event in told]
-    waiting = list(dice.records)
+    # Each roll line is matched to the first roll kept for it, in the order
+    # the engine asked: one thrown here keeps its line as written.
+    waiting = list(zip(dice.records, flags, strict=True))
     lines = []
     for event in told:
         line = event["message"]
         rolled = event[ENGINE_PAYLOAD] if event["event_type"] == "roll" else None
-        record = next(
+        kept = next(
             (
-                record
-                for record in waiting
+                (record, stated)
+                for record, stated in waiting
                 if rolled is not None
                 and (record.purpose, record.specification, record.total)
                 == (rolled["purpose"], rolled["specification"], rolled["total"])
             ),
             None,
         )
+        if kept is not None:
+            waiting.remove(kept)
+        record = kept[0] if kept is not None and kept[1] else None
         if record is not None:
-            waiting.remove(record)
             stated = words().log.stated_faces.format(total=record.faces[0])
             as_thrown = f"{record.specification}: [{record.faces[0]}]"
             if as_thrown in line:
@@ -367,13 +381,26 @@ def _resolve(
     actor: Any,
     pairing: Pairing,
     letter: str | None,
-    dice: KeptRolls | StatedDice,
+    dice: Dice,
+    *,
+    setup: Mapping[str, Any] | None = None,
 ) -> ExpeditionEvent:
     """Take one option for a pairing's attacker and write what became of it.
 
     Called with the expedition's row locked. Everything up to the engine's
     last roll happens on scratch figures; a refusal, or a die still owed,
     leaves nothing written.
+
+    Args:
+        expedition: The expedition, its row locked.
+        actor: The account making the change.
+        pairing: The pairing.
+        letter: The engine's letter for the option, or ``None`` for the
+            paired attack.
+        dice: Whose dice.
+        setup: What the combat workbench set up to hold the first die
+            (``Pairing.held_setup``), kept in the line for its undo to hand
+            back; nothing for a blow the workbench did not set up.
 
     Raises:
         ExpeditionRefusal: Either figure cannot be seated or is on a live
@@ -398,6 +425,7 @@ def _resolve(
     ]
     said = words().log
     aimed = option.target_id is not None
+    flags = dice.stated_rolls
     return record_event(
         expedition,
         KIND_ACTION,
@@ -408,21 +436,22 @@ def _resolve(
             PAYLOAD_OPTION: option.name,
             PAYLOAD_SEATS: settled,
             ROLLS: [
-                {**roll, ROLL_STATED: dice.stated}
-                for roll in roll_payload(dice.records)
+                {**roll, ROLL_STATED: stated}
+                for roll, stated in zip(roll_payload(dice.records), flags, strict=True)
             ],
             PAYLOAD_ENGINE: [
                 {key: event[key] for key in ENGINE_EVENT_KEPT} for event in told
             ],
+            **({PAYLOAD_SETUP: dict(setup)} if setup else {}),
         },
-        lines=_said(told, dice),
+        lines=engine_lines(told, dice),
         attacker=attacker.figure.name,
         option=option.name,
         where=where if aimed else "",
         against=(
             said.action_against.format(target=target.figure.name) if aimed else ""
         ),
-        stated=said.action_stated if dice.stated and dice.records else "",
+        stated=said.action_stated if any(flags) else "",
     )
 
 
@@ -542,12 +571,23 @@ def state_die(
             asked, row.asked_mark, refusals.stated_out_of_step, ACTION_PANELS
         )
         stated = [*pairing.stated, total]
-        dice = StatedDice(stated)
+        # Dice the combat workbench holds keep the faces it rolled, so the
+        # line shows them as thrown; a total typed in is one face.
+        dice = HeldDice(
+            [*held_dice(pairing.stated, pairing.held_faces), HeldDie(total)]
+        )
         try:
             # Dice the combat workbench holds are for its option, which the
-            # row reads and prices too; a row's own are for the paired attack.
+            # row reads and prices too, and the line carries what it set up
+            # to hold them, for the undo; a row's own are for the paired
+            # attack, and set up nothing.
             event = _resolve(
-                expedition, actor, pairing, pairing.held_letter or None, dice
+                expedition,
+                actor,
+                pairing,
+                pairing.held_letter or None,
+                dice,
+                setup=pairing.held_setup or None,
             )
         except DieOwed as asked:
             if not pairing.stated:

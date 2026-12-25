@@ -46,6 +46,7 @@ from . import initiative
 from .combat import (
     ON_THE_DASHBOARD,
     SETUP_FACTS,
+    SETUP_LEFT,
     SETUP_MADE,
     SETUP_REVERSE_RANGE,
     SETUP_SEATS,
@@ -77,12 +78,21 @@ from .models import (
     KIND_ACTION,
     KIND_STANCE,
     Expedition,
+    ExpeditionEvent,
     Pairing,
     Seat,
     Workbench,
 )
-from .panels import ARRANGED_PANELS
-from .resolve import PAYLOAD_SEATS, SEAT_REF
+from .panels import ACTION_PANELS, ARRANGED_PANELS
+from .resolve import (
+    BODY_LOST,
+    FATIGUE_LOST,
+    PAYLOAD_SEATS,
+    SEAT_REF,
+    engine_lines,
+)
+from .resolve import _pairing as pairing_of
+from .resolve import _resolve as resolve_action
 from .seating import DEFENDING, DODGING, seat_ref
 from .services import ExpeditionRefusal, locked, refuse_unless_seen, turn_began
 from .table import lay_alone
@@ -219,6 +229,25 @@ class ResponseChoice:
 
 
 @dataclass(frozen=True)
+class Outcome:
+    """What an action does, shown under the dice: the engine's own lines
+    (the d20 against what it needed, hit or miss, the damage dice, the
+    armour) and what it takes from each figure.
+
+    Attributes:
+        lines: The engine's lines, as the log shows them.
+        losses: For each figure the action hurts, what it takes, in words;
+            or one line saying nobody is hurt.
+        written: Whether the action has been resolved and its line written;
+            else it is what the dice held would do, and nothing is written.
+    """
+
+    lines: tuple[str, ...]
+    losses: tuple[str, ...]
+    written: bool
+
+
+@dataclass(frozen=True)
 class WorkbenchReading:
     """The workbench as it stands, for one Game Master.
 
@@ -251,6 +280,11 @@ class WorkbenchReading:
             how to change the choices, which are locked; else ``""``.
         dice_why_not: Why no die can be rolled or stated now; ``""`` when
             the exchange owes one.
+        resolve_why_not: Why Resolve cannot be pressed now; ``""`` when it
+            can: every die is held, or none is and the site rolls them all.
+        outcome: With every die held, what they would do; else, the action
+            last resolved for the pair this turn, while it stands; else
+            ``None``.
     """
 
     mark: str
@@ -273,6 +307,8 @@ class WorkbenchReading:
     facts_shown: bool = False
     held: str = ""
     dice_why_not: str = ""
+    resolve_why_not: str = ""
+    outcome: Outcome | None = None
 
     @property
     def actor(self) -> str:
@@ -426,13 +462,60 @@ def reading(
         draft: The draft, when the caller holds it already.
     """
     read = _read(expedition, game_master, draft)
-    return replace(read, dice_why_not=_dice_why_not(read))
+    return replace(
+        read,
+        dice_why_not=_dice_why_not(read),
+        resolve_why_not=_resolve_why_not(read),
+    )
 
 
 def _dice_why_not(read: WorkbenchReading) -> str:
     """Why Roll dice and the box for a die thrown at the table cannot be
     used now, in words, the first missing choice first; ``""`` when the
     attack chosen owes a die."""
+    if why_not := _choices_why_not(read):
+        return why_not
+    exchange = read.exchange
+    assert exchange is not None
+    if exchange.complete:
+        return words().workbench.every_die_in
+    return _rolls_none(exchange)
+
+
+def _resolve_why_not(read: WorkbenchReading) -> str:
+    """Why Resolve cannot be pressed now, in words: a choice missing, as the
+    dice say it, or a die owed of those being thrown at the table; ``""``
+    when every die is held, or none is and the site rolls them all."""
+    if why_not := _choices_why_not(read):
+        return why_not
+    exchange = read.exchange
+    assert exchange is not None
+    if exchange.complete:
+        return ""
+    if why_not := _rolls_none(exchange):
+        return why_not
+    owed = exchange.owed
+    assert owed is not None
+    if exchange.stated:
+        return words().workbench.resolve_waits.format(
+            dice=owed.dice, purpose=owed.purpose
+        )
+    return ""
+
+
+def _rolls_none(exchange: Exchange) -> str:
+    """Why the attack chosen takes no die from here, once everything is
+    chosen; ``""`` when it owes one."""
+    if exchange.owed is not None or exchange.complete:
+        return ""
+    return exchange.table_note or exchange.why_not or words().workbench.rolls_no_dice
+
+
+def _choices_why_not(read: WorkbenchReading) -> str:
+    """What keeps the dice and Resolve waiting before any die is thrown, in
+    words, the first missing choice first; ``""`` when the actor, the
+    target, an option aimed at the target and the response are chosen and
+    nothing stands in the way of the first die."""
     said = words().workbench
     exchange = read.exchange
     if read.held and exchange is not None and exchange.stated_note:
@@ -459,10 +542,6 @@ def _dice_why_not(read: WorkbenchReading) -> str:
         # The first die would give the range to the pairing the other way
         # round, whose dice were thrown against the distance as it stands.
         return refused
-    if exchange.complete:
-        return said.every_die_in
-    if exchange.owed is None:
-        return exchange.table_note or exchange.why_not or said.rolls_no_dice
     return ""
 
 
@@ -473,7 +552,10 @@ def _read(
 
     Reads only: nothing is locked and nothing is written. A choice naming a
     fighter who has left the table or can no longer be chosen reads as not
-    chosen, and so does whatever follows it.
+    chosen, and so does whatever follows it; but while dice are held for the
+    draft's pair (:func:`_held_pairing`), the actor and the target stay
+    chosen though either has fallen since, locked, until the dice are let
+    go.
 
     Args:
         expedition: The expedition.
@@ -491,10 +573,10 @@ def _read(
     # Dice held for the draft's pair keep it chosen, though either fighter
     # has fallen since, so that the page shows what the services hold the
     # choices to, and the way to let the dice go.
-    holding = _held_pairing(draft, by_ref)
-    held = "" if holding is None else _held_words(draft, cards)
+    held_for = _held_pairing(draft, by_ref)
+    held = "" if held_for is None else _held_words(draft, cards)
     actor = draft.actor if draft.actor in by_ref else ""
-    if actor and holding is None and _why_not_act(cards[actor]):
+    if actor and held_for is None and _why_not_act(cards[actor]):
         actor = ""
     actors = tuple(
         Choice(
@@ -523,7 +605,7 @@ def _read(
         return replace(base, target_why_not=said.choose_actor_first)
     target = draft.target
     if (
-        holding is None
+        held_for is None
         and target != NOBODY
         and (target not in by_ref or target == actor or _why_not_struck(cards[target]))
     ):
@@ -550,7 +632,7 @@ def _read(
             responses_why_not=said.responses_nobody,
         )
     return _read_pair(
-        expedition, draft, by_ref, cards, order, acting, base, target, holding
+        expedition, draft, by_ref, cards, order, acting, base, target, held_for
     )
 
 
@@ -593,11 +675,17 @@ def _read_pair(
             arc=stored.arc,
             range_hexes=stored.range_hexes,
             modifier=stored.modifier,
+            outcome=(
+                _outcome_held(stored, letter)
+                if as_is.complete and not as_is.stated_note
+                else None
+            ),
         )
     else:
         pairing = _draft_pairing(draft, by_ref[actor], by_ref[target])
         letter = draft.letter
         as_is = read_exchange(pairing, letter=letter)
+        base = replace(base, outcome=_outcome_written(expedition, cards, actor, target))
     figure = cards[target].figure
     holding = (
         ""
@@ -681,6 +769,64 @@ def _read_pair(
         # target's stance when the first was held.
         exchange=read_with[picked] if picked and stored is None else as_is,
         order_note=_order_note(expedition, cards, acting, actor, target),
+    )
+
+
+def _losses(losses: Sequence[tuple[str, int, int]], sentence: str) -> tuple[str, ...]:
+    """What an action takes from each figure it hurts, in words, by the
+    sentence given; or that nobody is hurt."""
+    hurt = tuple(
+        sentence.format(name=name, fatigue=fatigue, body=body)
+        for name, fatigue, body in losses
+        if fatigue or body
+    )
+    return hurt or (words().workbench.outcome_unhurt,)
+
+
+def _outcome_held(pairing: Pairing, letter: str) -> Outcome:
+    """What every die held for a pair would do, played on scratch figures:
+    nothing is written."""
+    dice = HeldDice(held_dice(pairing.stated, pairing.held_faces))
+    played = play_held(pairing, letter, dice)
+    return Outcome(
+        lines=tuple(engine_lines(played.told, dice)),
+        losses=_losses(played.losses, words().workbench.outcome_would_take),
+        written=False,
+    )
+
+
+def _outcome_written(
+    expedition: Expedition,
+    cards: Mapping[str, FighterCard],
+    actor: str,
+    target: str,
+) -> Outcome | None:
+    """The action last resolved this turn, read from its line, when it was
+    the actor's against the target and still stands; else ``None``."""
+    line = (
+        expedition.events.filter(
+            kind=KIND_ACTION,
+            undone_at__isnull=True,
+            **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
+        )
+        .order_by(f"-{EVENT_SEQUENCE}")
+        .first()
+    )
+    if line is None:
+        return None
+    sides = line.payload.get(PAYLOAD_SEATS) or []
+    if [side.get(SEAT_REF) for side in sides] != [actor, target]:
+        return None
+    return Outcome(
+        lines=tuple(line.lines),
+        losses=_losses(
+            [
+                (cards[side[SEAT_REF]].name, side[FATIGUE_LOST], side[BODY_LOST])
+                for side in sides
+            ],
+            words().workbench.outcome_took,
+        ),
+        written=True,
     )
 
 
@@ -873,8 +1019,10 @@ def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading
     who can act, letting go of everything chosen after the actor.
 
     Raises:
-        ExpeditionRefusal: Nobody after the actor can act, or the page
-            showed another draft.
+        ExpeditionRefusal: The page showed another draft; or Next actor
+            cannot be pressed now, in the words the page shows beside it
+            (:attr:`WorkbenchReading.next_actor_why_not`): dice are held
+            for the pair, or nobody after the actor can act.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
@@ -886,9 +1034,7 @@ def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading
             ARRANGED_PANELS,
         )
         read = reading(expedition, actor, draft)
-        if read.held:
-            raise ExpeditionRefusal(read.held)
-        if not read.next_actor:
+        if read.next_actor_why_not:
             raise ExpeditionRefusal(read.next_actor_why_not)
         draft.actor, draft.target, draft.letter, draft.response = (
             read.next_actor,
@@ -1086,6 +1232,89 @@ def _hold(
         return reading(expedition, actor, draft)
 
 
+def resolve_chosen(
+    expedition_id: int,
+    actor: Any,
+    seen: object,
+    held: object,
+    asked: object,
+    *,
+    roller: Roller | None = None,
+) -> ExpeditionEvent:
+    """Resolve the action chosen on the workbench and write its line.
+
+    With every die held, the dice are played die by die as they were held,
+    rolled here or typed in. With none held, the choices are committed
+    (:func:`_commit`) and every die is rolled on the site's roller in the
+    same press: a monster's blow by one press. Either way the line carries
+    what the workbench set up to hold the first die, so that its undo hands
+    it back, and the dice are let go.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The Game Master, whose draft it is.
+        seen: The draft as the page showed it (:func:`draft_mark`).
+        held: How many dice the page showed as held.
+        asked: The roll the page asked for, ``""`` when every die is in.
+        roller: What throws the dice; the site's own when not given.
+
+    Returns:
+        The line, the engine's own lines under it.
+
+    Raises:
+        ExpeditionRefusal: The page showed another draft, other dice held
+            or another roll asked for; Resolve cannot be pressed now, in
+            the words the page shows (:func:`_resolve_why_not`); or the
+            dice held no longer fit the figures, or any refusal of
+            :func:`expeditions.resolve._resolve`.
+    """
+    refusals = words().refusals
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        draft = draft_of(expedition, actor)
+        refuse_unless_seen(
+            seen, draft_mark(draft), refusals.workbench_moved_on, ACTION_PANELS
+        )
+        read = reading(expedition, actor, draft)
+        if read.resolve_why_not:
+            raise ExpeditionRefusal(read.resolve_why_not)
+        assert read.exchange is not None
+        refuse_unless_seen(
+            held, len(read.exchange.stated), refusals.stated_out_of_step, ACTION_PANELS
+        )
+        refuse_unless_seen(
+            asked, read.exchange.asked_mark, refusals.stated_out_of_step, ACTION_PANELS
+        )
+        if read.held:
+            stored = read.exchange.pairing
+            letter = stored.held_letter or read.exchange.priced_letter
+            setup = dict(stored.held_setup)
+            dice = HeldDice(held_dice(stored.stated, stored.held_faces))
+        else:
+            by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
+            stored, setup = _commit(
+                expedition, draft, by_ref[draft.actor], by_ref[draft.target]
+            )
+            letter = draft.letter
+            row = read_exchange(stored, letter=letter)
+            # What the commit made is in what the dice are thrown against.
+            refuse_unless_seen(
+                asked, row.asked_mark, refusals.stated_out_of_step, ACTION_PANELS
+            )
+            dice = HeldDice([], roller or Roller())
+        pairing = pairing_of(expedition, stored.pk)
+        event = resolve_action(expedition, actor, pairing, letter, dice, setup=setup)
+        if dice.left_over:
+            # The action ended before the dice held ran out, which it did
+            # not when they were held: the figures have changed under them.
+            # Raised, so that what the action wrote is rolled back.
+            raise ExpeditionRefusal(stale_words())
+        if pairing.stated:
+            pairing.stated = []
+            pairing.save(update_fields=["stated"])
+        return event
+
+
 def _commit(
     expedition: Expedition, draft: Workbench, attacker: Seat, target: Seat
 ) -> tuple[Pairing, dict[str, Any]]:
@@ -1120,6 +1349,7 @@ def _commit(
         draft.modifier,
     )
     pairing.save()
+    setup[SETUP_LEFT] = [pairing.arc, pairing.range_hexes, pairing.modifier]
     reverse = reverse_of(pairing)
     was = None if reverse is None else reverse.range_hexes
     if even_the_reverse(pairing, reverse):

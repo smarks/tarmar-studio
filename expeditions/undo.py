@@ -48,6 +48,7 @@ from characters import services as character_services
 from characters.models import Character
 
 from . import initiative
+from .combat import hand_back_setup
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
 from .events import record_event
@@ -116,6 +117,8 @@ BODY_LOST = "body_lost"
 GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
+PAIRING = "pairing_id"
+SETUP = "setup"
 #: What an undo's own line keeps: which line it undid.
 PAYLOAD_UNDONE = "undone_sequence"
 
@@ -653,14 +656,23 @@ def _undo_action(
     """Hand back what an action took from each of its two figures, and put
     back what the table knew of each, where it still stands.
 
+    Then what the combat workbench set up to hold the action's first die,
+    which the line carries (:func:`expeditions.combat.hand_back_setup`): the
+    target's stance, the pairing's facts, and the pairing itself when the
+    workbench made it, each only while it still holds what the workbench
+    left.
+
     Returns:
         A line for each figure handed anything back, giving its pools as
         they now stand (the record never lifts anyone above unhurt, so they
-        need not be what they were before the blow), and one for each whose
-        table state was left as it is.
+        need not be what they were before the blow), one for each whose
+        table state was left as it is, and one for a pairing the workbench
+        set up that is left as it is.
     """
     said = words().log
     sides = event.payload[SEATS]
+    names: list[str] = []
+    left_as_is: set[int] = set()
     # Everybody an undo would write to is asked first, so a refusal for one
     # leaves the other untouched.
     characters = {
@@ -716,7 +728,9 @@ def _undo_action(
             .first()
         )
         if seat is None:
+            names.append("")
             continue
+        names.append(seat_name(seat))
         seat.table_state, left = _put_back(
             seat.table_state,
             side[TABLE_STATE_BEFORE],
@@ -732,7 +746,18 @@ def _undo_action(
             seat.started_pools = None
         seat.save(update_fields=["table_state", "ground_weapons", "started_pools"])
         if left:
+            left_as_is.add(seat.pk)
             lines.append(said.undo_left_table.format(name=seat_name(seat)))
+    setup = event.payload.get(SETUP)
+    if setup:
+        target = sides[1]
+        back = hand_back_setup(event.payload[PAIRING], target[SEAT], setup)
+        if back.stance_kept and target[SEAT] not in left_as_is:
+            lines.append(said.undo_left_table.format(name=names[1]))
+        if back.pairing_kept:
+            lines.append(
+                said.undo_pairing_left.format(attacker=names[0], target=names[1])
+            )
     return lines
 
 
