@@ -293,6 +293,7 @@ also wants the head up to date with main, and updating it makes a new head,
 so the order is:
 
 ```bash
+gh pr view <number> --json headRefOid        # 0. note the head before updating it
 gh pr update-branch <number>                 # 1. bring the head up to date with main
 gh pr view <number> --json headRefName,headRefOid,labels  # 2. note branch, head, labels
 gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
@@ -309,28 +310,28 @@ gh pr merge <number> --merge                 # 6. merge
 ```
 
 Step 1's update reaches the head a moment after the command returns, so
-repeat step 2 until `headRefOid` changes, unless step 1 reported the branch
-already up to date. Step 3 always starts a new run, labelled or not:
-removing the label starts no run, and adding it starts the run to watch.
-Step 4 lists only runs on the head from step 2 whose `databaseId` is larger
-than the newest one step 3 noted (0 when there was none), so a run from
-before step 3 cannot qualify. A run that step 1's push started can still
-appear after step 3 noted the newest, and the two runs share one
-concurrency group: whichever is queued later cancels the other. So the run
-step 4 finds can be the push's run. On an unlabelled pull request that run
-cancels itself; on a labelled one it is a full suite on the same head, which
-counts if it is the one left running. Whichever run step 5 watches, if it
-ends cancelled, use the remedy below. List again until a queued or
-in-progress run shows, and watch the newest. If none shows within a minute,
-go back to step 1. If main moves before step 6, go back to step 1.
+repeat step 2 until its `headRefOid` differs from the one step 0 noted,
+unless step 1 reported the branch already up to date. Step 3 always starts a
+new run, labelled or not: removing the label starts no run, and adding it
+starts the run to watch. Step 4 lists only runs on the head from step 2
+whose `databaseId` is larger than the newest one step 3 noted (0 when there
+was none), so a run from before step 3 cannot qualify. A run that step 1's
+push started can still appear after step 3 noted the newest, and the two
+runs share one concurrency group: whichever is queued later cancels the
+other. So the run step 4 finds can be the push's run. On an unlabelled pull
+request that run cancels itself; on a labelled one it is a full suite on the
+same head, which counts if it is the one left running. Whichever run step 5
+watches, if it ends cancelled, use the remedy below. List again until a
+queued or in-progress run shows, and watch the newest. If none shows within
+a minute, go back to step 0. If main moves before step 6, go back to step 0.
 
-On a pull request from a fork, GitHub holds each run for approval: step 4
-then lists the run as completed with the conclusion `action_required`. That
-is a run, not "nothing showed": read the diff (see below), approve the run,
-and only then start the minute. A fork's token cannot cancel a run, so an
-unlabelled fork run fails within seconds instead of ending cancelled; when
-the run step 4 found fails that quickly and its `test (default canon)` log
-names the missing label, treat it as a cancelled run.
+When GitHub holds a fork's run for approval, step 4 lists it as completed
+with the conclusion `action_required`. That is a run, not "nothing showed":
+read the diff (see below), approve the newest held run, and only then start
+the minute. A fork's token cannot cancel a run, so an unlabelled fork run
+fails within seconds instead of ending cancelled; when the run step 4 found
+fails that quickly and its `test (default canon)` log names the missing
+label, treat it as a cancelled run.
 
 Add the label when the batch is ready to merge, not before: every push to a
 labelled pull request runs the whole suite again, and so does adding any
@@ -345,7 +346,7 @@ gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
 
 If the newest run on the head is queued or in progress, watch that one
 instead; only if the newest run on the head ended cancelled, go back to step
-1, which also covers a head that moved, a label already on and an
+0, which also covers a head that moved, a label already on and an
 update-branch that changed nothing. `gh run rerun <run-id>` also works, but
 only on a run started while the label was on: a rerun replays the event it
 started from, labels included, so an unlabelled run cancels itself again. A
