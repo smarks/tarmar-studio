@@ -66,7 +66,16 @@ from .combat import (
     seat_ref,
     stale_words,
 )
-from .dice import DieOwed, HeldDice, HeldDie, KeptRolls, Owed, StatedDice, held_dice
+from .dice import (
+    DieOwed,
+    HeldDice,
+    HeldDie,
+    KeptRolls,
+    MatchedDice,
+    Owed,
+    StatedDice,
+    held_dice,
+)
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
 from .panels import ACTION_PANELS
@@ -108,6 +117,10 @@ DIED = "died"
 GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
+#: On a part of a blow's damage set by hand (expeditions.damage_set): the
+#: fight the blow had opened for a character and the setting closed, as it
+#: left them unhurt by it (the pools the fight found); its undo opens it.
+FIGHT_CLOSED = "fight_closed"
 ROLLS = "rolls"
 #: On each roll kept: whether it was stated at the table, not thrown here.
 ROLL_STATED = "stated"
@@ -329,8 +342,9 @@ def pairing_of(expedition: Expedition, pairing_id: int) -> Pairing:
 
 
 #: Whose dice an action is resolved with: the site's, dice thrown at the
-#: table, or the combat workbench's, which mixes the two die by die.
-Dice = KeptRolls | StatedDice | HeldDice
+#: table, or the combat workbench's, which mixes the two die by die; or an
+#: action's own, played again with its damage set by hand.
+Dice = KeptRolls | StatedDice | HeldDice | MatchedDice
 
 
 def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:

@@ -232,6 +232,8 @@ workbench_response_not_offered = "That response is not one the target may take a
 # The damage of a blow set by hand on the combat workbench, refused. Each is
 # shown beside the control, which is disabled, and is the answer to a press.
 # {attacker}, {target}: the two the blow was between. {name}: one of them.
+# A blow of a turn before the one the table is in.
+damage_set_turn_passed = "A turn has begun since this blow: its damage can be set only in the turn it was struck."
 damage_set_shared = "This blow struck several figures, and their shares agree with one another: its damage cannot be set by hand."
 damage_set_dead = "{name} has died since this blow, and a death stands: the damage can no longer be set."
 damage_set_later = "Undo the later lines for {attacker} or {target} first: the damage of this blow can be set only while it is the last thing that touched them."
@@ -905,6 +907,10 @@ damage_set_replaces = ", in place of the {fatigue} Fatigue and {body} Body set b
 # Among those lines, in place of the rules' line for the damage. {name}:
 # who takes it.
 damage_set_line = "{name} takes {fatigue} Fatigue and {body} Body, set by the {game_master}"
+# Under the setting's line, when the action played again asked for other
+# rolls than the blow did, and some of the blow's dice answered nothing.
+# {totals}: each die's total, joined by dice_set_aside_joiner.
+damage_set_left_over = "The blow's dice the setting no longer asked for, set aside: {totals}"
 # Ends the line when the dice were thrown at the table and typed in, not
 # rolled here; else nothing.
 action_stated = ", dice stated at the table"
@@ -1043,3 +1049,5 @@ set_legend = "Set the damage to {target} by hand"
 set_fatigue_label = "Fatigue"
 set_body_label = "Body"
 set_button = "Set"
+# Beside Set while both boxes hold what the blow takes now.
+set_unchanged = "Change the Fatigue or the Body from what the blow takes now to set it."

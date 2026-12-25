@@ -795,7 +795,11 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
             expedition,
             KIND_DICE_SET_ASIDE,
             actor=actor,
-            payload={"attacker": attacker, "target": target, "rolled": list(rolled)},
+            payload={
+                LET_GO_ATTACKER: attacker,
+                LET_GO_TARGET: target,
+                LET_GO_ROLLED: list(rolled),
+            },
             lines=left_as_is_said(
                 attacker,
                 target,
@@ -854,7 +858,10 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) ->
                 expedition,
                 KIND_DICE_LET_GO,
                 actor=actor,
-                payload={"attacker": let_go.attacker, "target": let_go.target},
+                payload={
+                    LET_GO_ATTACKER: let_go.attacker,
+                    LET_GO_TARGET: let_go.target,
+                },
                 lines=left,
                 attacker=let_go.attacker,
                 target=let_go.target,
@@ -953,6 +960,14 @@ def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
         .filter(Q(attacker__member_id=character_id) | Q(target__member_id=character_id))
         .update(sheet_changed_while_held=True)
     )
+
+
+#: What a line of dice let go (set aside, or let go by Start over) keeps:
+#: the two the blow was between, by name, and the totals of the dice the
+#: site had rolled for it.
+LET_GO_ATTACKER = "attacker"
+LET_GO_TARGET = "target"
+LET_GO_ROLLED = "rolled"
 
 
 #: A stance line's payload: whose seat, and what it keeps after the change;

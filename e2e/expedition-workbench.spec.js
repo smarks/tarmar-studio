@@ -334,7 +334,19 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // Set to a loss the rules did not give: the record and the party
         // row hold it.
+        // Set waits, its reason beside it, until a box differs from the
+        // loss now, and waits again when the box is put back.
+        const setButton = control.locator('button[type="submit"]');
+        const unchanged = control.locator('#expedition-workbench-set-unchanged');
+        await expect(setButton).toBeDisabled();
+        await expect(unchanged).toBeVisible();
         const set = rules.fatigue === 2 ? 3 : 2;
+        await control.locator('input[name="fatigue"]').fill(String(set));
+        await expect(setButton).toBeEnabled();
+        await expect(unchanged).toBeHidden();
+        await control.locator('input[name="fatigue"]').fill(String(rules.fatigue));
+        await expect(setButton).toBeDisabled();
+        await expect(unchanged).toBeVisible();
         await control.locator('input[name="fatigue"]').fill(String(set));
         await control.locator('input[name="body"]').fill('0');
         await untilAnswered(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());

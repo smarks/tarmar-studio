@@ -251,6 +251,102 @@ class HeldDice:
 
 
 @dataclass(frozen=True)
+class KeptRoll:
+    """A roll as an action's line keeps it, to be answered again
+    (:class:`MatchedDice`).
+
+    Attributes:
+        specification: The roll as the engine asked for it, as the record
+            writes it (``"1d6+1"``).
+        purpose: What it was for, in the engine's word.
+        die: What it showed.
+    """
+
+    specification: str
+    purpose: str
+    die: HeldDie
+
+
+class MatchedDice:
+    """The dice of an action already written, answering the same action
+    played again: the damage of a blow set by hand
+    (:mod:`expeditions.damage_set`).
+
+    Each roll the engine asks for is answered with the next die kept only
+    while it is the same roll the action asked for at that place, the same
+    dice for the same purpose. A blow set to do other damage can ask for a
+    roll the action did not, or skip one it did (a craft's interruption
+    roll, or a second shot), and every die after it would otherwise answer
+    the wrong roll. So from the first roll that differs on, every die is
+    thrown on the site's roller and marked as new, and the dice kept that
+    were never asked for are left over (:attr:`left_over`).
+    """
+
+    def __init__(self, kept: Sequence[KeptRoll], roller: Roller) -> None:
+        self._kept = list(kept)
+        self._roller = roller
+        self._used = 0
+        self._parted = False
+        self.held: list[HeldDie] = []
+        self.records: list[RollRecord] = []
+        self.new_rolls: list[bool] = []
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table, die by
+        die: a total typed in was, a die the site rolled was not."""
+        return [not die.rolled_here for die in self.held]
+
+    @property
+    def left_over(self) -> list[KeptRoll]:
+        """The dice kept that answered no roll, in order."""
+        return self._kept[self._used :]
+
+    def roll(
+        self,
+        specification: str,
+        *,
+        purpose: str,
+        modifier: int = 0,
+        target_number: int | None = None,
+        outcome: str | None = None,
+    ) -> RollRecord:
+        """Answer the engine's roll with the next die kept, while it is the
+        same roll; else, and from then on, roll it on the site's roller.
+
+        Raises:
+            ExpeditionRefusal: A die kept is one those dice cannot show.
+        """
+        asked = _Asked(specification, purpose, modifier, target_number, outcome)
+        waiting = self._kept[self._used] if self._used < len(self._kept) else None
+        if (
+            not self._parted
+            and waiting is not None
+            and (waiting.specification, waiting.purpose)
+            == (specification.strip().lower(), purpose)
+        ):
+            self._used += 1
+            die = waiting.die
+            record = asked.stated(die.total) if die.faces is None else asked.rolled(die)
+            new = False
+        else:
+            self._parted = True
+            record = self._roller.roll(
+                specification,
+                purpose=purpose,
+                modifier=modifier,
+                target_number=target_number,
+                outcome=outcome,
+            )
+            die = HeldDie(sum(record.faces), tuple(record.faces))
+            new = True
+        self.held.append(die)
+        self.records.append(record)
+        self.new_rolls.append(new)
+        return record
+
+
+@dataclass(frozen=True)
 class _Asked:
     """One roll the engine asked for, as both kinds of dice answer it."""
 

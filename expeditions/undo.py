@@ -82,6 +82,7 @@ from .models import (
 )
 from .new_character import PAYLOAD_NAME
 from .panels import UNDO_PANELS
+from .resolve import FIGHT_CLOSED
 from .seating import (
     SEAT_ID,
     TABLE_STATE_AFTER,
@@ -118,7 +119,6 @@ BODY_LOST = "body_lost"
 GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
-FIGHT_CLOSED = "fight_closed"
 PAIRING = "pairing_id"
 SETUP = "setup"
 #: What an undo's own line keeps: which line it undid.

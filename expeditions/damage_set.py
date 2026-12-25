@@ -27,11 +27,18 @@ and must play out exactly as its line says. It is the one check that the
 table around the blow (the pair's facts, whoever stands beside them) is
 still the table it was resolved on.
 
+The dice are the blow's own while the action played again asks for the
+same rolls; from the first roll that differs (a craft's interruption roll
+the setting adds or skips), each is thrown on the site's roller and marked
+new, and the blow's dice never asked for are set aside, and said to be
+(:class:`expeditions.dice.MatchedDice`).
+
 **When it is refused**, in words shown beside the control (:func:`setting`)
-and given to a press (:func:`set_damage`) alike: a blow whose damage was
-shared among several figures; either fighter dead since; a later line that
-touched either of them; either seat holding other than the blow left; the
-two no longer paired; and the blow no longer playing out as it did.
+and given to a press (:func:`set_damage`) alike: a blow of an earlier turn;
+a blow whose damage was shared among several figures; either fighter dead
+since, or a character on a live board; a later line that touched either of
+them; either seat holding other than the blow left; the two no longer
+paired; and the blow no longer playing out as it did.
 
 **Recorded** as a line of its own, which Undo takes back like an action's,
 only while both seats hold what it left. A second setting corrects the
@@ -52,6 +59,8 @@ from common.rolling import Roller, roll_payload
 
 from .combat import (
     ATTACKER_ID,
+    LET_GO_ATTACKER,
+    LET_GO_TARGET,
     STANCE_SEAT,
     TARGET_ID,
     clear_departed,
@@ -59,7 +68,7 @@ from .combat import (
     menu_for,
     option_meant,
 )
-from .dice import DieOwed, HeldDice, HeldDie
+from .dice import DieOwed, HeldDice, HeldDie, KeptRoll, MatchedDice
 from .encounters import PAYLOAD_ENCOUNTER
 from .events import record_event
 from .models import (
@@ -108,6 +117,7 @@ from .resolve import (
     BODY_LOST,
     ENGINE_EVENT_KEPT,
     FATIGUE_LOST,
+    FIGHT_CLOSED,
     GROUND_AFTER,
     GROUND_BEFORE,
     OPENED_FIGHT,
@@ -121,6 +131,7 @@ from .resolve import (
     SEAT_REF,
     Side,
     engine_lines,
+    live_fight_refusal,
     pairing_of,
     settle,
 )
@@ -141,6 +152,7 @@ from .services import (
     ExpeditionRefusal,
     locked,
     refuse_unless_seen,
+    turn_began,
 )
 from .table import ENGINE_PAYLOAD, Table, TableRunner, play
 from .wording import words
@@ -156,12 +168,12 @@ PAYLOAD_SET_LOSS = "set_loss"
 LOSS_FATIGUE = "fatigue"
 LOSS_BODY = "body"
 #: On each roll kept: whether it was thrown for this setting, because the
-#: action played again asked for a die the blow did not.
+#: action played again asked, at that place or before it, for another roll
+#: than the blow did (:class:`expeditions.dice.MatchedDice`).
 ROLL_NEW = "new"
-#: On a seat's part: the fight the blow had opened for a character and the
-#: setting closed, because the setting left them unhurt by it (the pools the
-#: fight found); its undo opens the fight again.
-FIGHT_CLOSED = "fight_closed"
+#: The blow's own rolls the action played again never asked for, as its
+#: line kept them.
+PAYLOAD_LEFT_OVER = "left_over"
 #: How the engine marks the line of a figure's share of a burst
 #: (``TurnRunner.apply_damage``'s ``share_of``).
 SHARE_DIVISOR = "divisor"
@@ -213,8 +225,6 @@ _ABOUT_A_FIGURE: frozenset[str] = frozenset(
 #: Kinds of line that hand back a workbench's setup between two fighters,
 #: who are named by name.
 _SETUP_LET_GO: frozenset[str] = frozenset({KIND_DICE_SET_ASIDE, KIND_DICE_LET_GO})
-_SETUP_ATTACKER = "attacker"
-_SETUP_TARGET = "target"
 
 
 @dataclass(frozen=True)
@@ -393,13 +403,18 @@ def _course(
     )
 
 
-def _held(rolls: Sequence[Mapping[str, Any]]) -> list[HeldDie]:
-    """An action's dice as its line keeps them, to play it again with: a
-    total stated at the table is one face, a die thrown here keeps its."""
+def _kept(rolls: Sequence[Mapping[str, Any]]) -> list[KeptRoll]:
+    """An action's dice as its line keeps them, to play it again with: each
+    roll's dice and purpose, and what it showed (a total stated at the table
+    as one face, a die thrown here with its own)."""
     return [
-        HeldDie(
-            sum(roll["faces"]),
-            None if roll.get(ROLL_STATED) else tuple(roll["faces"]),
+        KeptRoll(
+            specification=roll["specification"],
+            purpose=roll["purpose"],
+            die=HeldDie(
+                sum(roll["faces"]),
+                None if roll.get(ROLL_STATED) else tuple(roll["faces"]),
+            ),
         )
         for roll in rolls
     ]
@@ -457,7 +472,7 @@ def _touches(event: ExpeditionEvent, seats: Sequence[Seat]) -> bool:
     if kind in _SETUP_LET_GO:
         # Named by name: a name either fighter goes by is taken as theirs.
         return bool(
-            {payload.get(_SETUP_ATTACKER), payload.get(_SETUP_TARGET)}
+            {payload.get(LET_GO_ATTACKER), payload.get(LET_GO_TARGET)}
             & {seat_name(seat) for seat in seats}
         )
     if kind in _ABOUT_A_CHARACTER | _ABOUT_A_FIGURE:
@@ -503,6 +518,9 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     course = _course(expedition, action)
     standing = course[-1]
     sides = action.payload[PAYLOAD_SEATS]
+    if action.sequence < turn_began(expedition):
+        # As the page offers it: only on a blow of the turn the table is in.
+        raise ExpeditionRefusal(refusals.damage_set_turn_passed)
     if _shared(action):
         raise ExpeditionRefusal(refusals.damage_set_shared)
     by_pk = {
@@ -521,6 +539,10 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
             raise ExpeditionRefusal(
                 refusals.damage_set_dead.format(name=seat_name(seat))
             )
+    for seat in seats:
+        # A character on a live board, whose own turns write the same wounds.
+        if refused := live_fight_refusal(seat):
+            raise ExpeditionRefusal(refused)
     later = expedition.events.filter(
         undone_at__isnull=True, **{f"{EVENT_SEQUENCE}__gt": standing.sequence}
     ).order_by(EVENT_SEQUENCE)
@@ -556,7 +578,7 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     )
     if option is not None and option.target_id != TARGET_ID:
         raise ExpeditionRefusal(refusals.damage_set_not_aimed)
-    dice = HeldDice(_held(action.payload[ROLLS]))
+    dice = HeldDice([kept.die for kept in _kept(action.payload[ROLLS])])
     if option is None:
         raise ExpeditionRefusal(refusals.damage_set_replay)
     try:
@@ -726,7 +748,7 @@ def set_damage(
                 )
             )
         laid, attacker, struck = _laid_before(ready.pairing, ready.back, sides)
-        dice = HeldDice(_held(line.payload[ROLLS]), roller or Roller())
+        dice = MatchedDice(_kept(line.payload[ROLLS]), roller or Roller())
         told = play(
             laid,
             attacker,
@@ -784,7 +806,7 @@ def _record(
     action: ExpeditionEvent,
     settled: list[dict[str, Any]],
     told: list[dict[str, Any]],
-    dice: HeldDice,
+    dice: MatchedDice,
     loss: tuple[int, int],
 ) -> ExpeditionEvent:
     """Write the setting's line."""
@@ -792,7 +814,17 @@ def _record(
     rules = action.payload[PAYLOAD_SEATS][1]
     replaced = ready.course[-1] if len(ready.course) > 1 else None
     before = ready.back[ready.pairing.target_id]
-    first_new = len(action.payload[ROLLS])
+    rolls = action.payload[ROLLS]
+    left_over = rolls[len(rolls) - len(dice.left_over) :]
+    lines = engine_lines(told, dice)
+    if left_over:
+        lines.append(
+            said.damage_set_left_over.format(
+                totals=said.dice_set_aside_joiner.join(
+                    str(sum(roll["faces"])) for roll in left_over
+                )
+            )
+        )
     return record_event(
         expedition,
         KIND_DAMAGE_SET,
@@ -808,16 +840,20 @@ def _record(
             },
             PAYLOAD_SET_LOSS: {LOSS_FATIGUE: loss[0], LOSS_BODY: loss[1]},
             ROLLS: [
-                {**roll, ROLL_STATED: stated, ROLL_NEW: index >= first_new}
-                for index, (roll, stated) in enumerate(
-                    zip(roll_payload(dice.records), dice.stated_rolls, strict=True)
+                {**roll, ROLL_STATED: stated, ROLL_NEW: new}
+                for roll, stated, new in zip(
+                    roll_payload(dice.records),
+                    dice.stated_rolls,
+                    dice.new_rolls,
+                    strict=True,
                 )
             ],
+            PAYLOAD_LEFT_OVER: left_over,
             PAYLOAD_ENGINE: [
                 {key: event[key] for key in ENGINE_EVENT_KEPT} for event in told
             ],
         },
-        lines=engine_lines(told, dice),
+        lines=lines,
         attacker=seat_name(ready.pairing.attacker),
         target=seat_name(ready.pairing.target),
         fatigue=loss[0],

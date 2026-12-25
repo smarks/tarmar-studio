@@ -10,27 +10,43 @@ words shown beside the control, and Undo to putting back what the blow, or
 the setting before, left.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
-from unittest import mock
+from unittest import TestCase, mock
 
 from django.utils.html import escape
 
 from battle.profiles import tarmar_engine_profile
+from characters import services as character_services
 from characters.models import Character
+from common.rolling import RollRecord
 from expeditions import combat, damage_set, encounters, falls, undo, workbench
-from expeditions.combat import ATTACKER_ID, TARGET_ID
-from expeditions.dice import HeldDice
+from expeditions.combat import (
+    ATTACKER_ID,
+    LET_GO_ATTACKER,
+    LET_GO_TARGET,
+    TARGET_ID,
+)
+from expeditions.dice import HeldDice, HeldDie, KeptRoll, MatchedDice
+from expeditions.encounters import PAYLOAD_ENCOUNTER
 from expeditions.models import (
     KIND_ACTION,
     KIND_DAMAGE_SET,
+    KIND_DICE_LET_GO,
+    KIND_DICE_SET_ASIDE,
+    KIND_ENCOUNTER_CLEARED,
+    KIND_FIGHT_CLOSED,
+    KIND_READIED,
+    KIND_TURN,
     ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
     Seat,
 )
 from expeditions.resolve import FATIGUE_LOST, PAYLOAD_ENGINE, PAYLOAD_SEATS, ROLLS
-from expeditions.seating import PRONE, save_due, seated
-from expeditions.services import ExpeditionRefusal, MovedOn
+from expeditions.seating import PRONE, SEAT_ID, TURN_TABLE_STATES, save_due, seated
+from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, MovedOn
 from expeditions.table import ENGINE_PAYLOAD, TableRunner
 from expeditions.wording import words
 
@@ -42,6 +58,34 @@ from .test_workbench_resolve import DAMAGE_FACE, ResolveTestCase
 
 #: What the wolf's bite does with each damage die a 3: 1d6+1.
 BITE = DAMAGE_FACE + 1
+#: A stand-in for a craft's interruption roll, which no fighter on the test
+#: table makes: the dice and purpose are the test's own, and the face it
+#: shows when the resolving's dice are named.
+STAND_IN_ROLL = "1d10"
+STAND_IN_PURPOSE = "stand_in"
+STAND_IN_FACE = 4
+
+
+@contextmanager
+def a_craft_standing(*, setting_only: bool = False) -> Iterator[None]:
+    """Kael with a craft standing on every table an action is played on, or
+    on the setting's alone; its interruption roll, when damage lands on
+    him, a stand-in die thrown on the runner's dice and nothing more."""
+    laid = TableRunner.__init__
+
+    def init(runner: TableRunner, state: Any, *args: Any, **kwargs: Any) -> None:
+        laid(runner, state, *args, **kwargs)
+        if not setting_only or isinstance(runner, damage_set.SetDamageRunner):
+            state.by_id(TARGET_ID).crafting = mock.sentinel.craft
+
+    def interruption(runner: TableRunner, combatant: Any, chain: Any) -> None:
+        runner.roller.roll(STAND_IN_ROLL, purpose=STAND_IN_PURPOSE)
+
+    with (
+        mock.patch.object(TableRunner, "__init__", init),
+        mock.patch.object(TableRunner, "_interruption_roll", interruption),
+    ):
+        yield
 
 
 class DamageSetTestCase(ResolveTestCase):
@@ -482,6 +526,20 @@ class RefusedTest(DamageSetTestCase):
         action.refresh_from_db()
         self.refused_alike(action, words().refusals.damage_set_not_aimed)
 
+    def test_a_character_now_on_a_live_board(self):
+        action = self.bitten()
+        with mock.patch.object(
+            character_services, "seated_in_a_live_fight", return_value=True
+        ):
+            self.refused_alike(
+                action, words().refusals.in_a_live_fight.format(name="Kael")
+            )
+
+    def test_a_blow_of_a_turn_before(self):
+        action = self.bitten()
+        self.next_turn()
+        self.refused_alike(action, words().refusals.damage_set_turn_passed)
+
     def defend_letter(self) -> str:
         read = self.read()
         assert read.exchange is not None
@@ -582,6 +640,15 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
         form = found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
         self.assertNotRegex(form, r"<fieldset[^>]* disabled")
         self.assertRegex(form, rf'name="fatigue" value="{BITE}"')
+        # Set waits, its reason beside it, until a box differs from the loss
+        # now (the page turns it on as one is typed in).
+        self.assertRegex(form, rf'data-fatigue="{BITE}" data-body="0"')
+        self.assertRegex(
+            form,
+            r'id="expedition-workbench-set-button"[^>]* disabled '
+            r'aria-describedby="expedition-workbench-set-unchanged"',
+        )
+        self.assertIn(escape(words().workbench.set_unchanged), form)
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )
@@ -617,6 +684,8 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             attacker=self.wolf.display_name, target="Kael"
         )
         self.assertIn(escape(reason), form)
+        # The fieldset gives the reason; Set says nothing of its own.
+        self.assertNotIn(escape(words().workbench.set_unchanged), form)
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )
@@ -643,3 +712,174 @@ class RecordTest(DamageSetTestCase):
         self.assertEqual(undo._touched(line), {self.kael.pk})
         self.assertEqual(line.payload[damage_set.PAYLOAD_ACTION], action.sequence)
         self.assertEqual(action.kind, KIND_ACTION)
+
+
+class MatchedDiceTest(TestCase):
+    """The blow's own dice answer the action played again only while it
+    asks for the same rolls; from the first that differs, dice are thrown
+    new and the blow's own left over."""
+
+    ATTACK = KeptRoll("1d20", "attack", HeldDie(12, (12,)))
+    DAMAGE = KeptRoll("1d6+1", "damage", HeldDie(3, None))
+    STAND_IN = KeptRoll(STAND_IN_ROLL, STAND_IN_PURPOSE, HeldDie(4, (4,)))
+    LATER = KeptRoll("1d20", "attack", HeldDie(17, (17,)))
+
+    def asked(self, dice: MatchedDice, *rolls: KeptRoll) -> list[RollRecord]:
+        return [dice.roll(roll.specification, purpose=roll.purpose) for roll in rolls]
+
+    def test_the_same_rolls_take_the_blow_s_own_dice_stated_or_thrown(self):
+        dice = MatchedDice([self.ATTACK, self.DAMAGE], Named())
+        attack, damage = self.asked(dice, self.ATTACK, self.DAMAGE)
+        self.assertEqual((attack.faces, attack.total), ((12,), 12))
+        self.assertEqual(damage.total, 3 + 1)
+        self.assertEqual(dice.new_rolls, [False, False])
+        self.assertEqual(dice.stated_rolls, [False, True])
+        self.assertEqual(dice.left_over, [])
+
+    def test_a_roll_skipped_throws_every_die_after_it_new(self):
+        """The blow made a stand-in roll and a later one; played again, it
+        skips the stand-in, so the later roll is not answered with it."""
+        dice = MatchedDice(
+            [self.ATTACK, self.DAMAGE, self.STAND_IN, self.LATER], Named((9,))
+        )
+        later = self.asked(dice, self.ATTACK, self.DAMAGE, self.LATER)[-1]
+        self.assertEqual(later.faces, (9,))
+        self.assertEqual(dice.new_rolls, [False, False, True])
+        self.assertEqual(dice.left_over, [self.STAND_IN, self.LATER])
+
+    def test_a_roll_added_is_thrown_new_and_so_is_every_die_after_it(self):
+        dice = MatchedDice([self.ATTACK, self.DAMAGE, self.LATER], Named((2,), (5,)))
+        stand_in, later = self.asked(
+            dice, self.ATTACK, self.DAMAGE, self.STAND_IN, self.LATER
+        )[2:]
+        self.assertEqual((stand_in.faces, later.faces), ((2,), (5,)))
+        self.assertEqual(dice.new_rolls, [False, False, True, True])
+        self.assertEqual(dice.stated_rolls, [False, True, False, False])
+        self.assertEqual(dice.left_over, [self.LATER])
+
+    def test_the_same_dice_for_another_purpose_is_another_roll(self):
+        dice = MatchedDice([self.ATTACK], Named((6,)))
+        record = dice.roll("1d20", purpose="defence")
+        self.assertEqual(record.faces, (6,))
+        self.assertEqual(dice.new_rolls, [True])
+        self.assertEqual(dice.left_over, [self.ATTACK])
+
+
+class DiceTheSettingAsksForTest(DamageSetTestCase):
+    """No option on the test table makes a roll after a craft's
+    interruption roll, so no later die is seen thrown new here; the dice's
+    own tests (:class:`MatchedDiceTest`) hold that."""
+
+    def test_an_interruption_roll_the_setting_adds_is_thrown_new(self):
+        """The blow missed; set to hurt Kael with a craft standing, the
+        setting makes an interruption roll the blow never did."""
+        action = self.bitten(miss=True)
+        kept = action.payload[ROLLS]
+        with a_craft_standing(setting_only=True):
+            line = self.set(action, 2, 0, roller=Named((STAND_IN_FACE,)))
+        rolls = line.payload[ROLLS]
+        self.assertEqual(len(rolls), len(kept) + 1)
+        self.assertEqual(
+            [roll[damage_set.ROLL_NEW] for roll in rolls],
+            [False] * len(kept) + [True],
+        )
+        self.assertEqual(
+            (rolls[-1]["purpose"], rolls[-1]["faces"]),
+            (STAND_IN_PURPOSE, [STAND_IN_FACE]),
+        )
+        self.assertEqual(line.payload[damage_set.PAYLOAD_LEFT_OVER], [])
+        self.assertEqual(self.kael_pools()[0], self.kael_seated().max_fatigue - 2)
+
+    def test_an_interruption_roll_the_setting_skips_is_set_aside_and_said(self):
+        """The bite landed on Kael with a craft standing and made its
+        interruption roll; set to do nothing, the action asks for none, and
+        the die is set aside and said to be, under the setting's line and
+        in the workbench's outcome."""
+        with a_craft_standing():
+            self.chosen()
+            action = self.resolve_now(
+                Named((self.hit(),), (DAMAGE_FACE,), (STAND_IN_FACE,))
+            )
+            kept = action.payload[ROLLS]
+            self.assertEqual(kept[-1]["purpose"], STAND_IN_PURPOSE)
+            self.assertEqual(self.setting(action).why_not, "")
+            line = self.set(action, 0, 0)
+        self.assertEqual(
+            [roll["purpose"] for roll in line.payload[ROLLS]],
+            [roll["purpose"] for roll in kept[:-1]],
+        )
+        self.assertFalse(any(roll[damage_set.ROLL_NEW] for roll in line.payload[ROLLS]))
+        self.assertEqual(line.payload[damage_set.PAYLOAD_LEFT_OVER], [kept[-1]])
+        said = words().log.damage_set_left_over.format(totals=STAND_IN_FACE)
+        self.assertEqual(line.lines[-1], said)
+        self.expedition.refresh_from_db()
+        outcome = workbench.reading(self.expedition, self.game_master).outcome
+        assert outcome is not None
+        self.assertIn(said, outcome.lines)
+
+
+class TouchesTest(DamageSetTestCase):
+    """Which later lines stand in the way of a setting, read from what each
+    kind keeps; a kind not known stands in the way."""
+
+    def setUp(self):
+        super().setUp()
+        self.bitten()
+        pairing = self.pairing()
+        self.seats = [pairing.attacker, pairing.target]
+        self.kael_seat = pairing.target
+        self.elsewhere = max(seat.pk for seat in Seat.objects.all()) + 1
+
+    def touches(self, kind: str, payload: dict[str, Any]) -> bool:
+        return damage_set._touches(
+            ExpeditionEvent(expedition=self.expedition, kind=kind, payload=payload),
+            self.seats,
+        )
+
+    def test_a_turn_by_the_seats_whose_table_states_it_kept(self):
+        self.assertTrue(
+            self.touches(KIND_TURN, {TURN_TABLE_STATES: {str(self.kael_seat.pk): {}}})
+        )
+        self.assertFalse(
+            self.touches(KIND_TURN, {TURN_TABLE_STATES: {str(self.elsewhere): {}}})
+        )
+
+    def test_a_weapon_readied_by_its_seat(self):
+        self.assertTrue(self.touches(KIND_READIED, {SEAT_ID: self.kael_seat.pk}))
+        self.assertFalse(self.touches(KIND_READIED, {SEAT_ID: self.elsewhere}))
+
+    def test_a_fight_closed_by_the_characters_it_closed(self):
+        self.assertTrue(
+            self.touches(KIND_FIGHT_CLOSED, {PAYLOAD_CLOSED: [self.kael.pk]})
+        )
+        self.assertFalse(
+            self.touches(KIND_FIGHT_CLOSED, {PAYLOAD_CLOSED: [self.mira.pk]})
+        )
+
+    def test_an_encounter_cleared_by_the_figures_it_brought(self):
+        encounter = self.wolf.encounter_id
+        self.assertTrue(
+            self.touches(KIND_ENCOUNTER_CLEARED, {PAYLOAD_ENCOUNTER: encounter})
+        )
+        self.assertFalse(
+            self.touches(KIND_ENCOUNTER_CLEARED, {PAYLOAD_ENCOUNTER: encounter + 1})
+        )
+
+    def test_dice_let_go_by_the_names_of_the_two(self):
+        for kind in (KIND_DICE_SET_ASIDE, KIND_DICE_LET_GO):
+            with self.subTest(kind=kind):
+                self.assertTrue(
+                    self.touches(
+                        kind,
+                        {
+                            LET_GO_ATTACKER: self.wolf.display_name,
+                            LET_GO_TARGET: "Mira",
+                        },
+                    )
+                )
+                self.assertFalse(
+                    self.touches(kind, {LET_GO_ATTACKER: "Mira", LET_GO_TARGET: "Mira"})
+                )
+
+    def test_a_kind_not_known_stands_in_the_way(self):
+        self.assertTrue(self.touches("a_kind_not_known", {}))

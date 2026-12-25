@@ -130,6 +130,7 @@ class RefusalWords:
     workbench_moved_on: str = sentence()
     workbench_option_not_offered: str = sentence()
     workbench_response_not_offered: str = sentence()
+    damage_set_turn_passed: str = sentence()
     damage_set_shared: str = sentence()
     damage_set_dead: str = sentence("name", required=("name",))
     damage_set_later: str = sentence("attacker", "target")
@@ -581,6 +582,7 @@ class LogWords:
     )
     damage_set_replaces: str = sentence("fatigue", "body")
     damage_set_line: str = sentence("name", "fatigue", "body")
+    damage_set_left_over: str = sentence("totals", required=("totals",))
 
 
 @dataclass(frozen=True)
@@ -653,6 +655,7 @@ class WorkbenchWords:
     set_fatigue_label: str = sentence()
     set_body_label: str = sentence()
     set_button: str = sentence()
+    set_unchanged: str = sentence()
 
 
 @dataclass(frozen=True)

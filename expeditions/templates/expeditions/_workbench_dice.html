@@ -49,7 +49,8 @@ Takes bench, expedition, combat_words and workbench_words.
         {% with setting=outcome.setting %}
         {% if setting %}
         {# The Game Master's override of the blow's damage: disabled, with the reason above it, while the blow cannot be played again with its damage set. #}
-        <form method="post" action="{% url 'expeditions:workbench_set_damage' expedition.pk %}" class="expedition-control-form expedition-workbench-set" id="expedition-workbench-set" data-expedition-action>
+        {# Set stays off while both boxes hold the loss the blow takes now, the reason beside it; expedition-combat.js turns it on once a box differs. #}
+        <form method="post" action="{% url 'expeditions:workbench_set_damage' expedition.pk %}" class="expedition-control-form expedition-workbench-set" id="expedition-workbench-set" data-expedition-action data-damage-set data-fatigue="{{ setting.fatigue }}" data-body="{{ setting.body }}">
             <input type="hidden" name="sequence" value="{{ setting.action }}">
             <input type="hidden" name="seen" value="{{ setting.seen }}">
             <fieldset id="expedition-workbench-set-fields"{% if setting.why_not %} disabled aria-describedby="expedition-workbench-set-why-not"{% endif %}>
@@ -61,7 +62,8 @@ Takes bench, expedition, combat_words and workbench_words.
                 <label>{{ workbench_words.set_body_label }}
                     <input type="number" name="body" value="{{ setting.body }}" min="0"{% if not setting.why_not %} max="{{ setting.most_body }}"{% endif %} required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body">
                 </label>
-                <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set">{{ workbench_words.set_button }}</button>
+                <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set"{% if not setting.why_not %} disabled aria-describedby="expedition-workbench-set-unchanged"{% endif %}>{{ workbench_words.set_button }}</button>
+                {% if not setting.why_not %}<span class="expedition-saves-note" id="expedition-workbench-set-unchanged" data-damage-set-unchanged>{{ workbench_words.set_unchanged }}</span>{% endif %}
             </fieldset>
         </form>
         {% endif %}
