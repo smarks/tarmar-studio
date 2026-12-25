@@ -29,7 +29,13 @@ down); 3 when the deploy result stands but something could not be removed or
 stopped; 4 when GitHub stopped answering while the Deploy run was being
 followed, so whether it deployed is not known; 130 when interrupted.
 ``--rehearse`` does everything but start Deploy: the full gate runs and its
-pass is recorded, and production is not touched.
+pass is recorded, and production is not touched. ``--rehearse --ref COMMIT``
+gates that commit instead of main's head, the same way; it must be on one of
+origin's branches. It is the gate a pull request's head gets before it merges.
+
+Provisioning and the gate run with only the caller's variables named in
+``GATE_ENVIRONMENT_NAMES``, so nothing else in the caller's shell can change
+what the suites test (issue #488).
 """
 
 import contextlib
@@ -68,6 +74,30 @@ KEPT_E2E_OUTPUT = Path("test-results-ship")
 # Short, so the sockets Chromium makes under TMPDIR stay within macOS's
 # 104-character limit on socket paths.
 DEFAULT_TEMPORARY_PARENT = Path("/tmp")
+# The only variables of the caller's that reach provisioning and the gate,
+# each when it is set (issue #488). Anything else in the caller's shell could
+# change what the suites test without the record saying so: PYTEST_ADDOPTS
+# with a -k, DATABASE_URL, TARMAR_DOTENV_PATH, CI. The shell's basics, gh's
+# sign-in for starting Deploy, and the gate's own Postgres; ship sets TMPDIR,
+# TARMAR_CANON_DIR and E2E_OUTPUT_DIR itself, and ``./run`` adds the Homebrew
+# library path. uv's cache and Playwright's browsers live under HOME.
+GATE_ENVIRONMENT_NAMES = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "TERM",
+    "SSH_AUTH_SOCK",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_HOST",
+    "GH_CONFIG_DIR",
+    gate.GATE_POSTGRES_URL_ENV,
+)
+USAGE = (
+    "usage: ./run ship [--rehearse [--ref COMMIT]]  "
+    f"({CANON_DIR_ENV} names another canon checkout)"
+)
 # The run's log can lag the end of the run: how often, and how far apart, to
 # ask for it again before giving up.
 LOG_ATTEMPTS = 6
@@ -175,6 +205,68 @@ def head_of_main(repository: Path) -> str:
     """Fetch ``repository``'s origin and return the sha of origin's main."""
     git(repository, "fetch", "--quiet", "origin", BRANCH)
     return git(repository, "rev-parse", f"origin/{BRANCH}")
+
+
+def commit_on_origin_branch(repository: Path, ref: str) -> str:
+    """The commit ``ref`` names, once it is known to be on one of origin's branches.
+
+    Origin is fetched first, pruned, so a branch deleted there does not count.
+    A commit only on a fork, or only in this checkout, is refused: a fork's
+    head is pushed to a branch here before it is gated (DEPLOY.md).
+
+    Raises:
+        ShipError: ``ref`` names no commit, or one on no branch of origin.
+    """
+    remote = gate.DEFAULT_REMOTE
+    git(repository, "fetch", "--quiet", "--prune", remote)
+    try:
+        commit_sha = git(
+            repository, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
+        )
+    except ShipError as failure:
+        raise ShipError(f"{ref} names no commit here") from failure
+    branches = git(
+        repository,
+        "for-each-ref",
+        "--contains",
+        commit_sha,
+        "--format=%(refname)",
+        f"refs/remotes/{remote}/",
+    )
+    if not branches:
+        raise ShipError(
+            f"{commit_sha} is on no branch of {remote}; push it to a branch there first"
+        )
+    return commit_sha
+
+
+def gate_environment(
+    caller: dict[str, str], *, canon: Path, scratch: Path, kept_e2e_output: Path
+) -> dict[str, str]:
+    """The environment provisioning and the gate run with.
+
+    Args:
+        caller: Ship's own environment.
+        canon: The canon worktree the gate runs against.
+        scratch: Where the suites' temporary files go, inside the workspace, so
+            they go when it does (issue #987).
+        kept_e2e_output: Where Playwright keeps a failed test's trace.
+
+    Returns:
+        The names in ``GATE_ENVIRONMENT_NAMES`` that ``caller`` sets, and the
+        three ship sets.
+    """
+    environment = {
+        name: caller[name] for name in GATE_ENVIRONMENT_NAMES if name in caller
+    }
+    environment.update(
+        {
+            CANON_DIR_ENV: str(canon),
+            "TMPDIR": str(scratch),
+            E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
+        }
+    )
+    return environment
 
 
 def add_worktree(repository: Path, path: Path, commit_sha: str) -> None:
@@ -1013,6 +1105,7 @@ def ship(
     repository_root: Path,
     canon_checkout: Path,
     deploy: bool = True,
+    ref: str | None = None,
     temporary_parent: Path = DEFAULT_TEMPORARY_PARENT,
 ) -> int:
     """Gate and deploy the head of main; see the module docstring.
@@ -1022,6 +1115,8 @@ def ship(
         canon_checkout: A clone of smarks/tarmar-canon (any branch, any state).
         deploy: False to stop after the gate, which then records but does not
             start Deploy.
+        ref: A commit on one of origin's branches to gate instead of main's
+            head; only with ``deploy`` False.
         temporary_parent: Where to make the temporary directory.
 
     Returns:
@@ -1045,7 +1140,13 @@ def ship(
             remove_stale_worktrees(repository)
         if deploy:
             run_quietly(["gh", "auth", "status"])
-        commit_sha = head_of_main(repository_root)
+        if ref is not None and deploy:
+            raise ShipError("a commit other than main's head is gated, never deployed")
+        commit_sha = (
+            head_of_main(repository_root)
+            if ref is None
+            else commit_on_origin_branch(repository_root, ref)
+        )
         canon_sha = head_of_main(canon_checkout)
         announce(
             f"{'shipping' if deploy else 'gating'} {commit_sha} with canon {canon_sha}"
@@ -1054,17 +1155,11 @@ def ship(
         add_worktree(canon_checkout, canon, canon_sha)
         scratch = workspace / "tmp"
         scratch.mkdir()
-        environment = {
-            name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"
-        }
-        # The canon at its head, and the suites' temporary files inside the
-        # workspace, so they go when it does (issue #987).
-        environment.update(
-            {
-                CANON_DIR_ENV: str(canon),
-                "TMPDIR": str(scratch),
-                E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
-            }
+        environment = gate_environment(
+            dict(os.environ),
+            canon=canon,
+            scratch=scratch,
+            kept_e2e_output=kept_e2e_output,
         )
         run_step(["uv", "sync", "--locked"], cwd=app, environment=environment)
         run_step(
@@ -1129,15 +1224,20 @@ def main(argv: Sequence[str]) -> int:
     """Entry point.
 
     Args:
-        argv: Arguments after the program name: nothing, or ``--rehearse``.
+        argv: Arguments after the program name: nothing, ``--rehearse``, or
+            ``--rehearse --ref COMMIT``.
 
     Returns:
         A process exit status.
     """
-    if argv not in ([], ["--rehearse"]):
-        print(
-            "usage: ./run ship [--rehearse]  (TARMAR_CANON_DIR names another canon checkout)"
-        )
+    rehearse = bool(argv) and argv[0] == "--rehearse"
+    ref = argv[2] if len(argv) == 3 and argv[1] == "--ref" else None
+    if not (
+        argv == []
+        or argv == ["--rehearse"]
+        or (rehearse and ref is not None and not ref.startswith("-"))
+    ):
+        print(USAGE)
         return 2
     canon_checkout = Path(os.environ.get(CANON_DIR_ENV) or DEFAULT_CANON_CHECKOUT)
     if not (canon_checkout / ".git").exists():
@@ -1149,7 +1249,8 @@ def main(argv: Sequence[str]) -> int:
     return ship(
         repository_root=REPOSITORY_ROOT,
         canon_checkout=canon_checkout,
-        deploy=argv != ["--rehearse"],
+        deploy=not rehearse,
+        ref=ref,
     )
 
 

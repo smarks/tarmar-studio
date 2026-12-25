@@ -48,6 +48,13 @@ on); or `interrupted` (exit 130), naming the Deploy run if one had already
 started, since that run carries on.
 `./run ship --rehearse` does everything but start Deploy: the full gate
 runs and its pass is recorded, and production is not touched.
+`./run ship --rehearse --ref <commit>` gates that commit the same way instead
+of `main`'s head, with the canon at its head; the commit must be on one of
+`origin`'s branches, so a fork's head is pushed to a branch here first. It is
+the gate a pull request's head gets before it merges. Provisioning and the
+gate see only the caller's variables `scripts/ship.py` names in
+`GATE_ENVIRONMENT_NAMES`, so a `PYTEST_ADDOPTS`, `DATABASE_URL` or
+`TARMAR_DOTENV_PATH` in the shell cannot change what the suites test.
 
 A ship takes about half an hour. Measured 2026-10-11 on the Mac Studio: the
 gate's eleven steps took 7.5 minutes (each Playwright pass about 2.5), with

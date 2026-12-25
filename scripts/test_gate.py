@@ -33,6 +33,21 @@ STEP_CHOICES = {
 }
 
 
+# The real reader, kept before the fixture below stands in for it.
+REAL_READ_TOOLCHAIN = gate.read_toolchain
+STUB_TOOLCHAIN = "python 3.14.0, node v26.0.0, postgres 16.9, pango 1.58.2"
+
+
+@pytest.fixture(autouse=True)
+def toolchain_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with a fixed toolchain line, whatever this machine has.
+
+    Reading it runs the checkout's Python, node and psql, which a test
+    repository does not have; the tests of the reader itself use stand-ins.
+    """
+    monkeypatch.setattr(gate, "read_toolchain", lambda **_choices: STUB_TOOLCHAIN)
+
+
 @pytest.fixture(autouse=True)
 def caller_has_no_canon_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start every test with no ``TARMAR_CANON_DIR`` in the environment.
@@ -234,8 +249,11 @@ def test_the_migration_check_runs_with_debug_so_it_needs_no_production_env() -> 
 def test_the_note_names_the_commit_the_port_and_every_step() -> None:
     body = gate.gate_note_body(
         commit_sha="0123456789abcdef0123456789abcdef01234567",
+        tree="89abcdef0123456789abcdef0123456789abcdef",
         recorded_at=datetime(2026, 9, 21, 17, 4, 5, tzinfo=UTC),
         host="quantumfoam",
+        toolchain=STUB_TOOLCHAIN,
+        worktree=gate.WORKTREE_FRESH,
         canon_name="tarmar",
         canon_dir=Path("/srv/canon"),
         canon_commit="fedcba9876543210fedcba9876543210fedcba98",
@@ -246,8 +264,11 @@ def test_the_note_names_the_commit_the_port_and_every_step() -> None:
     assert body.splitlines() == [
         "gate: pass",
         "commit: 0123456789abcdef0123456789abcdef01234567",
+        "tree: 89abcdef0123456789abcdef0123456789abcdef",
         "recorded: 2026-09-21T17:04:05Z",
         "host: quantumfoam",
+        f"toolchain: {STUB_TOOLCHAIN}",
+        "worktree: fresh",
         "canon: tarmar",
         "canon-dir: /srv/canon",
         "canon-commit: fedcba9876543210fedcba9876543210fedcba98",
@@ -424,8 +445,159 @@ def test_every_step_passing_records_the_commit(
     assert status == 0
     record = note_on(checkout, commit_sha)
     assert record is not None
-    assert f"commit: {commit_sha}" in record
-    assert "e2e-port: 8399" in record
+    fields = gate.parse_gate_record(record)
+    assert fields["commit"] == commit_sha
+    assert fields["tree"] == git(checkout, "rev-parse", "HEAD^{tree}")
+    assert fields["toolchain"] == STUB_TOOLCHAIN
+    # A repository's main checkout is never fresh.
+    assert fields["worktree"] == gate.WORKTREE_USED
+    assert fields["e2e-port"] == "8399"
+
+
+FRESH_IGNORES = ".venv/\nnode_modules/\n.env\n*.log\n"
+
+
+def make_linked_worktree(tmp_path: Path) -> Path:
+    """A linked worktree, provisioned as ship leaves one: .venv and node_modules."""
+    checkout, _ = make_repository_with_remote(tmp_path)
+    (checkout / ".gitignore").write_text(FRESH_IGNORES, encoding="utf-8")
+    git(checkout, "add", ".gitignore")
+    git(checkout, "commit", "--quiet", "-m", "ignores")
+    worktree = tmp_path / "linked"
+    git(checkout, "worktree", "add", "--quiet", "--detach", str(worktree))
+    for provisioned in (".venv", "node_modules"):
+        (worktree / provisioned).mkdir()
+        (worktree / provisioned / "installed").write_text("", encoding="utf-8")
+    return worktree
+
+
+def test_a_provisioned_linked_worktree_is_fresh(tmp_path: Path) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    assert gate.worktree_freshness(worktree, {}) == (gate.WORKTREE_FRESH, [])
+
+
+@pytest.mark.parametrize(
+    ("broken", "said"),
+    [
+        ("dotenv", f"holds {gate.DOTENV_FILE_NAME}"),
+        ("dotenv path", f"{gate.DOTENV_PATH_ENV} is set"),
+        ("other ignored", "!! server.log"),
+        ("main", "not a linked worktree"),
+    ],
+)
+def test_each_broken_condition_makes_the_worktree_used(
+    tmp_path: Path, broken: str, said: str
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    environment: dict[str, str] = {}
+    if broken == "dotenv":
+        (worktree / gate.DOTENV_FILE_NAME).write_text("DEBUG=true\n", encoding="utf-8")
+    elif broken == "dotenv path":
+        environment[gate.DOTENV_PATH_ENV] = str(tmp_path / "elsewhere.env")
+    elif broken == "other ignored":
+        (worktree / "server.log").write_text("left over\n", encoding="utf-8")
+    else:
+        worktree = tmp_path / "checkout"
+        for provisioned in (".venv", "node_modules"):
+            (worktree / provisioned).mkdir()
+
+    worktree_state, reasons = gate.worktree_freshness(worktree, environment)
+
+    assert worktree_state == gate.WORKTREE_USED
+    assert any(said in reason for reason in reasons), reasons
+
+
+def test_freshness_is_read_before_the_first_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The suites leave ignored files behind; the record says what the
+    # checkout was when they started.
+    worktree = make_linked_worktree(tmp_path)
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(
+            gate.GateStep("writes a log", ["bash", "-c", "echo ran > suite.log"])
+        ),
+    )
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    assert (worktree / "suite.log").exists()
+    record = note_on(worktree, gate.head_commit_sha(worktree))
+    assert record is not None
+    assert gate.parse_gate_record(record)["worktree"] == gate.WORKTREE_FRESH
+
+
+def test_the_dotenv_names_are_the_ones_settings_reads() -> None:
+    settings = (gate.REPOSITORY_ROOT / "tarmar_studio" / "settings.py").read_text()
+    assert f'os.environ.get("{gate.DOTENV_PATH_ENV}")' in settings
+    assert f'BASE_DIR / "{gate.DOTENV_FILE_NAME}"' in settings
+
+
+def stand_in_tools(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A checkout whose Python, and a PATH whose node and psql, print versions.
+
+    Returns:
+        The checkout, the PATH directory, and the file psql writes its
+        arguments and libpq variables to.
+    """
+    checkout = tmp_path / "checkout"
+    python = checkout / gate.CHECKOUT_PYTHON
+    python.parent.mkdir(parents=True)
+    python.write_text(
+        '#!/bin/bash\ncase "$2" in *pango*) echo 1.58.2;; *) echo 3.14.0;; esac\n',
+        encoding="utf-8",
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    psql_saw = tmp_path / "psql-saw"
+    (bin_dir / "node").write_text("#!/bin/bash\necho v26.0.0\n", encoding="utf-8")
+    (bin_dir / "psql").write_text(
+        f'#!/bin/bash\necho "$* PGHOST=$PGHOST" > {psql_saw}\necho 16.9\n',
+        encoding="utf-8",
+    )
+    for tool in (python, bin_dir / "node", bin_dir / "psql"):
+        tool.chmod(0o755)
+    return checkout, bin_dir, psql_saw
+
+
+def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
+    checkout, bin_dir, psql_saw = stand_in_tools(tmp_path)
+
+    toolchain = REAL_READ_TOOLCHAIN(
+        repository_root=checkout,
+        environment={"PATH": f"{bin_dir}:/usr/bin:/bin", "PGHOST": "elsewhere"},
+        postgres_url="postgres://%2Ftmp/gate_8399",
+    )
+
+    assert toolchain == STUB_TOOLCHAIN
+    # The server's own database, and libpq's own choice of server left out.
+    assert psql_saw.read_text() == (
+        f"postgres://%2Ftmp/{gate.POSTGRES_MAINTENANCE_DATABASE} -XAtqc "
+        f"{gate.POSTGRES_VERSION_QUERY} PGHOST=\n"
+    )
+
+
+def test_a_version_that_cannot_be_read_is_unknown(tmp_path: Path) -> None:
+    checkout, bin_dir, _ = stand_in_tools(tmp_path)
+    (bin_dir / "node").unlink()
+    (bin_dir / "psql").write_text("#!/bin/bash\nexit 2\n", encoding="utf-8")
+    (checkout / gate.CHECKOUT_PYTHON).unlink()
+
+    toolchain = REAL_READ_TOOLCHAIN(
+        repository_root=checkout,
+        environment={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
+    )
+
+    unknown = gate.TOOLCHAIN_UNKNOWN
+    assert toolchain == (
+        f"python {unknown}, node {unknown}, postgres {unknown}, pango {unknown}"
+    )
 
 
 def test_the_first_failing_step_stops_the_run_and_records_nothing(

@@ -91,10 +91,12 @@ def stand_in(
 
     def record_step(command, *, cwd, environment):
         seen["steps"].append(tuple(command))
+        seen["step_environment"] = dict(environment)
 
     def record_gate(app: Path, environment: dict[str, str], *, deploy: bool) -> str:
         canon_dir = Path(environment[ship.CANON_DIR_ENV])
         seen.update(
+            environment=dict(environment),
             gated=git(app, "rev-parse", "HEAD"),
             canon=git(canon_dir, "rev-parse", "HEAD"),
             tmpdir=environment["TMPDIR"],
@@ -158,6 +160,118 @@ def test_ship_gates_origins_heads_after_fetching_them(
     # The suites' temporary files go in the workspace, not the system's (#987).
     assert seen["tmpdir"].startswith(str(workspaces))
     assert seen["virtual_env"] is False
+    assert_nothing_left(app, canon, workspaces)
+
+
+def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
+    repositories, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    # Each of these would change what the suites test without the record
+    # saying so.
+    for name, value in {
+        "PYTEST_ADDOPTS": "-k nothing",
+        "DATABASE_URL": "postgres://elsewhere/db",
+        gate.DOTENV_PATH_ENV: "/somewhere/.env",
+        "CI": "true",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("GH_TOKEN", "gh-sign-in")
+    monkeypatch.setenv(gate.GATE_POSTGRES_URL_ENV, "postgres://%2Ftmp/postgres")
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["step_environment"] == seen["environment"]
+    set_by_ship = {ship.CANON_DIR_ENV, "TMPDIR", ship.E2E_OUTPUT_DIR_ENV}
+    assert set(seen["environment"]) <= set(ship.GATE_ENVIRONMENT_NAMES) | set_by_ship
+    assert seen["environment"]["GH_TOKEN"] == "gh-sign-in"
+    assert (
+        seen["environment"][gate.GATE_POSTGRES_URL_ENV] == "postgres://%2Ftmp/postgres"
+    )
+    assert seen["environment"]["PATH"] == os.environ["PATH"]
+
+
+def push_a_branch(tmp_path: Path, branch: str, content: str) -> str:
+    """Push a commit on ``branch`` to the app's origin from another clone."""
+    elsewhere = tmp_path / "app-elsewhere"
+    git(elsewhere, "checkout", "--quiet", "-b", branch)
+    commit(elsewhere, content)
+    git(elsewhere, "push", "--quiet", "origin", branch)
+    return git(elsewhere, "rev-parse", "HEAD")
+
+
+def test_a_rehearsal_gates_a_commit_on_an_origin_branch(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, _, canon_origin = repositories
+    pull_request_head = push_a_branch(tmp_path, "488-a-pull-request", "its head")
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        deploy=False,
+        ref=pull_request_head,
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == pull_request_head
+    assert seen["canon"] == git(canon_origin, "rev-parse", "main")
+    assert seen["deploy"] is False
+    assert_nothing_left(app, canon, workspaces)
+
+
+@pytest.mark.parametrize("where", ["only here", "a deleted branch", "nowhere"])
+def test_a_commit_on_no_origin_branch_is_never_gated(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    if where == "only here":
+        commit(app, "never pushed")
+        ref = git(app, "rev-parse", "HEAD")
+    elif where == "a deleted branch":
+        ref = push_a_branch(tmp_path, "gone", "pushed, then deleted")
+        git(app, "fetch", "--quiet", "origin")
+        git(tmp_path / "app-elsewhere", "push", "--quiet", "origin", "--delete", "gone")
+    else:
+        ref = "b" * 40
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        deploy=False,
+        ref=ref,
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_NOT_DEPLOYED
+    assert "gated" not in seen
+    assert seen["steps"] == []
+    assert_nothing_left(app, canon, workspaces)
+
+
+def test_a_commit_other_than_mains_head_is_never_deployed(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    pull_request_head = push_a_branch(tmp_path, "488-a-pull-request", "its head")
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        ref=pull_request_head,
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_NOT_DEPLOYED
+    assert "gated" not in seen
     assert_nothing_left(app, canon, workspaces)
 
 
@@ -605,13 +719,34 @@ def test_a_failed_log_that_cannot_be_fetched_is_said_not_hidden(
     assert RUN_ADDRESS in message
 
 
-def test_ship_takes_only_rehearse_and_needs_a_canon_checkout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--force"],
+        ["--ref", SHA],
+        ["--rehearse", "--ref"],
+        ["--rehearse", "--ref", "--force"],
+        ["--rehearse", SHA],
+        ["--rehearse", "--ref", SHA, "--force"],
+    ],
+)
+def test_ship_refuses_any_other_command_line(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert ship.main(["--force"]) == 2
+    assert ship.main(argv) == 2
+    assert capsys.readouterr().out.strip() == ship.USAGE
+
+
+@pytest.mark.parametrize("argv", [[], ["--rehearse"], ["--rehearse", "--ref", SHA]])
+def test_ship_needs_a_canon_checkout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
     monkeypatch.setenv(ship.CANON_DIR_ENV, str(tmp_path / "missing"))
-    assert ship.main([]) == 2
-    assert ship.main(["--rehearse"]) == 2
+    assert ship.main(argv) == 2
+    assert "no canon checkout" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("printed", "found"), [("123", "123"), ("null", None)])
