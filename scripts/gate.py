@@ -273,22 +273,27 @@ FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
 # among them, the gate installs nothing: its node_modules and virtual
 # environment are theirs, and a record of them as found is never reused.
 #
-# ``./run``'s shebang is ``uv run``, which syncs the virtual environment
-# before the gate starts, so before the allowlist applies: started by hand,
-# with the caller's whole shell, where a UV_ variable can change what it
-# installs. Ship runs the first install itself instead, the same uv sync as
-# provisioning_steps, with its allowlist and no sign-ins, so the shebang's
-# sync finds nothing to do. Either way the gate's own ``uv sync --locked
-# --exact`` then removes any installed distribution uv.lock does not name. It
-# cannot see a loose module or .pth file in site-packages with no
-# distribution of its own, and settings in HOME (an .npmrc, uv's own
-# uv.toml) still apply, since HOME passes the allowlist.
+# ``./run``'s shebang is ``uv run``, and ``./run`` starts some commands with
+# ``uv run`` too, each syncing the virtual environment before the gate's
+# allowlist applies. Started by hand, they sync with the caller's whole
+# shell, where a UV_ variable can change what is installed. Ship runs the
+# first install itself, the same uv sync as provisioning_steps, with its
+# allowlist and no sign-ins, and starts the gate with UV_NO_SYNC set, so
+# neither of those uv runs syncs with the gate's sign-ins; UV_NO_SYNC is not
+# in the allowlist, so the steps' own uv runs still sync. Either way the
+# gate's own ``uv sync --locked --exact`` then removes any installed
+# distribution uv.lock does not name. It cannot see a loose module or .pth
+# file in site-packages with no distribution of its own, and settings in HOME
+# (an .npmrc, uv's own uv.toml) still apply, since HOME passes the allowlist.
 RECORD_INSTALLED_BY_GATE = "by-gate"
 RECORD_INSTALLED_AS_FOUND = "as-found"
 UV_SYNC_LOCKED = ("uv", "sync", "--locked")
 NPM_CI = ("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund")
 # What a shell exits with when it cannot find the program it was asked to run.
 MISSING_PROGRAM_STATUS = 127
+# Set in the gate process by ship, so ./run's uv runs do not sync with its
+# sign-ins.
+UV_NO_SYNC_ENV = "UV_NO_SYNC"
 
 # ``toolchain:`` in a record: the versions of what the suites ran on, read the
 # same way wherever a record is made or compared. Each is read with its own
@@ -1527,16 +1532,9 @@ def provision(
         announce(
             f"installing {number}/{len(steps)} {step.name}: {' '.join(step.command)}"
         )
-        try:
-            result = run_step(
-                step, repository_root=repository_root, environment=step_environment
-            )
-        except FileNotFoundError:
-            announce(
-                f"{step.name}: {step.command[0]} is not installed; nothing "
-                f"recorded for {commit_sha}"
-            )
-            return StepResult(step, MISSING_PROGRAM_STATUS, 0.0)
+        result = run_step(
+            step, repository_root=repository_root, environment=step_environment
+        )
         if not result.passed:
             summary, *output_tail = failure_report(result, commit_sha)
             announce(summary)
@@ -1579,13 +1577,24 @@ def run_step(
     """
     started = time.monotonic()
     output = StepOutput()
-    with subprocess.Popen(
-        step.command,
-        cwd=repository_root,
-        env=step_environment(step, environment),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    ) as process:
+    try:
+        process = subprocess.Popen(
+            step.command,
+            cwd=repository_root,
+            env=step_environment(step, environment),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except FileNotFoundError:
+        missing = missing_program_message(step.command, repository_root)
+        print(missing, flush=True)
+        return StepResult(
+            step=step,
+            returncode=MISSING_PROGRAM_STATUS,
+            seconds=time.monotonic() - started,
+            output_tail=(missing,),
+        )
+    with process:
         try:
             try:
                 echo_output(process, output)
@@ -1602,6 +1611,13 @@ def run_step(
         seconds=time.monotonic() - started,
         output_tail=tuple(output.tail),
     )
+
+
+def missing_program_message(command: Sequence[str], cwd: Path | None) -> str:
+    """Why ``command`` could not start: its folder is gone, or its program is."""
+    if cwd is not None and not Path(cwd).is_dir():
+        return f"the folder {cwd} does not exist, so {command[0]} could not start there"
+    return f"{command[0]} is not installed"
 
 
 def step_environment(step: GateStep, environment: dict[str, str]) -> dict[str, str]:

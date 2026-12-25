@@ -530,7 +530,9 @@ def test_every_step_passing_records_the_commit(
     assert fields["e2e-port"] == "8399"
 
 
-FRESH_IGNORES = ".venv/\nnode_modules/\n.env\n*.log\n"
+# As the repository's .gitignore has them: node_modules with no slash, so a
+# link to it is ignored too, and .venv/ with one, so a link to it is not.
+FRESH_IGNORES = ".venv/\nnode_modules\n.env\n*.log\n"
 
 
 def make_linked_worktree(tmp_path: Path) -> Path:
@@ -561,10 +563,9 @@ def test_a_provisioned_linked_worktree_is_fresh(tmp_path: Path) -> None:
         ("main", "not a linked worktree"),
         ("untracked, hidden by the checkout's settings", "?? notes.txt"),
         ("ignored, with untracked files hidden", "!! server.log"),
-        # A link to someone else's packages: the gate's installs would go
-        # through it.
-        ("node_modules a link", "node_modules"),
-        (".venv a link", ".venv"),
+        # A link to someone else's packages, which the installs would go
+        # through: ignored, but not as the folder npm ci makes.
+        ("node_modules a link", "!! node_modules"),
     ],
 )
 def test_each_broken_condition_makes_the_worktree_used(
@@ -584,11 +585,8 @@ def test_each_broken_condition_makes_the_worktree_used(
     elif broken == "ignored, with untracked files hidden":
         git(worktree, "config", "status.showUntrackedFiles", "no")
         (worktree / "server.log").write_text("left over\n", encoding="utf-8")
-    elif broken in ("node_modules a link", ".venv a link"):
-        linked = broken.split()[0]
-        elsewhere = tmp_path / f"elsewhere-{linked}"
-        (worktree / linked).rename(elsewhere)
-        (worktree / linked).symlink_to(elsewhere)
+    elif broken == "node_modules a link":
+        link_to_elsewhere(worktree, "node_modules", tmp_path)
     else:
         worktree = tmp_path / "checkout"
         for provisioned in (".venv", "node_modules"):
@@ -732,9 +730,85 @@ def test_a_missing_install_tool_fails_the_gate_cleanly(
 
     assert status == gate.MISSING_PROGRAM_STATUS
     assert note_on(worktree, gate.head_commit_sha(worktree)) is None
-    assert "install node packages: no-such-npm-anywhere is not installed" in (
-        capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "no-such-npm-anywhere is not installed" in said
+    assert "Traceback" not in said
+
+
+def test_a_step_that_cannot_start_says_whether_its_program_or_folder_is_missing(
+    tmp_path: Path,
+) -> None:
+    missing_program = gate.run_step(
+        gate.GateStep("npx", ["no-such-npx-anywhere"]),
+        repository_root=tmp_path,
+        environment=dict(os.environ),
     )
+    missing_folder = gate.run_step(
+        gate.GateStep("ruff", ["bash", "-c", "true"]),
+        repository_root=tmp_path / "gone",
+        environment=dict(os.environ),
+    )
+
+    assert missing_program.returncode == gate.MISSING_PROGRAM_STATUS
+    assert missing_program.output_tail == ("no-such-npx-anywhere is not installed",)
+    assert missing_folder.returncode == gate.MISSING_PROGRAM_STATUS
+    assert missing_folder.output_tail == (
+        f"the folder {tmp_path / 'gone'} does not exist, so bash could not start there",
+    )
+
+
+def test_a_venv_link_leaves_the_tree_untracked_and_the_gate_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # .venv/ ignores the folder only, so a link to one is untracked: the gate
+    # refuses at its dirty-tree check, before any install, and records nothing.
+    worktree = make_linked_worktree(tmp_path)
+    link_to_elsewhere(worktree, ".venv", tmp_path)
+    installed = tmp_path / "installed"
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install", ["bash", "-c", f": > {installed}"])],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 1
+    assert not installed.exists()
+    assert note_on(worktree, gate.head_commit_sha(worktree)) is None
+    said = capsys.readouterr().out
+    assert "refusing to run: the working tree has changes" in said
+    assert "?? .venv" in said
+
+
+def link_to_elsewhere(worktree: Path, name: str, tmp_path: Path) -> None:
+    """Move the worktree's ``name`` folder out and leave a link to it."""
+    elsewhere = tmp_path / f"elsewhere-{name}"
+    (worktree / name).rename(elsewhere)
+    (worktree / name).symlink_to(elsewhere)
+
+
+def test_the_record_push_and_deploy_start_use_the_gate_process_s_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No env= given: they inherit the gate process's own environment, sign-ins
+    # included, never a step's.
+    calls: list[dict[str, object]] = []
+
+    def record_run(command: list[str], **options: object) -> object:
+        calls.append(options)
+        return subprocess.CompletedProcess(command, 0, stdout="run 1", stderr="")
+
+    monkeypatch.setattr(gate.subprocess, "run", record_run)
+
+    gate.push_gate_notes(Path("/checkout"))
+    gate.dispatch_deploy_workflow(Path("/checkout"), "a" * 40)
+
+    assert len(calls) == 2
+    assert all("env" not in options for options in calls)
 
 
 def test_a_checkout_that_is_not_fresh_is_gated_as_found(

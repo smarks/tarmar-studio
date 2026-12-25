@@ -88,14 +88,18 @@ def stand_in(
     *,
     gate_raises: BaseException | None = None,
     deploy_outcome: str = ship.DEPLOYED,
+    install_status: int = 0,
 ) -> dict[str, Any]:
     """Replace gh, ship's install, the gate and the Deploy follow-up."""
     seen: dict[str, Any] = {"steps": [], "step_environments": [], "order": []}
 
-    def record_step(command, *, cwd, environment):
-        seen["steps"].append(tuple(command))
+    def record_step(
+        step: gate.GateStep, *, repository_root: Path, environment: dict[str, str]
+    ) -> gate.StepResult:
+        seen["steps"].append(tuple(step.command))
         seen["step_environments"].append(dict(environment))
         seen["order"].append("install")
+        return gate.StepResult(step, install_status, 0.0, ("no network",))
 
     def record_gate(app: Path, environment: dict[str, str], *, deploy: bool) -> str:
         seen["order"].append("gate")
@@ -130,7 +134,7 @@ def stand_in(
         return real_run_quietly(command, **options)
 
     monkeypatch.setattr(ship, "run_quietly", gh_is_logged_in)
-    monkeypatch.setattr(ship, "run_step", record_step)
+    monkeypatch.setattr(gate, "run_step", record_step)
     monkeypatch.setattr(ship, "run_gate", record_gate)
     monkeypatch.setattr(ship, "follow_deploy", record_follow)
     # No pull request merged anything, unless a test says one did, and this
@@ -232,7 +236,10 @@ def test_only_the_allowed_variables_reach_ships_install_and_the_gate(
         **(SIGN_INS if deploy else {}),
         ship.CANON_DIR_ENV: gate_environment[ship.CANON_DIR_ENV],
         gate.E2E_OUTPUT_DIR_ENV: gate_environment[gate.E2E_OUTPUT_DIR_ENV],
+        # ./run's uv runs must not sync with the sign-ins; no step sees it.
+        gate.UV_NO_SYNC_ENV: "1",
     }
+    assert gate.UV_NO_SYNC_ENV not in gate.GATE_ENVIRONMENT_NAMES
 
 
 # What ./run gate imports before it reads whether the worktree is fresh:
@@ -608,27 +615,28 @@ def test_run_gate_stops_the_ship_when_nothing_was_started(
         ship.run_gate(tmp_path, dict(os.environ), deploy=True)
 
 
-def test_run_step_reports_a_failing_or_missing_program(tmp_path: Path) -> None:
-    with pytest.raises(ship.ShipError, match="exit 3"):
-        ship.run_step(
-            ["bash", "-c", "exit 3"], cwd=tmp_path, environment=dict(os.environ)
-        )
-    with pytest.raises(ship.ShipError, match="not installed"):
-        ship.run_step(
-            ["no-such-program-anywhere"], cwd=tmp_path, environment=dict(os.environ)
-        )
+def test_a_failed_install_stops_the_ship_before_the_gate(
+    repositories, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    seen = stand_in(monkeypatch, install_status=3)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_NOT_DEPLOYED
+    assert seen["order"] == ["install"]
+    assert "install Python packages failed (exit 3): no network" in (
+        capsys.readouterr().out
+    )
+    assert_nothing_left(app, canon, workspaces)
 
 
-def test_a_signal_ended_step_or_gate_is_reported_as_a_shell_reports_it(
+def test_a_signal_ended_gate_is_reported_as_a_shell_reports_it(
     tmp_path: Path,
 ) -> None:
     # 128 + SIGKILL, the number the run exits with, not subprocess's -9 (#287).
-    with pytest.raises(ship.ShipError, match=r"\(exit 137\)"):
-        ship.run_step(
-            ["bash", "-c", "kill -KILL $$"],
-            cwd=tmp_path,
-            environment=dict(os.environ),
-        )
     write_script(tmp_path, "run", "kill -KILL $$")
     with pytest.raises(ship.ShipError, match=r"the gate failed \(exit 137\)"):
         ship.run_gate(tmp_path, dict(os.environ), deploy=True)

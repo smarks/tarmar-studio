@@ -425,20 +425,19 @@ old, its `steps:` are the gate's own steps now, and it says four more things.
 unset, and nothing ignored but `.venv` and `node_modules`, as ship's are.
 `installed: by-gate`: the gate installed the packages itself, as described
 below, so what the suites loaded is what `uv.lock` and `package-lock.json`
-name, but for any loose module or `.pth` file in site-packages with no
-distribution of its own. `environment: allowlisted`: its steps saw only the
-allowlisted variables of the caller's shell; the gate holds every step to the
-one list in `scripts/gate.py`, whoever starts it. And it was made on this
-machine with the same `toolchain:`, no version unread, its Python the same
-interpreter a fresh `uv sync --locked` picks. A record written before any of
-these fields was is never reused. A record on the pull request's head is
-copied onto the merge with `commit:` changed and `reused-from:` and `reused:`
-added, its `recorded:` time kept, and pushed; then Deploy starts as the gate
-would start it. Anything else, a failed fetch of the records included, runs
-the full gate. `./run ship --regate` runs the full gate anyway, and its record
-replaces a copied one. So the gate a pull request's head gets before it
-merges, `./run ship --rehearse --ref <commit>`, is usually the only one: the
-deploy after the merge then takes a minute or two plus the Deploy run.
+name. `environment: allowlisted`: its steps saw only the allowlisted variables
+of the caller's shell; the gate holds every step to the one list in
+`scripts/gate.py`, whoever starts it. And it was made on this machine with the
+same `toolchain:`, no version unread, its Python the same interpreter a fresh
+`uv sync --locked` picks. A record written before any of these fields was is
+never reused. A record on the pull request's head is copied onto the merge
+with `commit:` changed and `reused-from:` and `reused:` added, its `recorded:`
+time kept, and pushed; then Deploy starts as the gate would start it. Anything
+else, a failed fetch of the records included, runs the full gate. `./run ship
+--regate` runs the full gate anyway, and its record replaces a copied one. So
+the gate a pull request's head gets before it merges, `./run ship --rehearse
+--ref <commit>`, is usually the only one: the deploy after the merge then
+takes a minute or two plus the Deploy run.
 
 **The gate installs a fresh worktree's packages itself.** In a worktree that
 reads fresh, before anything else runs, it runs `uv sync --locked --exact` and
@@ -449,22 +448,28 @@ Deploy. Settings in HOME still apply, since HOME passes the allowlist: an
 `~/.npmrc`, or uv's own `uv.toml` under `~/.config/uv`. `--exact` removes any
 installed distribution `uv.lock` does not name, but cannot see a loose module
 or `.pth` file in site-packages that has no distribution of its own. `./run`'s
-own `uv run` syncs the virtual environment before the gate starts: by hand,
-with the caller's whole shell, which the gate's `uv sync --exact` then
-corrects; under ship, ship runs that same `uv sync` first itself, with only
-its allowlisted variables, so `./run`'s sync finds nothing to do. With uv's
-and npm's caches warm the two installs take about two seconds on the Mac
-Studio (measured 2026-12-25); with them cold they download, so they need the
-network.
+shebang is `uv run`, and `./run` starts some commands with `uv run` too; each
+syncs the virtual environment before the gate's allowlist applies. Started by
+hand, they sync with the caller's whole shell, and the gate's `uv sync
+--exact` then corrects what they did. Under ship, ship runs the same `uv sync`
+first itself, with only its allowlisted variables, and starts the gate with
+`UV_NO_SYNC=1`, so neither of those `uv run`s syncs with the gate's sign-ins;
+`UV_NO_SYNC` is not in the allowlist, so the steps' own `uv run`s still sync.
+With uv's and npm's caches warm the two installs take about two seconds on the
+Mac Studio (measured 2026-12-25); with them cold they download, so they need
+the network.
 
 So a gate run in any fresh linked worktree replaces what is installed there:
 `npm ci` deletes `node_modules` before it installs, and `uv sync --exact`
 drops the groups `uv sync --locked` does not install, such as `cli`. Do not
 gate in a worktree a dev server is running from. Anywhere that does not read
-fresh, a person's own checkout, or a worktree whose `node_modules` or `.venv`
-is a link, the gate installs nothing, so it never replaces packages someone
-there is using, and the record says `installed: as-found`, which is never
-reused.
+fresh the gate installs nothing, so it never replaces packages someone there
+is using, and the record says `installed: as-found`, which is never reused: a
+person's own checkout, and a worktree whose `node_modules` is a link (the
+`.gitignore` ignores it, but not as the folder `npm ci` makes). A worktree
+whose `.venv` is a link gets no further: `.venv/` ignores the folder only, so
+the link is untracked, the gate refuses at its dirty-tree check, and nothing
+is installed or recorded.
 
 **The gate starts the deploy.** When the recorded commit is still the head of
 `main` on GitHub and the first pass ran the Tarmar canon, `./run gate` starts

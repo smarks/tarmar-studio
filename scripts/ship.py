@@ -14,7 +14,8 @@ TARMAR_CANON_DIR, and watching the run the gate started. This does all of it:
 3. makes a detached worktree of each at their heads, in a temporary
    directory, so no checkout anyone is working in is touched;
 4. installs the app worktree's Python packages, the gate's own uv sync, with
-   no sign-ins, so ``./run``'s ``uv run`` finds nothing to install;
+   no sign-ins, and starts the gate with UV_NO_SYNC set, so ``./run``'s own
+   ``uv run`` commands never sync with the gate's sign-ins;
 5. runs ``./run gate`` there against the canon worktree; the gate installs
    the locked packages again itself (a fresh worktree), runs the suites,
    records the pass and starts Deploy;
@@ -48,8 +49,9 @@ caller's shell can change what the suites test; the gate holds its steps, and
 its installs, to the same list however it is started. Sign-ins go only where
 they are used: the ssh agent to the gate, for pushing its record, and gh's
 tokens to a gate that starts Deploy. No install sees either: ship's own,
-before ``./run`` starts, gets only the workspace's variables, and the gate
-keeps them from every step.
+before ``./run`` starts, gets only the workspace's variables; ``./run``'s
+own ``uv run`` commands do not sync (UV_NO_SYNC); and the gate keeps them from
+every step.
 """
 
 import contextlib
@@ -194,7 +196,7 @@ def run_quietly(
             list(command), cwd=cwd, capture_output=True, text=True, check=True
         )
     except FileNotFoundError as failure:
-        raise ShipError(f"{command[0]} is not installed") from failure
+        raise ShipError(gate.missing_program_message(command, cwd)) from failure
     except subprocess.CalledProcessError as failure:
         if silent_one_is_ok and failure.returncode == 1 and not failure.stderr.strip():
             return failure.stdout.strip()
@@ -539,7 +541,7 @@ def gate_environment(
 
     Returns:
         The workspace environment, the git sign-in, gh's tokens when
-        ``deploy`` is True, and the canon and trace folders.
+        ``deploy`` is True, the canon and trace folders, and UV_NO_SYNC.
     """
     return {
         **workspace_environment(caller, scratch=scratch, bytecode_cache=bytecode_cache),
@@ -547,6 +549,9 @@ def gate_environment(
         **(those_set(caller, gate.GH_SIGN_IN_NAMES) if deploy else {}),
         CANON_DIR_ENV: str(canon),
         gate.E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
+        # Ship has installed already: ./run's uv runs must not sync again with
+        # the sign-ins above.
+        gate.UV_NO_SYNC_ENV: "1",
     }
 
 
@@ -611,23 +616,6 @@ def remove_stale_worktrees(repository: Path) -> None:
             announce(f"left running by an earlier ship: {failure}")
         remove_worktree(repository, path)
         shutil.rmtree(workspace, ignore_errors=True)
-
-
-def run_step(command: Sequence[str], *, cwd: Path, environment: dict[str, str]) -> None:
-    """Run one install, its output shown as it goes.
-
-    Raises:
-        ShipError: it failed or its program is not installed.
-    """
-    announce(" ".join(command))
-    try:
-        completed = subprocess.run(list(command), cwd=cwd, env=environment, check=False)
-    except FileNotFoundError as failure:
-        raise ShipError(f"{command[0]} is not installed") from failure
-    if completed.returncode != 0:
-        raise ShipError(
-            f"{' '.join(command)} failed (exit {shell_status(completed.returncode)})"
-        )
 
 
 def find_deploy_run(commit_sha: str, app: Path) -> str:
@@ -1464,11 +1452,17 @@ def ship(
             add_worktree(canon_checkout, canon, canon_sha)
             # ./run's uv run would otherwise make the first install, with the
             # gate's sign-ins.
-            run_step(
-                gate.provisioning_steps()[0].command,
-                cwd=app,
+            installed = gate.run_step(
+                gate.provisioning_steps()[0],
+                repository_root=app,
                 environment=workspace_variables,
             )
+            if not installed.passed:
+                said = installed.output_tail[-1:] or ("",)
+                raise ShipError(
+                    f"{installed.step.name} failed (exit {installed.returncode})"
+                    + (f": {said[0]}" if said[0] else "")
+                )
             run_id = run_gate(
                 app,
                 gate_environment(

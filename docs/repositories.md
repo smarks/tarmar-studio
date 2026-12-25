@@ -23,9 +23,10 @@ It deploys the head of `main` completely. In order, it:
 2. fetches `main` of this repository and of `smarks/tarmar-canon`;
 3. checks each head out as a temporary, detached worktree, so no checkout
    anyone is working in is touched;
-4. installs the app's Python packages there (`uv sync --locked`, the gate's
-   own first install) with none of its sign-ins, then runs `./run gate`
-   against the canon's head: the gate installs the app's dependencies itself
+4. installs the app's Python packages there (`uv sync --locked --exact`, the
+   gate's own first install) with none of its sign-ins, then runs `./run gate`
+   against the canon's head with `UV_NO_SYNC=1`, so `./run`'s own `uv run`s
+   never sync with the gate's sign-ins: the gate installs the app's dependencies itself
    (`uv sync --locked --exact`, `npm ci`), then runs ruff, pyright, the
    migration and guide checks, then pytest, Jest and Playwright twice (Tarmar
    canon and default canon). On green the gate records the commit in
