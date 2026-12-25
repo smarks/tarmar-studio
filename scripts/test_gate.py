@@ -427,6 +427,23 @@ def test_a_dirty_tree_is_refused_before_a_single_step_runs(
     assert note_on(checkout, gate.head_commit_sha(checkout)) is None
 
 
+def test_an_untracked_file_is_refused_whatever_the_checkout_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout, _ = make_repository_with_remote(tmp_path)
+    git(checkout, "config", "status.showUntrackedFiles", "no")
+    (checkout / "untracked.txt").write_text("not committed\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "gate_steps", steps_stub(passing_step()))
+
+    status = gate.run_gate(
+        repository_root=checkout, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 1
+    assert "untracked.txt" in capsys.readouterr().out
+    assert note_on(checkout, gate.head_commit_sha(checkout)) is None
+
+
 def test_every_step_passing_records_the_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -483,6 +500,8 @@ def test_a_provisioned_linked_worktree_is_fresh(tmp_path: Path) -> None:
         ("dotenv path", f"{gate.DOTENV_PATH_ENV} is set"),
         ("other ignored", "!! server.log"),
         ("main", "not a linked worktree"),
+        ("untracked, hidden by the checkout's settings", "?? notes.txt"),
+        ("ignored, with untracked files hidden", "!! server.log"),
     ],
 )
 def test_each_broken_condition_makes_the_worktree_used(
@@ -495,6 +514,12 @@ def test_each_broken_condition_makes_the_worktree_used(
     elif broken == "dotenv path":
         environment[gate.DOTENV_PATH_ENV] = str(tmp_path / "elsewhere.env")
     elif broken == "other ignored":
+        (worktree / "server.log").write_text("left over\n", encoding="utf-8")
+    elif broken == "untracked, hidden by the checkout's settings":
+        git(worktree, "config", "status.showUntrackedFiles", "no")
+        (worktree / "notes.txt").write_text("not committed\n", encoding="utf-8")
+    elif broken == "ignored, with untracked files hidden":
+        git(worktree, "config", "status.showUntrackedFiles", "no")
         (worktree / "server.log").write_text("left over\n", encoding="utf-8")
     else:
         worktree = tmp_path / "checkout"
@@ -539,34 +564,34 @@ def test_the_dotenv_names_are_the_ones_settings_reads() -> None:
 
 
 def stand_in_tools(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """A checkout whose Python, and a PATH whose node and psql, print versions.
+    """A PATH whose uv, node and psql print versions, and a checkout to read in.
 
     Returns:
-        The checkout, the PATH directory, and the file psql writes its
-        arguments and libpq variables to.
+        The checkout, the PATH directory, and the file each stand-in writes
+        its arguments to (psql adds the libpq server variable it saw).
     """
     checkout = tmp_path / "checkout"
-    python = checkout / gate.CHECKOUT_PYTHON
-    python.parent.mkdir(parents=True)
-    python.write_text(
-        '#!/bin/bash\ncase "$2" in *pango*) echo 1.58.2;; *) echo 3.14.0;; esac\n',
-        encoding="utf-8",
-    )
+    checkout.mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    psql_saw = tmp_path / "psql-saw"
-    (bin_dir / "node").write_text("#!/bin/bash\necho v26.0.0\n", encoding="utf-8")
-    (bin_dir / "psql").write_text(
-        f'#!/bin/bash\necho "$* PGHOST=$PGHOST" > {psql_saw}\necho 16.9\n',
+    saw = tmp_path / "saw"
+    (bin_dir / "uv").write_text(
+        f'#!/bin/bash\necho "uv $*" >> {saw}\n'
+        'case "$*" in *pango*) echo 1.58.2;; *) echo 3.14.0;; esac\n',
         encoding="utf-8",
     )
-    for tool in (python, bin_dir / "node", bin_dir / "psql"):
+    (bin_dir / "node").write_text("#!/bin/bash\necho v26.0.0\n", encoding="utf-8")
+    (bin_dir / "psql").write_text(
+        f'#!/bin/bash\necho "psql $* PGHOST=$PGHOST" >> {saw}\necho 16.9\n',
+        encoding="utf-8",
+    )
+    for tool in bin_dir.iterdir():
         tool.chmod(0o755)
-    return checkout, bin_dir, psql_saw
+    return checkout, bin_dir, saw
 
 
 def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
-    checkout, bin_dir, psql_saw = stand_in_tools(tmp_path)
+    checkout, bin_dir, saw = stand_in_tools(tmp_path)
 
     toolchain = REAL_READ_TOOLCHAIN(
         repository_root=checkout,
@@ -575,29 +600,44 @@ def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
     )
 
     assert toolchain == STUB_TOOLCHAIN
-    # The server's own database, and libpq's own choice of server left out.
-    assert psql_saw.read_text() == (
-        f"postgres://%2Ftmp/{gate.POSTGRES_MAINTENANCE_DATABASE} -XAtqc "
-        f"{gate.POSTGRES_VERSION_QUERY} PGHOST=\n"
-    )
+    uv_run = f"uv run --no-sync --project {checkout} python -c"
+    # Python and pango through the interpreter the suites run on; the
+    # server's own database, with libpq's own choice of server left out.
+    assert saw.read_text().splitlines() == [
+        f"{uv_run} {gate.PYTHON_VERSION_CODE}",
+        f"psql postgres://%2Ftmp/{gate.POSTGRES_MAINTENANCE_DATABASE} -XAtqc "
+        f"{gate.POSTGRES_VERSION_QUERY} PGHOST=",
+        f"{uv_run} {gate.PANGO_VERSION_CODE}",
+    ]
 
 
-def test_a_version_that_cannot_be_read_is_unknown(tmp_path: Path) -> None:
+def test_a_version_that_cannot_be_read_is_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     checkout, bin_dir, _ = stand_in_tools(tmp_path)
     (bin_dir / "node").unlink()
-    (bin_dir / "psql").write_text("#!/bin/bash\nexit 2\n", encoding="utf-8")
-    (checkout / gate.CHECKOUT_PYTHON).unlink()
+    (bin_dir / "uv").unlink()
+    postgres_url = "postgres://gate:secret@localhost/postgres"
+    (bin_dir / "psql").write_text(
+        f'#!/bin/bash\necho "could not reach {postgres_url}" >&2\nexit 2\n',
+        encoding="utf-8",
+    )
 
     toolchain = REAL_READ_TOOLCHAIN(
         repository_root=checkout,
         environment={"PATH": f"{bin_dir}:/usr/bin:/bin"},
-        postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
+        postgres_url=postgres_url,
     )
 
     unknown = gate.TOOLCHAIN_UNKNOWN
     assert toolchain == (
         f"python {unknown}, node {unknown}, postgres {unknown}, pango {unknown}"
     )
+    # Each warning names its part, never the command, which holds the URL.
+    said = capsys.readouterr().out
+    for label in ("python", "node", "postgres", "pango"):
+        assert f"toolchain: {label}'s version could not be read" in said
+    assert "secret" not in said
 
 
 def test_the_first_failing_step_stops_the_run_and_records_nothing(

@@ -34,8 +34,10 @@ gates that commit instead of main's head, the same way; it must be on one of
 origin's branches. It is the gate a pull request's head gets before it merges.
 
 Provisioning and the gate run with only the caller's variables named in
-``GATE_ENVIRONMENT_NAMES``, so nothing else in the caller's shell can change
-what the suites test (issue #488).
+``ENVIRONMENT_NAMES``, so nothing else in the caller's shell can change what
+the suites test (issue #488). Sign-ins go only where they are used: the ssh
+agent to the gate, for pushing its record, and gh's tokens to a gate that
+starts Deploy.
 """
 
 import contextlib
@@ -77,23 +79,31 @@ DEFAULT_TEMPORARY_PARENT = Path("/tmp")
 # The only variables of the caller's that reach provisioning and the gate,
 # each when it is set (issue #488). Anything else in the caller's shell could
 # change what the suites test without the record saying so: PYTEST_ADDOPTS
-# with a -k, DATABASE_URL, TARMAR_DOTENV_PATH, CI. The shell's basics, gh's
-# sign-in for starting Deploy, and the gate's own Postgres; ship sets TMPDIR,
-# TARMAR_CANON_DIR and E2E_OUTPUT_DIR itself, and ``./run`` adds the Homebrew
-# library path. uv's cache and Playwright's browsers live under HOME.
-GATE_ENVIRONMENT_NAMES = (
+# with a -k, DATABASE_URL, TARMAR_DOTENV_PATH, CI. The shell's basics, where
+# gh keeps its settings, and the gate's own Postgres; ``./run`` adds the
+# Homebrew library path. uv's cache and Playwright's browsers live under HOME.
+ENVIRONMENT_NAMES = (
     "PATH",
     "HOME",
     "USER",
     "LANG",
     "TERM",
-    "SSH_AUTH_SOCK",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
     "GH_HOST",
     "GH_CONFIG_DIR",
     gate.GATE_POSTGRES_URL_ENV,
 )
+# Sign-ins, which only the gate gets, and only for what it does with them.
+# The gate pushes its record to origin with git over ssh, which may need the
+# ssh agent; provisioning fetches nothing that needs a sign-in (uv.lock's git
+# sources are https, npm's registry is public).
+GIT_SIGN_IN_NAMES = ("SSH_AUTH_SOCK",)
+# gh's tokens, for the gate starting Deploy; a rehearsal starts none, so its
+# gate does not get them. Without them gh signs in from its own settings.
+GH_SIGN_IN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
+# Set by ship, beside TMPDIR. Python writes no __pycache__ into the worktree:
+# the gate's own imports, and its loading of ./run, would otherwise leave
+# ignored files there before it reads whether the worktree is fresh.
+NO_BYTECODE = {"PYTHONDONTWRITEBYTECODE": "1"}
 USAGE = (
     "usage: ./run ship [--rehearse [--ref COMMIT]]  "
     f"({CANON_DIR_ENV} names another canon checkout)"
@@ -218,7 +228,18 @@ def commit_on_origin_branch(repository: Path, ref: str) -> str:
         ShipError: ``ref`` names no commit, or one on no branch of origin.
     """
     remote = gate.DEFAULT_REMOTE
-    git(repository, "fetch", "--quiet", "--prune", remote)
+    # Every branch of origin's and nothing else, pruned, whatever refspecs the
+    # checkout's own configuration names: a ref under refs/remotes/origin/
+    # that origin does not hold as a branch (planted by hand, or fetched from
+    # a fork's pull request) is removed before it can vouch for a commit.
+    git(
+        repository,
+        "fetch",
+        "--quiet",
+        "--prune",
+        remote,
+        f"+refs/heads/*:refs/remotes/{remote}/*",
+    )
     try:
         commit_sha = git(
             repository, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
@@ -240,33 +261,60 @@ def commit_on_origin_branch(repository: Path, ref: str) -> str:
     return commit_sha
 
 
-def gate_environment(
-    caller: dict[str, str], *, canon: Path, scratch: Path, kept_e2e_output: Path
+def those_set(caller: dict[str, str], names: Iterable[str]) -> dict[str, str]:
+    """The entries of ``caller`` named in ``names``."""
+    return {name: caller[name] for name in names if name in caller}
+
+
+def provisioning_environment(
+    caller: dict[str, str], *, scratch: Path
 ) -> dict[str, str]:
-    """The environment provisioning and the gate run with.
+    """The environment ``uv sync`` and ``npm ci`` run with: no sign-ins.
+
+    Args:
+        caller: Ship's own environment.
+        scratch: Where temporary files go, inside the workspace, so they go
+            when it does (issue #987).
+
+    Returns:
+        The names in ``ENVIRONMENT_NAMES`` that ``caller`` sets, TMPDIR and
+        ``NO_BYTECODE``.
+    """
+    return {
+        **those_set(caller, ENVIRONMENT_NAMES),
+        "TMPDIR": str(scratch),
+        **NO_BYTECODE,
+    }
+
+
+def gate_environment(
+    caller: dict[str, str],
+    *,
+    canon: Path,
+    scratch: Path,
+    kept_e2e_output: Path,
+    deploy: bool,
+) -> dict[str, str]:
+    """The environment the gate runs with.
 
     Args:
         caller: Ship's own environment.
         canon: The canon worktree the gate runs against.
-        scratch: Where the suites' temporary files go, inside the workspace, so
-            they go when it does (issue #987).
+        scratch: Where the suites' temporary files go.
         kept_e2e_output: Where Playwright keeps a failed test's trace.
+        deploy: Whether the gate will start Deploy, which gh's tokens are for.
 
     Returns:
-        The names in ``GATE_ENVIRONMENT_NAMES`` that ``caller`` sets, and the
-        three ship sets.
+        The provisioning environment, the git sign-in, gh's tokens when
+        ``deploy`` is True, and the canon and trace folders.
     """
-    environment = {
-        name: caller[name] for name in GATE_ENVIRONMENT_NAMES if name in caller
+    return {
+        **provisioning_environment(caller, scratch=scratch),
+        **those_set(caller, GIT_SIGN_IN_NAMES),
+        **(those_set(caller, GH_SIGN_IN_NAMES) if deploy else {}),
+        CANON_DIR_ENV: str(canon),
+        E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
     }
-    environment.update(
-        {
-            CANON_DIR_ENV: str(canon),
-            "TMPDIR": str(scratch),
-            E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
-        }
-    )
-    return environment
 
 
 def add_worktree(repository: Path, path: Path, commit_sha: str) -> None:
@@ -1155,19 +1203,24 @@ def ship(
         add_worktree(canon_checkout, canon, canon_sha)
         scratch = workspace / "tmp"
         scratch.mkdir()
-        environment = gate_environment(
-            dict(os.environ),
-            canon=canon,
-            scratch=scratch,
-            kept_e2e_output=kept_e2e_output,
-        )
-        run_step(["uv", "sync", "--locked"], cwd=app, environment=environment)
+        provisioning = provisioning_environment(dict(os.environ), scratch=scratch)
+        run_step(["uv", "sync", "--locked"], cwd=app, environment=provisioning)
         run_step(
             ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
             cwd=app,
-            environment=environment,
+            environment=provisioning,
         )
-        run_id = run_gate(app, environment, deploy=deploy)
+        run_id = run_gate(
+            app,
+            gate_environment(
+                dict(os.environ),
+                canon=canon,
+                scratch=scratch,
+                kept_e2e_output=kept_e2e_output,
+                deploy=deploy,
+            ),
+            deploy=deploy,
+        )
         gate_passed = True
         if not deploy:
             announce(f"rehearsal passed: gate recorded {commit_sha}; nothing deployed")

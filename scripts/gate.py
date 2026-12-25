@@ -176,6 +176,11 @@ START_POSTGRES_HINT = "brew services start postgresql@16"
 # ``canon-commit:`` for a canon that is not a git checkout of its own.
 CANON_COMMIT_NONE = "none"
 
+# Every ``git status`` the gate reads lists untracked files, whatever the
+# checkout's ``status.showUntrackedFiles`` says: set to ``no``, it would hide
+# an untracked file from the dirty-tree check and the freshness read alike.
+UNTRACKED_FILES_SHOWN = "--untracked-files=normal"
+
 # ``worktree:`` in a record says whether the checkout held anything a record
 # cannot capture. Fresh means a linked worktree holding no .env, with
 # TARMAR_DOTENV_PATH unset and nothing ignored by git but what ``uv sync`` and
@@ -193,12 +198,12 @@ FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
 
 # ``toolchain:`` in a record: the versions of what the suites ran on, read the
 # same way wherever a record is made or compared. Each is read with its own
-# command, the Python and pango ones through the checkout's own interpreter,
-# pango as weasyprint loads it. A version that cannot be read is written as
-# TOOLCHAIN_UNKNOWN, and a record holding it is never reused.
+# command, the Python and pango ones through ``uv run`` in the checkout, the
+# interpreter the suites run on, pango as weasyprint loads it. A version that
+# cannot be read is written as TOOLCHAIN_UNKNOWN, and a record holding it is
+# never reused.
 TOOLCHAIN_UNKNOWN = "unknown"
 TOOLCHAIN_TIMEOUT_SECONDS = 60
-CHECKOUT_PYTHON = Path(".venv") / "bin" / "python"
 PYTHON_VERSION_CODE = "import platform; print(platform.python_version())"
 PANGO_VERSION_CODE = (
     "from weasyprint.text.ffi import pango; version = pango.pango_version(); "
@@ -729,7 +734,9 @@ def uncommitted_changes(repository_root: Path) -> list[str]:
     Returns:
         One porcelain line per path, empty when the tree is clean.
     """
-    porcelain = git_output(repository_root, "status", "--porcelain")
+    porcelain = git_output(
+        repository_root, "status", "--porcelain", UNTRACKED_FILES_SHOWN
+    )
     return [line for line in porcelain.splitlines() if line.strip()]
 
 
@@ -789,7 +796,9 @@ def worktree_freshness(
         reasons.append(f"it holds {DOTENV_FILE_NAME}")
     if environment.get(DOTENV_PATH_ENV):
         reasons.append(f"{DOTENV_PATH_ENV} is set")
-    porcelain = git_output(repository_root, "status", "--porcelain", "--ignored")
+    porcelain = git_output(
+        repository_root, "status", "--porcelain", "--ignored", UNTRACKED_FILES_SHOWN
+    )
     others = [
         line
         for line in porcelain.splitlines()
@@ -821,22 +830,28 @@ def toolchain_commands(
     Returns:
         (label, command) pairs, in the order the line lists them.
     """
-    python = str(repository_root / CHECKOUT_PYTHON)
+    python = ["uv", "run", "--no-sync", "--project", str(repository_root), "python"]
     server_url = urlsplit(postgres_url)._replace(
         path=f"/{POSTGRES_MAINTENANCE_DATABASE}"
     )
     return [
-        ("python", [python, "-c", PYTHON_VERSION_CODE]),
+        ("python", [*python, "-c", PYTHON_VERSION_CODE]),
         ("node", ["node", "--version"]),
         ("postgres", ["psql", server_url.geturl(), "-XAtqc", POSTGRES_VERSION_QUERY]),
-        ("pango", [python, "-c", PANGO_VERSION_CODE]),
+        ("pango", [*python, "-c", PANGO_VERSION_CODE]),
     ]
 
 
-def tool_version(command: Sequence[str], environment: dict[str, str]) -> str:
+def tool_version(
+    label: str, command: Sequence[str], environment: dict[str, str]
+) -> str:
     """The first line ``command`` prints, or ``TOOLCHAIN_UNKNOWN`` with a warning.
 
+    The warning names the part by ``label`` alone: a command can hold a
+    Postgres URL.
+
     Args:
+        label: The part of ``toolchain:`` the command reads.
         command: A command that prints a version.
         environment: The environment to run it with.
 
@@ -853,12 +868,16 @@ def tool_version(command: Sequence[str], environment: dict[str, str]) -> str:
             timeout=TOOLCHAIN_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired) as failure:
-        announce(f"toolchain: {command[0]} could not be run: {failure}")
+        announce(
+            f"toolchain: {label}'s version could not be read: {type(failure).__name__}"
+        )
         return TOOLCHAIN_UNKNOWN
     lines = completed.stdout.strip().splitlines()
     if completed.returncode != 0 or not lines:
-        reason = completed.stderr.strip() or f"exit {completed.returncode}"
-        announce(f"toolchain: {' '.join(command)} printed no version: {reason}")
+        announce(
+            f"toolchain: {label}'s version could not be read "
+            f"(exit {completed.returncode})"
+        )
         return TOOLCHAIN_UNKNOWN
     return lines[0].strip()
 
@@ -886,7 +905,7 @@ def read_toolchain(
         if name not in POSTGRES_SERVER_VARIABLES
     }
     return ", ".join(
-        f"{label} {tool_version(command, tool_environment)}"
+        f"{label} {tool_version(label, command, tool_environment)}"
         for label, command in toolchain_commands(repository_root, postgres_url)
     )
 

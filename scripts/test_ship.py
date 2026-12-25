@@ -163,8 +163,13 @@ def test_ship_gates_origins_heads_after_fetching_them(
     assert_nothing_left(app, canon, workspaces)
 
 
+SIGN_INS = {"GH_TOKEN": "gh-token", "GITHUB_TOKEN": "github-token"}
+SSH_AGENT = {"SSH_AUTH_SOCK": "/agent.sock"}
+
+
+@pytest.mark.parametrize("deploy", [True, False])
 def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
-    repositories, monkeypatch: pytest.MonkeyPatch
+    repositories, monkeypatch: pytest.MonkeyPatch, deploy: bool
 ) -> None:
     app, canon, workspaces, *_ = repositories
     # Each of these would change what the suites test without the record
@@ -174,25 +179,99 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
         "DATABASE_URL": "postgres://elsewhere/db",
         gate.DOTENV_PATH_ENV: "/somewhere/.env",
         "CI": "true",
+        "PYTHONPYCACHEPREFIX": "/somewhere/cache",
+        **SIGN_INS,
+        **SSH_AGENT,
+        gate.GATE_POSTGRES_URL_ENV: "postgres://%2Ftmp/postgres",
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setenv("GH_TOKEN", "gh-sign-in")
-    monkeypatch.setenv(gate.GATE_POSTGRES_URL_ENV, "postgres://%2Ftmp/postgres")
     seen = stand_in(monkeypatch)
 
     status = ship.ship(
-        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+        repository_root=app,
+        canon_checkout=canon,
+        deploy=deploy,
+        temporary_parent=workspaces,
     )
 
     assert status == ship.EXIT_LIVE
-    assert seen["step_environment"] == seen["environment"]
-    set_by_ship = {ship.CANON_DIR_ENV, "TMPDIR", ship.E2E_OUTPUT_DIR_ENV}
-    assert set(seen["environment"]) <= set(ship.GATE_ENVIRONMENT_NAMES) | set_by_ship
-    assert seen["environment"]["GH_TOKEN"] == "gh-sign-in"
-    assert (
-        seen["environment"][gate.GATE_POSTGRES_URL_ENV] == "postgres://%2Ftmp/postgres"
+    provisioning = seen["step_environment"]
+    gate_environment = seen["environment"]
+    caller_names = set(ship.ENVIRONMENT_NAMES)
+    assert set(provisioning) - caller_names == {"TMPDIR", *ship.NO_BYTECODE}
+    assert provisioning["PATH"] == os.environ["PATH"]
+    assert provisioning[gate.GATE_POSTGRES_URL_ENV] == "postgres://%2Ftmp/postgres"
+    # The gate gets provisioning's environment, the ssh agent for its notes
+    # push, gh's tokens only when it starts Deploy, and the two folders.
+    assert gate_environment == {
+        **provisioning,
+        **SSH_AGENT,
+        **(SIGN_INS if deploy else {}),
+        ship.CANON_DIR_ENV: gate_environment[ship.CANON_DIR_ENV],
+        ship.E2E_OUTPUT_DIR_ENV: gate_environment[ship.E2E_OUTPUT_DIR_ENV],
+    }
+    assert gate_environment["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+# What ./run gate imports before it reads whether the worktree is fresh:
+# gate.py and its siblings, and ./run, which build_step_environment loads.
+GATE_IMPORTS = (
+    "run",
+    ".gitignore",
+    "scripts/gate.py",
+    "scripts/exit_status.py",
+    "reference/__init__.py",
+    "reference/paths.py",
+)
+FRESHNESS_AS_THE_GATE_READS_IT = (
+    "import sys; sys.path.insert(0, 'scripts'); import gate; "
+    "print(gate.worktree_freshness(gate.REPOSITORY_ROOT, "
+    "gate.build_step_environment())[0])"
+)
+
+
+@pytest.mark.parametrize("bytecode_written", [False, True])
+def test_the_gate_reads_a_ships_worktree_as_fresh(
+    tmp_path: Path, bytecode_written: bool
+) -> None:
+    # A repository holding the files the gate imports, and a linked worktree
+    # of it, as ship makes one; the gate is started in it as a subprocess.
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "--quiet", "--initial-branch=main")
+    git(origin, "config", "user.email", "ship@example.com")
+    git(origin, "config", "user.name", "Ship Test")
+    for name in GATE_IMPORTS:
+        copy = origin / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((ship.REPOSITORY_ROOT / name).read_bytes())
+    git(origin, "add", *GATE_IMPORTS)
+    git(origin, "commit", "--quiet", "-m", "the gate")
+    worktree = tmp_path / "app"
+    git(origin, "worktree", "add", "--quiet", "--detach", str(worktree))
+    (tmp_path / "canon").mkdir()
+    environment = ship.gate_environment(
+        dict(os.environ),
+        canon=tmp_path / "canon",
+        scratch=tmp_path,
+        kept_e2e_output=tmp_path / "kept",
+        deploy=False,
     )
-    assert seen["environment"]["PATH"] == os.environ["PATH"]
+    if bytecode_written:
+        del environment["PYTHONDONTWRITEBYTECODE"]
+
+    completed = subprocess.run(
+        [sys.executable, "-c", FRESHNESS_AS_THE_GATE_READS_IT],
+        cwd=worktree,
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    # Without ship's setting, the gate's own imports leave __pycache__ behind.
+    expected = gate.WORKTREE_USED if bytecode_written else gate.WORKTREE_FRESH
+    assert completed.stdout.strip() == expected
 
 
 def push_a_branch(tmp_path: Path, branch: str, content: str) -> str:
@@ -226,7 +305,16 @@ def test_a_rehearsal_gates_a_commit_on_an_origin_branch(
     assert_nothing_left(app, canon, workspaces)
 
 
-@pytest.mark.parametrize("where", ["only here", "a deleted branch", "nowhere"])
+@pytest.mark.parametrize(
+    "where",
+    [
+        "only here",
+        "a deleted branch",
+        "nowhere",
+        "a forged ref",
+        "a fork's pull request",
+    ],
+)
 def test_a_commit_on_no_origin_branch_is_never_gated(
     repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
 ) -> None:
@@ -238,6 +326,27 @@ def test_a_commit_on_no_origin_branch_is_never_gated(
         ref = push_a_branch(tmp_path, "gone", "pushed, then deleted")
         git(app, "fetch", "--quiet", "origin")
         git(tmp_path / "app-elsewhere", "push", "--quiet", "origin", "--delete", "gone")
+    elif where == "a forged ref":
+        commit(app, "never pushed")
+        ref = git(app, "rev-parse", "HEAD")
+        git(app, "update-ref", "refs/remotes/origin/evil", ref)
+    elif where == "a fork's pull request":
+        # Origin holds it, but not as a branch; a refspec in the checkout's
+        # configuration has already fetched it under refs/remotes/origin/.
+        elsewhere = tmp_path / "app-elsewhere"
+        git(elsewhere, "checkout", "--quiet", "-b", "from-a-fork")
+        commit(elsewhere, "a fork's head")
+        ref = git(elsewhere, "rev-parse", "HEAD")
+        git(elsewhere, "push", "--quiet", "origin", "HEAD:refs/pull/7/head")
+        git(
+            app,
+            "config",
+            "--add",
+            "remote.origin.fetch",
+            "+refs/pull/*/head:refs/remotes/origin/pull/*",
+        )
+        git(app, "fetch", "--quiet", "origin")
+        assert git(app, "rev-parse", "refs/remotes/origin/pull/7") == ref
     else:
         ref = "b" * 40
     seen = stand_in(monkeypatch)
