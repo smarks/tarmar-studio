@@ -390,6 +390,17 @@ class HandingBackTest(HeldDiceTestCase):
         )
         self.assertEqual(line.lines, [self.left_table()])
 
+    def test_a_stance_held_before_the_response_is_put_back(self):
+        """Kael dodging already, Defend chosen as his response: Start over
+        gives him his Dodge back, not no stance at all."""
+        self.dodge()
+        self.chosen(DEFENDING)
+        self.state(self.hit())
+        self.assertEqual(self.kael_stance(), (True, False))
+        self.assertTrue(self.start_over())
+        self.assertEqual(self.kael_stance(), (False, True))
+        self.assertFalse(self.expedition.events.filter(kind=KIND_DICE_LET_GO).exists())
+
     def test_rolled_dice_set_aside_say_what_was_left_under_their_line(self):
         self.chosen(DEFENDING)
         self.roll(Named((self.hit(),), (3,)))

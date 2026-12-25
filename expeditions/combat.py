@@ -182,7 +182,7 @@ STANCES: tuple[str, ...] = (DEFENDING, DODGING, PRONE)
 _SIGNED_NUMBER = re.compile(r"[+-]?[0-9]{1,3}")
 
 #: What stands between the parts of a mark a form sends back to say what it
-#: was showing (:func:`facts_mark`, :func:`stated_mark`).
+#: was showing (:func:`asked_mark`, :func:`stated_mark`, :func:`ready_mark`).
 MARK_JOINER = ","
 
 
@@ -234,15 +234,6 @@ def _seat_made_for(expedition: Expedition, ref: object) -> tuple[Seat, bool]:
 def _seat_for(expedition: Expedition, ref: object) -> Seat:
     """The seat of the fighter a reference names (:func:`_seat_made_for`)."""
     return _seat_made_for(expedition, ref)[0]
-
-
-def _is_dead(seat: Seat) -> bool:
-    """Whether a seat's fighter is dead: by their character's record, or for
-    a monster by its figure."""
-    if seat.figure is not None and seat.figure.character_id is None:
-        return seat.figure.is_dead
-    character = seat.figure.character if seat.figure is not None else seat.member
-    return character is not None and not character.is_alive
 
 
 def members_at_the_table(expedition: Expedition) -> list[Any]:
@@ -414,6 +405,9 @@ def even_the_reverse(pairing: Pairing, reverse: Pairing | None) -> bool:
             (:func:`reverse_refusal`).
     """
     if why_not := reverse_refusal(pairing, reverse):
+        # A guard: the workbench refuses the same thing in the same lock
+        # before it commits (expeditions.workbench._choices_why_not), so no
+        # press reaches this one.
         raise ExpeditionRefusal(why_not)
     if not at_another_distance(reverse, pairing):
         return False

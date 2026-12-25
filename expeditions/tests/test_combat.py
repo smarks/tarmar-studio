@@ -1173,6 +1173,25 @@ class ArrangingTheTableTest(TableTestCase):
             list(self.expedition.events.values_list("kind", flat=True)), kinds
         )
 
+    def test_the_reverse_s_range_never_moves_under_dice_it_holds(self):
+        """Called directly: the workbench reads the same refusal in the same
+        lock before it commits, so through it this is a guard only."""
+        kael, wolf = self.kael_and_the_wolf()
+        pairing = self.pair(kael, wolf)
+        reverse = self.pair(wolf, kael)
+        Pairing.objects.filter(pk=reverse.pk).update(stated=[12])
+        reverse.refresh_from_db()
+        pairing.range_hexes = 3
+        with self.assertRaises(combat.ExpeditionRefusal) as refused:
+            combat.even_the_reverse(pairing, reverse)
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.reverse_facts_locked.format(
+                attacker=self.wolf.display_name, target="Kael"
+            ),
+        )
+        self.assertIsNone(Pairing.objects.get(pk=reverse.pk).range_hexes)
+
     def test_another_expedition_s_pairing_is_not_this_one_s_to_change(self):
         other = services.create_expedition(self.game_master, "Elsewhere", self.party)
         (theirs,) = self.stand(expedition=other)

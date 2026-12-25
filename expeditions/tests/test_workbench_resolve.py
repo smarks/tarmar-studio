@@ -17,7 +17,7 @@ from django.utils.html import escape
 from characters import services as character_services
 from characters.models import Character
 from expeditions import combat, damage_set, resolve, services, undo, workbench
-from expeditions.dice import DieOwed, HeldDice, HeldDie
+from expeditions.dice import DieOwed, HeldDice, HeldDie, held_dice
 from expeditions.events import record_event
 from expeditions.models import KIND_ACTION, KIND_STANCE, Pairing, Seat, Workbench
 from expeditions.resolve import PAYLOAD_SETUP, ROLL_STATED, ROLLS
@@ -544,6 +544,32 @@ class TheResolvingsRefusalsMirroredTest(ResolveTestCase):
         self.assertFalse(Seat.objects.filter(member=self.kael).exists())
         self.assertEqual(self.read().modifier, 2)
 
+    def test_dice_left_over_after_the_action_roll_the_line_back(self):
+        """The action written ending before the dice held ran out means the
+        figures changed under them: refused, and the line rolled back with
+        the dice still held. Forced here by writing the line on dice of its
+        own, so that none of those held is used."""
+        self.chosen(DEFENDING)
+        self.roll(Named((self.hit(),), (DAMAGE_FACE,)))
+        stored = self.pairing()
+        held = (list(stored.stated), list(stored.held_faces))
+        real = workbench.resolve_action
+
+        def on_dice_of_its_own(expedition, actor, pairing, letter, dice, **kwargs):
+            own = HeldDice(held_dice(pairing.stated, pairing.held_faces))
+            return real(expedition, actor, pairing, letter, own, **kwargs)
+
+        kinds = self.kinds()
+        with (
+            mock.patch.object(workbench, "resolve_action", on_dice_of_its_own),
+            self.assertRaises(ExpeditionRefusal) as refused,
+        ):
+            self.resolve_now()
+        self.assertEqual(str(refused.exception), combat.stale_words())
+        self.assertEqual(self.kinds(), kinds)
+        stored = self.pairing()
+        self.assertEqual((list(stored.stated), list(stored.held_faces)), held)
+
 
 class UndoHandsBackTheSetupTest(ResolveTestCase):
     def test_undo_takes_the_blow_the_stance_and_the_engagement_back(self):
@@ -556,6 +582,19 @@ class UndoHandsBackTheSetupTest(ResolveTestCase):
         self.assertFalse(Pairing.objects.exists())
         self.assertFalse(Seat.objects.exists())
         self.assertIsNone(self.read().outcome)
+
+    def test_a_stance_held_before_the_response_is_put_back(self):
+        """Kael dodging already, Defend chosen as his response: undoing the
+        blow gives him his Dodge back, not no stance at all."""
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.kael_ref, DODGING, True
+        )
+        self.chosen(DEFENDING)
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        self.assertEqual(self.kael_stance(), (True, False))
+        line = self.undo_last()
+        self.assertEqual(self.kael_stance(), (False, True))
+        self.assertNotIn(words().log.undo_left_table.format(name="Kael"), line.lines)
 
     def test_a_pairing_changed_since_is_left_and_said(self):
         self.chosen(DEFENDING)

@@ -44,7 +44,7 @@ from expeditions.models import (
     Pairing,
     Seat,
 )
-from expeditions.resolve import FATIGUE_LOST, PAYLOAD_ENGINE, PAYLOAD_SEATS, ROLLS
+from expeditions.resolve import FATIGUE_LOST, PAYLOAD_ENGINE, PAYLOAD_SEATS, ROLLS, SEAT
 from expeditions.seating import PRONE, SEAT_ID, TURN_TABLE_STATES, save_due, seated
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, MovedOn
 from expeditions.table import ENGINE_PAYLOAD, TableRunner
@@ -540,6 +540,42 @@ class RefusedTest(DamageSetTestCase):
         self.next_turn()
         self.refused_alike(action, words().refusals.damage_set_turn_passed)
 
+    def rewritten(self, action: ExpeditionEvent, **payload: Any) -> None:
+        """The action's line with some of what it keeps written otherwise."""
+        ExpeditionEvent.objects.filter(pk=action.pk).update(
+            payload={**action.payload, **payload}
+        )
+        action.refresh_from_db()
+
+    def test_a_seat_gone_with_no_line_saying_so(self):
+        action = self.bitten()
+        Seat.objects.filter(member=self.kael).delete()
+        self.refused_alike(action, words().refusals.damage_set_replay)
+
+    def test_a_fighter_who_can_no_longer_be_seated(self):
+        action = self.bitten()
+        Character.objects.filter(pk=self.kael.pk).update(fatigue_roll=None)
+        self.refused_alike(action, words().refusals.damage_set_replay)
+
+    def test_an_option_no_longer_on_the_menu(self):
+        action = self.bitten()
+        self.rewritten(action, letter="?")
+        self.refused_alike(action, words().refusals.damage_set_replay)
+
+    def test_a_blow_that_asks_for_a_die_its_line_does_not_keep(self):
+        """The damage die taken off the line: played again, the blow owes
+        a die nobody threw."""
+        action = self.bitten()
+        self.rewritten(action, **{ROLLS: action.payload[ROLLS][:1]})
+        self.refused_alike(action, words().refusals.damage_set_replay)
+
+    def test_a_blow_the_engine_now_refuses(self):
+        action = self.bitten()
+        with mock.patch.object(
+            damage_set, "play", side_effect=ExpeditionRefusal("refused")
+        ):
+            self.refused_alike(action, words().refusals.damage_set_replay)
+
     def defend_letter(self) -> str:
         read = self.read()
         assert read.exchange is not None
@@ -604,6 +640,29 @@ class TheRunnerTest(DamageSetTestCase):
             self.blow(runner)
             self.blow(runner)
         interruption.assert_called_once()
+
+    def test_a_blow_on_anyone_else_is_the_engine_s_own(self):
+        told: list[dict[str, Any]] = []
+        runner = self.runner(told)
+        state = runner.state
+        attacker, target = state.by_id(ATTACKER_ID), state.by_id(TARGET_ID)
+        with mock.patch.object(TableRunner, "apply_damage") as engine_s:
+            runner.apply_damage(
+                target, attacker, 7, raw=9, reaches_body=False, chain=[3]
+            )
+        engine_s.assert_called_once_with(
+            target,
+            attacker,
+            7,
+            raw=9,
+            reaches_body=False,
+            chain=[3],
+            body_only=False,
+            share_of=None,
+            armour_helps=True,
+        )
+        self.assertFalse(runner.set_done)
+        self.assertEqual(told, [])
 
     def test_no_loss_makes_no_interruption_roll(self):
         told: list[dict[str, Any]] = []
@@ -883,6 +942,24 @@ class TouchesTest(DamageSetTestCase):
                 )
                 self.assertFalse(
                     self.touches(kind, {LET_GO_ATTACKER: "Mira", LET_GO_TARGET: "Mira"})
+                )
+
+    def test_an_action_or_a_setting_by_the_seats_it_names(self):
+        for kind in (KIND_ACTION, KIND_DAMAGE_SET):
+            with self.subTest(kind=kind):
+                self.assertTrue(
+                    self.touches(
+                        kind,
+                        {
+                            PAYLOAD_SEATS: [
+                                {SEAT: self.elsewhere},
+                                {SEAT: self.kael_seat.pk},
+                            ]
+                        },
+                    )
+                )
+                self.assertFalse(
+                    self.touches(kind, {PAYLOAD_SEATS: [{SEAT: self.elsewhere}]})
                 )
 
     def test_a_kind_not_known_stands_in_the_way(self):

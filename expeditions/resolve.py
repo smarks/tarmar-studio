@@ -521,6 +521,9 @@ def resolve_own_action(
             setup=setup,
         )
     except DieOwed:
+        # Refused at the press, not by a disabled Resolve: whether an option
+        # rolls is known only by playing it, and none the dashboard offers
+        # under Nobody does (Draw dagger needs hand to hand it never keeps).
         raise ExpeditionRefusal(words().refusals.own_action_rolls) from None
 
 

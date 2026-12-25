@@ -125,11 +125,12 @@ stated_not_a_number = "State what the dice showed as a whole number"
 # A die the site rolled for a blow on the combat workbench, held, whose
 # faces no longer fit the roll the blow asks for.
 held_faces_do_not_fit = "The dice rolled for this blow no longer fit the roll it asks for: Start over to let them go."
-# A total sent from a page that shows the row as it no longer is: another
-# die was stated, or the dice were started over, since it was drawn.
-stated_out_of_step = "This row has moved on since the page was drawn, and now asks for a different roll. Nothing was taken. The row now shows what it asks for."
+# A die typed, or Resolve pressed, on a combat workbench that shows the dice
+# as they no longer are: another die was held, or the dice were started over,
+# since it was drawn.
+stated_out_of_step = "The dice for this action have moved on since the page was drawn, and the workbench now asks for a different roll. Nothing was taken. The workbench now shows what it asks for."
 # A change that acts on what its page was showing (the turn, the day count,
-# the dice held, a row's facts, the line Undo offered), asked for without
+# the dice held, the workbench's choices, the line Undo offered), asked for without
 # saying what that was. The dashboard's own forms always say, so nothing is
 # drawn again for this one. A press that said what it showed, from a page
 # the record has left behind, is refused in one of the sentences below, and
@@ -139,17 +140,18 @@ nothing_seen = "The page did not say what it was showing when this was pressed, 
 # was rolled, or before the turn moved on. The page is drawn again with it,
 # so a further save can be asked for knowingly. {name}: the fighter.
 save_moved_on = "A survival save has been rolled for {name}, or the turn has moved on, since this page was drawn. Nothing was rolled. The page now shows what happened: roll again only if another save is meant."
-# Start over pressed on a page drawn before the dice held changed.
-start_over_moved_on = "The dice held for this row have changed since the page was drawn. None were let go. The row now shows the dice held."
+# The combat workbench's Start over pressed on a page drawn before the dice
+# held changed.
+start_over_moved_on = "The dice held for these two have changed since the page was drawn. None were let go. The workbench now shows the dice held."
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
 # turn it is now.
 turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun."
 # Undo pressed on a page drawn before the log moved on. {line}: the line
 # Undo would take back now.
 undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone."
-# A range stated on a row whose figures are paired the other way round too,
-# while dice are held there: the two share one distance. {attacker},
-# {target}: the other row's two, as it names them.
+# A die held for two fighters paired the other way round too, while dice are
+# held there and the range would move: the two pairings share one distance.
+# {attacker}, {target}: the other pairing's two, as it names them.
 reverse_facts_locked = "Dice are held on {attacker} → {target}, which stands at the same distance. Start over there to change the range."
 # Part pressed for two fighters while dice are held for them; beside Part too.
 parted_while_held = "Dice are held for these two: Start over lets them go before they are parted."
@@ -538,13 +540,13 @@ arc_option = "{arc} ({bonus})"
 # In place of the choice when the target is down. {name}: the target.
 # {bonus}: what the rules add, signed.
 arc_moot = "{name} is down. The rules count every hex of a figure that is down as its rear ({bonus}), so where the attacker stands changes nothing."
-# Where a bonus comes from, in the breakdown under a row's line, and after
+# Where a bonus comes from, in the breakdown under the workbench's line, and after
 # the name of an attack that is not from the front.
 from_front = "from the front"
 from_side = "from the side"
 from_rear = "from the back or rear"
 from_down = "because the target is down"
-# Under a row's line: the roll's bonus by where it comes from. {bonus}: the
+# Under the workbench's line: the roll's bonus by where it comes from. {bonus}: the
 # whole bonus. {position}: what the attacker's position adds. {where}: one
 # of the four above. {modifier}: your own. {rest}: everything else the rules
 # count (skill, DEX, the weapon, wounds, a strike in close, the range).
@@ -588,12 +590,12 @@ arc_not_placed = "That arc could not be laid out for figures of their size, so t
 # their own, than there is room for beside it. Those who hold it in their
 # front are placed first. {attacker}: the attacker. {names}: those left off,
 # joined by left_off_joiner.
-left_off_note = "There is no room beside {attacker} for {names}, so the table leaves them out when it reads this row."
+left_off_note = "There is no room beside {attacker} for {names}, so the table leaves them out when it reads this attack."
 left_off_joiner = ", "
 # Said when the same two figures paired the other way round are set at a
-# different distance, as a table set before the two rows were kept in step
-# can be. {attacker}, {target}: this row's two.
-distance_note = "{target} → {attacker} is set at a different distance. Change either row's facts and both take the range stated then."
+# different distance, as a table set before the two pairings were kept in
+# step can be. {attacker}, {target}: the two on the workbench.
+distance_note = "{target} → {attacker} is set at a different distance. The first die held or blow resolved on the workbench between them, either way round, sets both to the range chosen there."
 # One option. {letter}: the engine's letter. {line}: its sentence.
 option = "{letter}: {line}"
 # After it, what it costs. {cost}: in the engine's words.
@@ -620,7 +622,7 @@ state_button = "State"
 stated_so_far = "Stated so far: {totals}"
 start_over_button = "Start over"
 started_over = "The dice are let go"
-nothing_held = "No dice are held for that row"
+nothing_held = "No dice are held for those two"
 # The dice held can go no further. {reason}: a refusal, or the words below.
 stated_stale = "The dice held no longer fit. {reason} Start over."
 stated_stale_changed = "The figures have changed since they were thrown."
@@ -630,11 +632,11 @@ owed_said = "Taken. Next: {dice} for the {purpose}"
 # box's label and in owed_said. {purpose}: the rules' word for the roll
 # (attack, damage, confirm, fumble).
 second_shot_purpose = "{purpose} of the second shot"
-# On a card and on a row when a fighter is deep enough below nothing to owe
+# On a card when a fighter is deep enough below nothing to owe
 # a survival save. {name}: who. The button beside it is the party panel's
 # survival_save_button.
 save_due = "{name} owes a survival save."
-# On a row with a range stated whose attacker has no shot and charges.
+# On the workbench, for a range chosen at which the actor has no shot and charges.
 charge_note = "The charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
 # What the log says a figure did, after its name.
 log_defending = "defends"

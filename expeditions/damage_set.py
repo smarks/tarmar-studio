@@ -570,8 +570,6 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
         pairing = pairing_of(expedition, action.payload[PAYLOAD_PAIRING])
     except Pairing.DoesNotExist:
         raise ExpeditionRefusal(refusals.damage_set_parted.format(**names)) from None
-    if (pairing.attacker_id, pairing.target_id) != (seats[0].pk, seats[1].pk):
-        raise ExpeditionRefusal(refusals.damage_set_parted.format(**names))
     back = {seat.pk: _taken(course, index) for index, seat in enumerate(seats)}
     opened = set()
     for line in course:

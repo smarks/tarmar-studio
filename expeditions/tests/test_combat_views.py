@@ -457,6 +457,8 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
             ),
             ({"modifier": "99"}, out_of_band),
             ({"modifier": long_run}, out_of_band),
+            ({"modifier": ["1"]}, out_of_band),
+            ({"modifier": True}, out_of_band),
         ):
             with self.subTest(body=str(body)[:40]):
                 response = self.post_json(
@@ -470,6 +472,24 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         self.assertEqual(
             (draft.arc, draft.range_hexes, draft.modifier), (ARC_FRONT, None, 0)
         )
+
+    def test_an_empty_modifier_is_none_at_all(self):
+        self.assertEqual(self.select(self.kael_at_the_wolf()).status_code, 200)
+        url = self.url("workbench_choose")
+        drawn = self.form(self.bench())
+        self.assertEqual(
+            self.post_json(url, {**drawn, "modifier": "3"}).status_code, 200
+        )
+        draft = Workbench.objects.get(
+            expedition=self.expedition, game_master=self.game_master
+        )
+        self.assertEqual(draft.modifier, 3)
+        drawn = self.form(self.bench())
+        self.assertEqual(
+            self.post_json(url, {**drawn, "modifier": ""}).status_code, 200
+        )
+        draft.refresh_from_db()
+        self.assertEqual(draft.modifier, 0)
 
     def test_a_pairing_is_parted_and_one_that_is_not_here_is_a_404(self):
         pairing = self.kael_at_the_wolf()
