@@ -4,7 +4,12 @@ Imports kept broad to match the original module — the legacy file did
 most of its imports inline inside test methods.
 """
 
+import pytest
+from django.db import connection
+
+from characters import services
 from characters.models import Character
+from characters.tests.test_locking import record_locked_fetches
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase
 
@@ -171,6 +176,82 @@ class BulkDeleteCharactersTest(BaseTestCase):
             self.assertIn("CHARACTER_DELETE", line)
             self.assertIn(f"user={dm.username}", line)
             self.assertIn(f"owned by user={self.user.username}", line)
+
+    def bulk_delete_reads_its_rows_under_a_lock(self):
+        dm = self.create_user("dm")
+        dm.is_dm = True
+        dm.save()
+        self.login_as(dm)
+        outer_depth = len(connection.savepoint_ids)
+        with record_locked_fetches() as locked_fetches:
+            response = self.post_json(
+                "/tarmar/characters/bulk-delete/",
+                {"ids": [self.char1.pk, self.char2.pk]},
+            )
+        self.assertEqual(response.json()["deleted"], 2)
+        depths = [depth for model, depth in locked_fetches if model is Character]
+        self.assertTrue(depths, "the rows were not read with select_for_update()")
+        for depth in depths:
+            self.assertGreater(
+                depth, outer_depth, "the locked read ran outside the delete's atomic"
+            )
+
+    def test_the_rows_it_reports_are_read_under_a_lock_in_the_deleting_transaction(
+        self,
+    ):
+        """Another request deletes a character between this one's read and
+        its UPDATE (tarmar-studio #464): the count and the audit lines named
+        what was read, not what was written. The rows are now read locked and
+        written in one transaction, so the other request's delete waits or
+        has already left its character out of the read. SQLite does nothing
+        for ``SELECT ... FOR UPDATE``, so this holds the structure, as
+        ``characters/tests/test_locking.py`` does."""
+        self.bulk_delete_reads_its_rows_under_a_lock()
+
+    @pytest.mark.postgres
+    def test_the_locked_read_runs_on_postgres(self):
+        """The ``FOR UPDATE OF`` SQL, with the owner's name joined in, is only
+        issued on Postgres. CI and the gate run it (#436); by hand, against a
+        throwaway server, with the ``prod`` group::
+
+            DATABASE_URL=postgres://user@127.0.0.1:5499/postgres \\
+                uv run --group prod pytest -m postgres -n0 --no-cov
+        """
+        self.assertEqual(connection.vendor, "postgresql", "run it on Postgres")
+        self.bulk_delete_reads_its_rows_under_a_lock()
+
+    def test_a_character_another_request_deleted_first_is_neither_counted_nor_audited(
+        self,
+    ):
+        dm = self.create_user("dm")
+        dm.is_dm = True
+        dm.save()
+        third = Character.objects.create(
+            user=self.user,
+            name="Character 3",
+            strength=10,
+            dexterity=10,
+            intelligence=10,
+            wisdom=10,
+            constitution=10,
+            charisma=10,
+            appearance_roll="3",
+            height_roll="4",
+            weight_roll="3",
+            fatigue_roll=7,
+        )
+        services.soft_delete(third)
+
+        self.login_as(dm)
+        with self.assertLogs("origami.audit", level="INFO") as captured:
+            response = self.post_json(
+                "/tarmar/characters/bulk-delete/",
+                {"ids": [self.char1.pk, self.char2.pk, third.pk]},
+            )
+
+        self.assertEqual(response.json()["deleted"], 2)
+        self.assertEqual(len(captured.output), 2)
+        self.assertFalse(any(f"pk={third.pk}" in line for line in captured.output))
 
     def test_bulk_delete_own_characters_does_not_log(self):
         """A user bulk-deleting their own characters isn't a DM action, so

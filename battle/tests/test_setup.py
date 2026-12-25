@@ -5,6 +5,11 @@ what seating snapshots (seat-time copy, source row never touched), and how
 a draft's muster compiles into ``create_battle``'s arguments.
 """
 
+from unittest import mock
+
+import pytest
+from django.db import connection
+
 from battle.models import Battle, BattleDraft
 from battle.persistence import CLASSIC_PROFILE
 from battle.refusal_words import refusal_words
@@ -22,6 +27,9 @@ from battle.services import (
 )
 from battle.tests.fixed_refusals import with_fixed_refusals
 from bestiary.models import Beast
+from characters import services as character_services
+from characters.models import Character
+from characters.tests.test_locking import record_locked_fetches
 from common.test_helpers import BaseTestCase, create_character
 
 
@@ -372,3 +380,116 @@ class DraftCompileTest(BaseTestCase):
             battle = start_draft(draft)
             names.append(list(battle.combatants.values_list("display_name", flat=True)))
         self.assertEqual(names[0], names[1])
+
+
+class SeatingLocksTheCharacterTest(BaseTestCase):
+    """A character is seated under a lock on its row (tarmar-studio #467).
+
+    A character can be soft-deleted on its sheet while a battle is being set
+    up. Unlocked, setup read the character a moment before such a delete and
+    seated a deleted one. SQLite does nothing for ``SELECT ... FOR UPDATE``,
+    so these tests hold the structure, as
+    ``parties/tests/test_seating.py`` does: the character is read through
+    ``select_for_update()`` inside the seating's own transaction; and they
+    hold what each of the two orders then comes to.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.dm = self.create_dm()
+        self.player = self.create_player()
+        self.character = create_character(
+            self.player, name="Aldwin", strength=12, fatigue_roll=12
+        )
+
+    def assert_character_locked_inside(self, locked_fetches, outer_depth):
+        depths = [depth for model, depth in locked_fetches if model is Character]
+        self.assertTrue(depths, "the character was not read with select_for_update()")
+        for depth in depths:
+            self.assertGreater(
+                depth, outer_depth, "the locked read ran outside the seating's atomic"
+            )
+
+    def setup_reads_the_picked_character_under_a_lock(self):
+        outer_depth = len(connection.savepoint_ids)
+        with record_locked_fetches() as locked_fetches:
+            battle = create_battle(
+                self.dm,
+                name="Muster",
+                count=1,
+                seed=5,
+                character_ids=(self.character.pk,),
+            )
+        self.assert_character_locked_inside(locked_fetches, outer_depth)
+        self.assertTrue(battle.combatants.filter(character=self.character).exists())
+
+    def test_setup_reads_the_picked_character_under_a_lock_in_its_transaction(self):
+        self.setup_reads_the_picked_character_under_a_lock()
+
+    @pytest.mark.postgres
+    def test_setup_s_locked_read_runs_on_postgres(self):
+        """The ``FOR UPDATE OF`` SQL is only issued on Postgres, so only here
+        is it run. CI and the gate run it (#436); by hand, against a throwaway
+        server, with the ``prod`` group::
+
+            DATABASE_URL=postgres://user@127.0.0.1:5499/postgres \\
+                uv run --group prod pytest -m postgres -n0 --no-cov
+        """
+        self.assertEqual(connection.vendor, "postgresql", "run it on Postgres")
+        self.setup_reads_the_picked_character_under_a_lock()
+
+    def test_a_character_deleted_first_is_not_seated_and_no_battle_is_left(self):
+        """The delete won: setup finds no such character, and neither a seat
+        for the deleted one nor a half-made battle is left."""
+        character_services.soft_delete(self.character)
+        battles_before = Battle.objects.count()
+        with self.assertRaises(ValueError):
+            create_battle(
+                self.dm,
+                name="Muster",
+                count=1,
+                seed=5,
+                character_ids=(self.character.pk,),
+            )
+        self.assertEqual(Battle.objects.count(), battles_before)
+
+    def test_a_battle_that_fails_part_way_leaves_no_battle_behind(self):
+        """The seating runs in one transaction: its lock is held to the end,
+        and a refusal or an error after the battle row is made takes it back."""
+        battles_before = Battle.objects.count()
+        with mock.patch(
+            "battle.services.snapshot_character", side_effect=RuntimeError("boom")
+        ):
+            with self.assertRaises(RuntimeError):
+                create_battle(
+                    self.dm,
+                    name="Muster",
+                    count=1,
+                    seed=5,
+                    character_ids=(self.character.pk,),
+                )
+        self.assertEqual(Battle.objects.count(), battles_before)
+
+    def lobby_claim_reads_the_character_under_a_lock(self):
+        lobby = create_battle(self.dm, name="Open", count=1, player_seats=1, seed=5)
+        seat = lobby.combatants.get(is_open_seat=True)
+        outer_depth = len(connection.savepoint_ids)
+        with record_locked_fetches() as locked_fetches:
+            claim_seat(lobby.pk, seat.pk, self.player, character_id=self.character.pk)
+        self.assert_character_locked_inside(locked_fetches, outer_depth)
+
+    def test_a_lobby_claim_reads_the_character_under_a_lock_in_its_transaction(self):
+        self.lobby_claim_reads_the_character_under_a_lock()
+
+    @pytest.mark.postgres
+    def test_a_lobby_claim_s_locked_read_runs_on_postgres(self):
+        self.assertEqual(connection.vendor, "postgresql", "run it on Postgres")
+        self.lobby_claim_reads_the_character_under_a_lock()
+
+    def test_a_lobby_claim_by_a_deleted_character_is_refused(self):
+        lobby = create_battle(self.dm, name="Open", count=1, player_seats=1, seed=5)
+        seat = lobby.combatants.get(is_open_seat=True)
+        character_services.soft_delete(self.character)
+        with self.assertRaises(ValueError):
+            claim_seat(lobby.pk, seat.pk, self.player, character_id=self.character.pk)
+        self.assertFalse(lobby.combatants.filter(character=self.character).exists())

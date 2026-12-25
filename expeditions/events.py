@@ -10,8 +10,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from django.db import IntegrityError, transaction
 from django.db.models import Max
+
+from common.conflicts import insert_with_free_value
 
 from .models import (
     EVENT_KINDS,
@@ -26,11 +27,6 @@ from .wording import words
 LOG_TABLE = "log"
 #: How many of the newest lines the dashboard's log shows.
 LOG_LINES_SHOWN = 50
-
-#: How many times a line is offered a sequence number before the write gives
-#: up. A writer loses a number only to another writer that took it, so each
-#: further try is against a log one line longer.
-SEQUENCE_ATTEMPTS = 5
 
 
 def last_sequence(expedition: Expedition) -> int:
@@ -84,31 +80,25 @@ def record_event(
     Raises:
         ValueError: ``kind`` is not one of the log's kinds.
         IntegrityError: No free sequence number was found in
-            :data:`SEQUENCE_ATTEMPTS` tries.
+            :data:`common.conflicts.CONFLICT_ATTEMPTS` tries.
     """
     if kind not in EVENT_KINDS:
         raise ValueError(f"Unknown event kind: {kind}")
     message = kind_sentence(kind).format(**fields)
-    refused: IntegrityError | None = None
-    for _attempt in range(SEQUENCE_ATTEMPTS):
-        try:
-            # A savepoint, so a refused number does not poison the caller's
-            # transaction.
-            with transaction.atomic():
-                return ExpeditionEvent.objects.create(
-                    expedition=expedition,
-                    sequence=last_sequence(expedition) + 1,
-                    kind=kind,
-                    message=message,
-                    lines=list(lines),
-                    payload=payload or {},
-                    undoable=kind in UNDOABLE_KINDS and not final,
-                    created_by=actor,
-                )
-        except IntegrityError as taken:
-            refused = taken
-    assert refused is not None
-    raise refused
+
+    def write(sequence: int) -> ExpeditionEvent:
+        return ExpeditionEvent.objects.create(
+            expedition=expedition,
+            sequence=sequence,
+            kind=kind,
+            message=message,
+            lines=list(lines),
+            payload=payload or {},
+            undoable=kind in UNDOABLE_KINDS and not final,
+            created_by=actor,
+        )
+
+    return insert_with_free_value(lambda: last_sequence(expedition) + 1, write)
 
 
 @dataclass(frozen=True)

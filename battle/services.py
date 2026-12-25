@@ -827,6 +827,7 @@ def _mode_for(by_hand: bool) -> str:
     return control.MANUAL if by_hand else control.AUTOMATIC
 
 
+@transaction.atomic
 def create_battle(
     user,
     *,
@@ -965,7 +966,12 @@ def create_battle(
         )
     if len(set(character_ids)) != len(character_ids):
         raise BattleRefusal(refusal_words().services.character_twice)
-    seatable = seatable_characters(user).in_bulk(character_ids)
+    # Read under a row lock, held until the battle commits: a character
+    # soft-deleted on its sheet while it is being seated would otherwise
+    # leave a seat for a deleted character (#467). Locked, one waits for the
+    # other: this finds the character gone and refuses it, or the delete
+    # waits for the battle (``CharacterQuerySet.locked``).
+    seatable = seatable_characters(user).locked().in_bulk(character_ids)
     missing = [str(pk) for pk in character_ids if pk not in seatable]
     if missing:
         raise BattleRefusal(
@@ -2038,7 +2044,11 @@ def claim_seat(
         if character_id:
             # Own, living, undeleted (#270) — the same chokepoint the lobby's
             # character menu renders from.
-            character = claimable_characters(user).filter(pk=character_id).first()
+            # Locked, as :func:`create_battle` locks the characters it seats
+            # (#467): a delete on the character's sheet waits for this claim.
+            character = (
+                claimable_characters(user).locked().filter(pk=character_id).first()
+            )
             if character is None:
                 raise BattleRefusal(refusal_words().services.not_your_living_character)
             display_name = _display_name_for(battle, character.name)

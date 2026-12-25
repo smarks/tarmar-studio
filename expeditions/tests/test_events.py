@@ -5,10 +5,10 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
+from common.conflicts import CONFLICT_ATTEMPTS
 from expeditions import events, services
 from expeditions.events import (
     LOG_LINES_SHOWN,
-    SEQUENCE_ATTEMPTS,
     newest_events,
     record_event,
 )
@@ -92,7 +92,7 @@ class SequenceTest(ExpeditionTestCase):
             record_event(
                 self.expedition, KIND_MEMBER_ADDED, actor=self.game_master, name="Kael"
             )
-        self.assertEqual(reads.call_count, SEQUENCE_ATTEMPTS)
+        self.assertEqual(reads.call_count, CONFLICT_ATTEMPTS)
         self.assertEqual(self.expedition.events.count(), 1)
 
     def test_one_expedition_s_numbers_are_not_another_s(self):
