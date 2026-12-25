@@ -24,16 +24,17 @@ const {
 const PHONE = { width: 375, height: 812 };
 
 /**
- * The newest action's line as the log draws it, and the engine's summaries
- * its payload keeps.
+ * The newest action's line as the log draws it; the engine's option name,
+ * summaries and roll lines its payload keeps.
  * @param {string} dashboard - the dashboard's path
  */
 function newestAction(dashboard) {
     return readDjangoJson(`
 import json
-from expeditions.log_entries import SUMMARY_EVENT, entry_of
+from battle.models import BattleEvent
+from expeditions.log_entries import entry_of
 from expeditions.models import Expedition
-from expeditions.resolve import PAYLOAD_ENGINE
+from expeditions.resolve import PAYLOAD_ENGINE, PAYLOAD_OPTION
 
 line = Expedition.objects.get(pk=${expeditionIdOf(dashboard)}).events.filter(kind="action").latest("sequence")
 entry = entry_of(line)
@@ -42,7 +43,9 @@ print("LOG_ENTRY " + json.dumps({
     "stored": line.message,
     "heading": entry.heading,
     "details": [detail.text for detail in entry.details],
-    "summaries": [told["message"] for told in line.payload[PAYLOAD_ENGINE] if told["event_type"] == SUMMARY_EVENT],
+    "option": line.payload[PAYLOAD_OPTION],
+    "summaries": [told["message"] for told in line.payload[PAYLOAD_ENGINE] if told["event_type"] == BattleEvent.ACTION],
+    "rolls": [message for told, message in zip(line.payload[PAYLOAD_ENGINE], line.lines) if told["event_type"] == BattleEvent.ROLL],
 }))
 `, 'LOG_ENTRY');
 }
@@ -90,6 +93,24 @@ test.describe('The adventure dashboard: an action in the log', () => {
         await expect(details).toHaveText(action.details);
         expect(action.details).not.toContain(action.summaries[0]);
         expect(action.details.length).toBeGreaterThan(0);
+
+        // As it read before #521, the heading named the option in capitals
+        // and the dice line sat beside the engine's summary: now the option's
+        // name is nowhere in the line, the summary is not drawn under the
+        // heading, and the dice line is inside the heading's detail list.
+        await expect(line.locator('.expedition-log-line')).toHaveCount(1);
+        await expect(heading).not.toContainText(action.option);
+        await expect(line).not.toContainText(action.option);
+        await expect(details.filter({ hasText: action.summaries[0] })).toHaveCount(0);
+        expect(action.rolls.length).toBeGreaterThan(0);
+        await expect(line.locator('.expedition-log-under').first().locator(':scope > li', { hasText: action.rolls[0] }))
+            .toHaveCount(1);
+
+        // The workbench's outcome is drawn the same way: the summary, and
+        // the dice under it.
+        const outcome = page.locator(`${COMBAT} ${WORKBENCH_OUTCOME}`);
+        await expect(outcome.locator('.expedition-workbench-outcome-summary')).toHaveText(action.heading);
+        await expect(outcome.locator('.expedition-log-under > li')).toHaveText(action.details);
 
         // One level in, on a desk and on a phone.
         for (const size of [null, PHONE]) {

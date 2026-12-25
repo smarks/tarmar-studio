@@ -18,6 +18,11 @@ shown as it was stored.
 A setting of a blow's damage by hand keeps its own sentence as the heading,
 and under it the blow played again is drawn as an action's line is: its
 summary, with its dice under that.
+
+Wherever else a line is named (what Undo would take back, the line an undo
+writes, what the page's live status says) it is named by its heading, and
+the combat workbench draws what an action would do, and did, the same way
+(:func:`played_entry`).
 """
 
 from __future__ import annotations
@@ -26,14 +31,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from battle.models import BattleEvent
+
 from .models import KIND_ACTION, KIND_DAMAGE_SET, ExpeditionEvent
 from .resolve import PAYLOAD_ENGINE, ROLL_STATED, ROLLS
 from .table import ENGINE_PAYLOAD
 from .wording import words
 
-#: The engine's event that sums up what a figure did (``TurnRunner.emit``'s
-#: ``event_type``): an attack's outcome, a weapon readied or picked up.
-SUMMARY_EVENT = "action"
+#: The engine's summary of what a figure did is its event of the kind
+#: ``BattleEvent.ACTION``: an attack's outcome, a weapon readied or picked up.
 #: The engine's summary of an attack restates the dice it faced, which the
 #: roll line under it already shows: this clause, filled from the summary's
 #: own payload, is left out of the heading (``TurnRunner.resolve_attack``).
@@ -73,43 +79,53 @@ class _Blow:
     after: tuple[str, ...]
 
 
-def _plain(told: Mapping[str, Any]) -> str:
-    """The engine's summary of an action, without the dice it restates."""
-    message = str(told["message"])
+def _is_whole_number(value: object) -> bool:
+    """Whether a value is a whole number, as the engine writes one (a bool
+    is not, though Python counts it an int)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _plain(told: Mapping[str, Any]) -> str | None:
+    """The engine's summary of an action, without the dice it restates; or
+    ``None`` when what it keeps is not what the engine writes (a message
+    that is not text, numbers that are not whole numbers), and the line is
+    then drawn as it was stored."""
+    message = told.get("message")
     numbers = told.get(ENGINE_PAYLOAD) or {}
-    if ENGINE_BONUS in numbers and ENGINE_TARGET_NUMBER in numbers:
-        clause = ENGINE_DICE_CLAUSE.format(
-            bonus=numbers[ENGINE_BONUS], target_number=numbers[ENGINE_TARGET_NUMBER]
-        )
-        message = message.replace(clause, "", 1)
-    return message
+    if not isinstance(message, str) or not isinstance(numbers, Mapping):
+        return None
+    if ENGINE_BONUS not in numbers and ENGINE_TARGET_NUMBER not in numbers:
+        return message
+    bonus = numbers.get(ENGINE_BONUS)
+    target_number = numbers.get(ENGINE_TARGET_NUMBER)
+    if not (_is_whole_number(bonus) and _is_whole_number(target_number)):
+        return None
+    clause = ENGINE_DICE_CLAUSE.format(bonus=bonus, target_number=target_number)
+    return message.replace(clause, "", 1)
 
 
-def _stated(payload: Mapping[str, Any]) -> str:
-    """The words that end a summary whose dice were stated at the table."""
-    rolls = payload.get(ROLLS) or []
-    stated = any(roll.get(ROLL_STATED) for roll in rolls)
-    return words().log.action_stated if stated else ""
-
-
-def _blow(payload: Mapping[str, Any], lines: Sequence[str]) -> _Blow | None:
-    """An action's lines as its summary and the rest, or ``None`` when its
-    payload does not say which line is the summary.
+def _blow(told: object, lines: Sequence[str], *, stated: bool) -> _Blow | None:
+    """An action's lines as its summary and the rest, or ``None`` when the
+    engine's events kept with them do not say which line is the summary.
 
     The lines are the engine's events' own, one an event in the engine's
     order (``expeditions.resolve.engine_lines``), with any of the site's
     after them. The summary is each event of the engine's that sums up what
     the figure did (a quick archer's two shots are two, joined); an option
     the engine answers with one event alone (Defend) has that one as its
-    summary.
+    summary. ``stated`` is whether any of its dice were stated at the table.
     """
-    told = payload.get(PAYLOAD_ENGINE)
-    if not isinstance(told, list) or not told or len(lines) < len(told):
+    if (
+        not isinstance(told, list)
+        or not told
+        or not all(isinstance(event, Mapping) for event in told)
+        or len(lines) < len(told)
+    ):
         return None
     places = [
         place
         for place, event in enumerate(told)
-        if event.get("event_type") == SUMMARY_EVENT
+        if event.get("event_type") == BattleEvent.ACTION
     ]
     if not places and len(told) == 1:
         places = [0]
@@ -119,13 +135,16 @@ def _blow(payload: Mapping[str, Any], lines: Sequence[str]) -> _Blow | None:
         lines[place] != told[place].get("message") for place in places
     ):
         return None
+    summaries = [_plain(told[place]) for place in places]
+    if any(summary is None for summary in summaries):
+        return None
     log = words().log
     return _Blow(
         summary=log.action_summary.format(
             summary=log.action_summary_joiner.join(
-                _plain(told[place]) for place in places
+                summary for summary in summaries if summary is not None
             ),
-            stated=_stated(payload),
+            stated=log.action_stated if stated else "",
         ),
         played=tuple(
             line for place, line in enumerate(lines[: len(told)]) if place not in places
@@ -134,30 +153,50 @@ def _blow(payload: Mapping[str, Any], lines: Sequence[str]) -> _Blow | None:
     )
 
 
+def _flat(lines: Sequence[str]) -> tuple[Detail, ...]:
+    """Lines under a heading, none with lines of its own."""
+    return tuple(Detail(line) for line in lines)
+
+
+def _summed(blow: _Blow) -> LogEntry:
+    """An action drawn as its summary, everything else under it."""
+    return LogEntry(heading=blow.summary, details=_flat((*blow.played, *blow.after)))
+
+
+def played_entry(
+    told: Sequence[Mapping[str, Any]], lines: Sequence[str], *, stated: bool
+) -> LogEntry:
+    """What an action does, drawn as its log line will be: the summary as
+    the heading, the rest under it; for the combat workbench's outcome,
+    before the line is written. When the engine's events do not say which
+    line is the summary, the heading is empty and the lines are under it as
+    they are."""
+    blow = _blow(list(told), lines, stated=stated)
+    if blow is None:
+        return LogEntry(heading="", details=_flat(lines))
+    return _summed(blow)
+
+
 def entry_of(event: ExpeditionEvent) -> LogEntry:
     """How the log draws a line: an action's as its summary with the dice
     under it, a setting of a blow's damage with the blow so drawn under it,
     any other as it was written."""
     lines = list(event.lines)
-    as_written = LogEntry(
-        heading=event.message, details=tuple(Detail(line) for line in lines)
-    )
+    as_written = LogEntry(heading=event.message, details=_flat(lines))
     if event.kind not in (KIND_ACTION, KIND_DAMAGE_SET):
         return as_written
-    blow = _blow(event.payload, lines)
+    rolls = event.payload.get(ROLLS)
+    stated = isinstance(rolls, list) and any(
+        isinstance(roll, Mapping) and roll.get(ROLL_STATED) for roll in rolls
+    )
+    blow = _blow(event.payload.get(PAYLOAD_ENGINE), lines, stated=stated)
     if blow is None:
         return as_written
     if event.kind == KIND_ACTION:
-        return LogEntry(
-            heading=blow.summary,
-            details=tuple(Detail(line) for line in (*blow.played, *blow.after)),
-        )
+        return _summed(blow)
     # A setting's own line after the engine's says which of the blow's dice
     # it set aside: under the setting, beside the blow.
     return LogEntry(
         heading=event.message,
-        details=(
-            Detail(blow.summary, under=blow.played),
-            *(Detail(line) for line in blow.after),
-        ),
+        details=(Detail(blow.summary, under=blow.played), *_flat(blow.after)),
     )

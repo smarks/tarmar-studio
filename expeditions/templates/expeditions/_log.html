@@ -49,14 +49,7 @@ log_words.
     <li class="expedition-log-entry{% if event.undone_at %} expedition-log-undone{% endif %}{% if event.is_final %} expedition-log-final{% endif %}" value="{{ event.sequence }}" data-event-kind="{{ event.kind }}" data-event-sequence="{{ event.sequence }}">
         {% with entry=event|log_entry %}
         <span class="expedition-log-line">{{ entry.heading }}</span>{% if event.undone_at %} <span class="expedition-log-undone-mark">({{ log_words.undone_mark }})</span>{% endif %}{% if event.is_final %} <span class="expedition-log-final-mark">({{ log_words.final_mark }})</span>{% endif %}
-        {% if entry.details %}
-        <ul class="expedition-log-under">
-            {% for detail in entry.details %}<li>{{ detail.text }}{% if detail.under %}
-                <ul class="expedition-log-under">
-                    {% for line in detail.under %}<li>{{ line }}</li>{% endfor %}
-                </ul>{% endif %}</li>{% endfor %}
-        </ul>
-        {% endif %}
+        {% include "expeditions/_log_details.html" with details=entry.details %}
         {% endwith %}
         <span class="expedition-log-when">{% local_time event.created_at "M d, H:i" %}{% if event.created_by %} {% filled log_words.by who=event.created_by.username %}{% endif %}</span>
     </li>

@@ -55,6 +55,7 @@ from typing import Any
 
 from tarmar_engine.state import BODY_POOL, FATIGUE_POOL, CombatantState
 
+from battle.models import BattleEvent
 from common.rolling import Roller, roll_payload
 
 from .combat import (
@@ -178,9 +179,8 @@ PAYLOAD_LEFT_OVER = "left_over"
 #: How the engine marks the line of a figure's share of a burst
 #: (``TurnRunner.apply_damage``'s ``share_of``).
 SHARE_DIVISOR = "divisor"
-#: The engine's kind for a damage line, and what its payload names: whom
-#: the damage struck and the rolls that caused it.
-DAMAGE_EVENT = "damage"
+#: What the payload of the engine's damage line (``BattleEvent.DAMAGE``)
+#: names: whom the damage struck and the rolls that caused it.
 DAMAGE_TARGET = "target"
 DAMAGE_CHAIN = "chain"
 
@@ -360,7 +360,7 @@ class SetDamageRunner(TableRunner):
             attacker.dealt_damage_this_turn = True
             defender.fatal_chain = list(chain)
         self.emit(
-            DAMAGE_EVENT,
+            BattleEvent.DAMAGE,
             words().log.damage_set_line.format(
                 name=defender.name, fatigue=fatigue, body=body
             ),
@@ -436,7 +436,7 @@ def _aimed(action: ExpeditionEvent) -> bool:
 def _shared(action: ExpeditionEvent) -> bool:
     """Whether the engine shared the action's damage among several figures."""
     return any(
-        event["event_type"] == DAMAGE_EVENT
+        event["event_type"] == BattleEvent.DAMAGE
         and SHARE_DIVISOR in (event.get(ENGINE_PAYLOAD) or {})
         for event in action.payload.get(PAYLOAD_ENGINE) or []
     )

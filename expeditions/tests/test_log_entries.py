@@ -2,26 +2,25 @@
 
 An action's line is drawn from what it keeps: the engine's own summary of
 what the figure did is the heading, without the dice it restates, and the
-engine's other lines are under it, the summary not printed twice. What each
-heading says is held to the engine's own summary event, never to words
-written here.
+engine's other lines are under it, the summary not printed twice. Each
+heading is held to the words it must read, written out here: the dice are
+named by each test, and the test wolf's bite, Kael's weapons and their
+reach are the fixtures', the same under every canon.
 """
+
+import copy
 
 from django.utils.html import escape
 
-from expeditions import initiative
+from expeditions import initiative, undo
 from expeditions.combat import SETUP_STANCE
-from expeditions.log_entries import (
-    ENGINE_DICE_CLAUSE,
-    SUMMARY_EVENT,
-    Detail,
-    LogEntry,
-    entry_of,
-)
+from expeditions.events import record_event
+from expeditions.log_entries import Detail, LogEntry, entry_of, played_entry
 from expeditions.models import (
     KIND_ACTION,
     KIND_INITIATIVE_ROLLED,
     KIND_MEMBER_ADDED,
+    KIND_SURVIVAL_SAVE,
     ExpeditionEvent,
     Seat,
 )
@@ -33,7 +32,7 @@ from expeditions.resolve import (
     resolve_own_action,
 )
 from expeditions.seating import DEFENDING
-from expeditions.services import locked
+from expeditions.services import ExpeditionRefusal, locked
 from expeditions.table import ENGINE_PAYLOAD
 from expeditions.wording import words
 
@@ -50,72 +49,159 @@ from .test_resolve import (
 )
 from .test_shots import ShotsTestCase
 
+#: The wolf's bite on Kael, as each heading must read.
+BITE_HIT = "Test Wolf attacks Kael with Bite at 1 hex: hit"
+BITE_MISS = "Test Wolf attacks Kael with Bite at 1 hex: miss"
+BITE_FUMBLE = "Test Wolf attacks Kael with Bite at 1 hex: fumble"
+BITE_FROM_THE_REAR = "Test Wolf attacks Kael from the rear with Bite at 1 hex: miss"
+SHOT_HIT = "Kael attacks Test Wolf with Longbow at 6 hexes: hit"
+SHOT_MISS = "Kael attacks Test Wolf with Longbow at 6 hexes: miss"
+THROW_MISS = "Kael attacks Test Wolf with Dagger at 3 hexes: miss"
+STATED = ", dice stated at the table"
 
-def summaries(event: ExpeditionEvent) -> list[dict]:
-    """The engine's events that sum up what the figure did."""
-    return [
-        told
+#: An action's line as production keeps it from before #521, from the
+#: issue's own example: the sentence named the option in capitals, and the
+#: dice line and the engine's summary were the lines under it.
+OLDER_MESSAGE = "Headless Man: ATTACK at Vessra Coldwater"
+OLDER_ROLL = "Headless Man attack 1d20: [5] = 5 vs TN 18 (need 18+) — miss"
+OLDER_SUMMARY = (
+    "Headless Man attacks Vessra Coldwater with Bare-handed at 1 hex "
+    "(d20 +0 vs TN 18): miss"
+)
+OLDER_PAYLOAD = {
+    "pairing_id": 1,
+    "letter": "j",
+    "option": "ATTACK",
+    "seats": [
+        {
+            "seat": 1,
+            "ref": "figure-1",
+            "character_id": None,
+            "figure_id": 1,
+            "fatigue_lost": 0,
+            "body_lost": 0,
+            "died": False,
+            "table_state_before": {},
+            "table_state_after": {},
+            "ground_before": [],
+            "ground_after": [],
+            "opened_fight": False,
+        },
+        {
+            "seat": 2,
+            "ref": "member-1",
+            "character_id": 1,
+            "figure_id": None,
+            "fatigue_lost": 0,
+            "body_lost": 0,
+            "died": False,
+            "table_state_before": {},
+            "table_state_after": {},
+            "ground_before": [],
+            "ground_after": [],
+            "opened_fight": False,
+        },
+    ],
+    "rolls": [
+        {
+            "purpose": "attack",
+            "specification": "1d20",
+            "faces": [5],
+            "modifier": 0,
+            "total": 5,
+            "target_number": 18,
+            "outcome": "miss",
+            "stated": False,
+        }
+    ],
+    "engine": [
+        {
+            "event_type": "roll",
+            "actor": "Headless Man",
+            "payload": {
+                "purpose": "attack",
+                "specification": "1d20",
+                "faces": [5],
+                "modifier": 0,
+                "total": 5,
+                "target_number": 18,
+                "versus": "TN",
+                "roll_under": False,
+                "outcome": "miss",
+            },
+            "message": OLDER_ROLL,
+        },
+        {
+            "event_type": "action",
+            "actor": "Headless Man",
+            "payload": {
+                "target": 2,
+                "outcome": "miss",
+                "arc": "front",
+                "ranged": False,
+                "attack_roll": 1,
+                "weapon": "Bare-handed",
+                "distance": 1,
+                "to_hit_bonus": 0,
+                "target_number": 18,
+            },
+            "message": OLDER_SUMMARY,
+        },
+    ],
+}
+
+
+def summary_message(event: ExpeditionEvent) -> str:
+    """The engine's one summary line the action kept, as it kept it."""
+    (summary,) = [
+        told["message"]
         for told in event.payload[PAYLOAD_ENGINE]
-        if told["event_type"] == SUMMARY_EVENT
+        if told["event_type"] == "action"
     ]
-
-
-def plain(told: dict) -> str:
-    """An engine summary without the dice clause, as its own numbers fill it."""
-    numbers = told[ENGINE_PAYLOAD]
-    clause = ENGINE_DICE_CLAUSE.format(
-        bonus=numbers["to_hit_bonus"], target_number=numbers["target_number"]
-    )
-    assert clause in told["message"], "the engine's summary restates its dice"
-    return told["message"].replace(clause, "")
-
-
-def heading(summary: str, stated: str = "") -> str:
-    return words().log.action_summary.format(summary=summary, stated=stated)
+    return summary
 
 
 class AnActionSLineTest(ResolveTestCase):
-    def assert_one_summary(self, event: ExpeditionEvent) -> LogEntry:
-        """The heading is the engine's one summary; under it, every other
-        line the action wrote, in its order, and not the summary."""
-        (summary,) = summaries(event)
+    def assert_drawn(self, event: ExpeditionEvent, heading: str) -> LogEntry:
+        """The heading reads as given; under it, every other line the action
+        wrote, in its order, and not the summary; the stored line as it was
+        written."""
         entry = entry_of(event)
-        self.assertEqual(entry.heading, heading(plain(summary)))
+        self.assertEqual(entry.heading, heading)
+        summary = summary_message(event)
         self.assertEqual(
             entry.details,
-            tuple(Detail(line) for line in event.lines if line != summary["message"]),
+            tuple(Detail(line) for line in event.lines if line != summary),
         )
-        self.assertNotIn(summary["message"], [detail.text for detail in entry.details])
-        # The stored line is as it was written.
-        self.assertIn(summary["message"], event.lines)
+        self.assertIn(summary, event.lines)
         self.assertIn(event.payload["option"], event.message)
-        self.assertNotIn(event.payload["option"], entry.heading)
         return entry
 
     def test_a_hit_has_its_dice_and_damage_under_its_summary(self):
-        entry = self.assert_one_summary(self.act([*A_HIT, *DAMAGE]))
+        entry = self.assert_drawn(self.act([*A_HIT, *DAMAGE]), BITE_HIT)
         # The attack's roll, its damage roll, and the damage taken.
         self.assertEqual(len(entry.details), 3)
 
     def test_a_miss_has_its_one_roll_under_its_summary(self):
-        entry = self.assert_one_summary(self.act(A_MISS))
+        entry = self.assert_drawn(self.act(A_MISS), BITE_MISS)
         self.assertEqual(len(entry.details), 1)
 
     def test_a_fumble_has_its_dice_and_what_it_did_under_its_summary(self):
-        entry = self.assert_one_summary(self.act(A_FUMBLE_DROPPING))
+        entry = self.assert_drawn(self.act(A_FUMBLE_DROPPING), BITE_FUMBLE)
         self.assertEqual(len(entry.details), 3)
 
     def test_a_blow_from_the_rear_says_so_once_in_the_engine_s_words(self):
         set_facts(self.wolf_at_kael.pk, arc="rear", range_hexes="", modifier=0)
+        self.assert_drawn(self.act(A_MISS), BITE_FROM_THE_REAR)
+
+    def test_dice_stated_at_the_table_are_said_on_the_heading(self):
         event = self.act(A_MISS)
-        entry = self.assert_one_summary(event)
-        (summary,) = summaries(event)
-        self.assertEqual(summary[ENGINE_PAYLOAD]["arc"], "rear")
-        self.assertIn(summary[ENGINE_PAYLOAD]["arc"], entry.heading)
+        event.payload[ROLLS][0][ROLL_STATED] = True
+        self.assertEqual(entry_of(event).heading, BITE_MISS + STATED)
 
     def test_an_own_action_under_nobody_is_the_engine_s_one_line(self):
-        """Defend answers with one engine line, no summary event: it is the
-        heading, with nothing under it. Sheathe has a summary event."""
+        """Defend answers with one engine line and no summary event; Sheathe
+        with its summary event alone. Either is the heading, nothing under."""
         seat = self.seat(member=self.kael)
         for letter in ("k", "w"):
             with self.subTest(letter=letter):
@@ -124,48 +210,9 @@ class AnActionSLineTest(ResolveTestCase):
                         expedition, self.game_master, seat, letter
                     )
                 (line,) = event.lines
-                self.assertEqual(entry_of(event), LogEntry(heading=heading(line)))
+                self.assertNotEqual(event.message, line)
+                self.assertEqual(entry_of(event), LogEntry(heading=line))
                 self.next_turn()
-
-    def test_dice_stated_at_the_table_are_said_on_the_heading(self):
-        event = self.act(A_MISS)
-        event.payload[ROLLS][0][ROLL_STATED] = True
-        (summary,) = summaries(event)
-        self.assertEqual(
-            entry_of(event).heading,
-            heading(plain(summary), words().log.action_stated),
-        )
-
-    def test_a_line_whose_payload_does_not_say_is_drawn_as_written(self):
-        event = self.act(A_MISS)
-        as_written = LogEntry(
-            heading=event.message, details=tuple(Detail(line) for line in event.lines)
-        )
-        told = event.payload[PAYLOAD_ENGINE]
-        # The engine's summary no longer the line kept for it.
-        reworded = [
-            {**one, "message": "not the engine's"}
-            if one["event_type"] == SUMMARY_EVENT
-            else one
-            for one in told
-        ]
-        for broken in (
-            {},
-            {PAYLOAD_ENGINE: []},
-            {PAYLOAD_ENGINE: told * 2},
-            {PAYLOAD_ENGINE: reworded},
-        ):
-            with self.subTest(payload=broken):
-                event.payload = broken
-                self.assertEqual(entry_of(event), as_written)
-
-    def test_a_line_written_before_is_drawn_the_same_way(self):
-        """A line as production keeps it from before this change: the same
-        payload and lines, read back from the database."""
-        written = self.act([*A_HIT, *DAMAGE])
-        stored = ExpeditionEvent.objects.get(pk=written.pk)
-        self.assertEqual(entry_of(stored), entry_of(written))
-        self.assertNotEqual(entry_of(stored).heading, stored.message)
 
     def test_any_other_line_is_drawn_as_written(self):
         event = self.expedition.events.create(
@@ -180,14 +227,81 @@ class AnActionSLineTest(ResolveTestCase):
         )
 
 
-class TheDashboardDrawsItTest(ResolveTestCase):
+class AnOlderLineTest(ResolveTestCase):
+    """Lines already standing on live expeditions, written before #521."""
+
+    def older(self, payload: dict, lines: list[str] | None = None) -> ExpeditionEvent:
+        return self.expedition.events.create(
+            sequence=99,
+            kind=KIND_ACTION,
+            message=OLDER_MESSAGE,
+            lines=[OLDER_ROLL, OLDER_SUMMARY] if lines is None else lines,
+            payload=payload,
+        )
+
+    def as_written(self, event: ExpeditionEvent) -> LogEntry:
+        return LogEntry(
+            heading=event.message,
+            details=tuple(Detail(line) for line in event.lines),
+        )
+
+    def test_it_is_drawn_as_one_summary_with_its_roll_under_it(self):
+        event = ExpeditionEvent.objects.get(pk=self.older(OLDER_PAYLOAD).pk)
+        self.assertEqual(
+            entry_of(event),
+            LogEntry(
+                heading=(
+                    "Headless Man attacks Vessra Coldwater with Bare-handed "
+                    "at 1 hex: miss"
+                ),
+                details=(Detail(OLDER_ROLL),),
+            ),
+        )
+
+    def test_with_no_summary_event_among_several_it_is_drawn_as_written(self):
+        """Several engine events and none of them the summary: which line
+        sums the action up is not known, so none is taken for it."""
+        payload = copy.deepcopy(OLDER_PAYLOAD)
+        payload[PAYLOAD_ENGINE][1]["event_type"] = "status"
+        event = self.older(payload)
+        self.assertEqual(entry_of(event), self.as_written(event))
+
+    def test_numbers_that_are_not_whole_numbers_draw_it_as_written(self):
+        """A bonus or a Target Number the engine would never write is not
+        formatted (it would raise): the line is drawn as stored."""
+        for key, value in (
+            ("to_hit_bonus", "0"),
+            ("to_hit_bonus", None),
+            ("to_hit_bonus", True),
+            ("target_number", 18.0),
+        ):
+            with self.subTest(key=key, value=value):
+                payload = copy.deepcopy(OLDER_PAYLOAD)
+                payload[PAYLOAD_ENGINE][1][ENGINE_PAYLOAD][key] = value
+                event = self.older(payload)
+                self.assertEqual(entry_of(event), self.as_written(event))
+                event.delete()
+
+    def test_a_payload_that_does_not_say_draws_it_as_written(self):
+        told = OLDER_PAYLOAD[PAYLOAD_ENGINE]
+        reworded = copy.deepcopy(told)
+        reworded[1]["message"] = "not the line kept"
+        for engine in (None, [], told * 2, reworded, ["not an event", told[1]]):
+            with self.subTest(engine=engine):
+                event = self.older({**OLDER_PAYLOAD, PAYLOAD_ENGINE: engine})
+                self.assertEqual(entry_of(event), self.as_written(event))
+                event.delete()
+
+
+class WhereALineIsNamedTest(ResolveTestCase):
+    """Every place that names an action's line names it by its heading."""
+
     def setUp(self):
         super().setUp()
         self.login_as(self.game_master)
 
     def test_the_log_shows_the_summary_with_the_detail_one_level_in(self):
         event = self.act([*A_HIT, *DAMAGE])
-        entry = entry_of(event)
         page = self.client.get(self.url("dashboard")).content.decode()
         drawn = found(
             rf'<li class="expedition-log-entry[^"]*"[^>]*data-event-sequence="{event.sequence}".*?'
@@ -195,37 +309,66 @@ class TheDashboardDrawsItTest(ResolveTestCase):
             page,
         )
         self.assertIn(
-            f'<span class="expedition-log-line">{escape(entry.heading)}</span>', drawn
+            f'<span class="expedition-log-line">{escape(BITE_HIT)}</span>', drawn
         )
         self.assertNotIn(escape(event.message), drawn)
+        self.assertNotIn(escape(summary_message(event)), drawn)
         under = found(r'<ul class="expedition-log-under">.*</ul>', drawn)
-        for detail in entry.details:
-            self.assertIn(f"<li>{escape(detail.text)}", under)
-        (summary,) = summaries(event)
-        self.assertNotIn(escape(summary["message"]), drawn)
-        # Undo names the action by the same heading.
+        for line in event.lines:
+            if line != summary_message(event):
+                self.assertIn(f"<li>{escape(line)}", under)
         offered = found(r'<span[^>]*id="expedition-undo-would".*?</span>', page)
-        self.assertIn(
-            escape(words().log.undo_would.format(line=entry.heading)), offered
+        self.assertIn(escape(words().log.undo_would.format(line=BITE_HIT)), offered)
+
+    def test_the_undo_s_own_line_names_the_heading(self):
+        event = self.act(A_MISS)
+        undone = undo.undo(self.expedition.pk, self.game_master, event.sequence)
+        self.assertEqual(undone.message, words().log.undone.format(line=BITE_MISS))
+
+    def test_a_page_gone_stale_is_refused_by_the_heading(self):
+        event = self.act(A_MISS)
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            undo.undo(self.expedition.pk, self.game_master, event.sequence - 1)
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.undo_moved_on.format(line=BITE_MISS),
+        )
+
+    def test_a_last_line_that_stands_names_the_action_before_it_by_its_heading(self):
+        self.act(A_MISS)
+        with locked(self.expedition.pk, self.game_master) as expedition:
+            final = record_event(
+                expedition,
+                KIND_SURVIVAL_SAVE,
+                actor=self.game_master,
+                final=True,
+                name="Someone",
+                note=words().log.save_failed,
+            )
+        self.expedition.refresh_from_db()
+        self.assertEqual(
+            undo.offer(self.expedition).last_stands,
+            words().log.undo_last_stands_instead.format(
+                last=final.message, line=BITE_MISS
+            ),
         )
 
 
 class AShotAndAThrowTest(ShotsTestCase):
     def test_each_is_its_summary_with_its_dice_under_it(self):
-        for item_id, hexes_away, dice in (
-            ("longbow", 6, [*A_HIT, *DAMAGE]),
-            ("dagger", 3, A_MISS),
+        for item_id, hexes_away, dice, heading in (
+            ("longbow", 6, [*A_HIT, *DAMAGE], SHOT_HIT),
+            ("dagger", 3, A_MISS, THROW_MISS),
         ):
             with self.subTest(weapon=item_id):
                 self.kael_holds(item_id)
                 event = self.act(dice, self.at_range(self.kael_at_wolf, hexes_away))
-                (summary,) = summaries(event)
-                self.assertTrue(summary[ENGINE_PAYLOAD]["ranged"])
                 entry = entry_of(event)
-                self.assertEqual(entry.heading, heading(plain(summary)))
+                self.assertEqual(entry.heading, heading)
+                summary = summary_message(event)
                 self.assertEqual(
                     [detail.text for detail in entry.details],
-                    [line for line in event.lines if line != summary["message"]],
+                    [line for line in event.lines if line != summary],
                 )
                 self.next_turn()
                 # A dagger thrown lies at the wolf's feet: back in hand.
@@ -238,37 +381,34 @@ class AShotAndAThrowTest(ShotsTestCase):
         event = self.act(
             [*A_HIT, *DAMAGE, *A_MISS], self.at_range(self.kael_at_wolf, 6)
         )
-        shots = summaries(event)
-        self.assertEqual(len(shots), 2)
         entry = entry_of(event)
-        self.assertEqual(
-            entry.heading,
-            heading(words().log.action_summary_joiner.join(map(plain, shots))),
-        )
-        messages = {shot["message"] for shot in shots}
+        self.assertEqual(entry.heading, f"{SHOT_HIT}; then {SHOT_MISS}")
+        shots = {
+            told["message"]
+            for told in event.payload[PAYLOAD_ENGINE]
+            if told["event_type"] == "action"
+        }
+        self.assertEqual(len(shots), 2)
         self.assertEqual(
             [detail.text for detail in entry.details],
-            [line for line in event.lines if line not in messages],
+            [line for line in event.lines if line not in shots],
         )
 
 
 class ASettingTest(DamageSetTestCase):
     def test_the_blow_played_again_is_drawn_under_the_setting_as_an_action(self):
-        action = self.bitten()
-        setting = self.set(action, 1, 0)
-        (summary,) = summaries(setting)
+        setting = self.set(self.bitten(), 1, 0)
         entry = entry_of(setting)
         self.assertEqual(entry.heading, setting.message)
         (blow,) = entry.details
-        self.assertEqual(blow.text, heading(plain(summary)))
+        self.assertEqual(blow.text, BITE_HIT)
+        summary = summary_message(setting)
         self.assertEqual(
-            blow.under,
-            tuple(line for line in setting.lines if line != summary["message"]),
+            blow.under, tuple(line for line in setting.lines if line != summary)
         )
 
     def test_the_dice_it_set_aside_are_under_it_beside_the_blow(self):
-        action = self.bitten()
-        setting = self.set(action, 1, 0)
+        setting = self.set(self.bitten(), 1, 0)
         left_over = "The blow's dice the setting no longer asked for"
         setting.lines = [*setting.lines, left_over]
         entry = entry_of(setting)
@@ -282,12 +422,52 @@ class ASettingTest(DamageSetTestCase):
         event = self.resolve_now(Named((self.hit() - 1,)))
         self.assertEqual(event.kind, KIND_ACTION)
         self.assertEqual(event.payload[PAYLOAD_SETUP][SETUP_STANCE][1][DEFENDING], True)
-        (summary,) = summaries(event)
         entry = entry_of(event)
-        self.assertEqual(entry.heading, heading(plain(summary)))
+        self.assertEqual(entry.heading, BITE_MISS)
         self.assertEqual(
             entry.details,
-            tuple(Detail(line) for line in event.lines if line != summary["message"]),
+            tuple(
+                Detail(line) for line in event.lines if line != summary_message(event)
+            ),
+        )
+
+    def test_the_workbench_draws_its_outcome_as_the_log_does(self):
+        """Before Resolve, what the dice held would do; after, what they
+        did: the summary, and the dice under it, never beside it."""
+        self.chosen()
+        hit = self.hit()
+        self.state(hit)
+        self.state(3)
+        before = self.read().outcome
+        assert before is not None and not before.written
+        self.assertEqual(before.entry.heading, BITE_HIT + STATED)
+        event = self.resolve_now()
+        after = self.read().outcome
+        assert after is not None and after.written
+        self.assertEqual(after.entry, entry_of(event))
+        self.assertEqual(after.entry.details, before.entry.details)
+        self.assertNotIn(
+            summary_message(event), [detail.text for detail in after.entry.details]
+        )
+        self.login_as(self.game_master)
+        bench = found(
+            r'<div class="expedition-workbench-outcome".*?</div>',
+            self.client.get(self.url("dashboard")).content.decode(),
+        )
+        self.assertIn(
+            f'<p class="expedition-workbench-outcome-summary">{escape(BITE_HIT + STATED)}</p>',
+            bench,
+        )
+        under = found(r'<ul class="expedition-log-under">.*</ul>', bench)
+        for detail in after.entry.details:
+            self.assertIn(f"<li>{escape(detail.text)}", under)
+
+    def test_played_without_a_summary_its_lines_are_under_no_heading(self):
+        told = [{"event_type": "roll", "message": "a roll"}]
+        told.append({"event_type": "status", "message": "a status"})
+        self.assertEqual(
+            played_entry(told, ["a roll", "a status"], stated=False),
+            LogEntry(heading="", details=(Detail("a roll"), Detail("a status"))),
         )
 
 

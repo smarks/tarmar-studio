@@ -47,6 +47,7 @@ from typing import Any
 
 from tarmar_engine.state import BattleState, CombatantState
 
+from battle.models import BattleEvent
 from characters import services as character_services
 from characters.models import Character
 from common.rolling import roll_payload
@@ -370,7 +371,9 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
     lines = []
     for event in told:
         line = event["message"]
-        rolled = event[ENGINE_PAYLOAD] if event["event_type"] == "roll" else None
+        rolled = (
+            event[ENGINE_PAYLOAD] if event["event_type"] == BattleEvent.ROLL else None
+        )
         kept = next(
             (
                 (record, stated)

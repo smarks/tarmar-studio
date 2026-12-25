@@ -72,6 +72,7 @@ from .encounters import (
 )
 from .events import newest_events
 from .forms import ExpeditionForm
+from .log_entries import entry_of
 from .models import (
     FIGURE_NAME_MAX_LENGTH,
     MAX_DAYS_IN_WILDERNESS,
@@ -535,8 +536,9 @@ def panels_answer(
 ) -> JsonResponse:
     """The answer to a change: the panels it touched, drawn again from the records.
 
-    ``said`` is the log line the change wrote, which the page reads out in
-    its live status so a screen reader hears what happened.
+    ``said`` is the log line the change wrote, by the heading the log draws
+    it with (:func:`expeditions.log_entries.entry_of`), which the page reads
+    out in its live status so a screen reader hears what happened.
 
     Args:
         request: The request, for who is looking.
@@ -544,7 +546,7 @@ def panels_answer(
         event: The log line the change wrote.
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
-    return said_answer(request, pk, event.message, names)
+    return said_answer(request, pk, entry_of(event).heading, names)
 
 
 def member_card_name(character_id: int) -> str:

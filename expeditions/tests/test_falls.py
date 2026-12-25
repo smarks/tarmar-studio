@@ -11,6 +11,7 @@ from django.core.exceptions import PermissionDenied
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState
 
+from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.constants import MAX_DEATH_CAUSE_LENGTH
@@ -21,7 +22,6 @@ from common.test_helpers import too_long_refusal
 from expeditions import combat, encounters, falls, services, undo, workbench
 from expeditions.combat import ATTACKER_ID, combat_table, read_exchange
 from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS, encounter_groups
-from expeditions.initiative import ROLL_EVENT
 from expeditions.models import (
     KIND_DEATH,
     KIND_REVIVE,
@@ -62,7 +62,7 @@ FAILED = [(6,)]
 
 def rolled_lines(told: list[dict]) -> list[str]:
     """The engine's lines for its rolls, of all it told."""
-    return [line["message"] for line in told if line["event_type"] == ROLL_EVENT]
+    return [line["message"] for line in told if line["event_type"] == BattleEvent.ROLL]
 
 
 class FallTestCase(ResolveTestCase):

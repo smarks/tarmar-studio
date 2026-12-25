@@ -32,6 +32,7 @@ from tarmar_engine import combat_math, hexes
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState, CombatantState
 
+from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
 from common.rolling import Roller, RollRecord
 
@@ -68,11 +69,6 @@ TOTAL_JOINER = ":"
 PAYLOAD_BEFORE = "initiative_before"
 PAYLOAD_AFTER = "initiative_after"
 PAYLOAD_ROLLS = "rolls"
-#: The engine's kind of event for a roll. Its other lines are left out of
-#: the log: the line that opens the phase, since the line above the rolls
-#: already says what they are, and the order, which that line gives
-#: (tarmar-studio #521).
-ROLL_EVENT = "roll"
 #: How far apart the fighters stand on the scratch table, in hexes: more
 #: than the widest footprint the engine has, so none overlaps another.
 #: Initiative reads no position.
@@ -223,12 +219,15 @@ def _ordered(
         }
 
     # The engine's roll lines, one a fighter in the same order: those for a
-    # total kept are left out, since nothing was thrown for it now.
+    # total kept are left out, since nothing was thrown for it now. Its other
+    # lines are left out too: the one that opens the phase, since the line
+    # above the rolls already says what they are, and the order, which that
+    # line gives (tarmar-studio #521).
     thrown_now = iter(kept_by_id[identity] is None for identity in ids)
     lines = [
         event["message"]
         for event in told
-        if event["event_type"] == ROLL_EVENT and next(thrown_now)
+        if event["event_type"] == BattleEvent.ROLL and next(thrown_now)
     ]
     return Rolled(
         kept={ROLLED_FOR: turn, ORDER: [entry(figure) for figure in order]},

@@ -747,10 +747,11 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         answer = response.json()
         line = self.expedition.events.filter(kind="action").get()
         self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
-        self.assertEqual(answer["said"], line.message)
-        # The log draws the line as its summary with the detail under it
-        # (expeditions.log_entries, #521).
+        # The log draws the line as its summary with the detail under it, and
+        # the page's live status says the same (expeditions.log_entries, #521).
         entry = entry_of(line)
+        self.assertEqual(answer["said"], entry.heading)
+        self.assertNotEqual(entry.heading, line.message)
         self.assertTrue(entry.details)
         for drawn in (entry.heading, *(detail.text for detail in entry.details)):
             self.assertIn(escape(drawn), answer["panels"][PANEL_LOG])
@@ -788,7 +789,8 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         answer = response.json()
         line = self.expedition.events.filter(kind="action").get()
         self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
-        self.assertEqual(answer["said"], line.message)
+        # Said by the heading the log draws it with (#521).
+        self.assertEqual(answer["said"], entry_of(line).heading)
         self.assertIsNone(line.payload["pairing_id"])
         self.assertEqual(line.payload["rolls"], [])
         self.assertEqual(

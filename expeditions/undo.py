@@ -62,6 +62,7 @@ from .combat import (
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_ENCOUNTER
 from .events import record_event
+from .log_entries import entry_of
 from .models import (
     EVENT_SEQUENCE,
     KIND_ACT_AGAIN,
@@ -299,9 +300,9 @@ def _last_stands(expedition: Expedition, offered: ExpeditionEvent | None) -> str
         return ""
     said = words().log
     if offered is None:
-        return said.undo_last_stands.format(last=newest.message)
+        return said.undo_last_stands.format(last=entry_of(newest).heading)
     return said.undo_last_stands_instead.format(
-        last=newest.message, line=offered.message
+        last=entry_of(newest).heading, line=entry_of(offered).heading
     )
 
 
@@ -930,7 +931,7 @@ def undo(expedition_id: int, actor: Any, sequence: object) -> ExpeditionEvent:
             refuse_unless_seen(
                 sequence,
                 event.sequence,
-                words().refusals.undo_moved_on.format(line=event.message),
+                words().refusals.undo_moved_on.format(line=entry_of(event).heading),
                 UNDO_PANELS,
             )
             trying = event.pk
@@ -943,7 +944,7 @@ def undo(expedition_id: int, actor: Any, sequence: object) -> ExpeditionEvent:
                 actor=actor,
                 payload={PAYLOAD_UNDONE: event.sequence},
                 lines=lines,
-                line=event.message,
+                line=entry_of(event).heading,
             )
     except SetAside:
         # The refusal has rolled back whatever the undo began; this one

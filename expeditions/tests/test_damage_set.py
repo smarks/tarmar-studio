@@ -17,6 +17,7 @@ from unittest import TestCase, mock
 
 from django.utils.html import escape
 
+from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.models import Character
@@ -309,7 +310,7 @@ class SetTheLossTest(DamageSetTestCase):
                 damage_lines = [
                     event["message"]
                     for event in line.payload[PAYLOAD_ENGINE]
-                    if event["event_type"] == damage_set.DAMAGE_EVENT
+                    if event["event_type"] == BattleEvent.DAMAGE
                 ]
                 # Its own sentence, and no armour's word from the rules.
                 self.assertEqual(
@@ -323,7 +324,7 @@ class SetTheLossTest(DamageSetTestCase):
                 rules_line = next(
                     event["message"]
                     for event in action.payload[PAYLOAD_ENGINE]
-                    if event["event_type"] == damage_set.DAMAGE_EVENT
+                    if event["event_type"] == BattleEvent.DAMAGE
                 )
                 self.assertNotIn(rules_line, line.lines)
                 self.undo_last()
@@ -603,7 +604,7 @@ class RefusedTest(DamageSetTestCase):
         hit = next(
             index
             for index, event in enumerate(engine)
-            if event["event_type"] == damage_set.DAMAGE_EVENT
+            if event["event_type"] == BattleEvent.DAMAGE
         )
         engine[hit] = {
             **engine[hit],
