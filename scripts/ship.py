@@ -13,12 +13,14 @@ TARMAR_CANON_DIR, and watching the run the gate started. This does all of it:
 2. fetches main here and in the canon checkout;
 3. makes a detached worktree of each at their heads, in a temporary
    directory, so no checkout anyone is working in is touched;
-4. runs ``./run gate`` in the app worktree against the canon worktree; the
-   gate installs the locked packages there itself (a fresh worktree), runs
-   the suites, records the pass and starts Deploy;
-5. follows that Deploy run to the end, then reads its log for what it did:
+4. installs the app worktree's Python packages, the gate's own uv sync, with
+   no sign-ins, so ``./run``'s ``uv run`` finds nothing to install;
+5. runs ``./run gate`` there against the canon worktree; the gate installs
+   the locked packages again itself (a fresh worktree), runs the suites,
+   records the pass and starts Deploy;
+6. follows that Deploy run to the end, then reads its log for what it did:
    deployed, already up to date, or stood down because main moved on;
-6. stops anything still running from inside the temporary directory (the
+7. stops anything still running from inside the temporary directory (the
    dev server Playwright starts is outside the gate's process group), then
    removes both worktrees and the directory, whatever happened, including
    Ctrl-C or a closed terminal.
@@ -45,7 +47,9 @@ The gate runs with only the caller's variables named in
 caller's shell can change what the suites test; the gate holds its steps, and
 its installs, to the same list however it is started. Sign-ins go only where
 they are used: the ssh agent to the gate, for pushing its record, and gh's
-tokens to a gate that starts Deploy; the gate's installs get neither.
+tokens to a gate that starts Deploy. No install sees either: ship's own,
+before ``./run`` starts, gets only the workspace's variables, and the gate
+keeps them from every step.
 """
 
 import contextlib
@@ -607,6 +611,23 @@ def remove_stale_worktrees(repository: Path) -> None:
             announce(f"left running by an earlier ship: {failure}")
         remove_worktree(repository, path)
         shutil.rmtree(workspace, ignore_errors=True)
+
+
+def run_step(command: Sequence[str], *, cwd: Path, environment: dict[str, str]) -> None:
+    """Run one install, its output shown as it goes.
+
+    Raises:
+        ShipError: it failed or its program is not installed.
+    """
+    announce(" ".join(command))
+    try:
+        completed = subprocess.run(list(command), cwd=cwd, env=environment, check=False)
+    except FileNotFoundError as failure:
+        raise ShipError(f"{command[0]} is not installed") from failure
+    if completed.returncode != 0:
+        raise ShipError(
+            f"{' '.join(command)} failed (exit {shell_status(completed.returncode)})"
+        )
 
 
 def find_deploy_run(commit_sha: str, app: Path) -> str:
@@ -1441,6 +1462,13 @@ def ship(
         else:
             add_worktree(repository_root, app, commit_sha)
             add_worktree(canon_checkout, canon, canon_sha)
+            # ./run's uv run would otherwise make the first install, with the
+            # gate's sign-ins.
+            run_step(
+                gate.provisioning_steps()[0].command,
+                cwd=app,
+                environment=workspace_variables,
+            )
             run_id = run_gate(
                 app,
                 gate_environment(

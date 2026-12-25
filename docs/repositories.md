@@ -23,12 +23,13 @@ It deploys the head of `main` completely. In order, it:
 2. fetches `main` of this repository and of `smarks/tarmar-canon`;
 3. checks each head out as a temporary, detached worktree, so no checkout
    anyone is working in is touched;
-4. runs `./run gate` against the canon's head: the gate first installs the
-   app's dependencies itself (`uv sync --locked --exact`, `npm ci`), then runs
-   ruff, pyright, the migration and guide checks, then pytest, Jest and
-   Playwright twice (Tarmar canon and default canon). On green the gate
-   records the commit in `refs/notes/gate` and starts the Deploy workflow for
-   it;
+4. installs the app's Python packages there (`uv sync --locked`, the gate's
+   own first install) with none of its sign-ins, then runs `./run gate`
+   against the canon's head: the gate installs the app's dependencies itself
+   (`uv sync --locked --exact`, `npm ci`), then runs ruff, pyright, the
+   migration and guide checks, then pytest, Jest and Playwright twice (Tarmar
+   canon and default canon). On green the gate records the commit in
+   `refs/notes/gate` and starts the Deploy workflow for it;
 5. follows that Deploy run to its end and reads its log for what it did;
 6. stops anything still running from inside the temporary directory (the
    dev server Playwright starts runs in a process group of its own, so
@@ -63,7 +64,8 @@ only the caller's variables `scripts/gate.py` names in
 sees only those in `GATE_ENVIRONMENT_NAMES`, so a `PYTEST_ADDOPTS`,
 `DATABASE_URL` or `TARMAR_DOTENV_PATH` in the shell cannot change what the
 suites test; ship gives the ssh agent only to the gate, and gh's tokens only
-to a gate that starts Deploy, and the gate's installs get neither.
+to a gate that starts Deploy, and no gate step, the installs included, sees
+either.
 
 A ship takes about half an hour. Measured 2026-10-11 on the Mac Studio: the
 gate's eleven steps took 7.5 minutes (each Playwright pass about 2.5), with

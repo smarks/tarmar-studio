@@ -447,11 +447,16 @@ def test_a_dirty_tree_is_refused_before_a_single_step_runs(
 def test_no_step_sees_a_variable_outside_the_allowlist(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A gate started by hand holds its steps to the list ship does.
+    # A gate started by hand holds its steps to the list ship does, and no
+    # step gets the sign-ins the gate itself keeps for its push and Deploy.
     checkout, _ = make_repository_with_remote(tmp_path)
     monkeypatch.setenv("PYTEST_ADDOPTS", "-k nothing")
     monkeypatch.setenv("DATABASE_URL", "postgres://elsewhere/db")
     monkeypatch.setenv("HOME", str(tmp_path))
+    signed_in = (*gate.GIT_SIGN_IN_NAMES, *gate.GH_SIGN_IN_NAMES)
+    for name in signed_in:
+        monkeypatch.setenv(name, f"{name.lower()}-value")
+    sign_ins_seen = "".join(f"[${{{name}-}}]" for name in signed_in)
     saw = tmp_path / "saw"
     monkeypatch.setattr(
         gate,
@@ -462,7 +467,8 @@ def test_no_step_sees_a_variable_outside_the_allowlist(
                 [
                     "bash",
                     "-c",
-                    f'echo "[${{PYTEST_ADDOPTS-}}][${{DATABASE_URL-}}][$HOME]" > {saw}',
+                    'echo "[${PYTEST_ADDOPTS-}][${DATABASE_URL-}][$HOME]'
+                    f'{sign_ins_seen}" > {saw}',
                 ],
             )
         ),
@@ -473,7 +479,7 @@ def test_no_step_sees_a_variable_outside_the_allowlist(
     )
 
     assert status == 0
-    assert saw.read_text() == f"[][][{tmp_path}]\n"
+    assert saw.read_text() == f"[][][{tmp_path}]" + "[]" * len(signed_in) + "\n"
     record = note_on(checkout, gate.head_commit_sha(checkout))
     assert record is not None
     fields = gate.parse_gate_record(record)
@@ -555,6 +561,10 @@ def test_a_provisioned_linked_worktree_is_fresh(tmp_path: Path) -> None:
         ("main", "not a linked worktree"),
         ("untracked, hidden by the checkout's settings", "?? notes.txt"),
         ("ignored, with untracked files hidden", "!! server.log"),
+        # A link to someone else's packages: the gate's installs would go
+        # through it.
+        ("node_modules a link", "node_modules"),
+        (".venv a link", ".venv"),
     ],
 )
 def test_each_broken_condition_makes_the_worktree_used(
@@ -574,6 +584,11 @@ def test_each_broken_condition_makes_the_worktree_used(
     elif broken == "ignored, with untracked files hidden":
         git(worktree, "config", "status.showUntrackedFiles", "no")
         (worktree / "server.log").write_text("left over\n", encoding="utf-8")
+    elif broken in ("node_modules a link", ".venv a link"):
+        linked = broken.split()[0]
+        elsewhere = tmp_path / f"elsewhere-{linked}"
+        (worktree / linked).rename(elsewhere)
+        (worktree / linked).symlink_to(elsewhere)
     else:
         worktree = tmp_path / "checkout"
         for provisioned in (".venv", "node_modules"):
@@ -698,6 +713,28 @@ def test_a_failed_install_fails_the_gate_before_any_suite(
     assert not suite_ran.exists()
     assert note_on(worktree, gate.head_commit_sha(worktree)) is None
     assert "no network" in capsys.readouterr().out
+
+
+def test_a_missing_install_tool_fails_the_gate_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install node packages", ["no-such-npm-anywhere"])],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == gate.MISSING_PROGRAM_STATUS
+    assert note_on(worktree, gate.head_commit_sha(worktree)) is None
+    assert "install node packages: no-such-npm-anywhere is not installed" in (
+        capsys.readouterr().out
+    )
 
 
 def test_a_checkout_that_is_not_fresh_is_gated_as_found(

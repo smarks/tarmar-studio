@@ -182,8 +182,9 @@ CALLER_ENVIRONMENT_NAMES = (
 )
 # Sign-ins. The gate pushes its record to origin with git over ssh, which may
 # need the ssh agent; gh's tokens start Deploy, and without them gh signs in
-# from its own settings. Ship gives neither to provisioning, nor gh's tokens
-# to a rehearsal.
+# from its own settings. Only the gate process itself uses them, for that push
+# and that start: no step, the installs included, sees either. Ship gives gh's
+# tokens only to a gate that starts Deploy.
 GIT_SIGN_IN_NAMES = ("SSH_AUTH_SOCK",)
 GH_SIGN_IN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
 # Where Playwright keeps a failed test's trace (playwright.config.js).
@@ -195,8 +196,6 @@ E2E_OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
 BYTECODE_CACHE_ENV = "PYTHONPYCACHEPREFIX"
 GATE_ENVIRONMENT_NAMES = (
     *CALLER_ENVIRONMENT_NAMES,
-    *GIT_SIGN_IN_NAMES,
-    *GH_SIGN_IN_NAMES,
     CANON_DIR_ENV,
     "TMPDIR",
     E2E_OUTPUT_DIR_ENV,
@@ -274,15 +273,22 @@ FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
 # among them, the gate installs nothing: its node_modules and virtual
 # environment are theirs, and a record of them as found is never reused.
 #
-# ``./run``'s shebang is ``uv run``, which syncs the virtual environment with
-# the caller's whole shell before the gate starts, so before the allowlist
-# below applies: a UV_ variable there can change what it installs. The gate's
-# own ``uv sync --locked --exact``, under the allowlist, undoes anything that
-# sync added or changed.
+# ``./run``'s shebang is ``uv run``, which syncs the virtual environment
+# before the gate starts, so before the allowlist applies: started by hand,
+# with the caller's whole shell, where a UV_ variable can change what it
+# installs. Ship runs the first install itself instead, the same uv sync as
+# provisioning_steps, with its allowlist and no sign-ins, so the shebang's
+# sync finds nothing to do. Either way the gate's own ``uv sync --locked
+# --exact`` then removes any installed distribution uv.lock does not name. It
+# cannot see a loose module or .pth file in site-packages with no
+# distribution of its own, and settings in HOME (an .npmrc, uv's own
+# uv.toml) still apply, since HOME passes the allowlist.
 RECORD_INSTALLED_BY_GATE = "by-gate"
 RECORD_INSTALLED_AS_FOUND = "as-found"
 UV_SYNC_LOCKED = ("uv", "sync", "--locked")
 NPM_CI = ("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund")
+# What a shell exits with when it cannot find the program it was asked to run.
+MISSING_PROGRAM_STATUS = 127
 
 # ``toolchain:`` in a record: the versions of what the suites ran on, read the
 # same way wherever a record is made or compared. Each is read with its own
@@ -1502,16 +1508,6 @@ def provisioning_steps() -> list[GateStep]:
     ]
 
 
-def provisioning_environment(step_environment: dict[str, str]) -> dict[str, str]:
-    """A step's environment without the sign-ins: installing fetches nothing
-    that needs one (uv.lock's git sources are https, npm's registry is
-    public)."""
-    signed_in = {*GIT_SIGN_IN_NAMES, *GH_SIGN_IN_NAMES}
-    return {
-        name: value for name, value in step_environment.items() if name not in signed_in
-    }
-
-
 def provision(
     repository_root: Path, step_environment: dict[str, str], commit_sha: str
 ) -> StepResult | None:
@@ -1519,21 +1515,28 @@ def provision(
 
     Args:
         repository_root: The fresh worktree.
-        step_environment: The allowlisted environment the steps run with.
+        step_environment: The allowlisted environment the steps run with,
+            which holds no sign-ins.
         commit_sha: The commit being gated, for the failure report.
 
     Returns:
         The failed install, already reported, or None when both passed.
     """
-    environment = provisioning_environment(step_environment)
     steps = provisioning_steps()
     for number, step in enumerate(steps, start=1):
         announce(
             f"installing {number}/{len(steps)} {step.name}: {' '.join(step.command)}"
         )
-        result = run_step(
-            step, repository_root=repository_root, environment=environment
-        )
+        try:
+            result = run_step(
+                step, repository_root=repository_root, environment=step_environment
+            )
+        except FileNotFoundError:
+            announce(
+                f"{step.name}: {step.command[0]} is not installed; nothing "
+                f"recorded for {commit_sha}"
+            )
+            return StepResult(step, MISSING_PROGRAM_STATUS, 0.0)
         if not result.passed:
             summary, *output_tail = failure_report(result, commit_sha)
             announce(summary)
