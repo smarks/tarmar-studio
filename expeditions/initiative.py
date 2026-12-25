@@ -25,7 +25,7 @@ the actor list runs in that order, each fighter's initiative beside them).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from tarmar_engine import hexes
@@ -50,6 +50,9 @@ NAME = "name"
 DICE = "dice"
 FACE = "face"
 TOTAL = "total"
+#: And their adjDEX when they rolled, which pins their place in the turn's
+#: Actions order (:func:`actions_order`).
+ADJ_DEX = "adj_dex"
 #: The band a total set by hand is held to: far past any the dice can give
 #: (a 1d6 and an adjDEX step), so it is no rule, only what keeps a mistyped
 #: figure off the page.
@@ -212,6 +215,7 @@ def _ordered(
             DICE: record.specification,
             FACE: record.faces[0],
             TOTAL: record.total,
+            ADJ_DEX: figure.adjusted_dexterity,
         }
 
     # The engine's roll lines, one a fighter in the same order: those for a
@@ -354,6 +358,39 @@ def mark(order: Sequence[dict[str, Any]] | None) -> str:
     )
 
 
+def actions_order(seats: Sequence[Seat], reading: InitiativeReading) -> list[Seat]:
+    """Everyone at the table in the turn's Actions order, the order the
+    blows are struck in: adjDEX high to low, a tie to the list written
+    before the fight (``combat_math.action_order_key``, which reads the same
+    two things off the engine's figures).
+
+    The order is pinned for the turn: each fighter who rolled initiative is
+    placed by the adjDEX they had then, so a weapon dropped or a sheet
+    changed mid-turn does not reshuffle Select actor. One who has not rolled
+    (joined since, or rolled before adjDEX was kept) is placed by their
+    adjDEX now. One who cannot be seated goes last, in the table's order.
+
+    Args:
+        seats: Those at the table, in the list written before the fight.
+        reading: The turn's initiative (:func:`reading`).
+    """
+    figures, by_id = _laid(seats)
+    now = {
+        seat_ref(by_id[figure.combatant_id]): figure.adjusted_dexterity
+        for figure in figures
+    }
+    pinned = {**now, **reading.adj_dex}
+    place = {seat_ref(seat): index for index, seat in enumerate(seats)}
+
+    def key(seat: Seat) -> tuple[bool, int, int]:
+        ref = seat_ref(seat)
+        if ref not in pinned:
+            return True, 0, place[ref]
+        return False, -pinned[ref], place[ref]
+
+    return sorted(seats, key=key)
+
+
 def of_turn(expedition: Expedition) -> list[dict[str, Any]] | None:
     """The initiative rolled for the turn the table is in, in the engine's
     order; ``None`` when none has been rolled for it."""
@@ -404,6 +441,8 @@ class InitiativeReading:
             has, those who joined since. They may roll now.
         why_not: Why it cannot be rolled now, or ``""`` when it can.
         mark: The order as a change to it sends back (:func:`mark`).
+        adj_dex: Each fighter's adjDEX when they rolled, by how the page
+            names them, for those it was kept for (:func:`actions_order`).
     """
 
     rolled: bool
@@ -411,6 +450,7 @@ class InitiativeReading:
     joined: tuple[Joined, ...] = ()
     why_not: str = ""
     mark: str = ""
+    adj_dex: dict[str, int] = field(default_factory=dict)
 
     def total_of(self, ref: str) -> int | None:
         """What a fighter rolled this turn, or ``None`` if they did not."""
@@ -473,4 +513,5 @@ def reading(expedition: Expedition, seats: Sequence[Seat]) -> InitiativeReading:
         joined=not_rolled,
         why_not=why_not,
         mark=mark(order),
+        adj_dex={entry[REF]: entry[ADJ_DEX] for entry in order if ADJ_DEX in entry},
     )

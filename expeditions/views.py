@@ -98,6 +98,7 @@ from .pickers import (
 from .refine import refine_form
 from .undo import offer
 from .wording import words
+from .workbench import reading as workbench_reading
 
 #: The ``active_page`` every expedition page marks in the site menu.
 ACTIVE_PAGE = "expeditions"
@@ -345,6 +346,9 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "arcs": arc_choices,
         "max_range": MAX_RANGE_HEXES,
         "max_modifier": MAX_SITUATIONAL,
+        # The combat workbench as this Game Master left it: only when drawn.
+        "bench": functools.partial(workbench_reading, expedition, request.user),
+        "workbench_words": words().workbench,
         # The band a total of initiative set by hand is held to.
         "lowest_initiative": initiative.LOWEST_TOTAL,
         "highest_initiative": initiative.HIGHEST_TOTAL,

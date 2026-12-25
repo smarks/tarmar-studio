@@ -125,6 +125,9 @@ class RefusalWords:
         "lowest", "highest", required=("lowest", "highest")
     )
     initiative_total_unchanged: str = sentence("name", "total")
+    workbench_moved_on: str = sentence()
+    workbench_option_not_offered: str = sentence()
+    workbench_response_not_offered: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -573,6 +576,39 @@ class ReturnLinkWords:
 
 
 @dataclass(frozen=True)
+class WorkbenchWords:
+    """The combat workbench: one action chosen, then rolled and resolved."""
+
+    heading: str = sentence()
+    actor_label: str = sentence()
+    target_label: str = sentence()
+    choose_one: str = sentence()
+    nobody: str = sentence()
+    actor_entry: str = sentence("name", "initiative", required=("name",))
+    initiative: str = sentence("total", required=("total",))
+    initiative_not_rolled: str = sentence()
+    next_actor_button: str = sentence()
+    next_actor_none: str = sentence()
+    choose_actor_first: str = sentence()
+    choose_target_first: str = sentence()
+    choose_option_first: str = sentence()
+    actor_box_heading: str = sentence()
+    target_box_heading: str = sentence()
+    stats: str = sentence("strength", "dexterity", "intelligence", "stops")
+    options_legend: str = sentence()
+    played_at_the_table: str = sentence()
+    responses_legend: str = sentence()
+    response_none: str = sentence()
+    response_defending: str = sentence()
+    response_dodging: str = sentence()
+    responses_nobody: str = sentence()
+    response_not_offered: str = sentence("name", "response")
+    target_has_acted: str = sentence("name", required=("name",))
+    target_acts_later: str = sentence("name", "actor", required=("name",))
+    choose_button: str = sentence()
+
+
+@dataclass(frozen=True)
 class EditPanelWords:
     """The edit panel: a member's sheet, framed on the dashboard (#427)."""
 
@@ -606,6 +642,7 @@ class ExpeditionsWording:
     return_link: ReturnLinkWords
     create_character: CreateCharacterWords
     edit_panel: EditPanelWords
+    workbench: WorkbenchWords
 
 
 def load_expeditions_wording(path: Path) -> ExpeditionsWording:

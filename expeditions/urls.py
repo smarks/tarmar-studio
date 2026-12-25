@@ -19,6 +19,8 @@ from .combat_views import (
     state_die,
     undo,
     unpair,
+    workbench_choose,
+    workbench_next_actor,
 )
 from .encounter_views import (
     beasts_add,
@@ -203,6 +205,12 @@ urlpatterns = [
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
     path("<int:pk>/combat/roll-initiative/", roll_initiative, name="roll_initiative"),
     path("<int:pk>/combat/set-initiative/", set_initiative, name="set_initiative"),
+    path("<int:pk>/combat/workbench/", workbench_choose, name="workbench_choose"),
+    path(
+        "<int:pk>/combat/workbench/next-actor/",
+        workbench_next_actor,
+        name="workbench_next_actor",
+    ),
     path(
         "<int:pk>/sheet/<int:character_id>/",
         member_sheet,

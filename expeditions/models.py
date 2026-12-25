@@ -687,3 +687,56 @@ class Pairing(models.Model):
                     "stated_against",
                 }
         super().save(*args, **kwargs)
+
+
+class Workbench(models.Model):
+    """One Game Master's draft of the next action at an expedition's combat
+    table: the combat workbench's choices (tarmar-studio #427).
+
+    What is chosen here is not yet anything at the table: choosing writes no
+    log line, and makes no pairing, since a pairing marks two fighters
+    engaged and moves other figures' numbers. The choices are kept so that
+    they survive a redraw, a reload and a second device
+    (:mod:`expeditions.workbench`).
+
+    Attributes:
+        actor: The fighter chosen to act, as the page names them; ``""``
+            while none is.
+        target: The fighter they act on, ``"nobody"`` for an option aimed
+            at nobody, or ``""``.
+        letter: The engine's letter for the actor's option chosen, or ``""``.
+        response: The target's response chosen: ``"none"``, or a stance by
+            the engine's field name; ``""`` while none is.
+        arc: The arc of the target the actor is in.
+        range_hexes: Null for a blow hand to hand; else how many hexes.
+        modifier: The Game Master's own modifier to the actor's roll.
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="workbenches"
+    )
+    game_master = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    actor = models.CharField(max_length=32, blank=True, default="")
+    target = models.CharField(max_length=32, blank=True, default="")
+    letter = models.CharField(max_length=8, blank=True, default="")
+    response = models.CharField(max_length=16, blank=True, default="")
+    arc = models.CharField(max_length=5, default=ARC_FRONT)
+    range_hexes = models.PositiveSmallIntegerField(null=True, blank=True)
+    modifier = models.SmallIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["expedition", "game_master"],
+                name="one_workbench_for_a_game_master_on_an_expedition",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(arc__in=ARCS), name="workbench_arc_is_an_arc"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"workbench {self.pk}"

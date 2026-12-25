@@ -22,6 +22,7 @@ from expeditions import (
     resolve,
     services,
     undo,
+    workbench,
 )
 from expeditions import days as day_count
 from expeditions.models import (
@@ -195,6 +196,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
             ),
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
+            "choose": lambda: workbench.choose(
+                self.expedition.pk, self.player, "", {"actor": "member-1"}
+            ),
+            "next_actor": lambda: workbench.next_actor(
+                self.expedition.pk, self.player, ""
+            ),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
             "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
             "create_character": lambda: new_character.create_character(
@@ -252,6 +259,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 undo,
                 falls,
                 new_character,
+                workbench,
             )
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__

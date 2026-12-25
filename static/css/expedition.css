@@ -623,6 +623,64 @@ button.expedition-fighter-name[aria-pressed="true"] {
     overflow-wrap: anywhere;
 }
 
+/* The combat workbench (#427): the two lists side by side over the Actor
+   and Target boxes, which stand side by side too until a phone stacks
+   them. */
+.expedition-workbench {
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--colour-hairline);
+}
+
+.expedition-workbench-selects,
+.expedition-workbench-boxes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem 1rem;
+    align-items: start;
+}
+
+.expedition-workbench-selects label,
+.expedition-workbench-facts label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.expedition-workbench-box h4 {
+    margin: 0.5rem 0 0.2rem;
+}
+
+.expedition-workbench-box p {
+    margin: 0.2rem 0;
+    overflow-wrap: anywhere;
+}
+
+.expedition-workbench-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.expedition-workbench-options,
+.expedition-workbench-responses {
+    margin: 0.5rem 0 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--colour-hairline);
+}
+
+.expedition-workbench-option,
+.expedition-workbench-response {
+    display: flex;
+    gap: 0.4rem;
+    align-items: baseline;
+    padding: 0.2rem 0;
+    overflow-wrap: anywhere;
+}
+
+.expedition-workbench-next {
+    margin-top: 0.5rem;
+}
+
 .expedition-option-act {
     display: inline-block;
     margin-left: 0.4rem;
@@ -962,6 +1020,10 @@ button.expedition-fighter-name[aria-pressed="true"] {
         box-sizing: border-box;
     }
 
+    .expedition-workbench select,
+    .expedition-workbench input[type="number"],
+    .expedition-workbench-option,
+    .expedition-workbench-response,
     .expedition-control-form select,
     .expedition-control-form input,
     .expedition-field input,
@@ -1007,5 +1069,10 @@ button.expedition-fighter-name[aria-pressed="true"] {
 
     .expedition-arrows {
         display: none;
+    }
+
+    .expedition-workbench-selects,
+    .expedition-workbench-boxes {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

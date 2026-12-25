@@ -14,7 +14,8 @@ pairings under them, which is what a phone and a screen reader have.
 Rendered for the dashboard and again, from the records, in the answer to
 every change that touches a fighter. Takes combat (a CombatTable), expedition,
 can_change, arcs (each arc and its word), max_range, max_modifier,
-combat_words, party_words and words.
+bench (the combat workbench, read when drawn), combat_words,
+workbench_words, party_words and words.
 {% endcomment %}
 {% load wording %}
 {% with table=combat %}
@@ -51,12 +52,12 @@ combat_words, party_words and words.
             <legend>{{ combat_words.set_initiative_legend }}</legend>
             <input type="hidden" name="seen" value="{{ reading.mark }}">
             <label>{{ combat_words.set_initiative_fighter_label }}
-                <select name="fighter" id="expedition-initiative-fighter">
+                <select name="fighter" id="expedition-initiative-fighter" autocomplete="off">
                     {% for entry in reading.entries %}<option value="{{ entry.ref }}">{{ entry.words }}</option>{% endfor %}
                 </select>
             </label>
             <label>{{ combat_words.set_initiative_total_label }}
-                <input type="number" name="total" id="expedition-initiative-total" inputmode="numeric" step="1" min="{{ lowest_initiative }}" max="{{ highest_initiative }}" required>
+                <input type="number" name="total" id="expedition-initiative-total" inputmode="numeric" autocomplete="off" step="1" min="{{ lowest_initiative }}" max="{{ highest_initiative }}" required>
             </label>
             <button type="submit" class="button" id="expedition-set-initiative" data-focus-key="set-initiative">{{ combat_words.set_initiative_button }}</button>
         </fieldset>
@@ -88,6 +89,8 @@ combat_words, party_words and words.
     <p class="expedition-saves-note">{{ combat_words.initiative_note }}</p>
     {% endwith %}
 </div>
+{# One action chosen at a time: the actor, the target, the option and the response (expeditions.workbench). #}
+{% if can_change %}{% include "expeditions/_workbench.html" with bench=bench %}{% endif %}
 {% if can_change %}{% include "expeditions/_outcome.html" with outcome_name=resolved_all_outcome %}{% endif %}
 {% if can_change %}
 <p class="expedition-saves-note" id="expedition-combat-note">{{ combat_words.no_dice_note }}</p>

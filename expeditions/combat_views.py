@@ -13,7 +13,7 @@ from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat, falls, initiative, resolve
+from . import combat, falls, initiative, resolve, workbench
 from . import undo as undoing
 from .dice import Owed
 from .panels import (
@@ -213,6 +213,29 @@ def set_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
         whole_number(data.get(TOTAL)),
     )
     return panels_answer(request, pk, event, TURN_PANELS)
+
+
+@game_master_endpoint
+def workbench_choose(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Make one choice on the combat workbench: the form sends every control
+    it holds, with the draft as the page showed it (``seen``). Nothing at
+    the table changes and no line is written."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    read = workbench.choose(pk, request.user, data.get(SEEN), data)
+    return said_answer(request, pk, workbench.said_of(read), ARRANGED_PANELS)
+
+
+@game_master_endpoint
+def workbench_next_actor(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Move the workbench to the next fighter in the turn's Actions order who
+    can act."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    read = workbench.next_actor(pk, request.user, data.get(SEEN))
+    return said_answer(request, pk, workbench.said_of(read), ARRANGED_PANELS)
 
 
 @game_master_endpoint

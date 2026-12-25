@@ -301,8 +301,8 @@ class ThePanelTest(CombatPanelTestCase):
         panel = self.panel()
         boxes = re.findall(r'<input type="number"[^>]*>|<select[^>]*>', panel)
         # The arc, the range, the modifier, and the box for a die thrown at
-        # the table.
-        self.assertEqual(len(boxes), 4)
+        # the table; and the workbench's Select actor and Select target.
+        self.assertEqual(len(boxes), 6)
         for box in boxes:
             with self.subTest(box=box):
                 self.assertIn('autocomplete="off"', box)

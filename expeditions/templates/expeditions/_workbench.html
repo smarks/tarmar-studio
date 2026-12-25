@@ -1,0 +1,105 @@
+{% comment %}
+The combat workbench (issue #427, Spencer's sketch of 2026-12-24): one
+action chosen at a time. Select actor and Select target, then the Actor box
+and the Target box, each fighter as the engine would seat them now, with the
+actor's options and the target's responses. Every number is the server's
+(expeditions.workbench.reading): the template computes none.
+
+Each control posts the whole form when it changes (expedition-combat.js),
+and the answer draws the panel again; the draft as this page shows it goes
+with it, so a page another tab has moved on is refused. A control that
+cannot be used yet is disabled, and says why beside it.
+
+Takes bench (a WorkbenchReading), expedition, arcs, max_range,
+max_modifier, combat_words, workbench_words, party_words and words.
+{% endcomment %}
+{% load wording %}
+<section class="expedition-workbench" id="expedition-workbench" aria-labelledby="expedition-workbench-heading" data-expedition-error-scope>
+    <h3 id="expedition-workbench-heading">{{ workbench_words.heading }}</h3>
+    {% include "expeditions/_refusal.html" with message="" %}
+    <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" id="expedition-workbench-form" class="expedition-workbench-form" data-expedition-action data-workbench-form>
+        <input type="hidden" name="seen" value="{{ bench.mark }}">
+        <div class="expedition-workbench-selects">
+            <label>{{ workbench_words.actor_label }}
+                <select name="actor" id="expedition-workbench-actor" autocomplete="off" data-focus-key="workbench-actor">
+                    <option value=""{% if not bench.actor %} selected{% endif %}>{{ workbench_words.choose_one }}</option>
+                    {% for choice in bench.actors %}<option value="{{ choice.ref }}"{% if choice.chosen %} selected{% endif %}{% if choice.why_not %} disabled{% endif %}>{{ choice.words }}{% if choice.why_not %} ({{ choice.why_not }}){% endif %}</option>{% endfor %}
+                </select>
+            </label>
+            <label>{{ workbench_words.target_label }}
+                <select name="target" id="expedition-workbench-target" autocomplete="off" data-focus-key="workbench-target"{% if bench.target_why_not %} disabled aria-describedby="expedition-workbench-target-why-not"{% endif %}>
+                    <option value=""{% if not bench.target %} selected{% endif %}>{{ workbench_words.choose_one }}</option>
+                    {% for choice in bench.targets %}<option value="{{ choice.ref }}"{% if choice.chosen %} selected{% endif %}{% if choice.why_not %} disabled{% endif %}>{{ choice.words }}{% if choice.why_not %} ({{ choice.why_not }}){% endif %}</option>{% endfor %}
+                </select>
+            </label>
+            {% if bench.target_why_not %}<p class="expedition-saves-note" id="expedition-workbench-target-why-not">{{ bench.target_why_not }}</p>{% endif %}
+        </div>
+        <div class="expedition-workbench-boxes">
+            <div class="expedition-workbench-box" id="expedition-workbench-actor-box">
+                <h4>{{ workbench_words.actor_box_heading }}</h4>
+                {% if bench.actor_box %}{% include "expeditions/_workbench_box.html" with box=bench.actor_box %}{% endif %}
+                {% if bench.facts_shown %}
+                <div class="expedition-workbench-facts">
+                    <label>{{ combat_words.arc_label }}
+                        <select name="arc" autocomplete="off" data-focus-key="workbench-arc">
+                            {% for arc, word in arcs %}<option value="{{ arc }}"{% if arc == bench.arc %} selected{% endif %}>{{ word }}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <label>{{ combat_words.range_label }}
+                        <input type="number" name="range" value="{{ bench.range_hexes|default_if_none:'' }}" min="1" max="{{ max_range }}" inputmode="numeric" autocomplete="off" data-focus-key="workbench-range">
+                    </label>
+                    <label>{{ combat_words.modifier_label }}
+                        <input type="number" name="modifier" value="{{ bench.modifier }}" min="-{{ max_modifier }}" max="{{ max_modifier }}" inputmode="numeric" autocomplete="off" data-focus-key="workbench-modifier">
+                    </label>
+                </div>
+                {% endif %}
+                <fieldset class="expedition-workbench-options" id="expedition-workbench-options"{% if not bench.options %} disabled aria-describedby="expedition-workbench-options-why-not"{% endif %}>
+                    <legend>{{ workbench_words.options_legend }}</legend>
+                    {% for option in bench.options %}
+                    <label class="expedition-workbench-option" data-option="{{ option.letter }}"{% if option.why_not %} data-option-where="table"{% endif %}>
+                        <input type="radio" name="letter" value="{{ option.letter }}" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}{% if option.why_not %} disabled{% endif %}>
+                        {% filled combat_words.option letter=option.letter line=option.line %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %}{% if option.why_not %} <span class="party-member-detail">{{ option.why_not }}</span>{% endif %}
+                    </label>
+                    {% empty %}
+                    <p class="expedition-saves-note" id="expedition-workbench-options-why-not">{{ bench.options_why_not }}</p>
+                    {% endfor %}
+                </fieldset>
+                {% with exchange=bench.exchange %}
+                {% if bench.priced and exchange.line %}
+                <p class="expedition-exchange-line" id="expedition-workbench-line" data-face="{{ exchange.face }}" data-target-number="{{ exchange.target_number }}" data-bonus="{{ exchange.bonus }}">{{ exchange.line }}</p>
+                {% if exchange.breakdown %}<p class="expedition-saves-note" id="expedition-workbench-breakdown">{{ exchange.breakdown }}</p>{% endif %}
+                {% endif %}
+                {% if exchange %}
+                {% if exchange.arc_note %}<p class="expedition-saves-note">{{ exchange.arc_note }}</p>{% endif %}
+                {% if exchange.distance_note %}<p class="expedition-saves-note">{{ exchange.distance_note }}</p>{% endif %}
+                {% if exchange.left_off_note %}<p class="expedition-saves-note">{{ exchange.left_off_note }}</p>{% endif %}
+                {% if exchange.table_note %}<p class="expedition-saves-note">{{ exchange.table_note }}</p>{% endif %}
+                {% endif %}
+                {% endwith %}
+            </div>
+            <div class="expedition-workbench-box" id="expedition-workbench-target-box">
+                <h4>{{ workbench_words.target_box_heading }}</h4>
+                {% if bench.target_box %}{% include "expeditions/_workbench_box.html" with box=bench.target_box %}{% endif %}
+                <fieldset class="expedition-workbench-responses" id="expedition-workbench-responses"{% if not bench.responses %} disabled aria-describedby="expedition-workbench-responses-why-not"{% endif %}>
+                    <legend>{{ workbench_words.responses_legend }}</legend>
+                    {% for response in bench.responses %}
+                    <label class="expedition-workbench-response" data-response="{{ response.value }}">
+                        <input type="radio" name="response" value="{{ response.value }}" data-focus-key="workbench-response-{{ response.value }}"{% if response.chosen %} checked{% endif %}{% if response.why_not %} disabled{% endif %}>
+                        {{ response.label }}{% if response.why_not %} <span class="party-member-detail">{{ response.why_not }}</span>{% elif response.needs %} <span class="party-member-detail">{{ response.needs }}</span>{% endif %}
+                    </label>
+                    {% empty %}
+                    <p class="expedition-saves-note" id="expedition-workbench-responses-why-not">{{ bench.responses_why_not }}</p>
+                    {% endfor %}
+                </fieldset>
+                {% if bench.order_note %}<p class="expedition-saves-note" id="expedition-workbench-order-note">{{ bench.order_note }}</p>{% endif %}
+            </div>
+        </div>
+        {# Without scripts a control's change is sent by this button; with them, each control sends itself. #}
+        <noscript><button type="submit" class="button">{{ workbench_words.choose_button }}</button></noscript>
+    </form>
+    <form method="post" action="{% url 'expeditions:workbench_next_actor' expedition.pk %}" class="expedition-workbench-next" data-expedition-action>
+        <input type="hidden" name="seen" value="{{ bench.mark }}">
+        <button type="submit" class="button secondary" id="expedition-workbench-next-actor" data-focus-key="workbench-next-actor"{% if bench.next_actor_why_not %} disabled aria-describedby="expedition-workbench-next-why-not"{% endif %}>{{ workbench_words.next_actor_button }}</button>
+        {% if bench.next_actor_why_not %}<span class="expedition-saves-note" id="expedition-workbench-next-why-not">{{ bench.next_actor_why_not }}</span>{% endif %}
+    </form>
+</section>

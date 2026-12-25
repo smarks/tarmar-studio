@@ -218,6 +218,11 @@ initiative_not_in_order = "That fighter has not rolled for initiative this turn.
 initiative_total_out_of_range = "An initiative total is a whole number from {lowest} to {highest}."
 # {name}: the fighter. {total}: the total they have.
 initiative_total_unchanged = "{name}'s initiative is already {total}."
+# A choice on the combat workbench from a page another tab has moved on
+# since: the workbench is drawn again as it now stands.
+workbench_moved_on = "The workbench changed in another tab or window; here it is as it now stands. Choose again."
+workbench_option_not_offered = "That option is not one the actor has against this target now."
+workbench_response_not_offered = "That response is not one the target may take against this option."
 
 [list_page]
 title = "Adventure dashboard"
@@ -910,3 +915,47 @@ no_answer = "The sheet did not say its saves had finished. Close again to close 
 # On a combat pairing whose dice are being stated, when the sheet of a
 # fighter in it was changed in the panel since: its figures may differ.
 held_dice_changed = "A sheet in this pairing was changed while these dice were held. Check the numbers, or Start over."
+
+# The combat workbench, in the combat panel: the Game Master chooses one
+# action at a time, an actor and a target, one of the actor's options and
+# the target's response, then rolls and resolves it.
+[workbench]
+heading = "Workbench"
+actor_label = "Select actor"
+target_label = "Select target"
+# The first entry of either list, chosen while nobody is.
+choose_one = "Choose…"
+# The last entry of Select target: for an option aimed at nobody.
+nobody = "Nobody (an option aimed at nobody)"
+# An entry of Select actor, which lists the fighters in the turn's Actions
+# order. {name}: who. {initiative}: initiative or initiative_not_rolled.
+actor_entry = "{name}, {initiative}"
+initiative = "initiative {total}"
+initiative_not_rolled = "initiative not rolled"
+next_actor_button = "Next actor"
+next_actor_none = "Nobody after this actor in the Actions order can act."
+choose_actor_first = "Choose an actor first."
+choose_target_first = "Choose a target, or nobody, first."
+choose_option_first = "Choose one of the actor's options first."
+actor_box_heading = "Actor"
+target_box_heading = "Target"
+# A fighter's stats in either box. {dexterity} is adjDEX; {stops} the armour
+# stops that come off a blow now.
+stats = "ST {strength} · adjDEX {dexterity} · IQ {intelligence} · armour stops {stops}"
+options_legend = "Options (choose one)"
+# Beside an option the dashboard does not resolve.
+played_at_the_table = "played at the table"
+responses_legend = "Response"
+response_none = "None"
+response_defending = "Defend"
+response_dodging = "Dodge"
+responses_nobody = "The option chosen is aimed at nobody: there is nothing to respond to."
+# Beside a response the target's own menu does not offer. {response}: its
+# name above.
+response_not_offered = "{name} cannot {response} here"
+# Beside the responses: Defend and Dodge are the target's own action for the
+# turn, which the {game_master} may still choose for them.
+target_has_acted = "{name} has acted this turn: a response now is the {game_master}'s call."
+target_acts_later = "{name} acts after {actor} this turn: a response now is {name}'s action for the turn."
+# Without scripts, the button that sends a choice.
+choose_button = "Choose"

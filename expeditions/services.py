@@ -996,6 +996,17 @@ class SaveSeen:
 _TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
 
 
+def turn_began(expedition: Expedition) -> int:
+    """Where the turn the table is in began in the log: the sequence of the
+    newest turn begun or combat ended, or 0 when there is neither."""
+    return (
+        expedition.events.filter(kind__in=_TURN_BOUNDARIES)
+        .order_by(f"-{EVENT_SEQUENCE}")
+        .values_list(EVENT_SEQUENCE, flat=True)
+        .first()
+    ) or 0
+
+
 def saves_this_turn(
     expedition: Expedition,
     *,
@@ -1017,14 +1028,8 @@ def saves_this_turn(
         the newest turn begun or combat ended, or in the whole log when
         there is neither.
     """
-    began = (
-        expedition.events.filter(kind__in=_TURN_BOUNDARIES)
-        .order_by(f"-{EVENT_SEQUENCE}")
-        .values_list(EVENT_SEQUENCE, flat=True)
-        .first()
-    ) or 0
     saves = expedition.events.filter(
-        kind=KIND_SURVIVAL_SAVE, **{f"{EVENT_SEQUENCE}__gt": began}
+        kind=KIND_SURVIVAL_SAVE, **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)}
     )
     if character is not None:
         return saves.filter(**{f"payload__{PAYLOAD_CHARACTER}": character.pk}).count()
