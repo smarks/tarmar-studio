@@ -347,8 +347,6 @@ def parse_modifier(given: object) -> int:
     )
     if given is None or given == "":
         return 0
-    if isinstance(given, bool) or not isinstance(given, int | str):
-        raise refusal
     written = str(given).strip()
     if _SIGNED_NUMBER.fullmatch(written) is None:
         raise refusal
