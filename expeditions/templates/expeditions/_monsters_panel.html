@@ -49,5 +49,5 @@ monsters_words, party_words and words.
 </details>
 {% endwith %}
 {% empty %}
-<p class="party-none" id="expedition-no-monsters">{{ monsters_words.none }}</p>
+<p class="party-none" id="expedition-no-monsters">{% filled monsters_words.none generate=encounters_words.roll_button %}</p>
 {% endfor %}

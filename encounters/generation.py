@@ -37,13 +37,16 @@ from common.rolling import Roller, RollRecord
 MAIN_TABLE_SIZE = 20
 SUBTABLE_SIZE = 10
 
+#: The open plains: a terrain of the tables, and where a Game Master's
+#: expedition starts (``expeditions.models.STARTING_TERRAIN``).
+PLAINS = "plains"
 #: Each road, and the terrain it runs through.
 ROADS: dict[str, str] = {
-    "plains road": "plains",
+    "plains road": PLAINS,
     "forest road": "forest",
     "mountain road": "mountains",
 }
-TERRAINS: tuple[str, ...] = ("plains", "forest", "mountains", "desert", *ROADS)
+TERRAINS: tuple[str, ...] = (PLAINS, "forest", "mountains", "desert", *ROADS)
 
 
 @dataclass(frozen=True)

@@ -256,35 +256,48 @@ function figureCards(page) {
 
 /**
  * Add a catalog beast by name through the encounters panel's own form.
+ *
+ * A name the box's list lacks leaves Add switched off (#490), so a spec that
+ * wants the server's own refusal of one says sentAnyway: the form is sent
+ * past its switched-off button, as a stale or scripted page would send it.
  * @param {import('@playwright/test').Page} page - on the dashboard
- * @param {string} beastName - a name the bestiary has
+ * @param {string} beastName - a name the bestiary has, unless sentAnyway
  * @param {number} [count]
- * @param {{expectStatus?: number}} [options] - the status a refusal under
- *     test answers with
+ * @param {{expectStatus?: number, sentAnyway?: boolean}} [options] - the
+ *     status a refusal under test answers with, and whether to send the
+ *     form with its Add switched off
  */
-async function addBeastNamed(page, beastName, count = 1, options = {}) {
+async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-beast-by-name');
     await form.locator('input[name="beast"]').fill(beastName);
     await form.locator('input[name="count"]').fill(String(count));
     await untilAnswered(page, EXPEDITION_POSTS.beastsAdd, () => (
-        form.locator('button[type="submit"]').click()
+        sentAnyway
+            ? form.evaluate((sent) => sent.requestSubmit())
+            : form.locator('button[type="submit"]').click()
     ), options);
 }
 
 /**
  * Add people by hand through the encounters panel's own form.
+ *
+ * Someone the server says it cannot build leaves Add switched off (#493), so
+ * a spec that wants the add's own refusal says sentAnyway, as for a beast.
  * @param {import('@playwright/test').Page} page - on the dashboard
  * @param {string} calling - who: an archetype's name or a calling
  * @param {number} [count]
- * @param {{expectStatus?: number}} [options] - the status a refusal under
- *     test answers with
+ * @param {{expectStatus?: number, sentAnyway?: boolean}} [options] - the
+ *     status a refusal under test answers with, and whether to send the
+ *     form with its Add switched off
  */
-async function addPeople(page, calling, count = 1, options = {}) {
+async function addPeople(page, calling, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-people-by-hand');
     await form.locator('input[name="person"]').fill(calling);
     await form.locator('input[name="count"]').fill(String(count));
     await untilAnswered(page, EXPEDITION_POSTS.peopleAdd, () => (
-        form.locator('button[type="submit"]').click()
+        sentAnyway
+            ? form.evaluate((sent) => sent.requestSubmit())
+            : form.locator('button[type="submit"]').click()
     ), options);
 }
 
@@ -593,7 +606,63 @@ print("COMBAT_SEEDS " + json.dumps(seeds))
 `, 'COMBAT_SEEDS');
 }
 
+/** The first word of the line daysThatMeetNothing's read prints. */
+const QUIET_DAYS_TAG = 'QUIET_DAYS';
+
+/**
+ * A seed under which the days one request adds each meet nothing: every
+ * day's check by day and check in the evening come up "no encounter" on the
+ * loaded canon's page for `terrain` (by default the plains a new expedition
+ * starts on, #490), so none calls for a follow-up or stands an encounter.
+ * The seed holds for one request of up to `days` days: pinned on the days
+ * address (dice.js pinDice) it is sent afresh with every request, whose
+ * rolls start again from it, so every "+1 day", and every count set no more
+ * than `days` higher, meets nothing; Undo stays one press and no figure
+ * stands by chance. With what the days panel says of the terrain's checks,
+ * and the two lines the first day's checks write.
+ * @param {{terrain?: string, days?: number}} [options]
+ * @returns {{terrain: string, seed: number, note: string, lines: string[]}}
+ */
+function daysThatMeetNothing({ terrain, days = 1 } = {}) {
+    return readDjangoJsonOnce(`
+import json
+from common.rolling import Roller, pinned_dice
+from expeditions import days as day_count
+from expeditions.encounter_checks import load_checks
+from expeditions.models import STARTING_TERRAIN, Expedition
+from expeditions.wording import words
+
+def found(terrain, days):
+    said = words().day_encounters
+    here = (load_checks() or {}).get(terrain)
+    if here is None:
+        raise SystemExit(f"the loaded canon does not check the {terrain}")
+    checks = ((here.by_day, said.check_by_day), (here.in_the_evening, said.check_in_the_evening))
+    for seed in range(1, 5000):
+        with pinned_dice(seed):
+            faces = [
+                Roller().roll(check.dice, purpose=day_count.CHECK_PURPOSES[check.kind]).total
+                for _day in range(days)
+                for check, _name in checks
+            ]
+        if not any(check.meets(face) for (check, _name), face in zip(checks * days, faces)):
+            return {
+                "terrain": terrain,
+                "seed": seed,
+                "note": day_count.check_note(Expedition(terrain=terrain)),
+                "lines": [
+                    said.log_none.format(day=1, check=name, dice=check.dice, roll=face)
+                    for (check, name), face in zip(checks, faces)
+                ],
+            }
+    raise SystemExit(f"no seed under 5000 meets nothing for {days} days on the {terrain}")
+
+print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain) : 'STARTING_TERRAIN'}, ${Number(days)})))
+`, QUIET_DAYS_TAG);
+}
+
 module.exports = {
+    daysThatMeetNothing,
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,
     CONFIRM_YES,

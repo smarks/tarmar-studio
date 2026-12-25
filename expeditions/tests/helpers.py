@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from html import unescape
+from pathlib import Path
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 from django.test import override_settings
@@ -21,7 +25,7 @@ from common.test_helpers import (
     make_beast,
 )
 from common.wording import fixed_wording
-from expeditions import combat, encounters, falls, services, undo
+from expeditions import combat, encounter_checks, encounters, falls, services, undo
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -36,7 +40,7 @@ from expeditions.figures import (
 from expeditions.models import Encounter, Expedition, ExpeditionFigure, Pairing
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
-from expeditions.wording import ExpeditionsWording
+from expeditions.wording import ExpeditionsWording, words
 from parties.models import Party, PartyMembership
 
 #: Run under words in which each sentence is its own table and key, since the
@@ -99,10 +103,21 @@ def base_of(figure: ExpeditionFigure) -> Beast:
 
 
 class ExpeditionTestCase(BaseTestCase):
-    """A Game Master, a player with two characters in a party, an expedition."""
+    """A Game Master, a player with two characters in a party, an expedition.
+
+    The expedition starts on the plains, as every new one does, under a world
+    with no page of encounter checks: a day added is the plain tally and
+    rolls nothing, so no test meets an encounter by chance. A test of the
+    checks writes a page of its own (``test_day_encounters.ChecksPage``).
+    """
 
     def setUp(self):
         super().setUp()
+        no_checks = tempfile.TemporaryDirectory()
+        self.addCleanup(no_checks.cleanup)
+        unchecked = patch.object(encounter_checks, "GM_TOOLS_DIR", Path(no_checks.name))
+        unchecked.start()
+        self.addCleanup(unchecked.stop)
         self.game_master = self.create_dm(username="table-gm")
         self.player = self.create_player(username="table-player")
         self.party = Party.objects.create(name="The Grey Company", owner=self.player)
@@ -211,6 +226,76 @@ class ExpeditionTestCase(BaseTestCase):
         """The kinds in an expedition's log, oldest first."""
         target = expedition or self.expedition
         return list(target.events.values_list("kind", flat=True))
+
+
+def nobody_standing(generate: str | None = None) -> str:
+    """What the monsters panel says with nobody standing: it names the
+    encounters panel's generate button.
+
+    Args:
+        generate: The button's label as a page drew it; its configured words
+            (``encounters_panel.roll_button``) when not given.
+
+    Returns:
+        The line, filled.
+    """
+    label = words().encounters_panel.roll_button if generate is None else generate
+    return words().monsters_panel.none.format(generate=label)
+
+
+class ControlsReading(ExpeditionTestCase):
+    """Reads a panel's controls off the dashboard, as the Game Master: each
+    control's opening tag and the line beside it that says why it is off
+    (``control-why``, #490), by the ids in :attr:`WHY`."""
+
+    #: Each control's id, and the id of the line that says why it is off.
+    WHY: ClassVar[dict[str, str]] = {}
+
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+
+    def drawn_page(self) -> str:
+        """The dashboard as the Game Master is shown it."""
+        return self.client.get(self.url("dashboard")).content.decode()
+
+    def button(self, page: str, control: str) -> str:
+        """The control's opening tag."""
+        found = re.search(rf'<button[^>]*id="{control}"[^>]*>', page)
+        assert found is not None, control
+        return found.group(0)
+
+    def why(self, page: str, control: str) -> tuple[bool, str]:
+        """Whether the control's reason is hidden, and what it says."""
+        found = re.search(
+            rf'<p class="control-why" id="{self.WHY[control]}"([^>]*)>(.*?)</p>',
+            page,
+            re.S,
+        )
+        assert found is not None, control
+        return "hidden" in found.group(1), unescape(found.group(2)).strip()
+
+    def form(self, page: str, form_id: str) -> str:
+        """A form's opening tag, as drawn."""
+        found = re.search(rf'<form[^>]*id="{form_id}"[^>]*>', page, re.S)
+        assert found is not None, form_id
+        return found.group(0)
+
+    def assert_on(self, page: str, control: str) -> None:
+        """The control may be pressed, and its reason is put away."""
+        self.assertNotIn(" disabled", self.button(page, control))
+        self.assertIn(
+            f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
+        )
+        self.assertEqual(self.why(page, control), (True, ""))
+
+    def assert_off(self, page: str, control: str, why: str) -> None:
+        """The control is off, saying ``why`` beside it."""
+        self.assertIn(" disabled", self.button(page, control))
+        self.assertIn(
+            f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
+        )
+        self.assertEqual(self.why(page, control), (False, why))
 
 
 def set_facts(expedition_id: int, actor: Any, pairing_id: int, **facts: object):

@@ -268,6 +268,9 @@ sheet_heading = "Character sheet"
 sheet_close = "Close the sheet"
 # What the page says when a request did not get an answer it could read.
 request_failed = "The request did not get through. Nothing was changed; try again."
+# Beside a control that is off when the page carries no words for why: the
+# control stays off rather than on for want of a reason (#490).
+off_without_reason = "This control is off, and the page could not say why. Reload it to try again."
 # The accessible name of the button that puts a refusal away. A refusal stays
 # on the card it answers until this is pressed or the card is drawn again.
 dismiss_refusal = "Dismiss"
@@ -322,8 +325,10 @@ create_character = "Create a character"
 
 [encounters_panel]
 heading = "Encounters"
-terrain_label = "Terrain"
-roll_button = "Roll encounter"
+# Beside the days panel (#490): an encounter generated from the wilderness
+# tables for the terrain chosen, which starts at the expedition's own.
+generate_label = "Generate for"
+roll_button = "Generate encounter"
 by_hand_heading = "Add a beast by name"
 beast_label = "Beast"
 count_label = "How many"
@@ -338,12 +343,21 @@ random_button = "Add at random"
 person_heading = "Add a person"
 person_label = "Who"
 person_button = "Add"
+# Beside a person's Add, which stays off while the server is asked whether
+# it can build who is written in the box (#493).
+person_checking = "Checking who that is…"
+# Beside "Add at random" when the page cannot read which kinds and
+# difficulties the bestiary has a beast for: Add stays off until the page is
+# loaded again.
+picks_unreadable = "This page could not read which beasts it may pick. Reload it to try again."
 # In the panel once the expedition has ended.
 ended = "The expedition has ended: it meets nothing more."
 
 [monsters_panel]
 heading = "Monsters and people"
-none = "Nobody standing. Roll an encounter, or add a beast or a person."
+# With nobody standing. {generate}: the encounters panel's roll_button, so
+# the line names the button as it is labelled.
+none = "Nobody standing. Press “{generate}”, or add a beast or a person."
 # The heading of one encounter. {entry}: the table row's name, or the
 # beast's. {count}: how many appeared.
 encounter_title = "{entry} × {count}"
@@ -633,16 +647,30 @@ changed_since = "The count is {days} now, not the count this page showed, so it 
 # it: the days would be checked, or the terrain set, from one the page never
 # showed. The panel drawn again shows the terrain as it is.
 terrain_changed_since = "The terrain has changed since this page showed it, so nothing was changed"
-# The terrain the party is in, which the days added are checked in. Its
-# label is the encounters panel's terrain_label.
+# The terrain the party is in, which the days added are checked in: its
+# list's label and the button that sets it.
+terrain_label = "Terrain"
 terrain_button = "Set terrain"
 # Said, not refused, when the terrain is set to what it is. {terrain}: it.
 terrain_already = "The terrain is already {terrain}"
+# Beside a control that is switched off, saying why (Spencer, 2026-12-24:
+# no control is enabled unless pressing it is a valid choice, #490). "+1
+# day" with no terrain says day_encounters.no_terrain instead.
+# "+1 day" at the most the count holds. {maximum}: that most.
+more_at_most = "The count holds no more than {maximum} days"
+# "Set" while the box holds the count as it is. {days}: the count.
+set_same = "The count is {days} already: type another to set it"
+# "Set" while the box holds no count the panel takes. {maximum}: the most.
+set_invalid = "The count is a whole number from 0 to {maximum}"
+# "Set terrain" while the list shows the terrain set. {terrain}: it.
+terrain_same = "The party is in the {terrain} already: choose another to set it"
+# "Set terrain" while the list shows no terrain at all.
+terrain_choose = "Choose a terrain to set it"
 
 # The day checks: each day added to the count is checked for an encounter by
 # day and in the evening, and after an encounter there is a follow-up check.
-# Each encounter met is rolled on the wilderness tables as "Roll encounter"
-# rolls one. The dice and odds are the loaded world's, on its Game Master
+# Each encounter met is rolled on the wilderness tables as "Generate
+# encounter" rolls one. The dice and odds are the loaded world's, on its Game Master
 # tools page of encounter checks; these are only the words that say them.
 [day_encounters]
 # A request to step the count by anything but one day more.
@@ -664,9 +692,11 @@ odds_never = "{dice}, never an encounter"
 no_table = "Days added roll no encounter check: the world has no table of encounter checks"
 # The same where the page has no checks for this terrain.
 no_table_here = "Days added roll no encounter check for the {terrain}: the table of encounter checks has none for it"
-# The same while the expedition has no terrain: one is set here, or by
-# rolling an encounter for one.
-no_terrain = "Days added roll no encounter check until a terrain is set"
+# Refused while the expedition has no terrain, for "+1 day" or a count set
+# higher, and said under the count meanwhile: no day is added until a
+# terrain is set here (generating an encounter for a terrain leaves the
+# expedition's as it was). A count set lower is still taken.
+no_terrain = "No day can be added until a terrain is set"
 # What each check is called in the log lines below.
 check_by_day = "daytime"
 check_in_the_evening = "evening"

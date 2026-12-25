@@ -17,9 +17,15 @@ something and calls for no further follow-up. Days added several at once
 are checked one by one, every check a line under the count's own line in
 the log, "no encounter" included. The dice and the faces that mean an
 encounter are the loaded canon's (:mod:`expeditions.encounter_checks`), so
-where the canon has no page of checks, or none for the terrain, or the
-expedition has no terrain yet, no die is rolled and the log and the days
-panel say why: a day is never checked at a chance of the code's own.
+where the canon has no page of checks, or none for the terrain, no die is
+rolled and the log and the days panel say why: a day is never checked at a
+chance of the code's own.
+
+**No terrain, no day** (Spencer, 2026-12-24, #490: 36 days were added to an
+expedition with no terrain, and not one was checked). A new expedition
+starts on :data:`expeditions.models.STARTING_TERRAIN`; on one with no
+terrain all the same, "+1 day" and a count set higher are refused until a
+terrain is set. A count set lower is taken: it adds no day.
 
 **Undo.** The count's line is undoable. It keeps the encounter lines its
 checks wrote (:data:`PAYLOAD_STOOD`), and undoing it takes those encounters
@@ -29,6 +35,7 @@ back with the day, after the question every line that stood figures asks
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from common.rolling import Roller, RollRecord, roll_payload
@@ -114,7 +121,8 @@ def how_days_are_checked(
     Returns:
         The terrain's checks and the sentence naming their odds; or ``None``
         and why no day is checked: the loaded canon has no page of checks,
-        the expedition has no terrain yet, or the page has none for it.
+        the expedition has no terrain (so no day may be added at all), or
+        the page has none for it.
 
     Raises:
         ValueError: The loaded canon's page is wrong
@@ -124,7 +132,7 @@ def how_days_are_checked(
     by_terrain = load_checks()
     if by_terrain is None:
         return None, said.no_table
-    if not expedition.terrain:
+    if has_no_terrain(expedition):
         return None, said.no_terrain
     checks = by_terrain.get(expedition.terrain)
     if checks is None:
@@ -134,6 +142,104 @@ def how_days_are_checked(
         by_day=_odds(checks.by_day, said),
         in_the_evening=_odds(checks.in_the_evening, said),
         follow_up=_odds(checks.follow_up, said),
+    )
+
+
+@dataclass(frozen=True)
+class DaysControls:
+    """Why each of the days panel's controls is switched off, or ``""`` where
+    it is on (Spencer, 2026-12-24, #490: no control is enabled unless pressing
+    it is a valid choice, and one that is off says why where it stands).
+
+    The page draws each control from these, and ``expedition.js`` works the
+    count's and the terrain's out again as they are typed or chosen, from the
+    sentences below. The server refuses or answers the same cases itself,
+    since a page can be stale (:func:`step_days`, :func:`set_days`,
+    :func:`set_terrain`).
+
+    Attributes:
+        more: Why "+1 day" is off: the count is at the most it holds, or the
+            expedition has no terrain.
+        count_same: Why "Set" is off while its box holds the count, as it
+            does when drawn.
+        count_invalid: Why it is off while the box holds no count it takes.
+        count_no_terrain: Why it is off while the box holds a count higher
+            than the count on an expedition with no terrain; ``""`` where
+            there is a terrain.
+        count_too_many: Why it is off while the box holds a count more than
+            :attr:`most_added` above the count; ``""`` where days added are
+            not checked, and so may be added any number at once.
+        most_added: The most days set at once past the count while each is
+            checked (:data:`MAX_DAYS_CHECKED_AT_ONCE`), or ``None`` where days
+            added are not checked.
+        terrain_same: Why "Set terrain" is off while the list shows the
+            terrain set, as it does when drawn; ``""`` where none is set.
+        terrain_choose: Why it is off while the list shows no terrain.
+    """
+
+    more: str
+    count_same: str
+    count_invalid: str
+    count_no_terrain: str
+    count_too_many: str
+    most_added: int | None
+    terrain_same: str
+    terrain_choose: str
+
+    @property
+    def terrain(self) -> str:
+        """Why "Set terrain" is off as the panel is drawn."""
+        return self.terrain_same or self.terrain_choose
+
+
+def has_no_terrain(expedition: Expedition) -> bool:
+    """Whether the expedition has no terrain to check days in, so no day may
+    be added until one is set: a row written some other way than a new
+    expedition's (``Expedition.terrain``, #490). The page reads the same off
+    the terrain its days form shows (``seen_terrain``), which every press is
+    held to."""
+    return not expedition.terrain
+
+
+def days_controls(expedition: Expedition) -> DaysControls:
+    """Why each of the days panel's controls is off as it is drawn.
+
+    Reads only.
+
+    Raises:
+        ValueError: The loaded canon's page of checks is wrong
+            (:func:`how_days_are_checked`).
+    """
+    said = words().days_panel
+    no_terrain = words().day_encounters.no_terrain
+    checks, _why_not = how_days_are_checked(expedition)
+    # Where days added are checked, no more may be set at once than may each
+    # be checked; where they are not, any count may.
+    most_added = MAX_DAYS_CHECKED_AT_ONCE if checks is not None else None
+    days = expedition.days_in_wilderness
+    if days >= MAX_DAYS_IN_WILDERNESS:
+        more = said.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS)
+    elif has_no_terrain(expedition):
+        more = no_terrain
+    else:
+        more = ""
+    return DaysControls(
+        more=more,
+        count_same=said.set_same.format(days=days),
+        count_invalid=said.set_invalid.format(maximum=MAX_DAYS_IN_WILDERNESS),
+        count_no_terrain=no_terrain if has_no_terrain(expedition) else "",
+        count_too_many=(
+            words().day_encounters.too_many.format(maximum=most_added)
+            if most_added is not None
+            else ""
+        ),
+        most_added=most_added,
+        terrain_same=(
+            ""
+            if has_no_terrain(expedition)
+            else said.terrain_same.format(terrain=expedition.terrain)
+        ),
+        terrain_choose=said.terrain_choose,
     )
 
 
@@ -154,9 +260,9 @@ def _write_days(
 
     Raises:
         ExpeditionRefusal: ``after`` is below 0 or above
-            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`, or adds more
-            than :data:`MAX_DAYS_CHECKED_AT_ONCE` days that would each be
-            checked.
+            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`, adds a day to
+            an expedition with no terrain, or adds more than
+            :data:`MAX_DAYS_CHECKED_AT_ONCE` days that would each be checked.
     """
     before = expedition.days_in_wilderness
     if not 0 <= after <= MAX_DAYS_IN_WILDERNESS:
@@ -164,6 +270,8 @@ def _write_days(
     if after == before:
         return None
     said = words().day_encounters
+    if after > before and has_no_terrain(expedition):
+        raise ExpeditionRefusal(said.no_terrain)
     checks, why_not = how_days_are_checked(expedition)
     added = range(before + 1, after + 1)
     if checks is not None and len(added) > MAX_DAYS_CHECKED_AT_ONCE:
@@ -305,8 +413,8 @@ def step_days(
 
     Raises:
         ExpeditionRefusal: ``step`` is anything else, would take the count
-            past the most it holds, or the page said nothing of what it
-            showed.
+            past the most it holds, the expedition has no terrain, or the
+            page said nothing of what it showed.
         CountChangedSince: The count is no longer ``seen_days``.
         TerrainChangedSince: The terrain is no longer ``seen_terrain``.
     """
@@ -342,8 +450,9 @@ def set_days(
 
     Raises:
         ExpeditionRefusal: ``days`` is below 0 or above the most the count
-            holds, adds more days than may each be checked at once, or the
-            page said nothing of what it showed.
+            holds, is above the count on an expedition with no terrain, adds
+            more days than may each be checked at once, or the page said
+            nothing of what it showed.
         CountChangedSince: The count is no longer ``seen_days``.
         TerrainChangedSince: The terrain is no longer ``seen_terrain``.
     """

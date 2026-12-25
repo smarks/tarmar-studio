@@ -23,6 +23,7 @@ from django.test import SimpleTestCase
 from common.rolling import MAX_DIE_SIDES, MIN_DIE_SIDES, Roller, pinned_dice
 from common.test_helpers import CANON_EXPECTATIONS, CANON_EXPECTATIONS_FILE
 from encounters.generation import (
+    PLAINS,
     ROADS,
     SUBTABLES,
     TERRAINS,
@@ -51,6 +52,7 @@ from expeditions.models import (
     KIND_STARTED,
     KIND_TERRAIN_SET,
     KIND_UNDONE,
+    STARTING_TERRAIN,
     Encounter,
     Expedition,
     ExpeditionEvent,
@@ -430,13 +432,6 @@ class NoCheckTest(ChecksPage, ExpeditionTestCase):
         self.assertEqual(event.payload, {PAYLOAD_BEFORE: 0, PAYLOAD_AFTER: 1})
         self.assertFalse(Encounter.objects.filter(expedition=self.expedition).exists())
 
-    def test_no_terrain_yet_checks_no_day(self):
-        with self.no_roll():
-            event = day_count.step_days(
-                self.expedition.pk, self.game_master, 1, **self.shown()
-            )
-        self.assertEqual(event.lines, [words().day_encounters.no_terrain])
-
     def test_a_terrain_the_page_has_no_section_for_checks_no_day(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(
             terrain=UNCHECKED_TERRAIN
@@ -477,6 +472,86 @@ class NoCheckTest(ChecksPage, ExpeditionTestCase):
         self.assertEqual(event.payload, {PAYLOAD_BEFORE: 5, PAYLOAD_AFTER: 2})
 
 
+@with_fixed_wording
+class NoTerrainTest(ChecksPage, ExpeditionTestCase):
+    """A new expedition starts on the plains, so its days are checked. One
+    with no terrain all the same (written round the services) adds no day
+    until a terrain is set (Spencer, 2026-12-24, #490: 36 days added in play,
+    none checked)."""
+
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+
+    def no_terrain(self, days: int = 0) -> None:
+        """Leave the expedition with no terrain and ``days`` counted, as no
+        service does."""
+        Expedition.objects.filter(pk=self.expedition.pk).update(
+            terrain="", days_in_wilderness=days
+        )
+
+    def test_a_new_expedition_is_on_the_plains_and_its_days_are_checked(self):
+        self.assertEqual(STARTING_TERRAIN, PLAINS)
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
+        checks, said = day_count.how_days_are_checked(self.expedition)
+        assert checks is not None
+        self.assertEqual(checks.terrain, STARTING_TERRAIN)
+        self.assertNotEqual(said, words().day_encounters.no_terrain)
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        self.assertIn(encounters.PAYLOAD_ROLLS, event.payload)
+
+    def test_no_day_is_added_without_a_terrain_and_nothing_is_rolled(self):
+        self.no_terrain(days=2)
+        refused_word = words().day_encounters.no_terrain
+        with patch.object(
+            Roller, "roll", side_effect=AssertionError("a die was rolled")
+        ):
+            for call in (
+                lambda: day_count.step_days(
+                    self.expedition.pk, self.game_master, 1, **self.shown()
+                ),
+                lambda: day_count.set_days(
+                    self.expedition.pk, self.game_master, 3, **self.shown()
+                ),
+            ):
+                with self.assertRaises(ExpeditionRefusal) as refused:
+                    call()
+                self.assertEqual(str(refused.exception), refused_word)
+        self.assertEqual(self.shown_days(), 2)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_the_count_may_still_be_set_lower_without_a_terrain(self):
+        self.no_terrain(days=5)
+        event = day_count.set_days(
+            self.expedition.pk, self.game_master, 2, **self.shown()
+        )
+        assert event is not None
+        self.assertEqual(event.payload, {PAYLOAD_BEFORE: 5, PAYLOAD_AFTER: 2})
+        self.assertEqual(event.lines, [])
+        self.assertEqual(self.shown_days(), 2)
+
+    def test_the_days_endpoint_refuses_a_day_without_a_terrain_in_words(self):
+        self.no_terrain()
+        for change in ({"step": "1"}, {"days": "4"}):
+            with self.subTest(change=change):
+                response = self.post_days(change)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json()["error"], words().day_encounters.no_terrain
+                )
+        self.assertEqual(self.shown_days(), 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_terrain_set_lets_the_days_be_added_again(self):
+        self.no_terrain()
+        self.post_days({"terrain": TERRAIN})
+        response = self.post_days({"step": "1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.shown_days(), 1)
+
+
 class CheckedDays(ChecksPage, ExpeditionTestCase):
     """An expedition out in the tests' terrain, under the tests' page."""
 
@@ -513,7 +588,7 @@ class CheckedDays(ChecksPage, ExpeditionTestCase):
 @with_fixed_wording
 class DayCheckTest(CheckedDays):
     """A day added rolls its two checks, each encounter met is stood as
-    "Roll encounter" stands one, and each is followed up."""
+    "Generate encounter" stands one, and each is followed up."""
 
     def test_a_day_that_meets_nothing_rolls_two_checks_and_says_so(self):
         seed = seed_showing(1, nothing_met)
@@ -850,9 +925,13 @@ class StaleTerrainTest(CheckedDays):
 
 
 class UndoARollTest(CheckedDays):
-    """An encounter rolled made its terrain the expedition's, and the
-    terrain picks each day's odds, so undoing the roll puts the terrain
-    back too, while the record still holds the terrain it was rolled for."""
+    """An encounter generated for a terrain is a one-off: the expedition
+    stays in the terrain its days are checked in (#490), so undoing the
+    roll takes back what it stood and nothing else."""
+
+    #: What a line kept when a roll still made its terrain the
+    #: expedition's: the terrain before and the one rolled for.
+    OLD_TERRAIN_KEYS = ("terrain_before", "terrain_after")
 
     def roll(self, terrain: str) -> ExpeditionEvent:
         with pinned_dice(1):
@@ -865,38 +944,25 @@ class UndoARollTest(CheckedDays):
             pk=event.payload[encounters.PAYLOAD_ENCOUNTER]
         ).exists()
 
-    def test_undo_takes_the_encounter_back_and_puts_the_terrain_back(self):
-        for before in (TERRAIN, ""):
-            with self.subTest(before=before):
-                Expedition.objects.filter(pk=self.expedition.pk).update(terrain=before)
-                rolled = self.roll(ROAD)
-                self.assertEqual(self.shown_terrain(), ROAD)
-                self.assertEqual(
-                    rolled.payload[encounters.PAYLOAD_TERRAIN_BEFORE], before
-                )
-                self.assertEqual(rolled.payload[encounters.PAYLOAD_TERRAIN_AFTER], ROAD)
-
-                undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
-
-                self.assertFalse(self.standing(rolled))
-                self.assertEqual(self.shown_terrain(), before)
-
-    def test_a_terrain_changed_since_sets_the_roll_aside_and_leaves_both(self):
+    def test_a_roll_leaves_the_terrain_and_undo_takes_back_only_it(self):
+        self.assertEqual(self.shown_terrain(), TERRAIN)
         rolled = self.roll(ROAD)
-        Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAINS[0])
-        with self.assertRaises(undo.SetAside):
-            undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
-        self.assertTrue(self.standing(rolled))
-        self.assertEqual(self.shown_terrain(), TERRAINS[0])
-        rolled.refresh_from_db()
-        self.assertFalse(rolled.undoable)
-        self.assertIsNone(rolled.undone_at)
+        self.assertEqual(self.shown_terrain(), TERRAIN)
+        for key in self.OLD_TERRAIN_KEYS:
+            self.assertNotIn(key, rolled.payload)
 
-    def test_a_roll_written_before_rolls_kept_the_terrain_puts_none_back(self):
+        undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+
+        self.assertFalse(self.standing(rolled))
+        self.assertEqual(self.shown_terrain(), TERRAIN)
+
+    def test_a_line_from_when_rolls_moved_the_terrain_puts_none_back(self):
+        """A line written before #490's ruling (or by the colour still
+        serving during a deploy) kept the terrains; the days panel alone
+        sets the terrain now, so the undo leaves it, whatever it is."""
         rolled = self.roll(ROAD)
         payload = dict(rolled.payload)
-        del payload[encounters.PAYLOAD_TERRAIN_BEFORE]
-        del payload[encounters.PAYLOAD_TERRAIN_AFTER]
+        payload.update(zip(self.OLD_TERRAIN_KEYS, (TERRAIN, ROAD), strict=True))
         ExpeditionEvent.objects.filter(pk=rolled.pk).update(payload=payload)
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAINS[0])
 
@@ -905,15 +971,15 @@ class UndoARollTest(CheckedDays):
         self.assertFalse(self.standing(rolled))
         self.assertEqual(self.shown_terrain(), TERRAINS[0])
 
-    def test_a_day_s_encounter_rolled_in_its_terrain_leaves_the_terrain(self):
+    def test_a_day_s_encounter_leaves_the_terrain(self):
         with pinned_dice(seed_showing(1, met_by_day_only)):
             day = day_count.step_days(
                 self.expedition.pk, self.game_master, 1, **self.shown()
             )
         (stood,) = day.payload[day_count.PAYLOAD_STOOD]
         line = ExpeditionEvent.objects.get(pk=stood)
-        self.assertEqual(line.payload[encounters.PAYLOAD_TERRAIN_BEFORE], TERRAIN)
-        self.assertEqual(line.payload[encounters.PAYLOAD_TERRAIN_AFTER], TERRAIN)
+        for key in self.OLD_TERRAIN_KEYS:
+            self.assertNotIn(key, line.payload)
         undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
         self.assertEqual(self.shown_terrain(), TERRAIN)
 
@@ -1066,20 +1132,17 @@ class DaysEndpointTest(CheckedDays):
             day_count.check_note(Expedition.objects.get(pk=self.expedition.pk)),
         )
 
-    def test_a_roll_draws_the_days_panel_again_naming_its_terrain(self):
-        """The terrain is set by a roll, and the panel names it: drawn from
-        the old answer, it would still say no terrain was chosen."""
+    def test_a_roll_for_a_terrain_leaves_the_days_panel_s_terrain(self):
+        """Generating an encounter for a terrain is a one-off (#490): the
+        days panel is not drawn again, and an expedition with no terrain
+        still has none, so its days still wait for one."""
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain="")
+        response = self.post_json(self.url("encounter_roll"), {"terrain": TERRAIN})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(views.PANEL_DAYS, response.json()["panels"])
+        self.assertEqual(Expedition.objects.get(pk=self.expedition.pk).terrain, "")
         content = self.client.get(self.url("dashboard")).content.decode()
         self.assertIn(words().day_encounters.no_terrain, content)
-        response = self.post_json(self.url("encounter_roll"), {"terrain": TERRAIN})
-        days_panel = response.json()["panels"][views.PANEL_DAYS]
-        self.assertIn(
-            day_count.check_note(Expedition.objects.get(pk=self.expedition.pk)),
-            days_panel,
-        )
-        self.assertIn(TERRAIN, days_panel)
-        self.assertNotIn(words().day_encounters.no_terrain, days_panel)
 
     def test_with_no_page_the_panel_says_there_is_no_table(self):
         (self.tools / f"{CHECKS_PAGE_SLUG}.md").unlink()
@@ -1106,7 +1169,7 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
     taken back by Undo."""
 
     def test_a_terrain_set_is_written_to_the_log_and_checks_the_days(self):
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
         event = day_count.set_terrain(
             self.expedition.pk,
             self.game_master,
@@ -1116,7 +1179,9 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
         assert event is not None
         self.assertEqual(event.kind, KIND_TERRAIN_SET)
         self.assertEqual(event.message, words().log.terrain_set.format(terrain=TERRAIN))
-        self.assertEqual(event.payload, {PAYLOAD_BEFORE: "", PAYLOAD_AFTER: TERRAIN})
+        self.assertEqual(
+            event.payload, {PAYLOAD_BEFORE: STARTING_TERRAIN, PAYLOAD_AFTER: TERRAIN}
+        )
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.terrain, TERRAIN)
         checks, _said = day_count.how_days_are_checked(self.expedition)
@@ -1155,7 +1220,7 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
                     str(refused.exception), words().refusals.unknown_terrain
                 )
         self.expedition.refresh_from_db()
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
     def test_undo_puts_the_terrain_back_without_asking(self):
@@ -1181,6 +1246,24 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
         self.assertEqual(undone.lines, [])
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.terrain, TERRAIN)
+
+    def test_undo_of_a_terrain_set_on_no_terrain_puts_back_the_plains(self):
+        """A line logged before every expedition had a terrain (#490) says
+        it was set from none: undone, the expedition is on the plains it
+        would have started on, where a day may be added, not on none."""
+        Expedition.objects.filter(pk=self.expedition.pk).update(terrain="")
+        event = day_count.set_terrain(
+            self.expedition.pk,
+            self.game_master,
+            TERRAIN,
+            seen_terrain=self.shown_terrain(),
+        )
+        assert event is not None
+        self.assertEqual(event.payload[PAYLOAD_BEFORE], "")
+
+        undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+
+        self.assertEqual(self.shown_terrain(), STARTING_TERRAIN)
 
     def test_a_terrain_changed_since_is_set_aside(self):
         event = day_count.set_terrain(
@@ -1247,7 +1330,7 @@ class TerrainEndpointTest(ChecksPage, ExpeditionTestCase):
         response = self.post_days({"terrain": TERRAIN})
         self.assertEqual(response.status_code, 403)
         self.expedition.refresh_from_db()
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
 
     def test_the_days_panel_offers_every_terrain_and_marks_the_one_set(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain=ROAD)

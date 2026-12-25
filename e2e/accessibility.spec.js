@@ -38,7 +38,7 @@ const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, EXCHANGE, PICK, OTHERS_SIDE, partyButtons, othersButtons, DAYS_PANEL,
-    STATE_FORM,
+    STATE_FORM, daysThatMeetNothing,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -175,8 +175,12 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             const refine = page.locator('.expedition-figure details.expedition-refine').first();
             if (!(await refine.evaluate((details) => details.open))) await refine.locator('summary').click();
             await expect(refine.locator('textarea')).toBeVisible();
-            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
+            // A name the bestiary lacks: Add is off with its reason beside
+            // it, and the server's own refusal of the form sent anyway
+            // shows too, so both are checked.
+            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
             await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
+            await expect(page.locator('#expedition-beast-add-why')).toBeVisible();
             const shut = await violations(page);
             expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
 
@@ -192,12 +196,20 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await loginAs(page, TEST_ADMIN);
         expeditionName = uniqueName('Axe Ended Expedition');
         const dashboard = await startExpedition(page, expeditionName);
+        // A day whose checks meet nothing, so no figure stands by chance.
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
-        // A count past the most the server holds: refused, in words, on the panel.
+        // A count past the most the server holds: Set is off for it, with
+        // its reason beside it, and the form sent anyway (as a stale or
+        // scripted page would) is refused, in words, on the panel.
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-set'), { expectStatus: 400 });
+        await expect(page.locator('#expedition-days-set')).toBeDisabled();
+        await expect(page.locator('#expedition-days-set-why')).toBeVisible();
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => (
+            page.locator('#expedition-days-set-count').evaluate((box) => box.form.requestSubmit())
+        ), { expectStatus: 400 });
         await expect(page.locator(`${DAYS_PANEL} [data-expedition-error]`)).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
