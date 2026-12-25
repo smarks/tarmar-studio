@@ -282,6 +282,10 @@ class MatchedDice:
     were never asked for are left over (:attr:`left_over`).
     """
 
+    # Known limit: a roll is matched by its dice and purpose alone, so a roll
+    # skipped just before another of the same dice and purpose goes unseen
+    # (the next answers with the skipped one's die), and once the two part
+    # they are never brought back in step.
     def __init__(self, kept: Sequence[KeptRoll], roller: Roller) -> None:
         self._kept = list(kept)
         self._roller = roller

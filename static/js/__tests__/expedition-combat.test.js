@@ -4,7 +4,7 @@
  * a blow's damage turns Set on only while a box differs from the loss now.
  */
 
-const { init, onChange, onInput } = require('../expedition-combat.js');
+const { init, onChange, onInput, paintSet } = require('../expedition-combat.js');
 
 describe('the combat workbench', () => {
     beforeEach(() => {
@@ -39,15 +39,24 @@ describe('the combat workbench', () => {
     });
 });
 
+/** The damage form as the server draws it, the loss now 4 Fatigue and 0
+ *  Body; `without` leaves a part of it out. */
+function damageForm({ without = '' } = {}) {
+    const numbers = without === 'number' ? 'data-fatigue="4"' : 'data-fatigue="4" data-body="0"';
+    const body = without === 'box' ? ''
+        : '<input type="number" name="body" value="0" id="body" data-focus-key="set-body">';
+    return `
+        <form id="set" data-damage-set ${numbers}>
+            <input type="number" name="fatigue" value="4" id="fatigue" data-focus-key="set-fatigue">
+            ${body}
+            <button type="submit" id="button" disabled aria-describedby="unchanged">Set</button>
+            <span id="unchanged" data-damage-set-unchanged data-unreadable="Reload">Change a box</span>
+        </form>`;
+}
+
 describe('the damage set by hand', () => {
     beforeEach(() => {
-        document.body.innerHTML = `
-            <form id="set" data-damage-set data-fatigue="4" data-body="0">
-                <input type="number" name="fatigue" value="4" id="fatigue">
-                <input type="number" name="body" value="0" id="body">
-                <button type="submit" id="button" disabled aria-describedby="unchanged">Set</button>
-                <span id="unchanged" data-damage-set-unchanged>Change a box</span>
-            </form>
+        document.body.innerHTML = `${damageForm()}
             <form id="other"><input type="number" name="fatigue" value="4" id="elsewhere"></form>`;
     });
 
@@ -79,5 +88,40 @@ describe('the damage set by hand', () => {
         onInput({ target: document.getElementById('elsewhere') });
         onInput({ target: null });
         expect(button.disabled).toBe(true);
+    });
+
+    test.each(['number', 'box'])('a form missing a %s keeps Set off with its reason', (without) => {
+        document.body.innerHTML = damageForm({ without });
+        init();
+        const button = document.getElementById('button');
+        const reason = document.getElementById('unchanged');
+        button.disabled = false;
+        reason.hidden = true;
+        // Typing in what is there throws nothing in the document's listener.
+        expect(() => type('fatigue', '6')).not.toThrow();
+        expect(button.disabled).toBe(true);
+        expect(reason.hidden).toBe(false);
+        expect(reason.textContent).toBe('Reload');
+        expect(button.getAttribute('aria-describedby')).toBe('unchanged');
+        expect(() => paintSet(document.getElementById('set'))).not.toThrow();
+    });
+});
+
+describe('the damage set by hand, after the dashboard is drawn again', () => {
+    test('a box typed in and put back by the redraw turns Set on', () => {
+        jest.resetModules();
+        document.body.innerHTML = `
+            <div id="expedition-dashboard">
+                <div data-expedition-panel="combat">${damageForm()}</div>
+            </div>`;
+        const expedition = require('../expedition.js');
+        const combat = require('../expedition-combat.js');
+        combat.init();
+        // Typed, and no input fired (as a redraw puts it back).
+        document.getElementById('fatigue').value = '6';
+        expedition.paint({ panels: { combat: damageForm() } });
+        expect(document.getElementById('fatigue').value).toBe('6');
+        expect(document.getElementById('button').disabled).toBe(false);
+        expect(document.getElementById('unchanged').hidden).toBe(true);
     });
 });

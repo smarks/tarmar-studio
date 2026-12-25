@@ -79,6 +79,7 @@ from .dice import (
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
 from .panels import ACTION_PANELS
+from .payload_keys import SEATS
 from .seating import (
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
@@ -102,7 +103,7 @@ from .wording import words
 PAYLOAD_PAIRING = "pairing_id"
 PAYLOAD_LETTER = "letter"
 PAYLOAD_OPTION = "option"
-PAYLOAD_SEATS = "seats"
+PAYLOAD_SEATS = SEATS
 #: What the combat workbench set up to hold the action's first die
 #: (``Pairing.held_setup``), which an undo of the action hands back.
 PAYLOAD_SETUP = "setup"

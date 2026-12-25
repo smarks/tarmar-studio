@@ -107,6 +107,10 @@ if (typeof module !== 'undefined' && module.exports) {
   /** What the edit panel fires on the document when a member's sheet was
    *  saved (expedition-edit-panel.js reads it from the api below). */
   const CHARACTER_SAVED_EVENT = 'expedition:character-saved';
+  /** What paint fires on the document once a change's answer is drawn and
+   *  what was typed is put back (expedition-combat.js reads it from the api
+   *  below, to work out again what a box's value decides). */
+  const PAINTED_EVENT = 'expedition:painted';
   /** A member's card and the address it is drawn again from. */
   const REPAINTED_CARD = '[data-expedition-repaint]';
   const DRAWER_ID = 'expedition-sheet-drawer';
@@ -402,6 +406,7 @@ if (typeof module !== 'undefined' && module.exports) {
     drawArrows(page);
     showOutcomes(page, answer.outcomes);
     say(page, answer.said);
+    root.document.dispatchEvent(new root.CustomEvent(PAINTED_EVENT));
   }
 
   /**
@@ -1004,7 +1009,7 @@ if (typeof module !== 'undefined' && module.exports) {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, showOutcomes, dismissOutcome, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
     pick, pair, endDrag, drawArrows, arrowGeometry, arrowHeadPath, edgePoint,
-    CHARACTER_SAVED_EVENT, repaintMember,
+    CHARACTER_SAVED_EVENT, PAINTED_EVENT, repaintMember,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

@@ -1051,3 +1051,6 @@ set_body_label = "Body"
 set_button = "Set"
 # Beside Set while both boxes hold what the blow takes now.
 set_unchanged = "Change the Fatigue or the Body from what the blow takes now to set it."
+# Beside Set, kept off, when the page cannot tell the loss the blow takes
+# now (a part of the form missing): set by the page's script, never drawn.
+set_unreadable = "This page cannot tell the loss the blow takes now: reload it to set the damage."

@@ -63,7 +63,7 @@ Takes bench, expedition, combat_words and workbench_words.
                     <input type="number" name="body" value="{{ setting.body }}" min="0"{% if not setting.why_not %} max="{{ setting.most_body }}"{% endif %} required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body">
                 </label>
                 <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set"{% if not setting.why_not %} disabled aria-describedby="expedition-workbench-set-unchanged"{% endif %}>{{ workbench_words.set_button }}</button>
-                {% if not setting.why_not %}<span class="expedition-saves-note" id="expedition-workbench-set-unchanged" data-damage-set-unchanged>{{ workbench_words.set_unchanged }}</span>{% endif %}
+                {% if not setting.why_not %}<span class="expedition-saves-note" id="expedition-workbench-set-unchanged" data-damage-set-unchanged data-unreadable="{{ workbench_words.set_unreadable }}">{{ workbench_words.set_unchanged }}</span>{% endif %}
             </fieldset>
         </form>
         {% endif %}

@@ -748,6 +748,8 @@ def set_damage(
                 )
             )
         laid, attacker, struck = _laid_before(ready.pairing, ready.back, sides)
+        # Known limit: a die the setting throws new is the site's, rolled at
+        # the press; it cannot be stated at the table, nor seen before it.
         dice = MatchedDice(_kept(line.payload[ROLLS]), roller or Roller())
         told = play(
             laid,

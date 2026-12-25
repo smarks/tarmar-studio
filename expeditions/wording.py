@@ -656,6 +656,7 @@ class WorkbenchWords:
     set_body_label: str = sentence()
     set_button: str = sentence()
     set_unchanged: str = sentence()
+    set_unreadable: str = sentence()
 
 
 @dataclass(frozen=True)

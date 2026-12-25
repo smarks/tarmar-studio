@@ -50,7 +50,7 @@ from characters.models import Character
 from . import initiative
 from .combat import hand_back_setup, left_as_is_said
 from .days import PAYLOAD_STOOD
-from .encounters import PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
+from .encounters import PAYLOAD_ENCOUNTER, PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
 from .events import record_event
 from .models import (
     EVENT_SEQUENCE,
@@ -82,7 +82,20 @@ from .models import (
 )
 from .new_character import PAYLOAD_NAME
 from .panels import UNDO_PANELS
-from .resolve import FIGHT_CLOSED
+from .resolve import (
+    BODY_LOST,
+    FATIGUE_LOST,
+    FIGHT_CLOSED,
+    GROUND_AFTER,
+    GROUND_BEFORE,
+    OPENED_FIGHT,
+    PAYLOAD_PAIRING,
+    PAYLOAD_SEATS,
+    PAYLOAD_SETUP,
+    SEAT,
+    SEAT_CHARACTER,
+    SEAT_FIGURE,
+)
 from .seating import (
     SEAT_ID,
     TABLE_STATE_AFTER,
@@ -95,6 +108,7 @@ from .services import (
     PAYLOAD_BEFORE,
     PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
+    PAYLOAD_FIGURE,
     ExpeditionRefusal,
     close_fights,
     damage_columns,
@@ -106,21 +120,6 @@ from .services import (
 )
 from .wording import words
 
-#: The payload keys the lines being undone were written with. Read here by
-#: name so this module needs nothing of the modules that wrote them.
-ENCOUNTER = "encounter_id"
-FIGURE = "figure_id"
-SEATS = "seats"
-SEAT = "seat"
-SEAT_CHARACTER = "character_id"
-SEAT_FIGURE = "figure_id"
-FATIGUE_LOST = "fatigue_lost"
-BODY_LOST = "body_lost"
-GROUND_BEFORE = "ground_before"
-GROUND_AFTER = "ground_after"
-OPENED_FIGHT = "opened_fight"
-PAIRING = "pairing_id"
-SETUP = "setup"
 #: What an undo's own line keeps: which line it undid.
 PAYLOAD_UNDONE = "undone_sequence"
 
@@ -141,7 +140,7 @@ def _touched(event: ExpeditionEvent) -> set[int]:
     if event.kind in (KIND_ACTION, KIND_DAMAGE_SET):
         return {
             side[SEAT_CHARACTER]
-            for side in event.payload[SEATS]
+            for side in event.payload[PAYLOAD_SEATS]
             if side[SEAT_CHARACTER] is not None
         }
     # A survival save taken back hands no pool to anyone: it changes only
@@ -195,10 +194,11 @@ def _encounters_stood(expedition: Expedition, event: ExpeditionEvent) -> list[in
     stood figures stood, or those a day's checks met. Empty for any other
     line."""
     if event.kind in STOOD_FIGURES:
-        return [event.payload[ENCOUNTER]]
+        return [event.payload[PAYLOAD_ENCOUNTER]]
     if event.kind == KIND_DAYS:
         return [
-            line.payload[ENCOUNTER] for line in _stood_with_the_day(expedition, event)
+            line.payload[PAYLOAD_ENCOUNTER]
+            for line in _stood_with_the_day(expedition, event)
         ]
     return []
 
@@ -367,7 +367,7 @@ def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> No
     """
     character_id = event.payload.get(PAYLOAD_CHARACTER)
     if character_id is None:
-        figure = _standing(expedition, event.payload[FIGURE])
+        figure = _standing(expedition, event.payload[PAYLOAD_FIGURE])
         if figure.is_dead:
             raise SetAside(words().refusals.undo_dead.format(name=figure.display_name))
         return
@@ -432,7 +432,7 @@ def _undo_generated(expedition: Expedition, actor: Any, event: ExpeditionEvent) 
     figures removed do, each person's generated character retired by the
     same rule, and the encounter goes with them."""
     encounter = expedition.encounters.filter(
-        pk=event.payload[ENCOUNTER], cleared_at__isnull=True
+        pk=event.payload[PAYLOAD_ENCOUNTER], cleared_at__isnull=True
     ).first()
     if encounter is None:
         raise _changed_since()
@@ -497,7 +497,7 @@ def _standing(expedition: Expedition, figure_id: int) -> ExpeditionFigure:
 def _undo_figure_pools(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> None:
-    figure = _standing(expedition, event.payload[FIGURE])
+    figure = _standing(expedition, event.payload[PAYLOAD_FIGURE])
     before, after = event.payload[PAYLOAD_BEFORE], event.payload[PAYLOAD_AFTER]
     if {name: getattr(figure, name) for name in after} != after:
         raise _changed_since()
@@ -511,7 +511,7 @@ def _undo_figure_field(field: str) -> Callable[..., None]:
     stat block, or what the canon's tables rolled for a person."""
 
     def undo(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
-        figure = _standing(expedition, event.payload[FIGURE])
+        figure = _standing(expedition, event.payload[PAYLOAD_FIGURE])
         if getattr(figure, field) != event.payload[PAYLOAD_AFTER]:
             raise _changed_since()
         setattr(figure, field, event.payload[PAYLOAD_BEFORE])
@@ -669,7 +669,7 @@ def _hand_back_sides(
         blow), and one for each seat left as it is.
     """
     said = words().log
-    sides = event.payload[SEATS]
+    sides = event.payload[PAYLOAD_SEATS]
     names: list[str] = []
     left_as_is: set[int] = set()
     # Everybody an undo would write to is asked first, so a refusal for one
@@ -770,12 +770,12 @@ def _undo_action(
         The lines of :func:`_hand_back_sides`, and one for a pairing the
         workbench set up that is left as it is.
     """
-    sides = event.payload[SEATS]
+    sides = event.payload[PAYLOAD_SEATS]
     names, left_as_is, lines = _hand_back_sides(expedition, actor, event)
-    setup = event.payload.get(SETUP)
+    setup = event.payload.get(PAYLOAD_SETUP)
     if setup:
         target = sides[1]
-        back = hand_back_setup(event.payload[PAIRING], target[SEAT], setup)
+        back = hand_back_setup(event.payload[PAYLOAD_PAIRING], target[SEAT], setup)
         lines.extend(
             left_as_is_said(
                 names[0],

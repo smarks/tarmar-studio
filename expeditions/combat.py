@@ -80,6 +80,7 @@ from .models import (
     Workbench,
 )
 from .panels import ARRANGED_PANELS, TURN_PANELS
+from .payload_keys import SEATS
 from .seating import (
     DEFENDING,
     DODGING,
@@ -603,7 +604,7 @@ PAIRING_FIGHTERS = (
 SETUP_FACTS = "facts"
 SETUP_REVERSE_RANGE = "reverse_range"
 SETUP_STANCE = "stance"
-SETUP_SEATS = "seats"
+SETUP_SEATS = SEATS
 SETUP_LEFT = "left"
 
 
