@@ -20,7 +20,7 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce, runDjangoShell } = require('./django');
 const { pinDice } = require('./dice');
 const {
-    PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, daysCount, saveBox, addMember,
@@ -47,7 +47,6 @@ const MORE_WHY = '#expedition-days-more-why';
 const SET_WHY = '#expedition-days-set-why';
 const TERRAIN_WHY = '#expedition-days-terrain-why';
 const DAYS_ADDRESS = '**/days/';
-const TABLET_SCREEN = { width: 820, height: 1180 };
 /** The first word of the line the database read prints (e2e/django.js). */
 const RECORD_TAG = 'EXPEDITION_RECORD';
 /** The same for the dice of a day that meets something. */

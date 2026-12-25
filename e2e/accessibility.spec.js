@@ -39,6 +39,7 @@ const {
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
+    onTheRecord,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -331,7 +332,7 @@ dead.save(update_fields=["is_dead"])
 
         // Nobody the target: the actor's own options, and the responses off
         // with their reason in their place.
-        const nobody = await bench.locator('#expedition-workbench-target option:not([value=""]):not([value^="member-"]):not([value^="figure-"])').getAttribute('value');
+        const { nobody } = onTheRecord(dashboard);
         await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
         await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();
         await atEveryWidth('nobody the target');

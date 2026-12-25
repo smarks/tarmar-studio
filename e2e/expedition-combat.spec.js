@@ -23,7 +23,9 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
-const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layout');
+const {
+    PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
+} = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
@@ -388,7 +390,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         }
     });
 
-    test('on a phone the pairings are a list and a thumb can hit the panel\'s controls', async ({ page }) => {
+    test('on a phone and a tablet the pairings are a list and a thumb can hit the panel\'s controls', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Combat Phone');
         // A die held for the pair (a natural 20 always owes its confirm), so
@@ -397,32 +399,37 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
         await stateOnTheWorkbench(page, 20);
 
-        await page.setViewportSize(PHONE_SCREEN);
-        await page.reload();
         const combat = page.locator(COMBAT);
-        await expect(combat.locator(PAIRING)).toHaveCount(1);
-        await expect(combat.locator(`${PARTY_SIDE} [data-fighter]`)).toHaveCount(1);
-        await expect(combat.locator(`${OTHERS_SIDE} [data-fighter]`)).toHaveCount(2);
         // Every control of the panel, the workbench's included: its lists,
         // its options and responses (their radios as well as their lines),
         // its numbers, the box for a die, Start over, act again and Next
         // actor; and once the blow is written, the boxes that set its
-        // damage by hand.
+        // damage by hand. The 44px rule holds across the tablet band, the
+        // phone's included, so both are measured.
         const controls = combat.locator(':is(button, select, input, summary):visible');
-        const thumbSized = (state) => inEitherFont(page, async (font) => {
-            const where = `${state}${font}`;
-            expect(await scrollsSideways(page), `the page scrolls sideways, ${where}`).toBe(false);
-            const count = await controls.count();
-            expect(count, `the panel draws its controls, ${where}`).toBeGreaterThan(8);
-            for (let index = 0; index < count; index += 1) {
-                const control = controls.nth(index);
-                const name = `control ${index} (${await control.evaluate((element) => element.id || element.name || element.tagName)}), ${where}`;
-                await expectTouchTarget(control, name);
-                const box = await control.boundingBox();
-                expect(box.x + box.width, `${name} ends on the screen`)
-                    .toBeLessThanOrEqual(PHONE_SCREEN.width);
+        const thumbSized = async (state) => {
+            for (const screen of [PHONE_SCREEN, TABLET_SCREEN]) {
+                await page.setViewportSize(screen);
+                await page.reload();
+                await expect(combat.locator(PAIRING)).toHaveCount(1);
+                await expect(combat.locator(`${PARTY_SIDE} [data-fighter]`)).toHaveCount(1);
+                await expect(combat.locator(`${OTHERS_SIDE} [data-fighter]`)).toHaveCount(2);
+                await inEitherFont(page, async (font) => {
+                    const where = `${state} at ${screen.width}px${font}`;
+                    expect(await scrollsSideways(page), `the page scrolls sideways, ${where}`).toBe(false);
+                    const count = await controls.count();
+                    expect(count, `the panel draws its controls, ${where}`).toBeGreaterThan(8);
+                    for (let index = 0; index < count; index += 1) {
+                        const control = controls.nth(index);
+                        const name = `control ${index} (${await control.evaluate((element) => element.id || element.name || element.tagName)}), ${where}`;
+                        await expectTouchTarget(control, name);
+                        const box = await control.boundingBox();
+                        expect(box.x + box.width, `${name} ends on the screen`)
+                            .toBeLessThanOrEqual(screen.width);
+                    }
+                });
             }
-        });
+        };
         await thumbSized('a die held');
 
         // The rest of the dice rolled and the blow written: its outcome,

@@ -127,6 +127,9 @@ RESPONSE_OPTIONS: dict[str, str] = {DEFENDING: "DEFEND", DODGING: "DODGE"}
 #: The stances that are a figure's action for the turn, held at any point
 #: of it: the responses' own (:func:`_is_action_of`).
 ACTION_STANCES: tuple[str, ...] = tuple(RESPONSE_OPTIONS)
+#: The kinds of log line that can be a fighter's action for the turn
+#: (:func:`_is_action_of` reads which).
+ACTION_KINDS: tuple[str, ...] = (KIND_ACTION, KIND_STANCE)
 #: The names the workbench's form sends, one a choice.
 ACTOR = "actor"
 TARGET = "target"
@@ -570,7 +573,7 @@ def leave_spent(expedition: Expedition, leave: ExpeditionEvent) -> bool:
     ref = leave.payload.get(ACT_AGAIN_SEAT)
     later = expedition.events.filter(
         undone_at__isnull=True,
-        kind__in=(KIND_ACTION, KIND_STANCE),
+        kind__in=ACTION_KINDS,
         **{f"{EVENT_SEQUENCE}__gt": leave.sequence},
     )
     ended = turn_ended(expedition, leave.sequence)
@@ -618,7 +621,7 @@ def _turn_so_far(expedition: Expedition, ref: str) -> TurnSoFar:
     """
     lines = expedition.events.filter(
         undone_at__isnull=True,
-        kind__in=(KIND_ACTION, KIND_STANCE, KIND_ACT_AGAIN),
+        kind__in=(*ACTION_KINDS, KIND_ACT_AGAIN),
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
     ).order_by(EVENT_SEQUENCE)
     acted_at: int | None = None

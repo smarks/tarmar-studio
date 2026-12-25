@@ -548,6 +548,8 @@ def attack_named(pairing):
     return paired_attack(pairing, menu_for(laid, attacker)).name
 print("COMBAT_RECORD " + json.dumps({
     "turn": table.turn,
+    # What Select target sends for Nobody, the actor's own action.
+    "nobody": workbench.NOBODY,
     "kinds": list(expedition.events.values_list("kind", flat=True)),
     "exchanges": [
         {
