@@ -7,7 +7,8 @@ which lets them go and hands back what was set up to hold them. The first
 die commits the choices. With every die held, what they would do is shown
 before anything is written; Resolve writes it, or with no die held rolls
 every die on the site's roller and writes it in one press, and the action
-just resolved is shown from its line. Every post carries the draft, the dice
+just resolved is shown from its line, with the control that sets its damage
+by hand. Every post carries the draft, the dice
 held and the roll asked for as this page shows them, so a page another tab
 has moved on is refused and drawn again.
 
@@ -45,6 +46,26 @@ Takes bench, expedition, combat_words and workbench_words.
         <p class="expedition-workbench-outcome-heading">{% if outcome.written %}{{ workbench_words.outcome_written_heading }}{% else %}{{ workbench_words.outcome_before_heading }}{% endif %}</p>
         <ul class="expedition-workbench-outcome-lines">{% for line in outcome.lines %}<li>{{ line }}</li>{% endfor %}</ul>
         {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
+        {% with setting=outcome.setting %}
+        {% if setting %}
+        {# The Game Master's override of the blow's damage: disabled, with the reason above it, while the blow cannot be played again with its damage set. #}
+        <form method="post" action="{% url 'expeditions:workbench_set_damage' expedition.pk %}" class="expedition-control-form expedition-workbench-set" id="expedition-workbench-set" data-expedition-action>
+            <input type="hidden" name="sequence" value="{{ setting.action }}">
+            <input type="hidden" name="seen" value="{{ setting.seen }}">
+            <fieldset id="expedition-workbench-set-fields"{% if setting.why_not %} disabled aria-describedby="expedition-workbench-set-why-not"{% endif %}>
+                <legend>{% filled workbench_words.set_legend target=setting.target %}</legend>
+                {% if setting.why_not %}<p class="expedition-saves-note" id="expedition-workbench-set-why-not">{{ setting.why_not }}</p>{% endif %}
+                <label>{{ workbench_words.set_fatigue_label }}
+                    <input type="number" name="fatigue" value="{{ setting.fatigue }}" min="0"{% if not setting.why_not %} max="{{ setting.most_fatigue }}"{% endif %} required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-fatigue" data-focus-key="workbench-set-fatigue">
+                </label>
+                <label>{{ workbench_words.set_body_label }}
+                    <input type="number" name="body" value="{{ setting.body }}" min="0"{% if not setting.why_not %} max="{{ setting.most_body }}"{% endif %} required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body">
+                </label>
+                <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set">{{ workbench_words.set_button }}</button>
+            </fieldset>
+        </form>
+        {% endif %}
+        {% endwith %}
     </div>
     {% endif %}
     {% endwith %}

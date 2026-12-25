@@ -14,6 +14,7 @@ from common.test_helpers import create_character
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
+    damage_set,
     encounters,
     falls,
     new_character,
@@ -211,6 +212,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "resolve_chosen": lambda: workbench.resolve_chosen(
                 self.expedition.pk, self.player, "", 0, ""
             ),
+            "set_damage": lambda: damage_set.set_damage(
+                self.expedition.pk, self.player, 1, 1, 0, 0
+            ),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
             "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
             "create_character": lambda: new_character.create_character(
@@ -269,6 +273,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 falls,
                 new_character,
                 workbench,
+                damage_set,
             )
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
@@ -279,7 +284,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
         # is looking. save_for_character, close_fight, close_fights,
-        # clear_departed, let_go_of_dice and resolve_action are parts
+        # clear_departed, let_go_of_dice, resolve_action and settle are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
         # it was; so are take_off_roster and roll_encounter_on, which
@@ -294,6 +299,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "clear_departed",
             "let_go_of_dice",
             "resolve_action",
+            "settle",
             "save_for_character",
             "take_off_roster",
             "roll_encounter_on",

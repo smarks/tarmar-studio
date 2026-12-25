@@ -130,6 +130,16 @@ class RefusalWords:
     workbench_moved_on: str = sentence()
     workbench_option_not_offered: str = sentence()
     workbench_response_not_offered: str = sentence()
+    damage_set_shared: str = sentence()
+    damage_set_dead: str = sentence("name", required=("name",))
+    damage_set_later: str = sentence("attacker", "target")
+    damage_set_changed: str = sentence("attacker", "target")
+    damage_set_parted: str = sentence("attacker", "target")
+    damage_set_replay: str = sentence()
+    damage_set_not_aimed: str = sentence()
+    damage_set_amount: str = sentence("target", "fatigue", "body")
+    damage_set_same: str = sentence("target", "fatigue", "body")
+    damage_set_moved_on: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -559,6 +569,18 @@ class LogWords:
     dice_set_aside: str = sentence("attacker", "target", "totals")
     dice_set_aside_joiner: str = sentence()
     dice_let_go: str = sentence("attacker", "target")
+    damage_set: str = sentence(
+        "attacker",
+        "target",
+        "fatigue",
+        "body",
+        "rules_fatigue",
+        "rules_body",
+        "replaces",
+        required=("attacker", "target", "fatigue", "body"),
+    )
+    damage_set_replaces: str = sentence("fatigue", "body")
+    damage_set_line: str = sentence("name", "fatigue", "body")
 
 
 @dataclass(frozen=True)
@@ -627,6 +649,10 @@ class WorkbenchWords:
     outcome_would_take: str = sentence("name", "fatigue", "body")
     outcome_took: str = sentence("name", "fatigue", "body")
     outcome_unhurt: str = sentence()
+    set_legend: str = sentence("target")
+    set_fatigue_label: str = sentence()
+    set_body_label: str = sentence()
+    set_button: str = sentence()
 
 
 @dataclass(frozen=True)

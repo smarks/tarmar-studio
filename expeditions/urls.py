@@ -23,6 +23,7 @@ from .combat_views import (
     workbench_next_actor,
     workbench_resolve,
     workbench_roll,
+    workbench_set_damage,
     workbench_state,
 )
 from .encounter_views import (
@@ -220,6 +221,11 @@ urlpatterns = [
         "<int:pk>/combat/workbench/resolve/",
         workbench_resolve,
         name="workbench_resolve",
+    ),
+    path(
+        "<int:pk>/combat/workbench/damage/",
+        workbench_set_damage,
+        name="workbench_set_damage",
     ),
     path(
         "<int:pk>/sheet/<int:character_id>/",

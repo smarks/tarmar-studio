@@ -18,6 +18,7 @@ from expeditions.models import (
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
     KIND_COMBAT_ENDED,
+    KIND_DAMAGE_SET,
     KIND_DAYS,
     KIND_DEATH,
     KIND_ENCOUNTER_ROLLED,
@@ -171,6 +172,10 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 KIND_INITIATIVE_ROLLED,
                 # A total of initiative set by hand, which holds the same.
                 KIND_INITIATIVE_SET,
+                # Slice 4 of the workbench: the damage of a blow set by
+                # hand, which holds what each figure's seat and record held
+                # before and after, as an action does.
+                KIND_DAMAGE_SET,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -207,6 +212,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "total",
                 "target",
                 "totals",
+                "rules_fatigue",
+                "rules_body",
+                "replaces",
             ),
             "x",
         )

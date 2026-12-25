@@ -42,7 +42,7 @@ from battle.persistence import TARMAR_PROFILE
 from battle.turn_menu import player_menu
 from common.rolling import Roller
 
-from . import initiative
+from . import damage_set, initiative
 from .combat import (
     ON_THE_DASHBOARD,
     SETUP_FACTS,
@@ -87,8 +87,6 @@ from .models import (
 )
 from .panels import ACTION_PANELS, ARRANGED_PANELS
 from .resolve import (
-    BODY_LOST,
-    FATIGUE_LOST,
     PAYLOAD_SEATS,
     PAYLOAD_SETUP,
     SEAT_REF,
@@ -251,11 +249,14 @@ class Outcome:
             or one line saying nobody is hurt.
         written: Whether the action has been resolved and its line written;
             else it is what the dice held would do, and nothing is written.
+        setting: Once written, the control that sets the damage by hand
+            (:mod:`expeditions.damage_set`); else ``None``.
     """
 
     lines: tuple[str, ...]
     losses: tuple[str, ...]
     written: bool
+    setting: damage_set.Setting | None = None
 
 
 @dataclass(frozen=True)
@@ -454,12 +455,13 @@ def _stance_line_takes_an_action(payload: Mapping[str, Any]) -> bool:
     keeps the figure's whole table state after its change, so a Prone taken
     while a response's Defend is held records the Defend too).
 
-    A line says which stance it changed and whether it was taken. One
-    written before it did (before 2026-12-24) is read by what it holds:
-    Defend or Dodge. That is the limit of the older lines: in a turn under
-    way across the deploy, an older Prone line that recorded a response's
-    Defend still counts as the action; the Game Master's override (slice
-    5) and the next turn clear it.
+    A line says which stance it changed and whether it was taken
+    (:data:`expeditions.combat.STANCE_CHANGED`). One written before lines
+    carried that is read by what it holds: Defend or Dodge. That is the
+    limit of the older lines: in a turn under way across the deploy, an
+    older Prone line that recorded a response's Defend still counts as the
+    action. The next turn clears it, and until slice 5 the panel's old row
+    (:func:`expeditions.resolve.act`) still takes a second action.
     """
     if STANCE_CHANGED in payload:
         return (
@@ -899,7 +901,9 @@ def _outcome_written(
     target: str,
 ) -> Outcome | None:
     """The action last resolved this turn, read from its line, when it was
-    the actor's against the target and still stands; else ``None``."""
+    the actor's against the target and still stands; else ``None``. With
+    its damage set by hand, the lines and losses are the setting's, and the
+    control to set it is beside them."""
     line = (
         expedition.events.filter(
             kind=KIND_ACTION,
@@ -915,15 +919,16 @@ def _outcome_written(
     if [side.get(SEAT_REF) for side in sides] != [actor, target]:
         return None
     return Outcome(
-        lines=tuple(line.lines),
+        lines=tuple(damage_set.standing_on(expedition, line).lines),
         losses=_losses(
             [
-                (cards[side[SEAT_REF]].name, side[FATIGUE_LOST], side[BODY_LOST])
-                for side in sides
+                (cards[ref].name, fatigue, body)
+                for ref, fatigue, body in damage_set.blow_losses(expedition, line)
             ],
             words().workbench.outcome_took,
         ),
         written=True,
+        setting=damage_set.setting(expedition, line),
     )
 
 

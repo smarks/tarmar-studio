@@ -79,6 +79,9 @@ KIND_DICE_SET_ASIDE = "dice_set_aside"
 #: while something set up to hold them is left as it is: said, as Undo says
 #: it (expeditions.combat.let_go_of_dice).
 KIND_DICE_LET_GO = "dice_let_go"
+#: The damage of a blow resolved here set by the Game Master's hand: the
+#: action played again with the loss he set (expeditions.damage_set).
+KIND_DAMAGE_SET = "damage_set"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -116,6 +119,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_INITIATIVE_SET,
     KIND_DICE_SET_ASIDE,
     KIND_DICE_LET_GO,
+    KIND_DAMAGE_SET,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
@@ -144,7 +148,9 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: An action resolved on the dashboard (a blow, a shot, a weapon picked up)
 #: holds, for each of its two figures, what it took from each pool and what
 #: the table knew of the figure before and after; a fighter made ready to
-#: shoot again holds what the table knew of it before and after.
+#: shoot again holds what the table knew of it before and after. The damage
+#: of such an action set by hand holds the same for each figure, from what
+#: the blow had left to what the setting leaves.
 #: Initiative rolled, and initiative set by hand, hold the turn's initiative
 #: before and after.
 #:
@@ -174,6 +180,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_READIED,
         KIND_INITIATIVE_ROLLED,
         KIND_INITIATIVE_SET,
+        KIND_DAMAGE_SET,
     }
 )
 

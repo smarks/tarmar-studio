@@ -16,6 +16,7 @@ from common.rolling import pinned_dice
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
+    damage_set,
     encounters,
     new_character,
     person_tables,
@@ -845,7 +846,16 @@ class UndoEveryKindTest(FightTestCase):
             encounters.set_figure_pools(
                 self.expedition.pk, self.game_master, self.wolf.pk, fatigue=5
             ),
-            self.act(A_MISS),
+            (missed := self.act(A_MISS)),
+            # The miss's damage set by hand, before Kael is touched again.
+            damage_set.set_damage(
+                self.expedition.pk,
+                self.game_master,
+                missed.sequence,
+                missed.sequence,
+                1,
+                0,
+            ),
             self.kael_made_ready(),
             self.roll_initiative_as_shown(),
             self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),

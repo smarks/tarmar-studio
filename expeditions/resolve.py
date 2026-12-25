@@ -118,7 +118,7 @@ ENGINE_EVENT_KEPT: tuple[str, ...] = ("event_type", "actor", ENGINE_PAYLOAD, "me
 
 
 @dataclass
-class _Side:
+class Side:
     """One of an action's two figures, before the engine touches it."""
 
     seat: Seat
@@ -151,7 +151,7 @@ def live_fight_refusal(seat: Seat) -> str:
     return ""
 
 
-def _seat_both(pairing: Pairing) -> tuple[_Side, _Side]:
+def _seat_both(pairing: Pairing) -> tuple[Side, Side]:
     """Seat a pairing's attacker and target for an action.
 
     Raises:
@@ -173,7 +173,7 @@ def _seat_both(pairing: Pairing) -> tuple[_Side, _Side]:
         except NotSeated:
             raise ExpeditionRefusal(refusals.not_seated.format(name=name)) from None
         sides.append(
-            _Side(
+            Side(
                 seat=seat,
                 figure=figure,
                 fatigue=figure.fatigue,
@@ -190,7 +190,7 @@ def _seat_both(pairing: Pairing) -> tuple[_Side, _Side]:
 
 
 def _write_wounds(
-    expedition: Expedition, actor: Any, side: _Side
+    expedition: Expedition, actor: Any, side: Side
 ) -> tuple[int, int, bool, bool]:
     """Write what the action took from one figure where its wounds live.
 
@@ -243,11 +243,11 @@ def _lying_at(state: BattleState, figure: CombatantState) -> list[dict[str, Any]
     ]
 
 
-def _settle(
+def settle(
     expedition: Expedition,
     actor: Any,
     state: BattleState,
-    side: _Side,
+    side: Side,
 ) -> dict[str, Any]:
     """Write one figure's part of an action, and say what was written.
 
@@ -420,7 +420,7 @@ def resolve_action(
     told = play(laid, attacker.figure, option, dice, modifier=pairing.modifier)
 
     settled = [
-        _settle(expedition, actor, laid.state, side) for side in (attacker, target)
+        settle(expedition, actor, laid.state, side) for side in (attacker, target)
     ]
     said = words().log
     aimed = option.target_id is not None

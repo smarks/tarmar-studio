@@ -47,6 +47,7 @@ const EXPEDITION_POSTS = {
     workbenchState: '/combat/workbench/state/',
     workbenchRoll: '/combat/workbench/roll/',
     workbenchResolve: '/combat/workbench/resolve/',
+    workbenchSetDamage: '/combat/workbench/damage/',
     resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
     ready: '/combat/ready/',
     state: /\/combat\/pairings\/\d+\/state\/$/,

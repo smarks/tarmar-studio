@@ -57,6 +57,7 @@ from .models import (
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
+    KIND_DAMAGE_SET,
     KIND_DAYS,
     KIND_DEATH,
     KIND_ENCOUNTER_ROLLED,
@@ -117,6 +118,7 @@ BODY_LOST = "body_lost"
 GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
+FIGHT_CLOSED = "fight_closed"
 PAIRING = "pairing_id"
 SETUP = "setup"
 #: What an undo's own line keeps: which line it undid.
@@ -136,7 +138,7 @@ def _touched(event: ExpeditionEvent) -> set[int]:
     """The characters whose records a line that can be undone changed."""
     if event.kind in (KIND_POOLS, KIND_CHARACTER_CREATED):
         return {event.payload[PAYLOAD_CHARACTER]}
-    if event.kind == KIND_ACTION:
+    if event.kind in (KIND_ACTION, KIND_DAMAGE_SET):
         return {
             side[SEAT_CHARACTER]
             for side in event.payload[SEATS]
@@ -650,24 +652,21 @@ def _undo_initiative(
     expedition.save(update_fields=["initiative", "updated_at"])
 
 
-def _undo_action(
+def _hand_back_sides(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
-) -> list[str]:
-    """Hand back what an action took from each of its two figures, and put
-    back what the table knew of each, where it still stands.
-
-    Then what the combat workbench set up to hold the action's first die,
-    which the line carries (:func:`expeditions.combat.hand_back_setup`): the
-    target's stance, the pairing's facts, and the pairing itself when the
-    workbench made it, each only while it still holds what the workbench
-    left.
+) -> tuple[list[str], set[int], list[str]]:
+    """Hand back what a line took from each of its two figures, and put
+    back what the table knew of each, where it still stands: an action's
+    line, or a setting of its damage by hand, whose parts run from what the
+    blow had left to what the setting left (so a loss there may be less than
+    nothing, and handing it back takes it again).
 
     Returns:
-        A line for each figure handed anything back, giving its pools as
-        they now stand (the record never lifts anyone above unhurt, so they
-        need not be what they were before the blow), one for each whose
-        table state was left as it is, and one for a pairing the workbench
-        set up that is left as it is.
+        Each seat's name (``""`` for a seat gone), the seats whose table
+        state was left as it is, and a line for each figure handed anything
+        back, giving its pools as they now stand (the record never lifts
+        anyone above unhurt, so they need not be what they were before the
+        blow), and one for each seat left as it is.
     """
     said = words().log
     sides = event.payload[SEATS]
@@ -742,12 +741,37 @@ def _undo_action(
         elif side[GROUND_BEFORE] != side[GROUND_AFTER]:
             left = True
         if side[OPENED_FIGHT]:
-            # The fight this blow opened never was.
+            # The fight this line opened never was.
             seat.started_pools = None
+        if side.get(FIGHT_CLOSED):
+            # The fight a setting closed, open again as the blow left it.
+            seat.started_pools = side[FIGHT_CLOSED]
         seat.save(update_fields=["table_state", "ground_weapons", "started_pools"])
         if left:
             left_as_is.add(seat.pk)
             lines.append(said.undo_left_table.format(name=seat_name(seat)))
+    return names, left_as_is, lines
+
+
+def _undo_action(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> list[str]:
+    """Hand back what an action took from each of its two figures, and put
+    back what the table knew of each, where it still stands
+    (:func:`_hand_back_sides`).
+
+    Then what the combat workbench set up to hold the action's first die,
+    which the line carries (:func:`expeditions.combat.hand_back_setup`): the
+    target's stance, the pairing's facts, and the pairing itself when the
+    workbench made it, each only while it still holds what the workbench
+    left.
+
+    Returns:
+        The lines of :func:`_hand_back_sides`, and one for a pairing the
+        workbench set up that is left as it is.
+    """
+    sides = event.payload[SEATS]
+    names, left_as_is, lines = _hand_back_sides(expedition, actor, event)
     setup = event.payload.get(SETUP)
     if setup:
         target = sides[1]
@@ -761,6 +785,16 @@ def _undo_action(
                 pairing_kept=back.pairing_kept,
             )
         )
+    return lines
+
+
+def _undo_damage_set(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> list[str]:
+    """Take back the damage of a blow set by hand: each figure is left as
+    the blow, or the setting before this one, left it, where its seat still
+    holds what this setting left (:func:`_hand_back_sides`)."""
+    _names, _left, lines = _hand_back_sides(expedition, actor, event)
     return lines
 
 
@@ -792,6 +826,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_FIGURE_REFINED: _nothing_to_say(_undo_figure_field("stats")),
     KIND_PERSON_TABLES_ROLLED: _nothing_to_say(_undo_figure_field("person_tables")),
     KIND_ACTION: _undo_action,
+    KIND_DAMAGE_SET: _undo_damage_set,
     KIND_SURVIVAL_SAVE: _nothing_to_say(_undo_save),
     KIND_CHARACTER_CREATED: _undo_created,
     KIND_READIED: _undo_readied,

@@ -9,7 +9,8 @@
  * rolls every die and writes it in one press; it waits while a die is still
  * owed of those being thrown at the table, and once the actor has acted it
  * is off until Next actor. Undo takes back the blow and what was set up for
- * it: the target's stance and the engagement.
+ * it: the target's stance and the engagement. The damage of a blow resolved
+ * is set by hand beside its outcome, and Undo takes the setting back.
  *
  * A group of choices is disabled by its fieldset, which Playwright's
  * toBeDisabled does not read, so the attribute is held to instead.
@@ -39,7 +40,8 @@ function onTheRecord(dashboard) {
     const id = expeditionIdOf(dashboard);
     return readDjangoJson(`
 import json
-from expeditions import workbench
+from expeditions import damage_set, workbench
+from expeditions.combat import members_at_the_table
 from expeditions.models import Expedition, Pairing, Seat
 from expeditions.seating import DEFENDING
 from expeditions.wording import words
@@ -49,6 +51,9 @@ draft = expedition.workbenches.first()
 read = workbench.reading(expedition, draft.game_master) if draft else None
 pairing = Pairing.objects.filter(expedition=expedition).first()
 member_seat = Seat.objects.filter(expedition=expedition, member__isnull=False).first()
+member = next(iter(members_at_the_table(expedition)), None)
+action = expedition.events.filter(kind="action", undone_at__isnull=True).order_by("-sequence").first()
+setting = damage_set.setting(expedition, action) if action else None
 print("WORKBENCH " + json.dumps({
     "actor": read.actor if read else "",
     "target": read.target if read else "",
@@ -65,6 +70,15 @@ print("WORKBENCH " + json.dumps({
     "defendingWord": words().combat_panel.defending,
     "resolveWhyNot": read.resolve_why_not if read else "",
     "nextActorWhyNot": read.next_actor_why_not if read else "",
+    "settings": expedition.events.filter(kind="damage_set", undone_at__isnull=True).count(),
+    "memberId": member.pk if member else None,
+    "memberFatigue": member.current_fatigue if member else None,
+    "setting": {
+        "fatigue": setting.fatigue,
+        "body": setting.body,
+        "mostFatigue": setting.most_fatigue,
+        "whyNot": setting.why_not,
+    } if setting else None,
 }))
 `, 'WORKBENCH');
 }
@@ -288,5 +302,53 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator('#expedition-workbench-roll')).toBeDisabled();
         const nextActor = bench.locator('#expedition-workbench-next-actor');
         await (record.nextActorWhyNot ? expect(nextActor).toBeDisabled() : expect(nextActor).toBeEnabled());
+    });
+
+    test('the damage of a blow resolved set by hand, the party row repainted, and Undo takes it back', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench damage');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(TARGET).selectOption(memberRef));
+        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        let record = onTheRecord(dashboard);
+        const unhurt = record.memberFatigue;
+        const fatigueBox = page.locator(`[data-expedition-card="member-${record.memberId}"] input[name="fatigue"]`);
+        await expect(fatigueBox).toHaveValue(String(unhurt));
+
+        // The site rolls every die; whatever the bite did, the control
+        // beside the outcome offers to set it, the loss now in its boxes.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        record = onTheRecord(dashboard);
+        const rules = record.setting;
+        expect(rules.whyNot).toBe('');
+        const control = bench.locator('#expedition-workbench-set');
+        await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
+        await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
+        await expect(control.locator('input[name="fatigue"]')).toHaveAttribute('max', String(rules.mostFatigue));
+
+        // Set to a loss the rules did not give: the record and the party
+        // row hold it.
+        const set = rules.fatigue === 2 ? 3 : 2;
+        await control.locator('input[name="fatigue"]').fill(String(set));
+        await control.locator('input[name="body"]').fill('0');
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ settings: 1, actions: 1, memberFatigue: unhurt - set });
+        expect(record.setting).toMatchObject({ fatigue: set, body: 0, whyNot: '' });
+        await expect(fatigueBox).toHaveValue(String(unhurt - set));
+        await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(set));
+
+        // Undo takes the setting back, and the bite stands as the rules gave it.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ settings: 0, actions: 1, memberFatigue: unhurt - rules.fatigue });
+        await expect(fatigueBox).toHaveValue(String(unhurt - rules.fatigue));
+        await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
     });
 });

@@ -13,7 +13,7 @@ from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat, falls, initiative, resolve, workbench
+from . import combat, damage_set, falls, initiative, resolve, workbench
 from . import undo as undoing
 from .dice import Owed
 from .panels import (
@@ -52,6 +52,9 @@ TURN = "turn"
 #: The fighters a roll for initiative names as not rolled.
 FIGHTERS = "fighters"
 SEQUENCE = "sequence"
+#: The losses a blow's damage is set to by hand.
+FATIGUE = "fatigue"
+BODY = "body"
 
 #: What a form sends back to say what it was showing when it was pressed:
 #: a pairing's facts, the roll its box asked for, the dice it held.
@@ -289,6 +292,25 @@ def workbench_resolve(request: HttpRequest, pk: int) -> HttpResponseBase:
         data.get(SEEN),
         whole_number(data.get(HELD)),
         data.get(ASKED),
+    )
+    return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@game_master_endpoint
+def workbench_set_damage(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Set the damage of the blow the workbench shows resolved by hand: the
+    action's line (``sequence``), the line its damage stood on as the page
+    showed it (``seen``), and the Fatigue and Body it takes."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = damage_set.set_damage(
+        pk,
+        request.user,
+        whole_number(data.get(SEQUENCE)),
+        whole_number(data.get(SEEN)),
+        whole_number(data.get(FATIGUE)),
+        whole_number(data.get(BODY)),
     )
     return panels_answer(request, pk, event, ACTION_PANELS)
 

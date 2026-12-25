@@ -25,7 +25,7 @@ row (:attr:`Table.left_off`).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -350,6 +350,7 @@ def play(
     dice: Any,
     *,
     modifier: int,
+    runner: Callable[..., TableRunner] = TableRunner,
 ) -> list[dict[str, Any]]:
     """Have a figure take one option of the engine's menu on its table.
 
@@ -363,6 +364,9 @@ def play(
         option: The option of the engine's menu to take.
         dice: What answers the engine's rolls (:mod:`expeditions.dice`).
         modifier: The Game Master's modifier to any attack in it.
+        runner: What makes the turn runner, given what
+            :class:`TableRunner` is given: another only for the damage set
+            by hand (:mod:`expeditions.damage_set`).
 
     Returns:
         The engine's events, in order.
@@ -378,7 +382,7 @@ def play(
     attacker.chosen_target = option.target_id
     told: list[dict[str, Any]] = []
     try:
-        TableRunner(
+        runner(
             laid.state, dice, told.append, tarmar_engine_profile(), modifier=modifier
         ).execute_action(attacker)
     except DieOwed as asked:

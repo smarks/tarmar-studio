@@ -229,6 +229,26 @@ initiative_total_unchanged = "{name}'s initiative is already {total}."
 workbench_moved_on = "The workbench changed in another tab or window; here it is as it now stands. Choose again."
 workbench_option_not_offered = "That option is not one the actor has against this target now."
 workbench_response_not_offered = "That response is not one the target may take against this option."
+# The damage of a blow set by hand on the combat workbench, refused. Each is
+# shown beside the control, which is disabled, and is the answer to a press.
+# {attacker}, {target}: the two the blow was between. {name}: one of them.
+damage_set_shared = "This blow struck several figures, and their shares agree with one another: its damage cannot be set by hand."
+damage_set_dead = "{name} has died since this blow, and a death stands: the damage can no longer be set."
+damage_set_later = "Undo the later lines for {attacker} or {target} first: the damage of this blow can be set only while it is the last thing that touched them."
+# The two seats no longer hold what the blow left, though no line says why:
+# dice held for another blow have set a stance, for one.
+damage_set_changed = "{attacker} or {target} has changed since this blow (Start over any dice held for them): the damage can be set only while the blow is the last thing that touched them."
+damage_set_parted = "{attacker} is no longer set against {target}, so the blow cannot be played again with its damage set."
+# The blow played again with its own dice no longer plays out as it did:
+# someone beside them, or the pair's facts, have changed since.
+damage_set_replay = "The table around this blow has changed since, and it no longer plays out as it did: its damage cannot be set by hand."
+damage_set_not_aimed = "This action was aimed at nobody: there is no damage of it to set."
+# {fatigue}, {body}: the most each pool can lose.
+damage_set_amount = "Set each loss to a whole number from 0 up to {target}'s most: {fatigue} Fatigue and {body} Body."
+damage_set_same = "{target} already takes {fatigue} Fatigue and {body} Body from this blow."
+# Set from a page that showed the blow as it stood before another change
+# to it (another tab's setting, or an undo).
+damage_set_moved_on = "This blow has changed since the page was drawn; here it is as it now stands. Set the damage again."
 
 [list_page]
 title = "Adventure dashboard"
@@ -875,6 +895,16 @@ dice_set_aside_joiner = ", "
 # left as it is; and under the turn's line, for dice still held when the
 # turn moved on.
 dice_let_go = "Dice held for {attacker}'s blow at {target} were let go"
+# The damage of a blow set by the {game_master}'s hand: the action played
+# again with the loss set. {attacker}, {target}: the two. {fatigue},
+# {body}: the loss set. {rules_fatigue}, {rules_body}: what the rules gave.
+# {replaces}: damage_set_replaces when it was set before, else nothing.
+# Under it, the rules' own lines for the action played again.
+damage_set = "The {game_master} set the damage of {attacker}'s blow on {target}: {fatigue} Fatigue and {body} Body; the rules gave {rules_fatigue} Fatigue and {rules_body} Body{replaces}"
+damage_set_replaces = ", in place of the {fatigue} Fatigue and {body} Body set before"
+# Among those lines, in place of the rules' line for the damage. {name}:
+# who takes it.
+damage_set_line = "{name} takes {fatigue} Fatigue and {body} Body, set by the {game_master}"
 # Ends the line when the dice were thrown at the table and typed in, not
 # rolled here; else nothing.
 action_stated = ", dice stated at the table"
@@ -1007,3 +1037,9 @@ outcome_written_heading = "Resolved:"
 outcome_would_take = "{name} would take {fatigue} Fatigue and {body} Body."
 outcome_took = "{name} took {fatigue} Fatigue and {body} Body."
 outcome_unhurt = "Nobody is hurt."
+# Under a blow resolved: the {game_master}'s override of its damage.
+# {target}: who it struck.
+set_legend = "Set the damage to {target} by hand"
+set_fatigue_label = "Fatigue"
+set_body_label = "Body"
+set_button = "Set"
