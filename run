@@ -23,9 +23,15 @@ from exit_status import CTRL_C_STATUS, shell_status  # noqa: E402
 HOMEBREW_LIB = "/opt/homebrew/lib"
 
 
-def build_env(*, debug: bool = False) -> dict[str, str]:
-    """Build subprocess env, adding macOS dylib search path for weasyprint."""
-    env = dict(os.environ)
+def build_env(
+    *, debug: bool = False, base: dict[str, str] | None = None
+) -> dict[str, str]:
+    """Build subprocess env, adding macOS dylib search path for weasyprint.
+
+    Built on ``base`` when one is given, on this process's environment
+    otherwise.
+    """
+    env = dict(os.environ if base is None else base)
     if platform.system() == "Darwin":
         existing = env.get("DYLD_FALLBACK_LIBRARY_PATH", "")
         paths = [path for path in existing.split(":") if path]

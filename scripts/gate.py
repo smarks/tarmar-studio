@@ -33,6 +33,15 @@ says which port serves which canon, both from the one label each step carries
 (issue #10). There is no way to skip the second mode: a note must not mean
 less on one machine than on another.
 
+The note also names the tree the commit holds, the versions of Python, node,
+Postgres and pango the suites ran on (``toolchain:``), whether the checkout
+was a fresh worktree (``worktree:``), read before anything runs, and who
+installed its packages (``installed:``): in a fresh worktree the gate runs
+``uv sync --locked --exact`` and ``npm ci`` itself before the first step, and
+anywhere else it installs nothing. A record is fit for ship to reuse only for
+the same tree, machine and toolchain, and only from a fresh worktree the gate
+installed (issue #488).
+
 The note names the canon the first mode ran against and, when that canon is a
 git checkout of its own (the Tarmar canon, cloned from ``smarks/tarmar-canon``),
 the commit it was at (``canon-commit:``); a canon checkout with uncommitted
@@ -153,6 +162,47 @@ POSTGRES_SOCKET_DIRECTORY = re.compile(r"/[^,\s]*")
 # The schemes dj-database-url reads as Postgres.
 POSTGRES_URL_SCHEMES = frozenset({"postgres", "postgresql", "pgsql"})
 
+# The only variables of the caller's that the gate's steps see, each when it
+# is set, whoever starts the gate, ./run ship or a hand (issue #488). Anything
+# else in the caller's shell could change what the suites test without the
+# record saying so: PYTEST_ADDOPTS with a -k, DATABASE_URL, RULES_DIR,
+# TARMAR_DOTENV_PATH, CI. A record says so in ``environment: allowlisted``.
+# The shell's basics, where gh keeps its settings, and the gate's own
+# Postgres; ``./run`` adds the Homebrew library path. uv's cache and
+# Playwright's browsers live under HOME.
+CALLER_ENVIRONMENT_NAMES = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "TERM",
+    "GH_HOST",
+    "GH_CONFIG_DIR",
+    GATE_POSTGRES_URL_ENV,
+)
+# Sign-ins. The gate pushes its record to origin with git over ssh, which may
+# need the ssh agent; gh's tokens start Deploy, and without them gh signs in
+# from its own settings. Only the gate process itself uses them, for that push
+# and that start: no step, the installs included, sees either. Ship gives gh's
+# tokens only to a gate that starts Deploy.
+GIT_SIGN_IN_NAMES = ("SSH_AUTH_SOCK",)
+GH_SIGN_IN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
+# Where Playwright keeps a failed test's trace (playwright.config.js).
+E2E_OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
+# Where Python keeps compiled bytecode. Ship points it outside the app
+# worktree: the gate's own imports, and its loading of ./run, would otherwise
+# leave __pycache__ folders there before it reads whether the worktree is
+# fresh; caching itself stays on for the suites and the dev servers.
+BYTECODE_CACHE_ENV = "PYTHONPYCACHEPREFIX"
+GATE_ENVIRONMENT_NAMES = (
+    *CALLER_ENVIRONMENT_NAMES,
+    CANON_DIR_ENV,
+    "TMPDIR",
+    E2E_OUTPUT_DIR_ENV,
+    BYTECODE_CACHE_ENV,
+)
+ENVIRONMENT_ALLOWLISTED = "allowlisted"
+
 # The variables by which libpq picks a server other than the URL's; the
 # Postgres step runs without them, so only the URL the gate checked decides
 # (#436 review: PGHOSTADDR sent a /tmp socket URL to TCP).
@@ -169,6 +219,105 @@ START_POSTGRES_HINT = "brew services start postgresql@16"
 
 # ``canon-commit:`` for a canon that is not a git checkout of its own.
 CANON_COMMIT_NONE = "none"
+
+# A record's fields, by the key each line starts with. deploy.sh reads
+# ``canon:`` and ``canon-commit:``; ship reads the rest before it reuses a
+# record (issue #488). A record ship derives for a merge from its pull
+# request's head adds ``reused-from:`` and ``reused:``.
+RECORD_GATE = "gate"
+GATE_PASS = "pass"
+RECORD_COMMIT = "commit"
+RECORD_TREE = "tree"
+RECORD_RECORDED = "recorded"
+RECORD_HOST = "host"
+RECORD_TOOLCHAIN = "toolchain"
+RECORD_WORKTREE = "worktree"
+RECORD_ENVIRONMENT = "environment"
+RECORD_INSTALLED = "installed"
+RECORD_CANON = "canon"
+RECORD_CANON_DIR = "canon-dir"
+RECORD_CANON_COMMIT = "canon-commit"
+RECORD_E2E_PORT = "e2e-port"
+RECORD_DEFAULT_CANON_E2E_PORT = "default-canon-e2e-port"
+RECORD_STEPS = "steps"
+RECORD_REUSED_FROM = "reused-from"
+RECORD_REUSED = "reused"
+RECORD_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+# Every ``git status`` the gate reads lists untracked files, whatever the
+# checkout's ``status.showUntrackedFiles`` says: set to ``no``, it would hide
+# an untracked file from the dirty-tree check and the freshness read alike.
+UNTRACKED_FILES_SHOWN = "--untracked-files=normal"
+
+# ``worktree:`` in a record says whether the checkout held anything a record
+# cannot capture. Fresh means a linked worktree holding no .env, with
+# TARMAR_DOTENV_PATH unset and nothing ignored by git but what ``uv sync`` and
+# ``npm ci`` make; anything else is used. settings.py loads that .env (or the
+# file the variable names) for the browser suite's dev server, so a record from
+# a used checkout may have tested settings no other machine has. Only a fresh
+# record is fit for ship to reuse (issue #488).
+WORKTREE_FRESH = "fresh"
+WORKTREE_USED = "used"
+DOTENV_FILE_NAME = ".env"
+DOTENV_PATH_ENV = "TARMAR_DOTENV_PATH"
+# ``git status --porcelain --ignored`` lines a fresh worktree may show, by
+# name: what ``uv sync --locked`` and ``npm ci`` leave, and nothing else.
+FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
+
+# ``installed:`` in a record says who installed the packages the suites ran
+# on. In a fresh worktree the gate installs them itself, from uv.lock and
+# package-lock.json, before anything else runs, so what pytest and the
+# browser suite load is what the lockfiles name and nothing more: by-gate.
+# Reproducing what npm and uv would have installed, to check someone else's
+# install, is their rules written twice. Anywhere else, someone's own checkout
+# among them, the gate installs nothing: its node_modules and virtual
+# environment are theirs, and a record of them as found is never reused.
+#
+# ``./run``'s shebang is ``uv run``, and ``./run`` starts some commands with
+# ``uv run`` too, each syncing the virtual environment before the gate's
+# allowlist applies. Started by hand, they sync with the caller's whole
+# shell, where a UV_ variable can change what is installed. Ship runs the
+# first install itself, the same uv sync as provisioning_steps, with its
+# allowlist and no sign-ins, and starts the gate with UV_NO_SYNC set, so
+# neither of those uv runs syncs with the gate's sign-ins; UV_NO_SYNC is not
+# in the allowlist, so the steps' own uv runs still sync. Either way the
+# gate's own ``uv sync --locked --exact`` then removes any installed
+# distribution uv.lock does not name. It cannot see a loose module or .pth
+# file in site-packages with no distribution of its own, and settings in HOME
+# (an .npmrc, uv's own uv.toml) still apply, since HOME passes the allowlist.
+RECORD_INSTALLED_BY_GATE = "by-gate"
+RECORD_INSTALLED_AS_FOUND = "as-found"
+UV_SYNC_LOCKED = ("uv", "sync", "--locked")
+NPM_CI = ("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund")
+# What a shell exits with when it cannot find the program it was asked to run.
+MISSING_PROGRAM_STATUS = 127
+# Set in the gate process by ship, so ./run's uv runs do not sync with its
+# sign-ins.
+UV_NO_SYNC_ENV = "UV_NO_SYNC"
+
+# ``toolchain:`` in a record: the versions of what the suites ran on, read the
+# same way wherever a record is made or compared. Each is read with its own
+# command: Python as a fresh ``uv sync --locked`` picks it, and only when the
+# checkout's ``uv run`` runs that one; pango through ``uv run`` as weasyprint
+# loads it. A version that cannot be read is written as TOOLCHAIN_UNKNOWN, and
+# a record holding it is never reused.
+TOOLCHAIN_UNKNOWN = "unknown"
+PYTHON_LABEL = "python"
+TOOLCHAIN_TIMEOUT_SECONDS = 60
+# One line: the version, then the interpreter's own installation, which a
+# virtual environment shares with the interpreter it was made from.
+PYTHON_IDENTITY_CODE = (
+    "import os, platform, sys; "
+    "print(platform.python_version(), os.path.realpath(sys.base_prefix))"
+)
+PANGO_VERSION_CODE = (
+    "from weasyprint.text.ffi import pango; version = pango.pango_version(); "
+    "print(f'{version // 10000}.{version // 100 % 100}.{version % 100}')"
+)
+# The database psql connects to for the server's version: one every server
+# has, whichever database the gate's Postgres URL names.
+POSTGRES_MAINTENANCE_DATABASE = "postgres"
+POSTGRES_VERSION_QUERY = "show server_version"
 
 # How much of a failing step's output its failure report repeats (issue #36).
 # A step's whole output still goes to the terminal or log as it runs; the
@@ -459,6 +608,11 @@ def gate_steps(
     ]
 
 
+def gate_postgres_url(environment: dict[str, str]) -> str:
+    """The Postgres the gate's Postgres step runs on, from ``environment``."""
+    return environment.get(GATE_POSTGRES_URL_ENV) or DEFAULT_GATE_POSTGRES_URL
+
+
 def refuse_a_remote_postgres(postgres_url: str) -> None:
     """Refuse a Postgres on another machine for the gate's Postgres step.
 
@@ -617,7 +771,10 @@ def e2e_ports_header(steps: Sequence[GateStep]) -> str:
 
 
 def build_step_environment(
-    *, debug: bool = False, canon_dir: Path | None = None
+    *,
+    debug: bool = False,
+    canon_dir: Path | None = None,
+    base: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """The environment ``./run`` builds, loaded from the wrapper itself.
 
@@ -627,6 +784,9 @@ def build_step_environment(
     whether they are started by ``./run gate`` or by this file directly. The
     wrapper has no ``.py`` suffix, hence the explicit loader.
 
+    Only the caller's variables named in ``GATE_ENVIRONMENT_NAMES`` are
+    kept, so nothing else in the caller's shell reaches a step (issue #488).
+
     ``TARMAR_CANON_DIR`` is set to ``canon_dir`` when one is given. Otherwise
     the caller's own value, if any, is left alone, so a canon that lives
     outside the checkout can be gated.
@@ -635,17 +795,21 @@ def build_step_environment(
         debug: Passed through to the wrapper's ``build_env``.
         canon_dir: The canon directory the steps should run against, or None
             to leave ``TARMAR_CANON_DIR`` as the caller has it.
+        base: The environment to build on, or None for this process's. Only
+            its ``GATE_ENVIRONMENT_NAMES`` are kept.
 
     Returns:
         The environment to hand each step.
     """
+    caller = os.environ if base is None else base
+    allowed = {name: caller[name] for name in GATE_ENVIRONMENT_NAMES if name in caller}
     loader = importlib.machinery.SourceFileLoader("tarmar_run_wrapper", str(RUN_SCRIPT))
     specification = importlib.util.spec_from_loader(loader.name, loader)
     if specification is None:
         raise GateError(f"could not load {RUN_SCRIPT}")
     wrapper = importlib.util.module_from_spec(specification)
     loader.exec_module(wrapper)
-    environment: dict[str, str] = wrapper.build_env(debug=debug)
+    environment: dict[str, str] = wrapper.build_env(debug=debug, base=allowed)
     if canon_dir is not None:
         environment[CANON_DIR_ENV] = str(canon_dir)
     return environment
@@ -690,7 +854,9 @@ def uncommitted_changes(repository_root: Path) -> list[str]:
     Returns:
         One porcelain line per path, empty when the tree is clean.
     """
-    porcelain = git_output(repository_root, "status", "--porcelain")
+    porcelain = git_output(
+        repository_root, "status", "--porcelain", UNTRACKED_FILES_SHOWN
+    )
     return [line for line in porcelain.splitlines() if line.strip()]
 
 
@@ -727,6 +893,198 @@ def canon_uncommitted_changes(canon_dir: Path) -> list[str]:
     return uncommitted_changes(root)
 
 
+def this_host() -> str:
+    """The machine's name, as a record's ``host:`` gives it."""
+    return socket.gethostname()
+
+
+def tree_sha(repository_root: Path, commit_sha: str) -> str:
+    """The tree ``commit_sha`` holds."""
+    return git_output(repository_root, "rev-parse", f"{commit_sha}^{{tree}}")
+
+
+def worktree_freshness(
+    repository_root: Path, environment: dict[str, str]
+) -> tuple[str, list[str]]:
+    """Whether the checkout is fresh, and why not when it is used.
+
+    Args:
+        repository_root: The checkout the suites are about to run in.
+        environment: The environment they run with.
+
+    Returns:
+        ``WORKTREE_FRESH`` or ``WORKTREE_USED``, and each reason it is used.
+    """
+    reasons: list[str] = []
+    dotenv = repository_root / DOTENV_FILE_NAME
+    if dotenv.is_symlink() or dotenv.exists():
+        reasons.append(f"it holds {DOTENV_FILE_NAME}")
+    if environment.get(DOTENV_PATH_ENV):
+        reasons.append(f"{DOTENV_PATH_ENV} is set")
+    porcelain = git_output(
+        repository_root, "status", "--porcelain", "--ignored", UNTRACKED_FILES_SHOWN
+    )
+    others = [
+        line
+        for line in porcelain.splitlines()
+        if line.strip() and line not in FRESH_WORKTREE_IGNORED
+    ]
+    if others:
+        reasons.append(f"git shows {', '.join(others)}")
+    git_dir, common_dir = git_output(
+        repository_root,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-dir",
+        "--git-common-dir",
+    ).splitlines()
+    if Path(git_dir).resolve() == Path(common_dir).resolve():
+        reasons.append("it is a repository's main checkout, not a linked worktree")
+    return (WORKTREE_USED if reasons else WORKTREE_FRESH), reasons
+
+
+def toolchain_commands(
+    repository_root: Path, postgres_url: str
+) -> list[tuple[str, list[str]]]:
+    """Each part of ``toolchain:`` and the command that prints its version.
+
+    Args:
+        repository_root: The checkout whose interpreter runs the suites.
+        postgres_url: The Postgres the gate's Postgres step runs on.
+
+    Returns:
+        (label, command) pairs, in the order the line lists them after
+        Python, which ``python_version`` reads.
+    """
+    server_url = urlsplit(postgres_url)._replace(
+        path=f"/{POSTGRES_MAINTENANCE_DATABASE}"
+    )
+    return [
+        ("node", ["node", "--version"]),
+        ("postgres", ["psql", server_url.geturl(), "-XAtqc", POSTGRES_VERSION_QUERY]),
+        ("pango", [*checkout_python(repository_root), "-c", PANGO_VERSION_CODE]),
+    ]
+
+
+def checkout_python(repository_root: Path) -> list[str]:
+    """The command that runs the interpreter the suites run on, ``uv run``'s."""
+    return ["uv", "run", "--no-sync", "--project", str(repository_root), "python"]
+
+
+def python_version(repository_root: Path, environment: dict[str, str]) -> str:
+    """The suites' Python, when it is the one a fresh ``uv sync --locked`` picks.
+
+    Ship's worktree gets a fresh virtual environment, so a record made there
+    names the interpreter uv picks for the project. A checkout's older
+    environment may have been made from another, and then neither a record
+    made in it nor a comparison read from it would say what a fresh worktree
+    runs. The two are compared as interpreters, by version and installation,
+    not by version alone.
+
+    Args:
+        repository_root: The checkout whose interpreter runs the suites.
+        environment: The environment to ask uv in.
+
+    Returns:
+        The version, or ``TOOLCHAIN_UNKNOWN`` when either cannot be read or
+        they are not the same interpreter.
+    """
+    found = tool_version(
+        PYTHON_LABEL,
+        ["uv", "python", "find", "--system", "--project", str(repository_root)],
+        environment,
+    )
+    if found == TOOLCHAIN_UNKNOWN:
+        return TOOLCHAIN_UNKNOWN
+    picked = tool_version(
+        PYTHON_LABEL, [found, "-c", PYTHON_IDENTITY_CODE], environment
+    )
+    running = tool_version(
+        PYTHON_LABEL,
+        [*checkout_python(repository_root), "-c", PYTHON_IDENTITY_CODE],
+        environment,
+    )
+    if TOOLCHAIN_UNKNOWN in (picked, running):
+        return TOOLCHAIN_UNKNOWN
+    if picked != running:
+        announce(
+            f"toolchain: the checkout runs {PYTHON_LABEL} {running}, but a fresh "
+            f"uv sync would pick {picked}"
+        )
+        return TOOLCHAIN_UNKNOWN
+    return running.split(" ", 1)[0]
+
+
+def tool_version(
+    label: str, command: Sequence[str], environment: dict[str, str]
+) -> str:
+    """The first line ``command`` prints, or ``TOOLCHAIN_UNKNOWN`` with a warning.
+
+    The warning names the part by ``label`` alone: a command can hold a
+    Postgres URL.
+
+    Args:
+        label: The part of ``toolchain:`` the command reads.
+        command: A command that prints a version.
+        environment: The environment to run it with.
+
+    Returns:
+        The version, or ``TOOLCHAIN_UNKNOWN`` when the command is missing,
+        fails, prints nothing or does not finish.
+    """
+    try:
+        completed = subprocess.run(
+            list(command),
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=TOOLCHAIN_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as failure:
+        announce(
+            f"toolchain: {label}'s version could not be read: {type(failure).__name__}"
+        )
+        return TOOLCHAIN_UNKNOWN
+    lines = completed.stdout.strip().splitlines()
+    if completed.returncode != 0 or not lines:
+        announce(
+            f"toolchain: {label}'s version could not be read "
+            f"(exit {completed.returncode})"
+        )
+        return TOOLCHAIN_UNKNOWN
+    return lines[0].strip()
+
+
+def read_toolchain(
+    *, repository_root: Path, environment: dict[str, str], postgres_url: str
+) -> str:
+    """The ``toolchain:`` line for this machine and checkout.
+
+    Ship computes its own line through this function too, so a record and the
+    machine it would be reused on are compared the same way.
+
+    Args:
+        repository_root: The checkout whose interpreter runs the suites.
+        environment: The environment the suites run with; libpq's own choice
+            of server is left out, as the Postgres step leaves it out.
+        postgres_url: The Postgres the gate's Postgres step runs on.
+
+    Returns:
+        ``python <version>, node <version>, postgres <version>, pango <version>``.
+    """
+    tool_environment = {
+        name: value
+        for name, value in environment.items()
+        if name not in POSTGRES_SERVER_VARIABLES
+    }
+    parts = [(PYTHON_LABEL, python_version(repository_root, tool_environment))]
+    parts += [
+        (label, tool_version(label, command, tool_environment))
+        for label, command in toolchain_commands(repository_root, postgres_url)
+    ]
+    return ", ".join(f"{label} {version}" for label, version in parts)
+
+
 def parse_gate_record(record: str) -> dict[str, str]:
     """A note's ``key: value`` lines as a mapping."""
     fields: dict[str, str] = {}
@@ -740,8 +1098,12 @@ def parse_gate_record(record: str) -> dict[str, str]:
 def gate_note_body(
     *,
     commit_sha: str,
+    tree: str,
     recorded_at: datetime,
     host: str,
+    toolchain: str,
+    worktree: str,
+    installed: str,
     canon_name: str,
     canon_dir: Path,
     canon_commit: str,
@@ -753,8 +1115,12 @@ def gate_note_body(
 
     Args:
         commit_sha: The commit every step ran on.
+        tree: The tree that commit holds.
         recorded_at: When the run finished.
         host: The machine that ran the suites.
+        toolchain: The versions of what they ran on (``read_toolchain``).
+        worktree: ``WORKTREE_FRESH`` or ``WORKTREE_USED``.
+        installed: ``RECORD_INSTALLED_BY_GATE`` or ``RECORD_INSTALLED_AS_FOUND``.
         canon_name: Which canon the first mode ran against ("tarmar" or
             "default"), as ``reference.paths`` names it.
         canon_dir: That canon's directory.
@@ -767,20 +1133,49 @@ def gate_note_body(
     Returns:
         A plain ``key: value`` block, one field per line.
     """
-    return "\n".join(
+    return format_gate_record(
         [
-            "gate: pass",
-            f"commit: {commit_sha}",
-            f"recorded: {recorded_at.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}",
-            f"host: {host}",
-            f"canon: {canon_name}",
-            f"canon-dir: {canon_dir}",
-            f"canon-commit: {canon_commit}",
-            f"e2e-port: {e2e_port}",
-            f"default-canon-e2e-port: {default_canon_e2e_port}",
-            f"steps: {', '.join(step_names)}",
+            (RECORD_GATE, GATE_PASS),
+            (RECORD_COMMIT, commit_sha),
+            (RECORD_TREE, tree),
+            (RECORD_RECORDED, format_record_time(recorded_at)),
+            (RECORD_HOST, host),
+            (RECORD_TOOLCHAIN, toolchain),
+            (RECORD_WORKTREE, worktree),
+            (RECORD_ENVIRONMENT, ENVIRONMENT_ALLOWLISTED),
+            (RECORD_INSTALLED, installed),
+            (RECORD_CANON, canon_name),
+            (RECORD_CANON_DIR, str(canon_dir)),
+            (RECORD_CANON_COMMIT, canon_commit),
+            (RECORD_E2E_PORT, e2e_port),
+            (RECORD_DEFAULT_CANON_E2E_PORT, default_canon_e2e_port),
+            (RECORD_STEPS, format_step_names(step_names)),
         ]
     )
+
+
+def format_gate_record(fields: Sequence[tuple[str, str]]) -> str:
+    """A record's text: one ``key: value`` line per field, in order."""
+    return "\n".join(f"{key}: {value}" for key, value in fields)
+
+
+def format_record_time(moment: datetime) -> str:
+    """A time as a record writes it, in UTC."""
+    return moment.astimezone(UTC).strftime(RECORD_TIME_FORMAT)
+
+
+def parse_record_time(text: str) -> datetime:
+    """A record's time back as an aware datetime.
+
+    Raises:
+        ValueError: ``text`` is not a time as ``format_record_time`` writes it.
+    """
+    return datetime.strptime(text, RECORD_TIME_FORMAT).replace(tzinfo=UTC)
+
+
+def format_step_names(step_names: Sequence[str]) -> str:
+    """The ``steps:`` value for steps that passed, in running order."""
+    return ", ".join(step_names)
 
 
 def fetch_gate_notes(repository_root: Path, remote: str = DEFAULT_REMOTE) -> bool:
@@ -1110,6 +1505,45 @@ def echo_output(process: subprocess.Popen[bytes], output: StepOutput) -> None:
     output.finish()
 
 
+def provisioning_steps() -> list[GateStep]:
+    """What the gate installs a fresh worktree with, in order."""
+    return [
+        GateStep("install Python packages", [*UV_SYNC_LOCKED, "--exact"]),
+        GateStep("install node packages", list(NPM_CI)),
+    ]
+
+
+def provision(
+    repository_root: Path, step_environment: dict[str, str], commit_sha: str
+) -> StepResult | None:
+    """Install the locked packages into a fresh worktree, before anything runs.
+
+    Args:
+        repository_root: The fresh worktree.
+        step_environment: The allowlisted environment the steps run with,
+            which holds no sign-ins.
+        commit_sha: The commit being gated, for the failure report.
+
+    Returns:
+        The failed install, already reported, or None when both passed.
+    """
+    steps = provisioning_steps()
+    for number, step in enumerate(steps, start=1):
+        announce(
+            f"installing {number}/{len(steps)} {step.name}: {' '.join(step.command)}"
+        )
+        result = run_step(
+            step, repository_root=repository_root, environment=step_environment
+        )
+        if not result.passed:
+            summary, *output_tail = failure_report(result, commit_sha)
+            announce(summary)
+            for line in output_tail:
+                print(line, flush=True)
+            return result
+    return None
+
+
 def run_step(
     step: GateStep, *, repository_root: Path, environment: dict[str, str]
 ) -> StepResult:
@@ -1143,13 +1577,24 @@ def run_step(
     """
     started = time.monotonic()
     output = StepOutput()
-    with subprocess.Popen(
-        step.command,
-        cwd=repository_root,
-        env=step_environment(step, environment),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    ) as process:
+    try:
+        process = subprocess.Popen(
+            step.command,
+            cwd=repository_root,
+            env=step_environment(step, environment),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except FileNotFoundError:
+        missing = missing_program_message(step.command, repository_root)
+        print(missing, flush=True)
+        return StepResult(
+            step=step,
+            returncode=MISSING_PROGRAM_STATUS,
+            seconds=time.monotonic() - started,
+            output_tail=(missing,),
+        )
+    with process:
         try:
             try:
                 echo_output(process, output)
@@ -1166,6 +1611,13 @@ def run_step(
         seconds=time.monotonic() - started,
         output_tail=tuple(output.tail),
     )
+
+
+def missing_program_message(command: Sequence[str], cwd: Path | None) -> str:
+    """Why ``command`` could not start: its folder is gone, or its program is."""
+    if cwd is not None and not Path(cwd).is_dir():
+        return f"the folder {cwd} does not exist, so {command[0]} could not start there"
+    return f"{command[0]} is not installed"
 
 
 def step_environment(step: GateStep, environment: dict[str, str]) -> dict[str, str]:
@@ -1266,6 +1718,7 @@ def run_gate(
         environ=first_mode_environment,
         content_dir=repository_root / "reference" / "content",
     )
+    postgres_url = gate_postgres_url(first_mode_environment)
     try:
         e2e_port, default_canon_e2e_port = choose_e2e_ports(
             repository_root,
@@ -1276,8 +1729,7 @@ def run_gate(
             e2e_port=e2e_port,
             default_canon_e2e_port=default_canon_e2e_port,
             canon_name=canon_name,
-            postgres_url=first_mode_environment.get(GATE_POSTGRES_URL_ENV)
-            or DEFAULT_GATE_POSTGRES_URL,
+            postgres_url=postgres_url,
         )
     except GateError as failure:
         announce(f"refusing to run: {failure}")
@@ -1328,6 +1780,32 @@ def run_gate(
             print(f"  {line}")
         return 1
     canon_commit = canon_commit_sha(canon_dir)
+    # What the record says about the checkout and the machine, read before
+    # the first step: the suites leave caches and coverage files behind.
+    worktree, used_because = worktree_freshness(repository_root, first_mode_environment)
+    announce(
+        f"worktree: {worktree} ({'; '.join(used_because)})"
+        if used_because
+        else f"worktree: {worktree}"
+    )
+    if worktree == WORKTREE_FRESH:
+        failed = provision(repository_root, first_mode_environment, commit_sha)
+        if failed is not None:
+            return failed.returncode
+        installed = RECORD_INSTALLED_BY_GATE
+    else:
+        announce(
+            "installed: as found; the gate installs packages only in a fresh "
+            "worktree, so this checkout's node_modules and .venv are left as "
+            "they are"
+        )
+        installed = RECORD_INSTALLED_AS_FOUND
+    toolchain = read_toolchain(
+        repository_root=repository_root,
+        environment=first_mode_environment,
+        postgres_url=postgres_url,
+    )
+    announce(f"toolchain: {toolchain}")
     opening = f"gating {commit_sha} with {len(steps)} steps"
     ports_header = e2e_ports_header(steps)
     announce(f"{opening} ({ports_header})" if ports_header else opening)
@@ -1385,8 +1863,12 @@ def run_gate(
 
     note_body = gate_note_body(
         commit_sha=commit_sha,
+        tree=tree_sha(repository_root, commit_sha),
         recorded_at=datetime.now(UTC),
-        host=socket.gethostname(),
+        host=this_host(),
+        toolchain=toolchain,
+        worktree=worktree,
+        installed=installed,
         canon_name=canon_name,
         canon_dir=canon_dir,
         canon_commit=canon_commit,
@@ -1458,7 +1940,7 @@ def check_gate_record(
         return 1
     announce(f"gate record for {commit_sha}:")
     print(record)
-    canon_name = parse_gate_record(record).get("canon")
+    canon_name = parse_gate_record(record).get(RECORD_CANON)
     if canon_name != TARMAR_CANON_NAME:
         announce(
             f"the record for {commit_sha} ran against the {canon_name or 'unnamed'} "

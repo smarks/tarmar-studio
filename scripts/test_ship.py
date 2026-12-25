@@ -1,12 +1,13 @@
 """Unit tests for ``./run ship``, the one command that deploys main.
 
 The git-backed tests build real repositories with bare origins, so the fetch
-and worktree plumbing are the real thing. Provisioning, the gate and gh are
-stood in for, by stand-in scripts or functions, since they need the suites,
-npm and GitHub.
+and worktree plumbing are the real thing. Ship's Python install, the gate and
+gh are stood in for, by stand-in scripts or functions, since they need the
+suites, uv and GitHub.
 """
 
 import contextlib
+import dataclasses
 import fcntl
 import json
 import os
@@ -18,6 +19,7 @@ import termios
 import threading
 import time
 from collections.abc import Collection, Iterable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,7 @@ import pytest
 import ship
 
 SHA = "a" * 40
+TOOLCHAIN = "python 3.14.0, node v26.0.0, postgres 16.9, pango 1.58.2"
 
 
 def git(repository: Path, *arguments: str) -> str:
@@ -85,24 +88,32 @@ def stand_in(
     *,
     gate_raises: BaseException | None = None,
     deploy_outcome: str = ship.DEPLOYED,
+    install_status: int = 0,
 ) -> dict[str, Any]:
-    """Replace gh, provisioning, the gate and the Deploy follow-up."""
-    seen: dict[str, Any] = {"steps": []}
+    """Replace gh, ship's install, the gate and the Deploy follow-up."""
+    seen: dict[str, Any] = {"steps": [], "step_environments": [], "order": []}
 
-    def record_step(command, *, cwd, environment):
-        seen["steps"].append(tuple(command))
+    def record_step(
+        step: gate.GateStep, *, repository_root: Path, environment: dict[str, str]
+    ) -> gate.StepResult:
+        seen["steps"].append(tuple(step.command))
+        seen["step_environments"].append(dict(environment))
+        seen["order"].append("install")
+        return gate.StepResult(step, install_status, 0.0, ("no network",))
 
     def record_gate(app: Path, environment: dict[str, str], *, deploy: bool) -> str:
+        seen["order"].append("gate")
         canon_dir = Path(environment[ship.CANON_DIR_ENV])
         seen.update(
+            environment=dict(environment),
             gated=git(app, "rev-parse", "HEAD"),
             canon=git(canon_dir, "rev-parse", "HEAD"),
             tmpdir=environment["TMPDIR"],
-            e2e_output=environment[ship.E2E_OUTPUT_DIR_ENV],
+            e2e_output=environment[gate.E2E_OUTPUT_DIR_ENV],
             virtual_env="VIRTUAL_ENV" in environment,
             deploy=deploy,
         )
-        kept = Path(environment[ship.E2E_OUTPUT_DIR_ENV])
+        kept = Path(environment[gate.E2E_OUTPUT_DIR_ENV])
         kept.mkdir(parents=True, exist_ok=True)
         (kept / "trace.zip").write_text("what the browser did")
         if gate_raises is not None:
@@ -123,9 +134,13 @@ def stand_in(
         return real_run_quietly(command, **options)
 
     monkeypatch.setattr(ship, "run_quietly", gh_is_logged_in)
-    monkeypatch.setattr(ship, "run_step", record_step)
+    monkeypatch.setattr(gate, "run_step", record_step)
     monkeypatch.setattr(ship, "run_gate", record_gate)
     monkeypatch.setattr(ship, "follow_deploy", record_follow)
+    # No pull request merged anything, unless a test says one did, and this
+    # machine's toolchain is fixed; reading it runs uv, node and psql.
+    monkeypatch.setattr(ship, "gh_api", lambda repository: lambda path: [])
+    monkeypatch.setattr(gate, "read_toolchain", lambda **_choices: TOOLCHAIN)
     return seen
 
 
@@ -151,13 +166,255 @@ def test_ship_gates_origins_heads_after_fetching_them(
     assert seen["canon"] == git(canon_origin, "rev-parse", "main")
     assert seen["gated"] != git(app, "rev-parse", "HEAD")
     assert seen["followed"] == "4242"
-    assert seen["steps"][0][:2] == ("uv", "sync") and seen["steps"][1][:2] == (
-        "npm",
-        "ci",
-    )
+    # Ship makes the first Python install, the gate's own, before ./run's
+    # uv run could.
+    assert seen["order"] == ["install", "gate"]
+    assert seen["steps"] == [tuple(gate.provisioning_steps()[0].command)]
     # The suites' temporary files go in the workspace, not the system's (#987).
     assert seen["tmpdir"].startswith(str(workspaces))
     assert seen["virtual_env"] is False
+    assert_nothing_left(app, canon, workspaces)
+
+
+SIGN_INS = {"GH_TOKEN": "gh-token", "GITHUB_TOKEN": "github-token"}
+SSH_AGENT = {"SSH_AUTH_SOCK": "/agent.sock"}
+
+
+@pytest.mark.parametrize("deploy", [True, False])
+def test_only_the_allowed_variables_reach_ships_install_and_the_gate(
+    repositories, monkeypatch: pytest.MonkeyPatch, deploy: bool
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    # Each of these would change what the suites test without the record
+    # saying so.
+    for name, value in {
+        "PYTEST_ADDOPTS": "-k nothing",
+        "DATABASE_URL": "postgres://elsewhere/db",
+        gate.DOTENV_PATH_ENV: "/somewhere/.env",
+        "CI": "true",
+        gate.BYTECODE_CACHE_ENV: "/somewhere/cache",
+        **SIGN_INS,
+        **SSH_AGENT,
+        # Every allowed name set, so each one's presence is checked.
+        "LANG": "en_US.UTF-8",
+        "TERM": "xterm",
+        "GH_HOST": "github.com",
+        "GH_CONFIG_DIR": "/somewhere/gh",
+        gate.GATE_POSTGRES_URL_ENV: "postgres://%2Ftmp/postgres",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("USER", "shipper")
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        deploy=deploy,
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_LIVE
+    gate_environment = seen["environment"]
+    tmpdir = gate_environment["TMPDIR"]
+    bytecode_cache = gate_environment[gate.BYTECODE_CACHE_ENV]
+    assert tmpdir.startswith(str(workspaces))
+    workspace = Path(tmpdir).parent
+    assert Path(bytecode_cache) == workspace / ship.BYTECODE_CACHE_FOLDER
+    # Ship's install: every allowed caller variable and the workspace's TMPDIR
+    # and bytecode folder; no ssh agent, no gh token, nothing else.
+    workspace_variables = {
+        **{name: os.environ[name] for name in gate.CALLER_ENVIRONMENT_NAMES},
+        "TMPDIR": tmpdir,
+        gate.BYTECODE_CACHE_ENV: bytecode_cache,
+    }
+    assert seen["step_environments"] == [workspace_variables]
+    # The gate: those, the ssh agent for its notes push, gh's tokens only
+    # when it starts Deploy, and the two folders; nothing else.
+    assert gate_environment == {
+        **workspace_variables,
+        **SSH_AGENT,
+        **(SIGN_INS if deploy else {}),
+        ship.CANON_DIR_ENV: gate_environment[ship.CANON_DIR_ENV],
+        gate.E2E_OUTPUT_DIR_ENV: gate_environment[gate.E2E_OUTPUT_DIR_ENV],
+        # ./run's uv runs must not sync with the sign-ins; no step sees it.
+        gate.UV_NO_SYNC_ENV: "1",
+    }
+    assert gate.UV_NO_SYNC_ENV not in gate.GATE_ENVIRONMENT_NAMES
+
+
+# What ./run gate imports before it reads whether the worktree is fresh:
+# gate.py and its siblings, and ./run, which build_step_environment loads.
+GATE_IMPORTS = (
+    "run",
+    ".gitignore",
+    "scripts/gate.py",
+    "scripts/exit_status.py",
+    "reference/__init__.py",
+    "reference/paths.py",
+)
+FRESHNESS_AS_THE_GATE_READS_IT = (
+    "import sys; sys.path.insert(0, 'scripts'); import gate; "
+    "print(gate.worktree_freshness(gate.REPOSITORY_ROOT, "
+    "gate.build_step_environment())[0])"
+)
+
+
+@pytest.mark.parametrize("bytecode_written", [False, True])
+def test_the_gate_reads_a_ships_worktree_as_fresh(
+    tmp_path: Path, bytecode_written: bool
+) -> None:
+    # A repository holding the files the gate imports, and a linked worktree
+    # of it, as ship makes one; the gate is started in it as a subprocess.
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "--quiet", "--initial-branch=main")
+    git(origin, "config", "user.email", "ship@example.com")
+    git(origin, "config", "user.name", "Ship Test")
+    for name in GATE_IMPORTS:
+        copy = origin / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((ship.REPOSITORY_ROOT / name).read_bytes())
+    git(origin, "add", *GATE_IMPORTS)
+    git(origin, "commit", "--quiet", "-m", "the gate")
+    worktree = tmp_path / "app"
+    git(origin, "worktree", "add", "--quiet", "--detach", str(worktree))
+    (tmp_path / "canon").mkdir()
+    environment = ship.gate_environment(
+        dict(os.environ),
+        canon=tmp_path / "canon",
+        scratch=tmp_path,
+        bytecode_cache=tmp_path / ship.BYTECODE_CACHE_FOLDER,
+        kept_e2e_output=tmp_path / "kept",
+        deploy=False,
+    )
+    if bytecode_written:
+        del environment[gate.BYTECODE_CACHE_ENV]
+
+    completed = subprocess.run(
+        [sys.executable, "-c", FRESHNESS_AS_THE_GATE_READS_IT],
+        cwd=worktree,
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    # Without ship's setting, the gate's own imports leave __pycache__ behind;
+    # with it, they are still cached, in the workspace's folder.
+    expected = gate.WORKTREE_USED if bytecode_written else gate.WORKTREE_FRESH
+    assert completed.stdout.strip() == expected
+    cached = list((tmp_path / ship.BYTECODE_CACHE_FOLDER).rglob("*.pyc"))
+    assert bool(cached) is not bytecode_written
+
+
+def push_a_branch(tmp_path: Path, branch: str, content: str) -> str:
+    """Push a commit on ``branch`` to the app's origin from another clone."""
+    elsewhere = tmp_path / "app-elsewhere"
+    git(elsewhere, "checkout", "--quiet", "-b", branch)
+    commit(elsewhere, content)
+    git(elsewhere, "push", "--quiet", "origin", branch)
+    return git(elsewhere, "rev-parse", "HEAD")
+
+
+def test_a_rehearsal_gates_a_commit_on_an_origin_branch(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, _, canon_origin = repositories
+    pull_request_head = push_a_branch(tmp_path, "488-a-pull-request", "its head")
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        deploy=False,
+        ref=pull_request_head,
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == pull_request_head
+    assert seen["canon"] == git(canon_origin, "rev-parse", "main")
+    assert seen["deploy"] is False
+    assert_nothing_left(app, canon, workspaces)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "only here",
+        "a deleted branch",
+        "nowhere",
+        "a forged ref",
+        "a fork's pull request",
+    ],
+)
+def test_a_commit_on_no_origin_branch_is_never_gated(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    if where == "only here":
+        commit(app, "never pushed")
+        ref = git(app, "rev-parse", "HEAD")
+    elif where == "a deleted branch":
+        ref = push_a_branch(tmp_path, "gone", "pushed, then deleted")
+        git(app, "fetch", "--quiet", "origin")
+        git(tmp_path / "app-elsewhere", "push", "--quiet", "origin", "--delete", "gone")
+    elif where == "a forged ref":
+        commit(app, "never pushed")
+        ref = git(app, "rev-parse", "HEAD")
+        git(app, "update-ref", "refs/remotes/origin/evil", ref)
+    elif where == "a fork's pull request":
+        # Origin holds it, but not as a branch; a refspec in the checkout's
+        # configuration has already fetched it under refs/remotes/origin/.
+        elsewhere = tmp_path / "app-elsewhere"
+        git(elsewhere, "checkout", "--quiet", "-b", "from-a-fork")
+        commit(elsewhere, "a fork's head")
+        ref = git(elsewhere, "rev-parse", "HEAD")
+        git(elsewhere, "push", "--quiet", "origin", "HEAD:refs/pull/7/head")
+        git(
+            app,
+            "config",
+            "--add",
+            "remote.origin.fetch",
+            "+refs/pull/*/head:refs/remotes/origin/pull/*",
+        )
+        git(app, "fetch", "--quiet", "origin")
+        assert git(app, "rev-parse", "refs/remotes/origin/pull/7") == ref
+    else:
+        ref = "b" * 40
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        deploy=False,
+        ref=ref,
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_NOT_DEPLOYED
+    assert "gated" not in seen
+    assert seen["steps"] == []
+    assert_nothing_left(app, canon, workspaces)
+
+
+def test_a_commit_other_than_mains_head_is_never_deployed(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    pull_request_head = push_a_branch(tmp_path, "488-a-pull-request", "its head")
+    seen = stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        ref=pull_request_head,
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_NOT_DEPLOYED
+    assert "gated" not in seen
+    assert seen["steps"] == []
     assert_nothing_left(app, canon, workspaces)
 
 
@@ -358,27 +615,28 @@ def test_run_gate_stops_the_ship_when_nothing_was_started(
         ship.run_gate(tmp_path, dict(os.environ), deploy=True)
 
 
-def test_run_step_reports_a_failing_or_missing_program(tmp_path: Path) -> None:
-    with pytest.raises(ship.ShipError, match="exit 3"):
-        ship.run_step(
-            ["bash", "-c", "exit 3"], cwd=tmp_path, environment=dict(os.environ)
-        )
-    with pytest.raises(ship.ShipError, match="not installed"):
-        ship.run_step(
-            ["no-such-program-anywhere"], cwd=tmp_path, environment=dict(os.environ)
-        )
+def test_a_failed_install_stops_the_ship_before_the_gate(
+    repositories, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app, canon, workspaces, *_ = repositories
+    seen = stand_in(monkeypatch, install_status=3)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_NOT_DEPLOYED
+    assert seen["order"] == ["install"]
+    assert "install Python packages failed (exit 3): no network" in (
+        capsys.readouterr().out
+    )
+    assert_nothing_left(app, canon, workspaces)
 
 
-def test_a_signal_ended_step_or_gate_is_reported_as_a_shell_reports_it(
+def test_a_signal_ended_gate_is_reported_as_a_shell_reports_it(
     tmp_path: Path,
 ) -> None:
     # 128 + SIGKILL, the number the run exits with, not subprocess's -9 (#287).
-    with pytest.raises(ship.ShipError, match=r"\(exit 137\)"):
-        ship.run_step(
-            ["bash", "-c", "kill -KILL $$"],
-            cwd=tmp_path,
-            environment=dict(os.environ),
-        )
     write_script(tmp_path, "run", "kill -KILL $$")
     with pytest.raises(ship.ShipError, match=r"the gate failed \(exit 137\)"):
         ship.run_gate(tmp_path, dict(os.environ), deploy=True)
@@ -605,13 +863,38 @@ def test_a_failed_log_that_cannot_be_fetched_is_said_not_hidden(
     assert RUN_ADDRESS in message
 
 
-def test_ship_takes_only_rehearse_and_needs_a_canon_checkout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--force"],
+        ["--ref", SHA],
+        ["--rehearse", "--ref"],
+        ["--rehearse", "--ref", "--force"],
+        ["--rehearse", SHA],
+        ["--rehearse", "--ref", SHA, "--force"],
+        ["--regate", "--rehearse"],
+        ["--rehearse", "--regate"],
+    ],
+)
+def test_ship_refuses_any_other_command_line(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert ship.main(["--force"]) == 2
+    assert ship.main(argv) == 2
+    assert capsys.readouterr().out.strip() == ship.USAGE
+
+
+@pytest.mark.parametrize(
+    "argv", [[], ["--regate"], ["--rehearse"], ["--rehearse", "--ref", SHA]]
+)
+def test_ship_needs_a_canon_checkout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
     monkeypatch.setenv(ship.CANON_DIR_ENV, str(tmp_path / "missing"))
-    assert ship.main([]) == 2
-    assert ship.main(["--rehearse"]) == 2
+    assert ship.main(argv) == 2
+    assert "no canon checkout" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("printed", "found"), [("123", "123"), ("null", None)])
@@ -1745,3 +2028,458 @@ def test_a_workspace_path_after_the_newline_still_marks_the_process(
     )
     monkeypatch.setattr(ship, "processes_from_ps", lambda among=None: running)
     assert list(ship.processes_in(workspace)) == [5000100]
+
+
+# ---- Reusing a gate record (issue #488) ----
+
+EXPECTED_STEPS = gate.format_step_names(
+    [
+        step.name
+        for step in gate.gate_steps(
+            e2e_port=gate.DEFAULT_E2E_PORT,
+            default_canon_e2e_port=gate.DEFAULT_CANON_E2E_PORT,
+            canon_name=gate.TARMAR_CANON_NAME,
+            postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
+        )
+    ]
+)
+NOW = datetime(2026, 12, 24, 18, 0, 0, tzinfo=UTC)
+TARGET = ship.ReuseTarget(
+    tree="1" * 40,
+    canon_commit="2" * 40,
+    host="quantumfoam",
+    toolchain=TOOLCHAIN,
+    steps=EXPECTED_STEPS,
+)
+CANDIDATE = "3" * 40
+
+
+def reusable_fields(**changes: str) -> dict[str, str]:
+    """A record's fields that may be reused for TARGET at NOW, with ``changes``."""
+    fields = {
+        gate.RECORD_GATE: gate.GATE_PASS,
+        gate.RECORD_COMMIT: CANDIDATE,
+        gate.RECORD_TREE: TARGET.tree,
+        gate.RECORD_RECORDED: gate.format_record_time(NOW - timedelta(hours=3)),
+        gate.RECORD_HOST: TARGET.host,
+        gate.RECORD_TOOLCHAIN: TARGET.toolchain,
+        gate.RECORD_WORKTREE: gate.WORKTREE_FRESH,
+        gate.RECORD_ENVIRONMENT: gate.ENVIRONMENT_ALLOWLISTED,
+        gate.RECORD_INSTALLED: gate.RECORD_INSTALLED_BY_GATE,
+        gate.RECORD_CANON: gate.TARMAR_CANON_NAME,
+        gate.RECORD_CANON_COMMIT: TARGET.canon_commit,
+        gate.RECORD_STEPS: TARGET.steps,
+    }
+    fields.update({key.replace("_", "-"): value for key, value in changes.items()})
+    return fields
+
+
+def test_a_record_that_keeps_every_rule_may_be_reused() -> None:
+    assert ship.reuse_refusal(CANDIDATE, reusable_fields(), TARGET, NOW) == ""
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"commit": "4" * 40},
+        {"gate": "fail"},
+        {"tree": "5" * 40},
+        {"canon": gate.DEFAULT_CANON_NAME},
+        {"canon_commit": "6" * 40},
+        {"worktree": gate.WORKTREE_USED},
+        {"environment": "inherited"},
+        {"installed": gate.RECORD_INSTALLED_AS_FOUND},
+        {"host": "elsewhere"},
+        {"toolchain": "python 3.14.1, node v26.0.0, postgres 16.9, pango 1.58.2"},
+        {"steps": "ruff, pyright"},
+        {"recorded": gate.format_record_time(NOW - timedelta(hours=25))},
+        {"recorded": gate.format_record_time(NOW + timedelta(minutes=5))},
+        {"recorded": "yesterday"},
+    ],
+    ids=lambda changes: next(iter(changes)),
+)
+def test_each_rule_on_its_own_stops_a_reuse(changes: dict[str, str]) -> None:
+    assert ship.reuse_refusal(CANDIDATE, reusable_fields(**changes), TARGET, NOW)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        gate.RECORD_TREE,
+        gate.RECORD_WORKTREE,
+        gate.RECORD_ENVIRONMENT,
+        gate.RECORD_INSTALLED,
+    ],
+)
+def test_a_record_made_before_these_fields_is_never_reused(missing: str) -> None:
+    fields = reusable_fields()
+    del fields[missing]
+    assert ship.reuse_refusal(CANDIDATE, fields, TARGET, NOW)
+
+
+def test_a_toolchain_with_an_unread_version_is_never_reused() -> None:
+    unread = (
+        f"python 3.14.0, node {gate.TOOLCHAIN_UNKNOWN}, postgres 16.9, pango 1.58.2"
+    )
+    target = dataclasses.replace(TARGET, toolchain=unread)
+    fields = reusable_fields(toolchain=unread)
+    assert ship.reuse_refusal(CANDIDATE, fields, target, NOW)
+
+
+def test_a_derived_record_names_the_merge_and_keeps_the_original_time() -> None:
+    original = gate.format_gate_record(list(reusable_fields().items()))
+    merge = "7" * 40
+    reused_at = NOW + timedelta(hours=1)
+
+    derived = gate.parse_gate_record(
+        ship.derived_record(
+            original, commit_sha=merge, reused_from=CANDIDATE, reused_at=reused_at
+        )
+    )
+
+    assert derived == {
+        **reusable_fields(),
+        gate.RECORD_COMMIT: merge,
+        gate.RECORD_REUSED_FROM: CANDIDATE,
+        gate.RECORD_REUSED: gate.format_record_time(reused_at),
+    }
+
+
+def merge_a_pull_request(tmp_path: Path, *, change: bool = True) -> tuple[str, str]:
+    """Merge a pull request into the app's origin, as GitHub's merge button does.
+
+    Args:
+        tmp_path: The test's folder, holding the app's other clone.
+        change: False for a pull request whose commit changes nothing, so the
+            merge's tree is its first parent's too.
+
+    Returns:
+        The merge commit and the pull request's head.
+    """
+    elsewhere = tmp_path / "app-elsewhere"
+    git(elsewhere, "checkout", "--quiet", "-b", "488-the-pull-request")
+    if change:
+        commit(elsewhere, "the pull request's change")
+    else:
+        git(elsewhere, "commit", "--quiet", "--allow-empty", "-m", "no change")
+    head = git(elsewhere, "rev-parse", "HEAD")
+    git(elsewhere, "push", "--quiet", "origin", "488-the-pull-request")
+    git(elsewhere, "checkout", "--quiet", "main")
+    git(elsewhere, "merge", "--quiet", "--no-ff", "-m", "Merge #7", head)
+    git(elsewhere, "push", "--quiet", "origin", "main")
+    return git(elsewhere, "rev-parse", "HEAD"), head
+
+
+def record_a_pass(
+    app: Path, canon_origin: Path, commit_sha: str, **changes: str
+) -> str:
+    """Push a reusable gate record for ``commit_sha`` from ``app``, as the gate does."""
+    git(app, "fetch", "--quiet", "origin")
+    fields = reusable_fields(
+        **{
+            "commit": commit_sha,
+            "tree": git(app, "rev-parse", f"{commit_sha}^{{tree}}"),
+            "recorded": gate.format_record_time(datetime.now(UTC) - timedelta(hours=1)),
+            "host": gate.this_host(),
+            "canon_commit": git(canon_origin, "rev-parse", "main"),
+            **changes,
+        }
+    )
+    body = gate.format_gate_record(list(fields.items()))
+    gate.write_gate_note(app, commit_sha, body)
+    assert gate.push_gate_notes(app).returncode == 0
+    return body
+
+
+def github_names_the_pull_request(
+    monkeypatch: pytest.MonkeyPatch, merge: str, head: str
+) -> None:
+    """gh api answers that ``merge`` is pull request #7's merge, of ``head``."""
+    pulls = [{"number": 7, "merge_commit_sha": merge, "head": {"sha": head}}]
+    monkeypatch.setattr(
+        ship,
+        "gh_api",
+        lambda repository: lambda path: pulls if path.endswith("/pulls") else {},
+    )
+
+
+def deploy_starts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Stand in for gh starting Deploy; returns the commits it was started for."""
+    started: list[str] = []
+
+    def dispatch(repository_root: Path, commit_sha: str) -> str:
+        started.append(commit_sha)
+        return "https://github.com/smarks/tarmar-studio/actions/runs/555"
+
+    monkeypatch.setattr(gate, "dispatch_deploy_workflow", dispatch)
+    return started
+
+
+def origin_record(origin: Path, commit_sha: str) -> dict[str, str]:
+    """The gate record origin holds for ``commit_sha``."""
+    return gate.parse_gate_record(
+        git(origin, "notes", "--ref=gate", "show", commit_sha)
+    )
+
+
+def test_a_merge_reuses_its_pull_requests_record_without_gating(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, app_origin, canon_origin = repositories
+    merge, head = merge_a_pull_request(tmp_path)
+    original = record_a_pass(app, canon_origin, head)
+    seen = stand_in(monkeypatch)
+    github_names_the_pull_request(monkeypatch, merge, head)
+    started = deploy_starts(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert "gated" not in seen
+    assert seen["steps"] == []
+    assert started == [merge]
+    assert seen["followed"] == "555"
+    derived = origin_record(app_origin, merge)
+    assert derived[gate.RECORD_COMMIT] == merge
+    assert derived[gate.RECORD_REUSED_FROM] == head
+    kept = gate.parse_gate_record(original)
+    assert derived[gate.RECORD_RECORDED] == kept[gate.RECORD_RECORDED]
+    assert_nothing_left(app, canon, workspaces)
+
+
+def test_a_record_on_mains_head_itself_is_used_as_it_is(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, app_origin, canon_origin = repositories
+    merge, _ = merge_a_pull_request(tmp_path)
+    original = record_a_pass(app, canon_origin, merge)
+    seen = stand_in(monkeypatch)
+    started = deploy_starts(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert "gated" not in seen
+    assert seen["steps"] == []
+    assert started == [merge]
+    assert origin_record(app_origin, merge) == gate.parse_gate_record(original)
+
+
+def test_mains_previous_commit_is_never_a_candidate(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A pull request that changed nothing leaves the merge with its first
+    # parent's tree; that parent's record still does not stand for it.
+    app, canon, workspaces, _, canon_origin = repositories
+    merge, head = merge_a_pull_request(tmp_path, change=False)
+    parent = git(tmp_path / "app-elsewhere", "rev-parse", f"{merge}^1")
+    record_a_pass(app, canon_origin, parent)
+    seen = stand_in(monkeypatch)
+    github_names_the_pull_request(monkeypatch, merge, head)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == merge
+
+
+def test_a_squash_merge_reuses_its_head_after_the_branch_is_gone(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, app_origin, canon_origin = repositories
+    elsewhere = tmp_path / "app-elsewhere"
+    git(elsewhere, "checkout", "--quiet", "-b", "488-squashed")
+    commit(elsewhere, "the pull request's change")
+    head = git(elsewhere, "rev-parse", "HEAD")
+    git(elsewhere, "push", "--quiet", "origin", "488-squashed")
+    record_a_pass(app, canon_origin, head)
+    git(elsewhere, "checkout", "--quiet", "main")
+    git(elsewhere, "merge", "--quiet", "--squash", head)
+    git(elsewhere, "commit", "--quiet", "-m", "Squashed #7")
+    squash = git(elsewhere, "rev-parse", "HEAD")
+    git(elsewhere, "push", "--quiet", "origin", "main", ":488-squashed")
+    # The checkout fetched the branch while it lived, then forgets the head.
+    git(app, "fetch", "--quiet", "--prune", "origin")
+    seen = stand_in(monkeypatch)
+    github_names_the_pull_request(monkeypatch, squash, head)
+    started = deploy_starts(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert "gated" not in seen
+    assert seen["steps"] == []
+    assert started == [squash]
+    assert origin_record(app_origin, squash)[gate.RECORD_REUSED_FROM] == head
+
+
+@pytest.mark.parametrize(
+    ("why", "said"),
+    [
+        ("notes fetch fails", "no gate records could be fetched from origin"),
+        ("toolchain unread", "this machine's toolchain could not all be read"),
+        ("regate", ""),
+        ("rehearse", ""),
+    ],
+)
+def test_ship_gates_when_it_may_not_reuse(
+    repositories,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    why: str,
+    said: str,
+) -> None:
+    app, canon, workspaces, _, canon_origin = repositories
+    merge, head = merge_a_pull_request(tmp_path)
+    record_a_pass(app, canon_origin, head)
+    seen = stand_in(monkeypatch)
+    github_names_the_pull_request(monkeypatch, merge, head)
+    if why == "notes fetch fails":
+        monkeypatch.setattr(gate, "fetch_gate_notes", lambda *arguments: False)
+    elif why == "toolchain unread":
+        unread = TOOLCHAIN.replace("v26.0.0", gate.TOOLCHAIN_UNKNOWN)
+        monkeypatch.setattr(gate, "read_toolchain", lambda **_choices: unread)
+
+    status = ship.ship(
+        repository_root=app,
+        canon_checkout=canon,
+        deploy=why != "rehearse",
+        regate=why == "regate",
+        temporary_parent=workspaces,
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == merge
+    out = capsys.readouterr().out
+    assert said in out
+    assert "reusing" not in out.replace("not reusing", "")
+    assert_nothing_left(app, canon, workspaces)
+
+
+def test_a_record_naming_the_merges_tree_on_a_head_that_lacks_it_is_refused(
+    repositories,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Main moved before the merge, so the merge holds a tree its pull
+    # request's head never did. A record on the head whose tree line names the
+    # merge's tree is not taken: the head's own tree is read.
+    app, canon, workspaces, _, canon_origin = repositories
+    elsewhere = tmp_path / "app-elsewhere"
+    git(elsewhere, "checkout", "--quiet", "-b", "488-behind-main")
+    commit(elsewhere, "the pull request's change")
+    head = git(elsewhere, "rev-parse", "HEAD")
+    git(elsewhere, "push", "--quiet", "origin", "488-behind-main")
+    git(elsewhere, "checkout", "--quiet", "main")
+    (elsewhere / "meanwhile.txt").write_text("merged meanwhile\n", encoding="utf-8")
+    git(elsewhere, "add", "meanwhile.txt")
+    git(elsewhere, "commit", "--quiet", "-m", "merged meanwhile")
+    git(elsewhere, "merge", "--quiet", "--no-ff", "-m", "Merge #7", head)
+    git(elsewhere, "push", "--quiet", "origin", "main")
+    merge = git(elsewhere, "rev-parse", "HEAD")
+    git(app, "fetch", "--quiet", "origin")
+    merge_tree = git(app, "rev-parse", f"{merge}^{{tree}}")
+    assert git(app, "rev-parse", f"{head}^{{tree}}") != merge_tree
+    record_a_pass(app, canon_origin, head, tree=merge_tree)
+    seen = stand_in(monkeypatch)
+    github_names_the_pull_request(monkeypatch, merge, head)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == merge
+    assert f"not reusing {head}'s record: its tree is not {merge}'s" in (
+        capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [{"number": 7, "merge_commit_sha": "MERGE"}],
+        [{"number": 7, "merge_commit_sha": "MERGE", "head": None}],
+        {"message": "Not Found"},
+    ],
+    ids=["no head", "head is null", "not a list"],
+)
+def test_a_reply_from_github_of_another_shape_leaves_mains_head_alone(
+    repositories,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reply: Any,
+) -> None:
+    app, canon, workspaces, _, canon_origin = repositories
+    merge, head = merge_a_pull_request(tmp_path)
+    record_a_pass(app, canon_origin, head)
+    seen = stand_in(monkeypatch)
+    answer = json.loads(json.dumps(reply).replace("MERGE", merge))
+    monkeypatch.setattr(ship, "gh_api", lambda repository: lambda path: answer)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == merge
+    assert f"could not ask GitHub which pull request {merge} merged" in (
+        capsys.readouterr().out
+    )
+
+
+def test_deploy_sh_accepts_a_derived_record(
+    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, _, canon_origin = repositories
+    merge, head = merge_a_pull_request(tmp_path)
+    record_a_pass(app, canon_origin, head)
+    stand_in(monkeypatch)
+    github_names_the_pull_request(monkeypatch, merge, head)
+    deploy_starts(monkeypatch)
+    assert (
+        ship.ship(
+            repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+        )
+        == ship.EXIT_LIVE
+    )
+    host = tmp_path / "deploy-host"
+    git(tmp_path, "clone", "--quiet", str(app_origin_of(app)), str(host))
+
+    asked = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -e; source "$1"; has_passing_tarmar_record "$2"',
+            "deploy-function",
+            str(ship.REPOSITORY_ROOT / "deploy.sh"),
+            merge,
+        ],
+        cwd=host,
+        env={
+            **os.environ,
+            "TARMAR_APP_DIR": str(host),
+            "TARMAR_LOCAL_BIN": str(tmp_path / "bin"),
+            "TARMAR_UPSTREAM_CONF": str(tmp_path / "upstream.conf"),
+        },
+        capture_output=True,
+        text=True,
+    )
+
+    assert asked.returncode == 0, asked.stderr
+
+
+def app_origin_of(app: Path) -> Path:
+    """The bare origin the app checkout pushes to."""
+    return Path(git(app, "remote", "get-url", "origin"))

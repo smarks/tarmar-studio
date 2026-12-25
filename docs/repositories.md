@@ -23,13 +23,16 @@ It deploys the head of `main` completely. In order, it:
 2. fetches `main` of this repository and of `smarks/tarmar-canon`;
 3. checks each head out as a temporary, detached worktree, so no checkout
    anyone is working in is touched;
-4. installs the app's dependencies there (`uv sync --locked`, `npm ci`);
-5. runs `./run gate` against the canon's head: ruff, pyright, the migration
-   and guide checks, then pytest, Jest and Playwright twice (Tarmar canon and
-   default canon). On green the gate records the commit in `refs/notes/gate`
-   and starts the Deploy workflow for it;
-6. follows that Deploy run to its end and reads its log for what it did;
-7. stops anything still running from inside the temporary directory (the
+4. installs the app's Python packages there (`uv sync --locked --exact`, the
+   gate's own first install) with none of its sign-ins, then runs `./run gate`
+   against the canon's head with `UV_NO_SYNC=1`, so `./run`'s own `uv run`s
+   never sync with the gate's sign-ins: the gate installs the app's dependencies itself
+   (`uv sync --locked --exact`, `npm ci`), then runs ruff, pyright, the
+   migration and guide checks, then pytest, Jest and Playwright twice (Tarmar
+   canon and default canon). On green the gate records the commit in
+   `refs/notes/gate` and starts the Deploy workflow for it;
+5. follows that Deploy run to its end and reads its log for what it did;
+6. stops anything still running from inside the temporary directory (the
    dev server Playwright starts runs in a process group of its own, so
    stopping the gate does not reach it; a process holding a terminal other
    than ship's, such as a shell someone opened there, is reported and left
@@ -46,12 +49,28 @@ whether it deployed is not known (exit 4; a failed request is retried with a
 growing wait, five times, before ship gives up, and the run itself carries
 on); or `interrupted` (exit 130), naming the Deploy run if one had already
 started, since that run carries on.
+When `main`'s head, or the head of the pull request merged as it, already
+holds a record from a fresh gate on the same tree, canon, machine and
+toolchain, at most 24 hours old, ship reuses it and starts Deploy without
+gating again (DEPLOY.md says exactly when); `./run ship --regate` gates
+anyway.
 `./run ship --rehearse` does everything but start Deploy: the full gate
 runs and its pass is recorded, and production is not touched.
+`./run ship --rehearse --ref <commit>` gates that commit the same way instead
+of `main`'s head, with the canon at its head; the commit must be on one of
+`origin`'s branches, so a fork's head is pushed to a branch here first. It is
+the gate a pull request's head gets before it merges. Ship hands the gate
+only the caller's variables `scripts/gate.py` names in
+`CALLER_ENVIRONMENT_NAMES`, and every gate step, however the gate is started,
+sees only those in `GATE_ENVIRONMENT_NAMES`, so a `PYTEST_ADDOPTS`,
+`DATABASE_URL` or `TARMAR_DOTENV_PATH` in the shell cannot change what the
+suites test; ship gives the ssh agent only to the gate, and gh's tokens only
+to a gate that starts Deploy, and no gate step, the installs included, sees
+either.
 
 A ship takes about half an hour. Measured 2026-10-11 on the Mac Studio: the
 gate's eleven steps took 7.5 minutes (each Playwright pass about 2.5), with
-provisioning on top; a Deploy then runs 15 to 20 minutes on datahorde.
+the installs on top; a Deploy then runs 15 to 20 minutes on datahorde.
 
 What it needs on the Mac: `gh` logged in to an account that can run the
 repository's workflows; ssh access to GitHub (the gate pushes its record to

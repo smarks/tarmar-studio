@@ -13,9 +13,12 @@ TARMAR_CANON_DIR, and watching the run the gate started. This does all of it:
 2. fetches main here and in the canon checkout;
 3. makes a detached worktree of each at their heads, in a temporary
    directory, so no checkout anyone is working in is touched;
-4. provisions the app worktree (uv sync, npm ci);
-5. runs ``./run gate`` there against the canon worktree, which records the
-   pass and starts Deploy;
+4. installs the app worktree's Python packages, the gate's own uv sync, with
+   no sign-ins, and starts the gate with UV_NO_SYNC set, so ``./run``'s own
+   ``uv run`` commands never sync with the gate's sign-ins;
+5. runs ``./run gate`` there against the canon worktree; the gate installs
+   the locked packages again itself (a fresh worktree), runs the suites,
+   records the pass and starts Deploy;
 6. follows that Deploy run to the end, then reads its log for what it did:
    deployed, already up to date, or stood down because main moved on;
 7. stops anything still running from inside the temporary directory (the
@@ -28,13 +31,33 @@ nothing was deployed (a check failed, the gate failed, Deploy failed or stood
 down); 3 when the deploy result stands but something could not be removed or
 stopped; 4 when GitHub stopped answering while the Deploy run was being
 followed, so whether it deployed is not known; 130 when interrupted.
+Before step 3, ship looks for a record it may reuse instead (issue #488): on
+main's head, or on the head of the pull request merged as it, passed on the
+same tree, canon, machine and toolchain, from a fresh worktree, within
+``REUSE_MAX_AGE``, with the gate's own steps. A record on the pull request's
+head is copied onto main's head; then Deploy starts and is followed, with no
+worktree made and no gate run. ``--regate`` runs the gate anyway.
+
 ``--rehearse`` does everything but start Deploy: the full gate runs and its
-pass is recorded, and production is not touched.
+pass is recorded, and production is not touched. ``--rehearse --ref COMMIT``
+gates that commit instead of main's head, the same way; it must be on one of
+origin's branches. It is the gate a pull request's head gets before it merges.
+
+The gate runs with only the caller's variables named in
+``gate.CALLER_ENVIRONMENT_NAMES`` (issue #488), so nothing else in the
+caller's shell can change what the suites test; the gate holds its steps, and
+its installs, to the same list however it is started. Sign-ins go only where
+they are used: the ssh agent to the gate, for pushing its record, and gh's
+tokens to a gate that starts Deploy. No install sees either: ship's own,
+before ``./run`` starts, gets only the workspace's variables; ``./run``'s
+own ``uv run`` commands do not sync (UV_NO_SYNC); and the gate keeps them from
+every step.
 """
 
 import contextlib
 import dataclasses
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -45,13 +68,16 @@ import tempfile
 import textwrap
 import time
 from collections.abc import Callable, Collection, Iterable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import gate
+import proven_tree
 from exit_status import CTRL_C_STATUS, shell_status
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-CANON_DIR_ENV = "TARMAR_CANON_DIR"
+CANON_DIR_ENV = gate.CANON_DIR_ENV
 # Where the canon checkout lives on the Mac unless TARMAR_CANON_DIR says.
 DEFAULT_CANON_CHECKOUT = Path.home() / "dev" / "tarmar-canon"
 BRANCH = gate.DEPLOY_BRANCH
@@ -62,12 +88,26 @@ LOCK_NAME = ".ship.lock"
 # Where Playwright keeps a failed test's trace (playwright.config.js). The
 # gate's worktree goes when the ship ends, and a trace inside it went too
 # (issue #376), so a ship keeps them in the checkout it was started from, in a
-# folder of its own: Playwright empties test-results before every run there.
-E2E_OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
+# folder of its own (named by gate.E2E_OUTPUT_DIR_ENV): Playwright empties
+# test-results before every run there.
 KEPT_E2E_OUTPUT = Path("test-results-ship")
 # Short, so the sockets Chromium makes under TMPDIR stay within macOS's
 # 104-character limit on socket paths.
 DEFAULT_TEMPORARY_PARENT = Path("/tmp")
+# Where a ship keeps Python's compiled bytecode, in its workspace and outside
+# the app worktree (gate.BYTECODE_CACHE_ENV).
+BYTECODE_CACHE_FOLDER = "bytecode"
+USAGE = (
+    "usage: ./run ship [--regate | --rehearse [--ref COMMIT]]  "
+    f"({CANON_DIR_ENV} names another canon checkout)"
+)
+# How old a gate record may be and still be reused for main's head (issue
+# #488): its pull request's gate and the merge are usually the same day, and
+# the machine and its tools are compared too, so this bounds what neither
+# records, such as a system library upgraded since.
+REUSE_MAX_AGE = timedelta(hours=24)
+# gh fills these in from the checkout's remote.
+GH_REPOSITORY = "{owner}/{repo}"
 # The run's log can lag the end of the run: how often, and how far apart, to
 # ask for it again before giving up.
 LOG_ATTEMPTS = 6
@@ -156,7 +196,7 @@ def run_quietly(
             list(command), cwd=cwd, capture_output=True, text=True, check=True
         )
     except FileNotFoundError as failure:
-        raise ShipError(f"{command[0]} is not installed") from failure
+        raise ShipError(gate.missing_program_message(command, cwd)) from failure
     except subprocess.CalledProcessError as failure:
         if silent_one_is_ok and failure.returncode == 1 and not failure.stderr.strip():
             return failure.stdout.strip()
@@ -175,6 +215,344 @@ def head_of_main(repository: Path) -> str:
     """Fetch ``repository``'s origin and return the sha of origin's main."""
     git(repository, "fetch", "--quiet", "origin", BRANCH)
     return git(repository, "rev-parse", f"origin/{BRANCH}")
+
+
+def commit_on_origin_branch(repository: Path, ref: str) -> str:
+    """The commit ``ref`` names, once it is known to be on one of origin's branches.
+
+    Origin is fetched first, pruned, so a branch deleted there does not count.
+    A commit only on a fork, or only in this checkout, is refused: a fork's
+    head is pushed to a branch here before it is gated (DEPLOY.md).
+
+    Raises:
+        ShipError: ``ref`` names no commit, or one on no branch of origin.
+    """
+    remote = gate.DEFAULT_REMOTE
+    # Every branch of origin's and nothing else, pruned, whatever refspecs the
+    # checkout's own configuration names: a ref under refs/remotes/origin/
+    # that origin does not hold as a branch (planted by hand, or fetched from
+    # a fork's pull request) is removed before it can vouch for a commit.
+    git(
+        repository,
+        "fetch",
+        "--quiet",
+        "--prune",
+        remote,
+        f"+refs/heads/*:refs/remotes/{remote}/*",
+    )
+    try:
+        commit_sha = git(
+            repository, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
+        )
+    except ShipError as failure:
+        raise ShipError(f"{ref} names no commit here") from failure
+    branches = git(
+        repository,
+        "for-each-ref",
+        "--contains",
+        commit_sha,
+        "--format=%(refname)",
+        f"refs/remotes/{remote}/",
+    )
+    if not branches:
+        raise ShipError(
+            f"{commit_sha} is on no branch of {remote}; push it to a branch there first"
+        )
+    return commit_sha
+
+
+def those_set(caller: dict[str, str], names: Iterable[str]) -> dict[str, str]:
+    """The entries of ``caller`` named in ``names``."""
+    return {name: caller[name] for name in names if name in caller}
+
+
+def workspace_environment(
+    caller: dict[str, str], *, scratch: Path, bytecode_cache: Path
+) -> dict[str, str]:
+    """The allowed caller variables and the workspace's folders: no sign-ins.
+
+    Args:
+        caller: Ship's own environment.
+        scratch: Where temporary files go, inside the workspace, so they go
+            when it does (issue #987).
+        bytecode_cache: Where Python keeps compiled bytecode, inside the
+            workspace and outside the app worktree.
+
+    Returns:
+        The names in ``gate.CALLER_ENVIRONMENT_NAMES`` that ``caller`` sets, TMPDIR and
+        ``gate.BYTECODE_CACHE_ENV``.
+    """
+    return {
+        **those_set(caller, gate.CALLER_ENVIRONMENT_NAMES),
+        "TMPDIR": str(scratch),
+        gate.BYTECODE_CACHE_ENV: str(bytecode_cache),
+    }
+
+
+@dataclasses.dataclass(frozen=True)
+class ReuseTarget:
+    """What a gate record must say to be reused for main's head now."""
+
+    tree: str
+    canon_commit: str
+    host: str
+    toolchain: str
+    steps: str
+
+
+def reuse_refusal(
+    candidate: str, fields: dict[str, str], target: ReuseTarget, now: datetime
+) -> str:
+    """Why ``candidate``'s record may not be reused for ``target``, or "" if it may.
+
+    Args:
+        candidate: The commit the record sits on.
+        fields: The record, as ``gate.parse_gate_record`` reads it.
+        target: What main's head and this machine are now.
+        now: The time to judge the record's age by.
+
+    Returns:
+        The first rule the record breaks, or an empty string.
+    """
+    wanted = [
+        (gate.RECORD_COMMIT, candidate),
+        (gate.RECORD_GATE, gate.GATE_PASS),
+        (gate.RECORD_TREE, target.tree),
+        (gate.RECORD_CANON, gate.TARMAR_CANON_NAME),
+        (gate.RECORD_CANON_COMMIT, target.canon_commit),
+        (gate.RECORD_WORKTREE, gate.WORKTREE_FRESH),
+        (gate.RECORD_ENVIRONMENT, gate.ENVIRONMENT_ALLOWLISTED),
+        (gate.RECORD_INSTALLED, gate.RECORD_INSTALLED_BY_GATE),
+        (gate.RECORD_HOST, target.host),
+        (gate.RECORD_TOOLCHAIN, target.toolchain),
+        (gate.RECORD_STEPS, target.steps),
+    ]
+    for key, value in wanted:
+        if fields.get(key) != value:
+            return f"its {key} is {fields.get(key) or 'missing'}, not {value}"
+    if toolchain_has_unknown(fields[gate.RECORD_TOOLCHAIN]):
+        return "its toolchain has a version that could not be read"
+    try:
+        recorded = gate.parse_record_time(fields.get(gate.RECORD_RECORDED, ""))
+    except ValueError:
+        return f"its {gate.RECORD_RECORDED} time cannot be read"
+    if recorded > now:
+        return f"it was {gate.RECORD_RECORDED} later than now"
+    if now - recorded > REUSE_MAX_AGE:
+        return f"it is older than {REUSE_MAX_AGE}"
+    return ""
+
+
+def toolchain_has_unknown(toolchain: str) -> bool:
+    """Whether a ``toolchain:`` line holds a version that could not be read."""
+    return any(
+        part.rpartition(" ")[2] == gate.TOOLCHAIN_UNKNOWN
+        for part in toolchain.split(", ")
+    )
+
+
+def derived_record(
+    record: str, *, commit_sha: str, reused_from: str, reused_at: datetime
+) -> str:
+    """The record written on ``commit_sha`` from ``reused_from``'s record.
+
+    The same fields, ``commit:`` changed to the merge, and the source and time
+    of the reuse added. ``recorded:`` is kept, so a derived record never
+    extends how long the original may be reused.
+    """
+    fields = gate.parse_gate_record(record)
+    fields[gate.RECORD_COMMIT] = commit_sha
+    fields[gate.RECORD_REUSED_FROM] = reused_from
+    fields[gate.RECORD_REUSED] = gate.format_record_time(reused_at)
+    return gate.format_gate_record(list(fields.items()))
+
+
+def gh_api(repository: Path) -> Callable[[str], Any]:
+    """A reader of GitHub's REST API through gh, run in ``repository``."""
+
+    def fetch(path: str) -> Any:
+        return json.loads(run_quietly(["gh", "api", path], cwd=repository))
+
+    return fetch
+
+
+def reuse_candidates(repository: Path, commit_sha: str) -> list[str]:
+    """The commits whose record may stand for ``commit_sha``, in order.
+
+    ``commit_sha`` itself, then the head of the pull request merged as it,
+    found the way proven_tree.py finds it. Main's previous commit is never one.
+    """
+    try:
+        merged = proven_tree.merged_pull_request(
+            gh_api(repository), GH_REPOSITORY, commit_sha
+        )
+    except (ShipError, *proven_tree.UNANSWERED) as failure:
+        announce(
+            f"could not ask GitHub which pull request {commit_sha} merged: {failure}"
+        )
+        merged = None
+    if merged is None or merged.head_sha == commit_sha:
+        return [commit_sha]
+    return [commit_sha, merged.head_sha]
+
+
+def commit_tree(repository: Path, commit_sha: str) -> str:
+    """The tree ``commit_sha`` holds, fetching the commit from origin if needed.
+
+    Returns:
+        The tree's sha, or "" when the commit cannot be had.
+    """
+    for attempt in ("here", "after fetching it"):
+        if attempt != "here":
+            try:
+                git(repository, "fetch", "--quiet", gate.DEFAULT_REMOTE, commit_sha)
+            except ShipError:
+                return ""
+        try:
+            return git(
+                repository, "rev-parse", "--verify", "--quiet", f"{commit_sha}^{{tree}}"
+            )
+        except ShipError:
+            continue
+    return ""
+
+
+def find_reusable_record(
+    repository: Path, commit_sha: str, canon_sha: str, environment: dict[str, str]
+) -> tuple[str, str] | None:
+    """A record that may stand for ``commit_sha`` with canon ``canon_sha``.
+
+    Args:
+        repository: The checkout ship runs from.
+        commit_sha: Main's head.
+        canon_sha: The canon's head.
+        environment: What this machine's toolchain is read with.
+
+    Returns:
+        The commit the record sits on and the record, or None, each reason
+        announced.
+    """
+    if not gate.fetch_gate_notes(repository):
+        announce("no gate records could be fetched from origin; gating")
+        return None
+    postgres_url = gate.gate_postgres_url(environment)
+    toolchain = gate.read_toolchain(
+        repository_root=repository, environment=environment, postgres_url=postgres_url
+    )
+    if toolchain_has_unknown(toolchain):
+        announce(
+            f"this machine's toolchain could not all be read ({toolchain}); gating"
+        )
+        return None
+    try:
+        steps = gate.gate_steps(
+            e2e_port=gate.DEFAULT_E2E_PORT,
+            default_canon_e2e_port=gate.DEFAULT_CANON_E2E_PORT,
+            canon_name=gate.TARMAR_CANON_NAME,
+            postgres_url=postgres_url,
+        )
+    except gate.GateError as failure:
+        announce(f"the gate's steps cannot be listed ({failure}); gating")
+        return None
+    target = ReuseTarget(
+        tree=git(repository, "rev-parse", f"{commit_sha}^{{tree}}"),
+        canon_commit=canon_sha,
+        host=gate.this_host(),
+        toolchain=toolchain,
+        steps=gate.format_step_names([step.name for step in steps]),
+    )
+    now = datetime.now(UTC)
+    for candidate in reuse_candidates(repository, commit_sha):
+        record = gate.read_gate_record(repository, candidate)
+        if record is None:
+            announce(f"{candidate} has no gate record")
+            continue
+        if commit_tree(repository, candidate) != target.tree:
+            announce(
+                f"not reusing {candidate}'s record: its tree is not {commit_sha}'s"
+            )
+            continue
+        refusal = reuse_refusal(candidate, gate.parse_gate_record(record), target, now)
+        if refusal:
+            announce(f"not reusing {candidate}'s record: {refusal}")
+            continue
+        return candidate, record
+    return None
+
+
+def deploy_reused_record(
+    repository: Path, commit_sha: str, candidate: str, record: str
+) -> str:
+    """Record ``commit_sha`` from ``candidate``'s record if need be, and start Deploy.
+
+    Returns:
+        The Deploy run's id.
+
+    Raises:
+        ShipError: the record would not push, Deploy would not start, or main
+            moved on.
+    """
+    if candidate != commit_sha:
+        try:
+            gate.record_passing_commit(
+                repository,
+                commit_sha,
+                derived_record(
+                    record,
+                    commit_sha=commit_sha,
+                    reused_from=candidate,
+                    reused_at=datetime.now(UTC),
+                ),
+            )
+        except (gate.GateError, subprocess.CalledProcessError) as failure:
+            raise ShipError(f"could not record {commit_sha}: {failure}") from failure
+        announce(f"recorded {commit_sha} from {candidate}'s gate record")
+    try:
+        started = gate.start_deploy_if_head(repository, commit_sha)
+    except (subprocess.CalledProcessError, FileNotFoundError) as failure:
+        raise ShipError(f"{gate.DEPLOY_WORKFLOW} did not start: {failure}") from failure
+    announce(started)
+    match = DEPLOY_STARTED_PATTERN.search(started)
+    if not match:
+        raise ShipError(
+            f"{BRANCH} moved on, so nothing was started; run ./run ship again"
+        )
+    return match.group(2) or find_deploy_run(commit_sha, repository)
+
+
+def gate_environment(
+    caller: dict[str, str],
+    *,
+    canon: Path,
+    scratch: Path,
+    bytecode_cache: Path,
+    kept_e2e_output: Path,
+    deploy: bool,
+) -> dict[str, str]:
+    """The environment the gate runs with.
+
+    Args:
+        caller: Ship's own environment.
+        canon: The canon worktree the gate runs against.
+        scratch: Where the suites' temporary files go.
+        bytecode_cache: Where Python keeps compiled bytecode.
+        kept_e2e_output: Where Playwright keeps a failed test's trace.
+        deploy: Whether the gate will start Deploy, which gh's tokens are for.
+
+    Returns:
+        The workspace environment, the git sign-in, gh's tokens when
+        ``deploy`` is True, the canon and trace folders, and UV_NO_SYNC.
+    """
+    return {
+        **workspace_environment(caller, scratch=scratch, bytecode_cache=bytecode_cache),
+        **those_set(caller, gate.GIT_SIGN_IN_NAMES),
+        **(those_set(caller, gate.GH_SIGN_IN_NAMES) if deploy else {}),
+        CANON_DIR_ENV: str(canon),
+        gate.E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
+        # Ship has installed already: ./run's uv runs must not sync again with
+        # the sign-ins above.
+        gate.UV_NO_SYNC_ENV: "1",
+    }
 
 
 def add_worktree(repository: Path, path: Path, commit_sha: str) -> None:
@@ -238,23 +616,6 @@ def remove_stale_worktrees(repository: Path) -> None:
             announce(f"left running by an earlier ship: {failure}")
         remove_worktree(repository, path)
         shutil.rmtree(workspace, ignore_errors=True)
-
-
-def run_step(command: Sequence[str], *, cwd: Path, environment: dict[str, str]) -> None:
-    """Run one provisioning step, its output shown as it goes.
-
-    Raises:
-        ShipError: the step failed or its program is not installed.
-    """
-    announce(" ".join(command))
-    try:
-        completed = subprocess.run(list(command), cwd=cwd, env=environment, check=False)
-    except FileNotFoundError as failure:
-        raise ShipError(f"{command[0]} is not installed") from failure
-    if completed.returncode != 0:
-        raise ShipError(
-            f"{' '.join(command)} failed (exit {shell_status(completed.returncode)})"
-        )
 
 
 def find_deploy_run(commit_sha: str, app: Path) -> str:
@@ -1013,6 +1374,8 @@ def ship(
     repository_root: Path,
     canon_checkout: Path,
     deploy: bool = True,
+    ref: str | None = None,
+    regate: bool = False,
     temporary_parent: Path = DEFAULT_TEMPORARY_PARENT,
 ) -> int:
     """Gate and deploy the head of main; see the module docstring.
@@ -1022,6 +1385,9 @@ def ship(
         canon_checkout: A clone of smarks/tarmar-canon (any branch, any state).
         deploy: False to stop after the gate, which then records but does not
             start Deploy.
+        ref: A commit on one of origin's branches to gate instead of main's
+            head; only with ``deploy`` False.
+        regate: True to run the gate even when a record could be reused.
         temporary_parent: Where to make the temporary directory.
 
     Returns:
@@ -1045,40 +1411,77 @@ def ship(
             remove_stale_worktrees(repository)
         if deploy:
             run_quietly(["gh", "auth", "status"])
-        commit_sha = head_of_main(repository_root)
+        if ref is not None and deploy:
+            raise ShipError("a commit other than main's head is gated, never deployed")
+        commit_sha = (
+            head_of_main(repository_root)
+            if ref is None
+            else commit_on_origin_branch(repository_root, ref)
+        )
         canon_sha = head_of_main(canon_checkout)
         announce(
             f"{'shipping' if deploy else 'gating'} {commit_sha} with canon {canon_sha}"
         )
-        add_worktree(repository_root, app, commit_sha)
-        add_worktree(canon_checkout, canon, canon_sha)
         scratch = workspace / "tmp"
         scratch.mkdir()
-        environment = {
-            name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"
-        }
-        # The canon at its head, and the suites' temporary files inside the
-        # workspace, so they go when it does (issue #987).
-        environment.update(
-            {
-                CANON_DIR_ENV: str(canon),
-                "TMPDIR": str(scratch),
-                E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
-            }
+        bytecode_cache = workspace / BYTECODE_CACHE_FOLDER
+        workspace_variables = workspace_environment(
+            dict(os.environ), scratch=scratch, bytecode_cache=bytecode_cache
         )
-        run_step(["uv", "sync", "--locked"], cwd=app, environment=environment)
-        run_step(
-            ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
-            cwd=app,
-            environment=environment,
+        # main's head may already hold a tree a fresh gate passed, on itself
+        # or on the head of the pull request it merged (issue #488).
+        reusable = (
+            find_reusable_record(
+                repository_root,
+                commit_sha,
+                canon_sha,
+                gate.build_step_environment(base=workspace_variables),
+            )
+            if deploy and ref is None and not regate
+            else None
         )
-        run_id = run_gate(app, environment, deploy=deploy)
-        gate_passed = True
+        if reusable is not None:
+            candidate, record = reusable
+            announce(f"reusing {candidate}'s gate record for {commit_sha}")
+            run_id = deploy_reused_record(
+                repository_root, commit_sha, candidate, record
+            )
+            followed_from = repository_root
+        else:
+            add_worktree(repository_root, app, commit_sha)
+            add_worktree(canon_checkout, canon, canon_sha)
+            # ./run's uv run would otherwise make the first install, with the
+            # gate's sign-ins.
+            installed = gate.run_step(
+                gate.provisioning_steps()[0],
+                repository_root=app,
+                environment=workspace_variables,
+            )
+            if not installed.passed:
+                said = installed.output_tail[-1:] or ("",)
+                raise ShipError(
+                    f"{installed.step.name} failed (exit {installed.returncode})"
+                    + (f": {said[0]}" if said[0] else "")
+                )
+            run_id = run_gate(
+                app,
+                gate_environment(
+                    dict(os.environ),
+                    canon=canon,
+                    scratch=scratch,
+                    bytecode_cache=bytecode_cache,
+                    kept_e2e_output=kept_e2e_output,
+                    deploy=deploy,
+                ),
+                deploy=deploy,
+            )
+            gate_passed = True
+            followed_from = app
         if not deploy:
             announce(f"rehearsal passed: gate recorded {commit_sha}; nothing deployed")
             status = EXIT_LIVE
         else:
-            outcome = follow_deploy(run_id, app)
+            outcome = follow_deploy(run_id, followed_from)
             announce(
                 f"{commit_sha} is live"
                 if outcome == DEPLOYED
@@ -1129,15 +1532,19 @@ def main(argv: Sequence[str]) -> int:
     """Entry point.
 
     Args:
-        argv: Arguments after the program name: nothing, or ``--rehearse``.
+        argv: Arguments after the program name: nothing, ``--regate``,
+            ``--rehearse``, or ``--rehearse --ref COMMIT``.
 
     Returns:
         A process exit status.
     """
-    if argv not in ([], ["--rehearse"]):
-        print(
-            "usage: ./run ship [--rehearse]  (TARMAR_CANON_DIR names another canon checkout)"
-        )
+    rehearse = bool(argv) and argv[0] == "--rehearse"
+    ref = argv[2] if len(argv) == 3 and argv[1] == "--ref" else None
+    if not (
+        argv in ([], ["--regate"], ["--rehearse"])
+        or (rehearse and ref is not None and not ref.startswith("-"))
+    ):
+        print(USAGE)
         return 2
     canon_checkout = Path(os.environ.get(CANON_DIR_ENV) or DEFAULT_CANON_CHECKOUT)
     if not (canon_checkout / ".git").exists():
@@ -1149,7 +1556,9 @@ def main(argv: Sequence[str]) -> int:
     return ship(
         repository_root=REPOSITORY_ROOT,
         canon_checkout=canon_checkout,
-        deploy=argv != ["--rehearse"],
+        deploy=not rehearse,
+        ref=ref,
+        regate=argv == ["--regate"],
     )
 
 
