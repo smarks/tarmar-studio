@@ -310,7 +310,8 @@ class WorkbenchReading:
 
     Attributes:
         mark: The draft as this reading shows it (:func:`page_mark`).
-        actors: Select actor's entries, in the turn's Actions order.
+        actors: Select actor's entries, in the turn's order
+            (:func:`expeditions.initiative.turn_order`).
         actor_acted: Why the actor chosen can take no action now, in words:
             they have taken their action for the turn; ``""`` while they
             have not, or have the Game Master's leave to take another.
@@ -796,7 +797,7 @@ def _read(
     cards = {seat_ref(seat): card_of(expedition, seat) for seat in seats}
     by_ref = {seat_ref(seat): seat for seat in seats}
     order = initiative.reading(expedition, seats)
-    acting = [seat_ref(seat) for seat in initiative.actions_order(seats, order)]
+    acting = [seat_ref(seat) for seat in initiative.turn_order(seats, order)]
     # Dice held for the draft's pair keep it chosen, though either fighter
     # has fallen since, so that the page shows what the services hold the
     # choices to, and the way to let the dice go.
@@ -1431,8 +1432,8 @@ def _check_offered(read: WorkbenchReading, draft: Workbench, chosen: str) -> Non
 
 
 def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading:
-    """Move the workbench to the next fighter in the turn's Actions order
-    who can act, letting go of everything chosen after the actor.
+    """Move the workbench to the next fighter in the turn's order
+    (:func:`expeditions.initiative.turn_order`) who can act, letting go of everything chosen after the actor.
 
     Raises:
         ExpeditionRefusal: The page showed another draft; or Next actor

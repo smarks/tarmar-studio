@@ -113,20 +113,53 @@ class ReadingWritesNothingTest(WorkbenchTestCase):
 
 
 class ActorsTest(WorkbenchTestCase):
-    def test_the_actors_run_in_the_actions_order_with_each_initiative(self):
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=17)
-        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
-        read = self.read()
-        refs = [choice.ref for choice in read.actors]
+    def actions_order(self) -> list[str]:
+        """Everyone at the table by the engine's Actions order key."""
         seats = combat.seats_at_the_table(self.expedition)
         figures = {
             seat_ref(seat): seated(seat, index + 1) for index, seat in enumerate(seats)
         }
-        self.assertEqual(
-            refs, sorted(figures, key=lambda ref: action_order_key(figures[ref]))
-        )
+        return sorted(figures, key=lambda ref: action_order_key(figures[ref]))
+
+    def movement_order(self) -> list[str]:
+        """The turn's initiative as kept: the order the log prints."""
+        self.expedition.refresh_from_db()
+        order = initiative.of_turn(self.expedition)
+        assert order is not None
+        return [entry[initiative.REF] for entry in order]
+
+    def initiative_against_adj_dex(self) -> list[str]:
+        """Roll initiative, then set the totals so the turn's movement order
+        runs the Actions order backwards: the lowest adjDEX moves first."""
+        Character.objects.filter(pk=self.mira.pk).update(dexterity=17)
+        Character.objects.filter(pk=self.kael.pk).update(dexterity=14)
+        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
+        by_adj_dex = self.actions_order()
+        for total, ref in enumerate(by_adj_dex, start=30):
+            self.set_initiative_as_shown(ref, total)
+        moving = self.movement_order()
+        self.assertEqual(moving, by_adj_dex[::-1])
+        return moving
+
+    def test_before_initiative_the_actors_run_in_the_actions_order(self):
+        Character.objects.filter(pk=self.mira.pk).update(dexterity=17)
+        refs = [choice.ref for choice in self.read().actors]
+        self.assertEqual(refs, self.actions_order())
         self.assertEqual(refs[0], self.mira_ref)
-        totals = initiative.reading(self.expedition, seats)
+        for choice in self.read().actors:
+            with self.subTest(fighter=choice.ref):
+                self.assertIn(words().workbench.initiative_not_rolled, choice.words)
+
+    def test_once_rolled_the_actors_run_in_the_movement_order(self):
+        """Issue #517: Select actor follows the rolled initiative, the order
+        the engine kept, not adjDEX, each fighter's total beside them."""
+        moving = self.initiative_against_adj_dex()
+        read = self.read()
+        self.assertEqual([choice.ref for choice in read.actors], moving)
+        self.assertNotEqual(moving, self.actions_order())
+        totals = initiative.reading(
+            self.expedition, combat.seats_at_the_table(self.expedition)
+        )
         for choice in read.actors:
             with self.subTest(fighter=choice.ref):
                 self.assertIn(
@@ -136,45 +169,27 @@ class ActorsTest(WorkbenchTestCase):
                     choice.words,
                 )
 
-    def test_the_order_is_pinned_by_the_adj_dex_each_had_when_they_rolled(self):
-        """Design item 8: a newcomer joins after another's adjDEX changed,
-        and the adjDEX kept at the roll decides where that one stands."""
-        Character.objects.filter(pk=self.kael.pk).update(dexterity=16)
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=10)
-        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
-        # Mira's adjDEX rises past Kael's mid-turn; a second wolf joins.
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=18)
+    def test_a_tie_in_initiative_falls_as_the_movement_order_breaks_it(self):
+        """Kael and Mira tie on their totals; the engine breaks it (the
+        higher adjDEX), and Select actor keeps the engine's order."""
+        self.initiative_against_adj_dex()
+        self.set_initiative_as_shown(self.kael_ref, 40)
+        self.set_initiative_as_shown(self.mira_ref, 40)
+        refs = [choice.ref for choice in self.read().actors]
+        moving = self.movement_order()
+        self.assertEqual(refs, moving)
+        self.assertEqual(moving[:2], [self.mira_ref, self.kael_ref])
+
+    def test_one_who_has_not_rolled_follows_those_who_have(self):
+        moving = self.initiative_against_adj_dex()
         (newcomer,) = self.stand()
+        refs = [choice.ref for choice in self.read().actors]
+        self.assertEqual(refs, [*moving, figure_ref(newcomer.pk)])
+        # Once they roll, the engine places them, and Select actor with it.
         self.roll_initiative_as_shown(Named((4,)))
-        refs = [choice.ref for choice in self.read().actors]
-        self.assertLess(refs.index(self.kael_ref), refs.index(self.mira_ref))
-        self.assertIn(figure_ref(newcomer.pk), refs)
-        kept = {
-            entry[initiative.REF]: entry[initiative.ADJ_DEX]
-            for entry in self.expedition.initiative[initiative.ORDER]
-        }
-        mira = seated(Seat(expedition=self.expedition, member=self.mira), 1)
-        self.assertLess(kept[self.mira_ref], mira.adjusted_dexterity)
-
-    def test_a_tie_on_the_pinned_adj_dex_is_not_broken_by_adj_dex_now(self):
-        """A tie on the pinned adjDEX is not broken by adjDEX now: Mira,
-        listed after Kael, ties him on the adjDEX kept at the roll and has
-        risen past him since, and still acts after him.
-
-        It cannot tell the engine's key (the lower combatant id) from the
-        place in the list that broke the tie before: on the scratch table
-        the ids follow the list, so the two always agree.
-        """
-        Character.objects.filter(pk__in=[self.kael.pk, self.mira.pk]).update(
-            dexterity=12
+        self.assertEqual(
+            [choice.ref for choice in self.read().actors], self.movement_order()
         )
-        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=18)
-        refs = [choice.ref for choice in self.read().actors]
-        seats = combat.seats_at_the_table(self.expedition)
-        listed = [seat_ref(seat) for seat in seats]
-        self.assertLess(listed.index(self.kael_ref), listed.index(self.mira_ref))
-        self.assertLess(refs.index(self.kael_ref), refs.index(self.mira_ref))
 
     def test_who_cannot_act_is_listed_disabled_and_cannot_be_chosen(self):
         Character.objects.filter(pk=self.mira.pk).update(
@@ -213,6 +228,20 @@ class ActorsTest(WorkbenchTestCase):
         with self.assertRaises(ExpeditionRefusal) as refused:
             workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
         self.assertEqual(str(refused.exception), words().workbench.next_actor_none)
+
+    def test_next_actor_walks_the_movement_order(self):
+        """Issue #517: Next actor steps through the rolled initiative, the
+        same order Select actor lists, not adjDEX."""
+        moving = self.initiative_against_adj_dex()
+        read = workbench.next_actor(
+            self.expedition.pk, self.game_master, self.read().mark
+        )
+        walked = [read.actor]
+        while read.next_actor:
+            read = workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
+            walked.append(read.actor)
+        self.assertEqual(walked, moving)
+        self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
 
 
 class ChoicesTest(WorkbenchTestCase):
@@ -538,6 +567,9 @@ class ResponsesTest(WorkbenchTestCase):
         # turn ends.
         self.assertEqual(self.shown_undo(), offered_before)
         self.next_turn()
+        # The new turn's initiative orders the workbench (issue #517): pin
+        # Kael ahead of the wolf, whatever the dice gave.
+        self.set_initiative_as_shown(self.kael_ref, 50)
         self.assertEqual(
             self.read().order_note,
             said.target_acts_later.format(name=self.wolf.display_name, actor="Kael"),

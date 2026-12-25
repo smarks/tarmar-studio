@@ -169,8 +169,9 @@ def workbench_choose(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def workbench_next_actor(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Move the workbench to the next fighter in the turn's Actions order who
-    can act."""
+    """Move the workbench to the next fighter in the turn's order who can
+    act: the movement order once initiative is rolled, the Actions order
+    before."""
     data, error = _parse_json_body(request)
     if error:
         return error

@@ -93,7 +93,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator('#expedition-workbench-target-why-not')).toBeVisible();
         await expect(bench.locator('#expedition-workbench-options')).toHaveAttribute('disabled', '');
 
-        // The actor: the first fighter who can act in the Actions order.
+        // The actor: the first fighter who can act in the turn's order.
         const actorRef = await bench.locator(`${ACTOR} option:not([disabled])`).nth(1).getAttribute('value');
         await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator(ACTOR).selectOption(actorRef));
         await expect(bench.locator(ACTOR)).toHaveValue(actorRef);
