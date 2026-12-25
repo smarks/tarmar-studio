@@ -48,7 +48,6 @@ from characters import services as character_services
 from characters.models import Character
 
 from .days import PAYLOAD_STOOD
-from .encounters import PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
 from .events import record_event
 from .models import (
     EVENT_SEQUENCE,
@@ -70,6 +69,7 @@ from .models import (
     KIND_TERRAIN_SET,
     KIND_TURN,
     KIND_UNDONE,
+    STARTING_TERRAIN,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -381,7 +381,12 @@ def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> No
 
 def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> list[str]:
     """Set the count back, taking back with it every encounter its days'
-    checks stood, each as Undo takes back an encounter rolled."""
+    checks stood, each as Undo takes back an encounter rolled.
+
+    Undoing a count set lower sets it higher again, and it is done even on an
+    expedition with no terrain, where "+1 day" is refused (#490), on purpose:
+    it puts back a count the log holds, adds no day of its own and rolls
+    nothing."""
     if expedition.days_in_wilderness != event.payload[PAYLOAD_AFTER]:
         raise _changed_since()
     lines = []
@@ -395,28 +400,22 @@ def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> li
     return lines
 
 
+def _terrain_put_back(before: str) -> str:
+    """The terrain an undo puts back for a line that logged ``before``.
+
+    A line written before every expedition had a terrain (#490) may have
+    logged none: an undo puts the expedition on the plains it would have
+    started on, never back to no terrain, where no day could be added.
+    """
+    return before or STARTING_TERRAIN
+
+
 def _undo_terrain(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
-    """Put back the terrain the days panel changed."""
+    """Put back the terrain the days panel changed (:func:`_terrain_put_back`)."""
     if expedition.terrain != event.payload[PAYLOAD_AFTER]:
         raise _changed_since()
-    expedition.terrain = event.payload[PAYLOAD_BEFORE]
+    expedition.terrain = _terrain_put_back(event.payload[PAYLOAD_BEFORE])
     expedition.save(update_fields=["terrain", "updated_at"])
-
-
-def _undo_encounter_rolled(
-    expedition: Expedition, actor: Any, event: ExpeditionEvent
-) -> None:
-    """Take back an encounter rolled, and put back the terrain it made the
-    expedition's, while the record still holds the terrain it was rolled
-    for. A line written before rolls kept the terrain puts none back."""
-    payload = event.payload
-    terrain_put_back = PAYLOAD_TERRAIN_BEFORE in payload
-    if terrain_put_back and expedition.terrain != payload[PAYLOAD_TERRAIN_AFTER]:
-        raise _changed_since()
-    _undo_generated(expedition, actor, event)
-    if terrain_put_back and expedition.terrain != payload[PAYLOAD_TERRAIN_BEFORE]:
-        expedition.terrain = payload[PAYLOAD_TERRAIN_BEFORE]
-        expedition.save(update_fields=["terrain", "updated_at"])
 
 
 def _undo_generated(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
@@ -735,8 +734,11 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_POOLS: _nothing_to_say(_undo_pools),
     KIND_DAYS: _undo_days,
     KIND_TERRAIN_SET: _nothing_to_say(_undo_terrain),
+    # A roll leaves the expedition's terrain as it was (#490), so its undo,
+    # like any other line's that stood figures, takes back only what it
+    # stood. A line written while a roll still moved the terrain puts none
+    # back either: only the days panel sets it.
     **dict.fromkeys(STOOD_FIGURES, _nothing_to_say(_undo_generated)),
-    KIND_ENCOUNTER_ROLLED: _nothing_to_say(_undo_encounter_rolled),
     KIND_FIGURE_POOLS: _nothing_to_say(_undo_figure_pools),
     KIND_FIGURE_VARIED: _nothing_to_say(_undo_figure_field("stats")),
     KIND_FIGURE_REFINED: _nothing_to_say(_undo_figure_field("stats")),

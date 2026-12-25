@@ -31,6 +31,7 @@ const {
 
 const ROLL = '#expedition-encounter-roll';
 const TERRAIN = '#expedition-terrain';
+const DAYS_TERRAIN = '#expedition-days-terrain';
 const ENCOUNTER = '.expedition-encounter';
 const NO_MONSTERS = '#expedition-no-monsters';
 const TABLET_SCREEN = { width: 820, height: 1180 };
@@ -167,6 +168,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Monsters'));
         await expect(page.locator(NO_MONSTERS)).toBeVisible();
+        const daysTerrain = await page.locator(DAYS_TERRAIN).inputValue();
 
         await rollPinned(page, pack);
 
@@ -206,10 +208,11 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         const said = (await line.locator('.expedition-log-line').textContent()).trim();
         expect(said).toContain(pack.entry);
         await expect(page.locator('#expedition-status')).toHaveText(said);
-        // The terrain rolled for is where the next roll starts.
-        await expect(page.locator(TERRAIN)).toHaveValue(pack.terrain);
+        // The terrain rolled for is a one-off: the days are still checked in
+        // the expedition's own (#490).
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(daysTerrain);
         let record = onTheRecord(dashboard);
-        expect(record.terrain).toBe(pack.terrain);
+        expect(record.terrain).toBe(daysTerrain);
         expect(record.standing).toHaveLength(pack.count);
         expect(record.standing.every((figure) => figure.same_as_catalog)).toBe(true);
 
@@ -432,7 +435,9 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'beasts_added');
 
         // A name the bestiary lacks: refused beside that form, and it stays.
-        await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
+        // Add is switched off for it (the encounters spec drives that), so
+        // the form is sent past it, as a stale or scripted page would.
+        await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
         const byName = page.locator('.expedition-by-hand').first();
         await expect(byName.locator('[data-expedition-error]')).toBeVisible();
         await expect(page.locator('.expedition-by-hand').nth(1).locator('[data-expedition-error]')).toBeHidden();

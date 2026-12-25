@@ -12,7 +12,7 @@
  * An action that posts nothing to the path named fails at the test's timeout,
  * instead of passing on a page that happened to look right.
  *
- * A post the spec aborts with ``route.abort`` has no answer, and the same
+ * A request the spec aborts with ``route.abort`` has no answer, and the same
  * five seconds would cover the browser failing it: the gate once found the
  * failure's notice a moment after giving up on it (issue #376).
  * ``untilAborted`` waits for the browser to report the request as failed.
@@ -92,15 +92,26 @@ function pageOf(target) {
 }
 
 /**
+ * Whether a request is one by ``method`` to ``address``.
+ * @param {string|RegExp} address - one of POSTS, or the end of a path
+ * @param {import('@playwright/test').Request} request
+ * @param {string} method - e.g. 'POST'
+ * @returns {boolean}
+ */
+function isRequestTo(address, request, method) {
+    if (request.method() !== method) return false;
+    const { pathname } = new URL(request.url());
+    return typeof address === 'string' ? pathname.endsWith(address) : address.test(pathname);
+}
+
+/**
  * Whether a request is a POST to ``post``.
  * @param {string|RegExp} post - one of POSTS
  * @param {import('@playwright/test').Request} request
  * @returns {boolean}
  */
 function isPostTo(post, request) {
-    if (request.method() !== 'POST') return false;
-    const { pathname } = new URL(request.url());
-    return typeof post === 'string' ? pathname.endsWith(post) : post.test(pathname);
+    return isRequestTo(post, request, 'POST');
 }
 
 /**
@@ -139,16 +150,20 @@ async function untilAnswered(target, post, action, { expectStatus, requestMatche
 }
 
 /**
- * Do something on a page that posts to ``post`` while the spec aborts it, and
- * come back once the browser has failed the request (issue #376).
+ * Do something on a page that requests ``address`` while the spec aborts it,
+ * and come back once the browser has failed the request (issue #376).
  * @param {import('@playwright/test').Page|import('@playwright/test').Locator} target
- *   the page that posts, or a locator on it
- * @param {string|RegExp} post - one of POSTS
- * @param {() => Promise<unknown>} action - what posts, e.g. a click
+ *   the page that requests, or a locator on it
+ * @param {string|RegExp} address - one of POSTS, or the end of a path
+ * @param {() => Promise<unknown>} action - what requests, e.g. a click
+ * @param {{method?: string}} [options] - the request's method: a POST unless
+ *   told otherwise, as a read the page makes is a GET
  * @returns {Promise<void>}
  */
-async function untilAborted(target, post, action) {
-    const aborted = pageOf(target).waitForEvent('requestfailed', (request) => isPostTo(post, request));
+async function untilAborted(target, address, action, { method = 'POST' } = {}) {
+    const aborted = pageOf(target).waitForEvent(
+        'requestfailed', (request) => isRequestTo(address, request, method),
+    );
     // As in untilAnswered: an action that throws leaves this unawaited.
     aborted.catch(() => {});
     await action();
@@ -307,5 +322,5 @@ async function confirmTurn(confirm, options) {
 }
 
 module.exports = {
-    POSTS, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+    POSTS, isRequestTo, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 };

@@ -16,6 +16,7 @@
 const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
 
 const REQUEST_FAILED = 'configured: the request did not get through';
+const OFF_WITHOUT_REASON = 'configured: off, and the page could not say why';
 const ADD_URL = '/tarmar/gm/expeditions/4/party/add/';
 
 const poolsUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/pools/`;
@@ -202,7 +203,7 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
         <header id="site-header"><a href="/">Tarmar Studio</a></header>
         <main>
             <nav id="trail" class="breadcrumb"><a href="/tarmar/">Tarmar</a><span aria-current="page">Into the Hills</span></nav>
-            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}"${ended ? '' : ` data-update-url="${UPDATE_URL}"`}>
+            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}" data-off-without-reason="${OFF_WITHOUT_REASON}"${ended ? '' : ` data-update-url="${UPDATE_URL}"`}>
                 <h1 data-expedition-name>Into the Hills</h1>
                 <p role="status" data-expedition-status></p>
                 <div id="grid">
@@ -1899,6 +1900,660 @@ describe('a member\'s sheet saved in the edit panel (#427)', () => {
         await flush();
 
         expect(refusalIn(memberCard(7))).toBe(REQUEST_FAILED);
+    });
+});
+
+describe('the days panel switches its Set buttons off unless pressing them is a valid choice (#490)', () => {
+    const SAME = 'configured: the count is that already';
+    const INVALID = 'configured: a whole number from 0 to 9999';
+    const NO_TERRAIN = 'configured: no day until a terrain is set';
+    const TERRAIN_SAME = 'configured: in the forest already';
+    const CHOOSE = 'configured: choose a terrain';
+    const TOO_MANY = 'configured: no more than 30 days at once while each is checked';
+    const MOST_ADDED = 30;
+
+    /** The days panel's two Set forms as the server draws them: each button
+     *  off, its reason beside it, and the reasons on the form. */
+    function switchedPanel({ count = 4, terrain = 'forest', checked = true } = {}) {
+        const tooMany = terrain && checked ? ` data-most-added="${MOST_ADDED}" data-why-too-many="${TOO_MANY}"` : '';
+        return `${refusal()}
+            <form action="${DAYS_URL}" data-expedition-action data-expedition-days-count
+                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}"${tooMany}>
+                <input type="hidden" name="seen_days" value="${count}">
+                <input type="hidden" name="seen_terrain" value="${terrain}">
+                <input type="number" name="days" value="${count}" max="${MOST_DAYS}" data-focus-key="days-count">
+                <button type="submit" data-focus-key="days-set" aria-describedby="days-set-why" disabled>Set</button>
+                <p id="days-set-why">${SAME}</p>
+            </form>
+            <form action="${DAYS_URL}" data-expedition-action data-expedition-days-terrain
+                  data-why-same="${terrain ? TERRAIN_SAME : ''}" data-why-choose="${CHOOSE}">
+                <input type="hidden" name="seen_terrain" value="${terrain}">
+                <select name="terrain" data-focus-key="days-terrain">
+                    ${terrain ? '' : '<option value="" selected></option>'}
+                    <option value="plains">Plains</option>
+                    <option value="forest"${terrain === 'forest' ? ' selected' : ''}>Forest</option>
+                </select>
+                <button type="submit" data-focus-key="days-terrain-set" aria-describedby="days-terrain-why" disabled>Set terrain</button>
+                <p id="days-terrain-why">${terrain ? TERRAIN_SAME : CHOOSE}</p>
+            </form>`;
+    }
+
+    function loadSwitched(options) {
+        loadPage();
+        document.querySelector('[data-expedition-panel="days"]').innerHTML = switchedPanel(options);
+        expedition.refreshDaysControls(document);
+    }
+
+    const why = (id) => document.getElementById(id);
+
+    function typeCount(value) {
+        byKey('days-count').value = value;
+        byKey('days-count').dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function chooseTerrain(value) {
+        byKey('days-terrain').value = value;
+        byKey('days-terrain').dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function expectOff(button, line, reason) {
+        expect(button.disabled).toBe(true);
+        expect(line.hidden).toBe(false);
+        expect(line.textContent).toBe(reason);
+    }
+
+    function expectOn(button, line) {
+        expect(button.disabled).toBe(false);
+        expect(line.hidden).toBe(true);
+        expect(line.textContent).toBe('');
+    }
+
+    test('as drawn, both are off and say why: the box holds the count and the list the terrain', () => {
+        loadSwitched();
+        expectOff(byKey('days-set'), why('days-set-why'), SAME);
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
+    });
+
+    test('a form that carries no words for why a Set is off keeps it off, saying the page\'s own line', () => {
+        loadSwitched();
+        const countForm = byKey('days-set').closest('form');
+        const terrainForm = byKey('days-terrain-set').closest('form');
+        delete countForm.dataset.whyInvalid;
+        typeCount('x');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        delete countForm.dataset.whySame;
+        typeCount('4');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        delete countForm.dataset.whyTooMany;
+        typeCount(String(4 + MOST_ADDED + 1));
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        delete terrainForm.dataset.whySame;
+        chooseTerrain('forest');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('with no terrain chosen and no words for it, Set terrain stays off, saying the page\'s own line', () => {
+        loadSwitched({ terrain: '' });
+        delete byKey('days-terrain-set').closest('form').dataset.whyChoose;
+        chooseTerrain('');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('with no words on the form or the page, a Set is still off', () => {
+        loadSwitched();
+        delete document.getElementById('expedition-dashboard').dataset.offWithoutReason;
+        delete byKey('days-set').closest('form').dataset.whySame;
+        typeCount('4');
+        expectOff(byKey('days-set'), why('days-set-why'), ' ');
+    });
+
+    test('Set comes on for another count the box takes, and goes off again for the count', () => {
+        loadSwitched();
+        typeCount('7');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        typeCount('2');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        typeCount('4');
+        expectOff(byKey('days-set'), why('days-set-why'), SAME);
+    });
+
+    test('Set stays off for anything that is not a count the box takes', () => {
+        loadSwitched();
+        ['', '-1', '3.5', '1e2', 'x', String(MOST_DAYS + 1)].forEach((typed) => {
+            typeCount(typed);
+            expectOff(byKey('days-set'), why('days-set-why'), INVALID);
+        });
+        // The box's own most is a count it takes, though in a terrain whose
+        // days are checked it is too far above 4 to set at once.
+        typeCount(String(MOST_DAYS));
+        expectOff(byKey('days-set'), why('days-set-why'), TOO_MANY);
+    });
+
+    test('where days are checked, Set is off for a count more above it than may each be checked at once', () => {
+        loadSwitched({ count: 4 });
+        typeCount(String(4 + MOST_ADDED));
+        expectOn(byKey('days-set'), why('days-set-why'));
+        typeCount(String(4 + MOST_ADDED + 1));
+        expectOff(byKey('days-set'), why('days-set-why'), TOO_MANY);
+        // Any count lower is on: days taken back are not checked.
+        typeCount('0');
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
+    test('where days are not checked, any count the box takes may be set at once', () => {
+        loadSwitched({ count: 4, checked: false });
+        typeCount(String(MOST_DAYS));
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
+    test('with no terrain, a higher count is off and says why, and a lower one is on', () => {
+        loadSwitched({ count: 4, terrain: '' });
+        typeCount('5');
+        expectOff(byKey('days-set'), why('days-set-why'), NO_TERRAIN);
+        typeCount('3');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), CHOOSE);
+        chooseTerrain('plains');
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+    });
+
+    test('with no terrain and no words for it, a higher count is still off, saying the page\'s own line', () => {
+        loadSwitched({ count: 4, terrain: '' });
+        delete byKey('days-set').closest('form').dataset.whyNoTerrain;
+        typeCount('5');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        typeCount('3');
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
+    test('a days form missing the terrain it shows, or its list, is off, saying the page\'s own line', () => {
+        loadSwitched({ count: 4 });
+        const countForm = byKey('days-set').closest('form');
+        countForm.querySelector('input[name="seen_terrain"]').remove();
+        typeCount('3');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        const terrainForm = byKey('days-terrain-set').closest('form');
+        chooseTerrain('plains');
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+        terrainForm.querySelector('input[name="seen_terrain"]').remove();
+        chooseTerrain('plains');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('a terrain form missing its list is off, saying the page\'s own line, and does not throw', () => {
+        loadSwitched({ count: 4 });
+        byKey('days-terrain').remove();
+        expect(() => expedition.refreshDaysControls(document)).not.toThrow();
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('a days form carrying a count or a most that is not a whole number is off, saying the page\'s own line', () => {
+        loadSwitched({ count: 4 });
+        const seenDays = byKey('days-set').closest('form').querySelector('input[name="seen_days"]');
+        seenDays.value = 'four';
+        typeCount('7');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        seenDays.value = '4';
+        typeCount('7');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        ['lots', '-1', '2.5'].forEach((most) => {
+            byKey('days-count').setAttribute('max', most);
+            typeCount('7');
+            expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        });
+    });
+
+    test('a form the page cannot read is off and logged, and the others are still worked out', () => {
+        loadSwitched({ count: 4 });
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const countForm = byKey('days-set').closest('form');
+        const fault = new Error('unreadable form');
+        // Working out its reason throws; its button is still found.
+        const ownQuery = countForm.querySelector.bind(countForm);
+        countForm.querySelector = (selector) => {
+            if (selector.includes('button')) return ownQuery(selector);
+            throw fault;
+        };
+        chooseTerrain('plains');
+        expect(() => expedition.refreshDaysControls(document)).not.toThrow();
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+        expect(errors).toHaveBeenCalledWith(fault);
+        errors.mockRestore();
+    });
+
+    test('a count box with no most, or a form missing the count it shows, is off, saying the page\'s own line', () => {
+        loadSwitched({ count: 4 });
+        byKey('days-count').removeAttribute('max');
+        typeCount('7');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        byKey('days-count').setAttribute('max', String(MOST_DAYS));
+        typeCount('7');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        byKey('days-set').closest('form').querySelector('input[name="seen_days"]').remove();
+        typeCount('8');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('Set terrain comes on for another terrain, and goes off again for the one set', () => {
+        loadSwitched();
+        chooseTerrain('plains');
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+        chooseTerrain('forest');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
+    });
+
+    test('a Set pressed from the keyboard, switched off by its own answer, leaves the focus in its own form', async () => {
+        loadSwitched();
+        typeCount('7');
+        byKey('days-set').focus();
+        global.fetch.mockReturnValue(recorded({ days: switchedPanel({ count: 7 }) }, 'Days in the wilderness: 7 (was 4)'));
+        document.querySelector('[data-expedition-days-count]').dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+        );
+        await flush();
+        await flush();
+        expect(byKey('days-set').disabled).toBe(true);
+        expect(document.activeElement).toBe(byKey('days-count'));
+
+        chooseTerrain('plains');
+        byKey('days-terrain-set').focus();
+        global.fetch.mockReturnValue(recorded({ days: switchedPanel({ count: 7, terrain: 'plains' }) }, 'Terrain: plains'));
+        document.querySelector('[data-expedition-days-terrain]').dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+        );
+        await flush();
+        await flush();
+        expect(byKey('days-terrain-set').disabled).toBe(true);
+        expect(document.activeElement).toBe(byKey('days-terrain'));
+    });
+
+    test('a panel drawn again with a count typed and not sent puts it back, and Set follows it', async () => {
+        loadSwitched();
+        typeCount('9');
+        global.fetch.mockReturnValue(recorded({ days: switchedPanel() }, 'a change elsewhere'));
+        // Another form's answer draws the days panel again.
+        document.querySelector('[data-expedition-days-terrain]').dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+        );
+        await flush();
+        await flush();
+        expect(byKey('days-count').value).toBe('9');
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+});
+
+describe('the encounters panel switches each Add off unless it names something to add (#490, #493)', () => {
+    const EMPTY = 'configured: name the beast';
+    const UNKNOWN = 'configured: no beast named {name}';
+    const COUNT = 'configured: add from 1 to 30';
+    const NO_ONE = 'configured: say who';
+    const CHECKING = 'configured: checking who that is';
+    const NO_BEAST = 'configured: no beast of that kind and difficulty';
+    const UNREADABLE = 'configured: this page could not read the picks';
+    const ADD_URL_BEAST = '/tarmar/gm/expeditions/4/encounters/add/';
+    const ADD_URL_RANDOM = '/tarmar/gm/expeditions/4/encounters/add-random/';
+    const ADD_URL_PERSON = '/tarmar/gm/expeditions/4/people/add/';
+    const CHECK_URL = '/tarmar/gm/expeditions/4/encounters/person-check/';
+    /** How long the person box waits after a key (expedition.js). */
+    const CHECK_DELAY_MS = 250;
+    const KNOWN = [['Cave Bear', 'cave-bear'], ['Wolf', 'wolf']];
+    /** The kinds and difficulties with a beast, as the server sends them:
+     *  no hard mammal. */
+    const PICKS = [['', ''], ['', 'easy'], ['', 'hard'], ['mammals', ''], ['mammals', 'easy'],
+        ['reptiles', ''], ['reptiles', 'hard']];
+
+    /** The panel's three adds, as the server draws them: each by name off,
+     *  saying why, until something is written in its name box. */
+    function addsPanel() {
+        const options = KNOWN.map(([name, slug]) => `<option value="${name}" data-slug="${slug}"></option>`);
+        return `${refusal()}
+            <datalist id="beast-names">${options.join('')}</datalist>
+            <form action="${ADD_URL_BEAST}" data-expedition-action data-expedition-add
+                  data-list-only data-why-empty="${EMPTY}" data-why-unknown="${UNKNOWN}" data-why-count="${COUNT}">
+                <input type="text" name="beast" list="beast-names" data-focus-key="beast-name" data-expedition-add-name>
+                <input type="number" name="count" value="1" min="1" max="30" data-focus-key="beast-count">
+                <button type="submit" data-focus-key="beast-add" aria-describedby="beast-add-why" disabled>Add</button>
+                <p id="beast-add-why">${EMPTY}</p>
+            </form>
+            <form action="${ADD_URL_RANDOM}" data-expedition-action data-expedition-add data-why-count="${COUNT}"
+                  data-random-picks='${JSON.stringify(PICKS)}' data-why-no-beast="${NO_BEAST}"
+                  data-why-unreadable="${UNREADABLE}">
+                <select name="category" data-focus-key="random-kind">
+                    <option value="">Any</option><option value="mammals">Mammals</option><option value="reptiles">Reptiles</option>
+                </select>
+                <select name="difficulty" data-focus-key="random-difficulty">
+                    <option value="">Any</option><option value="easy">Easy</option><option value="hard">Hard</option>
+                </select>
+                <input type="number" name="count" value="1" min="1" max="30" data-focus-key="random-count">
+                <button type="submit" data-focus-key="random-add" aria-describedby="random-add-why">Add at random</button>
+                <p id="random-add-why" hidden></p>
+            </form>
+            <form action="${ADD_URL_PERSON}" data-expedition-action data-expedition-add
+                  data-why-empty="${NO_ONE}" data-why-count="${COUNT}"
+                  data-person-check="${CHECK_URL}" data-why-checking="${CHECKING}">
+                <input type="text" name="person" data-focus-key="person-calling" data-expedition-add-name>
+                <input type="number" name="count" value="1" min="1" max="30" data-focus-key="person-count">
+                <button type="submit" data-focus-key="person-add" aria-describedby="person-add-why" disabled>Add</button>
+                <p id="person-add-why">${NO_ONE}</p>
+            </form>`;
+    }
+
+    /** The server's person check: it knows guards and bandits, by any
+     *  spacing it reads as one, and no one else. */
+    function personCheckAnswer(url) {
+        const asked = new URL(url, 'http://test').searchParams.get('person');
+        const known = ['guard', 'a scarred bandit'].includes(asked);
+        return jsonResponse({ refusal: known ? '' : `configured: no one called ${asked}` });
+    }
+
+    /** Fetch answers the person check, and any other request with `other`. */
+    function answering(other) {
+        global.fetch.mockImplementation((url) => (
+            String(url).startsWith(CHECK_URL) ? personCheckAnswer(url) : other()
+        ));
+    }
+
+    function personChecks() {
+        return global.fetch.mock.calls.filter(([url]) => String(url).startsWith(CHECK_URL));
+    }
+
+    function loadAdds() {
+        loadPage();
+        document.querySelector('[data-expedition-panel="encounters"]').innerHTML = addsPanel();
+        expedition.refreshEncounterAdds(document);
+    }
+
+    function type(key, value) {
+        byKey(key).value = value;
+        byKey(key).dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function choose(key, value) {
+        byKey(key).value = value;
+        byKey(key).dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function expectAdd(button, reason) {
+        const line = document.getElementById(byKey(button).getAttribute('aria-describedby'));
+        expect(byKey(button).disabled).toBe(Boolean(reason));
+        expect(line.hidden).toBe(!reason);
+        expect(line.textContent).toBe(reason);
+    }
+
+    /** Let the typing stop, and the check it sends be answered. */
+    async function untilChecked() {
+        await jest.advanceTimersByTimeAsync(CHECK_DELAY_MS);
+        await jest.advanceTimersByTimeAsync(0);
+    }
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test('as drawn, an Add with nothing written is off and says why', () => {
+        loadAdds();
+        expectAdd('beast-add', EMPTY);
+        expectAdd('person-add', NO_ONE);
+        expectAdd('random-add', '');
+    });
+
+    test('a beast\'s Add is on only for a name from its list, in any case, or its slug, and says the name it lacks', () => {
+        loadAdds();
+        type('beast-name', '   ');
+        expectAdd('beast-add', EMPTY);
+        type('beast-name', 'Dragon of the Deep');
+        expectAdd('beast-add', 'configured: no beast named Dragon of the Deep');
+        type('beast-name', '  cave bear ');
+        expectAdd('beast-add', '');
+        // The slug as the server takes it, and only as written.
+        type('beast-name', 'cave-bear');
+        expectAdd('beast-add', '');
+        type('beast-name', 'Cave-Bear');
+        expectAdd('beast-add', 'configured: no beast named Cave-Bear');
+    });
+
+    test('a beast\'s Add stays off for a name its list lacks when the form has no words for it, or the list is gone', () => {
+        loadAdds();
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.whyUnknown;
+        type('beast-name', 'Dragon of the Deep');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+        type('beast-name', 'Wolf');
+        expectAdd('beast-add', '');
+        document.getElementById('beast-names').remove();
+        type('beast-name', 'Wolf ');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+    });
+
+    test('at random, Add is off for a kind and a difficulty no beast is both, saying the server\'s words', () => {
+        loadAdds();
+        choose('random-kind', 'mammals');
+        expectAdd('random-add', '');
+        choose('random-difficulty', 'hard');
+        expectAdd('random-add', NO_BEAST);
+        choose('random-kind', 'reptiles');
+        expectAdd('random-add', '');
+        choose('random-difficulty', 'easy');
+        expectAdd('random-add', NO_BEAST);
+        choose('random-kind', '');
+        expectAdd('random-add', '');
+    });
+
+    test('at random, a form whose picks cannot be read is off, saying so, not that no beast matches', () => {
+        loadAdds();
+        const random = byKey('random-add').closest('form');
+        ['not json', '{"mammals": "easy"}', 'null'].forEach((unreadable) => {
+            random.dataset.randomPicks = unreadable;
+            expedition.refreshEncounterAdds(document);
+            expectAdd('random-add', UNREADABLE);
+        });
+    });
+
+    test('an Add whose form carries no words for why it is off is still off, saying the page\'s own line', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        const random = byKey('random-add').closest('form');
+        delete random.dataset.whyNoBeast;
+        delete random.dataset.whyUnreadable;
+        random.dataset.randomPicks = 'not json';
+        expedition.refreshEncounterAdds(document);
+        expectAdd('random-add', OFF_WITHOUT_REASON);
+        random.dataset.randomPicks = JSON.stringify(PICKS);
+        choose('random-kind', 'mammals');
+        choose('random-difficulty', 'hard');
+        expectAdd('random-add', OFF_WITHOUT_REASON);
+        choose('random-difficulty', '');
+        delete random.dataset.whyCount;
+        type('random-count', '0');
+        expectAdd('random-add', OFF_WITHOUT_REASON);
+
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.whyEmpty;
+        type('beast-name', '  ');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+
+        // Waiting for the person check with no words for it: off.
+        answering(() => recorded({}));
+        delete byKey('person-add').closest('form').dataset.whyChecking;
+        type('person-calling', 'guard');
+        expectAdd('person-add', OFF_WITHOUT_REASON);
+        await untilChecked();
+        expectAdd('person-add', '');
+    });
+
+    test('an Add count box missing either limit, or with one that is not a whole number, is off, saying the page\'s own line', () => {
+        loadAdds();
+        type('beast-name', 'Wolf');
+        expectAdd('beast-add', '');
+        [['min', '1'], ['max', '30']].forEach(([limit, drawn]) => {
+            byKey('beast-count').removeAttribute(limit);
+            type('beast-count', '2');
+            expectAdd('beast-add', OFF_WITHOUT_REASON);
+            ['one', '-1', '1.5'].forEach((odd) => {
+                byKey('beast-count').setAttribute(limit, odd);
+                type('beast-count', '2');
+                expectAdd('beast-add', OFF_WITHOUT_REASON);
+            });
+            byKey('beast-count').setAttribute(limit, drawn);
+            type('beast-count', '2');
+            expectAdd('beast-add', '');
+        });
+    });
+
+    test('an Add the page cannot read is off and logged, and the other Adds are still worked out', () => {
+        loadAdds();
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const byName = byKey('beast-add').closest('form');
+        const fault = new Error('unreadable form');
+        // Working out its reason throws; its button is still found.
+        const ownQuery = byName.querySelector.bind(byName);
+        byName.querySelector = (selector) => {
+            if (selector.includes('button')) return ownQuery(selector);
+            throw fault;
+        };
+        expect(() => expedition.refreshEncounterAdds(document)).not.toThrow();
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+        expectAdd('random-add', '');
+        expectAdd('person-add', NO_ONE);
+        expect(errors).toHaveBeenCalledWith(fault);
+        errors.mockRestore();
+    });
+
+    test('a name box with no way to check it is off, saying the page\'s own line', () => {
+        loadAdds();
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.listOnly;
+        type('beast-name', 'Wolf');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+        const people = byKey('person-add').closest('form');
+        delete people.dataset.personCheck;
+        type('person-calling', 'guard');
+        expectAdd('person-add', OFF_WITHOUT_REASON);
+    });
+
+    test('with no words on the form or the page, an Add is still off', () => {
+        loadAdds();
+        delete document.getElementById('expedition-dashboard').dataset.offWithoutReason;
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.whyEmpty;
+        type('beast-name', '');
+        expectAdd('beast-add', ' ');
+    });
+
+    test('a person\'s Add waits for the server, then follows its answer for who is written', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        answering(() => recorded({}));
+        type('person-calling', 'a  scarred   bandit');
+        expectAdd('person-add', CHECKING);
+        await untilChecked();
+        // Asked once, as the server reads it: its runs of space made one.
+        expect(personChecks()).toHaveLength(1);
+        const [url, options] = personChecks()[0];
+        expect(url).toBe(`${CHECK_URL}?person=a+scarred+bandit`);
+        expect(options.credentials).toBe('same-origin');
+        expectAdd('person-add', '');
+
+        type('person-calling', 'xyzzy');
+        expectAdd('person-add', CHECKING);
+        await untilChecked();
+        expectAdd('person-add', 'configured: no one called xyzzy');
+
+        // Someone the server answered for already is not asked about again.
+        type('person-calling', 'a scarred bandit');
+        expectAdd('person-add', '');
+        await untilChecked();
+        expect(personChecks()).toHaveLength(2);
+    });
+
+    test('a person\'s box asks once the typing stops, not at every key', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        answering(() => recorded({}));
+        ['g', 'gu', 'gua', 'guar', 'guard'].forEach((typed) => type('person-calling', typed));
+        await untilChecked();
+        expect(personChecks().map(([url]) => url)).toEqual([`${CHECK_URL}?person=guard`]);
+        expectAdd('person-add', '');
+    });
+
+    test('an answer for who was written before switches nothing for who is written now', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        let answerGuard;
+        global.fetch.mockImplementation((url) => {
+            if (String(url).includes('person=guard')) {
+                return new Promise((resolve) => { answerGuard = resolve; });
+            }
+            return personCheckAnswer(url);
+        });
+        type('person-calling', 'guard');
+        await jest.advanceTimersByTimeAsync(CHECK_DELAY_MS);
+        type('person-calling', 'xyzzy');
+        await untilChecked();
+        expectAdd('person-add', 'configured: no one called xyzzy');
+        answerGuard(await personCheckAnswer(`${CHECK_URL}?person=guard`));
+        await jest.advanceTimersByTimeAsync(0);
+        expectAdd('person-add', 'configured: no one called xyzzy');
+    });
+
+    test('a check that gets no answer leaves Add off, saying the request failed, and the next key asks again', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        global.fetch.mockReturnValue(jsonResponse({}, { ok: false, status: 500, statusText: 'Server Error' }));
+        type('person-calling', 'guard');
+        await untilChecked();
+        expectAdd('person-add', REQUEST_FAILED);
+        // An answer it cannot read is no answer either.
+        global.fetch.mockReturnValue(jsonResponse({ said: 'something else' }));
+        type('person-calling', 'guard ');
+        expectAdd('person-add', REQUEST_FAILED);
+        await untilChecked();
+        expectAdd('person-add', REQUEST_FAILED);
+        answering(() => recorded({}));
+        type('person-calling', ' guard');
+        await untilChecked();
+        expectAdd('person-add', '');
+    });
+
+    test('an Add is off for a count its box does not take', () => {
+        loadAdds();
+        type('beast-name', 'Wolf');
+        ['', '0', '31', '2.5', '-1', 'x'].forEach((typed) => {
+            type('beast-count', typed);
+            expectAdd('beast-add', COUNT);
+        });
+        type('beast-count', '30');
+        expectAdd('beast-add', '');
+    });
+
+    test('an Add sent, its name box drawn empty again, is off and the focus is in its name box', async () => {
+        loadAdds();
+        type('beast-name', 'Wolf');
+        byKey('beast-add').focus();
+        global.fetch.mockReturnValue(recorded({ encounters: addsPanel() }, 'Wolf added'));
+        byKey('beast-add').closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        await flush();
+        expectAdd('beast-add', EMPTY);
+        expect(document.activeElement).toBe(byKey('beast-name'));
+    });
+
+    test('a person typed and not sent is put back when the panel is drawn again, and its Add follows the answer kept', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        answering(() => recorded({ encounters: addsPanel() }, 'Wolf added'));
+        type('person-calling', 'guard');
+        await untilChecked();
+        expectAdd('person-add', '');
+        type('beast-name', 'Wolf');
+        byKey('beast-add').closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await jest.advanceTimersByTimeAsync(0);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(byKey('person-calling').value).toBe('guard');
+        expectAdd('person-add', '');
+        await untilChecked();
+        expect(personChecks()).toHaveLength(1);
     });
 });
 

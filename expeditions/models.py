@@ -23,6 +23,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 
+from encounters.generation import PLAINS
+
 from .figures import BODY_POOL, FATIGUE_POOL, validate_stats
 
 #: What an event is, by the key of its line in ``config/expeditions.toml``'s
@@ -161,6 +163,9 @@ MAX_DAYS_IN_WILDERNESS = 9999
 NOTES_MAX_LENGTH = 20000
 #: Room for a terrain's name (encounters.generation.TERRAINS).
 TERRAIN_MAX_LENGTH = 20
+#: The terrain a new expedition is out in (Spencer, 2026-12-24, #490): with
+#: none, no day could be added (``expeditions.days``).
+STARTING_TERRAIN = PLAINS
 #: Room for a figure's name on the page: a beast's name and its number.
 FIGURE_NAME_MAX_LENGTH = 120
 
@@ -210,14 +215,22 @@ class Expedition(models.Model):
     notes = models.TextField(
         blank=True, default="", db_default="", max_length=NOTES_MAX_LENGTH
     )
-    # The terrain the party is in: set on the days panel, or by rolling an
-    # encounter for one, so the next roll starts there and the days added
-    # are checked in it. One of encounters.generation.TERRAINS, or blank
-    # before either.
-    # db_default for the reason above: the release still serving does not
-    # know the column.
+    # The terrain the party is in: set on the days panel only, and the one
+    # the days added are checked in and the encounters panel's "Generate
+    # for" starts from (generating for another terrain leaves it, #490).
+    # One of encounters.generation.TERRAINS; a new expedition starts on
+    # STARTING_TERRAIN. Blank only on a row written some other way, and then
+    # no day may be added until one is set: a row the release before #490
+    # writes during a blue/green deploy, since that release names the column
+    # and writes its own default of blank (migration 0014 puts the rows
+    # already written on the plains, and a later one runs the fill again),
+    # or a row written straight to the table.
+    # db_default fills it on an insert that does not name the column.
     terrain = models.CharField(
-        max_length=TERRAIN_MAX_LENGTH, blank=True, default="", db_default=""
+        max_length=TERRAIN_MAX_LENGTH,
+        blank=True,
+        default=STARTING_TERRAIN,
+        db_default=STARTING_TERRAIN,
     )
     # The combat turn the table is in: 0 until the first "Next turn". Held
     # by expeditions.combat. db_default for the reason above.

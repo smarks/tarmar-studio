@@ -31,6 +31,7 @@ from .encounter_views import (
     figure_tables_roll,
     figure_vary,
     people_add,
+    person_check,
 )
 from .views import (
     ExpeditionCreateView,
@@ -120,6 +121,7 @@ urlpatterns = [
         name="beasts_add_random",
     ),
     path("<int:pk>/encounters/add-people/", people_add, name="people_add"),
+    path("<int:pk>/encounters/person-check/", person_check, name="person_check"),
     path(
         "<int:pk>/encounters/<int:encounter_id>/clear/",
         encounter_clear,
