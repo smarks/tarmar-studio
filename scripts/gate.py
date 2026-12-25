@@ -61,6 +61,7 @@ import codecs
 import hashlib
 import importlib.machinery
 import importlib.util
+import json
 import os
 import re
 import select
@@ -248,11 +249,19 @@ UNTRACKED_FILES_SHOWN = "--untracked-files=normal"
 
 # ``worktree:`` in a record says whether the checkout held anything a record
 # cannot capture. Fresh means a linked worktree holding no .env, with
-# TARMAR_DOTENV_PATH unset and nothing ignored by git but what ``uv sync`` and
-# ``npm ci`` make; anything else is used. settings.py loads that .env (or the
-# file the variable names) for the browser suite's dev server, so a record from
-# a used checkout may have tested settings no other machine has. Only a
-# fresh record is fit for ship to reuse (issue #488).
+# TARMAR_DOTENV_PATH unset, nothing ignored by git but what ``uv sync`` and
+# ``npm ci`` make, and what they made still exactly what uv.lock and
+# package-lock.json name; anything else is used. settings.py loads that .env
+# (or the file the variable names) for the browser suite's dev server, and
+# pytest loads every plugin installed, so a record from a used checkout may
+# have tested settings or packages no other machine has. Only a fresh record
+# is fit for ship to reuse (issue #488).
+#
+# ``./run``'s shebang is ``uv run``, which syncs the virtual environment with
+# the caller's whole shell before the gate starts, so before the allowlist
+# below applies: a UV_ variable there can change what it installs. The check
+# that the virtual environment still matches uv.lock, run under the
+# allowlist, is what catches anything that sync added or changed.
 WORKTREE_FRESH = "fresh"
 WORKTREE_USED = "used"
 DOTENV_FILE_NAME = ".env"
@@ -260,6 +269,20 @@ DOTENV_PATH_ENV = "TARMAR_DOTENV_PATH"
 # ``git status --porcelain --ignored`` lines a fresh worktree may show, by
 # name: what ``uv sync --locked`` and ``npm ci`` leave, and nothing else.
 FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
+# Exits 0 only when the virtual environment holds exactly what uv.lock names
+# for the groups ``uv sync --locked`` installs, nothing more; it changes
+# nothing and fetches nothing.
+UV_SYNC_CHECK = ("uv", "sync", "--locked", "--exact", "--check", "--offline", "-q")
+# npm writes what it installed to node_modules/.package-lock.json, in
+# package-lock.json's own form. ``npm ls --all`` is no check here: it compares
+# node_modules with package.json's ranges, so it passes after package-lock.json
+# moves to another version in range, and passes with an extra package in
+# node_modules (both tried with npm 11).
+NODE_PACKAGES_FOLDER = "node_modules"
+NODE_LOCKFILE_NAME = "package-lock.json"
+NODE_INSTALLED_LOCKFILE_NAME = ".package-lock.json"
+NODE_LOCKFILE_PACKAGES = "packages"
+NODE_LOCKFILE_OPTIONAL = "optional"
 
 # ``toolchain:`` in a record: the versions of what the suites ran on, read the
 # same way wherever a record is made or compared. Each is read with its own
@@ -270,7 +293,12 @@ FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
 TOOLCHAIN_UNKNOWN = "unknown"
 PYTHON_LABEL = "python"
 TOOLCHAIN_TIMEOUT_SECONDS = 60
-PYTHON_VERSION_CODE = "import platform; print(platform.python_version())"
+# One line: the version, then the interpreter's own installation, which a
+# virtual environment shares with the interpreter it was made from.
+PYTHON_IDENTITY_CODE = (
+    "import os, platform, sys; "
+    "print(platform.python_version(), os.path.realpath(sys.base_prefix))"
+)
 PANGO_VERSION_CODE = (
     "from weasyprint.text.ffi import pango; version = pango.pango_version(); "
     "print(f'{version // 10000}.{version // 100 % 100}.{version % 100}')"
@@ -901,7 +929,104 @@ def worktree_freshness(
     ).splitlines()
     if Path(git_dir).resolve() == Path(common_dir).resolve():
         reasons.append("it is a repository's main checkout, not a linked worktree")
+    reasons += installation_differences(repository_root, environment)
     return (WORKTREE_USED if reasons else WORKTREE_FRESH), reasons
+
+
+def installation_differences(
+    repository_root: Path, environment: dict[str, str]
+) -> list[str]:
+    """How the installed packages differ from the lockfiles, if they do.
+
+    Args:
+        repository_root: The checkout the suites are about to run in.
+        environment: The environment they run with.
+
+    Returns:
+        One reason for each of the virtual environment and node_modules that
+        is not exactly what its lockfile names.
+    """
+    reasons = [python_installation_difference(repository_root, environment)]
+    reasons.append(node_installation_difference(repository_root))
+    return [reason for reason in reasons if reason]
+
+
+def python_installation_difference(
+    repository_root: Path, environment: dict[str, str]
+) -> str:
+    """Why the virtual environment is not what uv.lock names, or "" when it is."""
+    try:
+        completed = subprocess.run(
+            [*UV_SYNC_CHECK, "--project", str(repository_root)],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=TOOLCHAIN_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as failure:
+        return f"uv could not check its virtual environment: {type(failure).__name__}"
+    if completed.returncode != 0:
+        return (
+            "its virtual environment is not exactly what uv.lock names "
+            f"(uv sync --check exit {completed.returncode})"
+        )
+    return ""
+
+
+def node_installation_difference(repository_root: Path) -> str:
+    """Why node_modules is not what package-lock.json names, or "" when it is.
+
+    npm's record of what it installed must match package-lock.json entry for
+    entry, but for the optional packages npm leaves out on this platform, and
+    must be newer than node_modules and every package folder in it, the test
+    npm itself applies before trusting that record: a folder added or changed
+    since, by hand or by another install, is newer.
+    """
+    packages = repository_root / NODE_PACKAGES_FOLDER
+    installed_lockfile = packages / NODE_INSTALLED_LOCKFILE_NAME
+    lockfile = repository_root / NODE_LOCKFILE_NAME
+    if not installed_lockfile.is_file() or not lockfile.is_file():
+        return (
+            f"{NODE_PACKAGES_FOLDER} holds no {NODE_INSTALLED_LOCKFILE_NAME} "
+            f"to compare with {NODE_LOCKFILE_NAME}"
+        )
+    try:
+        installed = json.loads(installed_lockfile.read_text(encoding="utf-8"))[
+            NODE_LOCKFILE_PACKAGES
+        ]
+        locked = json.loads(lockfile.read_text(encoding="utf-8"))[
+            NODE_LOCKFILE_PACKAGES
+        ]
+    except (ValueError, KeyError, TypeError) as failure:
+        return f"its npm lockfiles could not be read: {type(failure).__name__}"
+    # The root project's own entry ("") is package-lock.json's alone.
+    locked = {name: entry for name, entry in locked.items() if name}
+    differing = sorted(
+        name
+        for name in set(locked) | set(installed)
+        if locked.get(name) != installed.get(name)
+        and not (name not in installed and locked[name].get(NODE_LOCKFILE_OPTIONAL))
+    )
+    if differing:
+        return (
+            f"{NODE_PACKAGES_FOLDER} is not what {NODE_LOCKFILE_NAME} names: "
+            f"{', '.join(differing[:3])}"
+        )
+    written = installed_lockfile.stat().st_mtime_ns
+    folders = {packages}
+    for name in installed:
+        folders |= {repository_root / name, (repository_root / name).parent}
+    changed = sorted(
+        str(folder.relative_to(repository_root))
+        for folder in folders
+        if not folder.is_dir() or folder.stat().st_mtime_ns > written
+    )
+    if changed:
+        return (
+            f"{NODE_PACKAGES_FOLDER} changed since npm recorded it: "
+            f"{', '.join(changed[:3])}"
+        )
+    return ""
 
 
 def toolchain_commands(
@@ -937,8 +1062,10 @@ def python_version(repository_root: Path, environment: dict[str, str]) -> str:
 
     Ship's worktree gets a fresh virtual environment, so a record made there
     names the interpreter uv picks for the project. A checkout's older
-    environment may hold another, and then neither a record made in it nor a
-    comparison read from it would say what a fresh worktree runs.
+    environment may have been made from another, and then neither a record
+    made in it nor a comparison read from it would say what a fresh worktree
+    runs. The two are compared as interpreters, by version and installation,
+    not by version alone.
 
     Args:
         repository_root: The checkout whose interpreter runs the suites.
@@ -946,24 +1073,21 @@ def python_version(repository_root: Path, environment: dict[str, str]) -> str:
 
     Returns:
         The version, or ``TOOLCHAIN_UNKNOWN`` when either cannot be read or
-        they differ.
+        they are not the same interpreter.
     """
-    picked = tool_version(
+    found = tool_version(
         PYTHON_LABEL,
-        [
-            "uv",
-            "python",
-            "find",
-            "--system",
-            "--show-version",
-            "--project",
-            str(repository_root),
-        ],
+        ["uv", "python", "find", "--system", "--project", str(repository_root)],
         environment,
+    )
+    if found == TOOLCHAIN_UNKNOWN:
+        return TOOLCHAIN_UNKNOWN
+    picked = tool_version(
+        PYTHON_LABEL, [found, "-c", PYTHON_IDENTITY_CODE], environment
     )
     running = tool_version(
         PYTHON_LABEL,
-        [*checkout_python(repository_root), "-c", PYTHON_VERSION_CODE],
+        [*checkout_python(repository_root), "-c", PYTHON_IDENTITY_CODE],
         environment,
     )
     if TOOLCHAIN_UNKNOWN in (picked, running):
@@ -974,7 +1098,7 @@ def python_version(repository_root: Path, environment: dict[str, str]) -> str:
             f"uv sync would pick {picked}"
         )
         return TOOLCHAIN_UNKNOWN
-    return running
+    return running.split(" ", 1)[0]
 
 
 def tool_version(

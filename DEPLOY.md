@@ -420,14 +420,19 @@ the head of the pull request merged as it (asked of GitHub the way
 `scripts/proven_tree.py` asks; `main`'s previous commit is never one). A
 record there stands for `main`'s head only when it passed, its tree is the
 head's, it ran the Tarmar canon at the canon's head, it came from a fresh
-worktree (`worktree: fresh`: a linked worktree with no `.env` and nothing but
-`.venv` and `node_modules` ignored, as ship's are), its steps saw only the
-allowlisted variables of the caller's shell (`environment: allowlisted`; the
-gate holds every step to the one list in `scripts/gate.py`, whoever starts
-it, so a record written before the list was is never reused), on this machine
-with the same `toolchain:` (no version unread, and Python the one a fresh
-`uv sync --locked` picks), at most 24 hours ago, and its `steps:` are the
-gate's own steps now. A record on the pull request's head is copied onto
+worktree (`worktree: fresh`: a linked worktree with no `.env`, nothing but
+`.venv` and `node_modules` ignored, as ship's are, and those two holding
+exactly what `uv.lock` and `package-lock.json` name: `uv sync --locked
+--exact --check` passes, and npm's own record of what it installed matches
+`package-lock.json` and is newer than every package folder), its steps saw
+only the allowlisted variables of the caller's shell (`environment:
+allowlisted`; the gate holds every step to the one list in `scripts/gate.py`,
+whoever starts it, so a record written before the list was is never reused;
+`./run`'s own `uv run` syncs the virtual environment before that list
+applies, and the `uv.lock` check is what catches anything it changed), on
+this machine with the same `toolchain:` (no version unread, and Python the
+same interpreter a fresh `uv sync --locked` picks), at most 24 hours ago, and
+its `steps:` are the gate's own steps now. A record on the pull request's head is copied onto
 the merge with `commit:` changed and `reused-from:` and `reused:` added, its
 `recorded:` time kept, and pushed; then Deploy starts as the gate would start
 it. Anything else, a failed fetch of the records included, runs the full

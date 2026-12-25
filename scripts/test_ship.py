@@ -245,8 +245,11 @@ GATE_IMPORTS = (
     "reference/__init__.py",
     "reference/paths.py",
 )
+# The installed packages are taken as the locked ones here: this repository
+# has no lockfiles, and test_gate.py tests that check.
 FRESHNESS_AS_THE_GATE_READS_IT = (
     "import sys; sys.path.insert(0, 'scripts'); import gate; "
+    "gate.installation_differences = lambda *_given: []; "
     "print(gate.worktree_freshness(gate.REPOSITORY_ROOT, "
     "gate.build_step_environment())[0])"
 )

@@ -11,6 +11,7 @@ directory, so they exercise the git plumbing the gate actually runs rather than
 a stand-in for it.
 """
 
+import json
 import os
 import signal
 import subprocess
@@ -46,6 +47,20 @@ def toolchain_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
     repository does not have; the tests of the reader itself use stand-ins.
     """
     monkeypatch.setattr(gate, "read_toolchain", lambda **_choices: STUB_TOOLCHAIN)
+
+
+# The real check, kept before the fixture below stands in for it.
+REAL_INSTALLATION_DIFFERENCES = gate.installation_differences
+
+
+@pytest.fixture(autouse=True)
+def installs_are_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with the installed packages taken as the locked ones.
+
+    A test repository has no uv.lock or package-lock.json; the tests of the
+    check itself build what they need.
+    """
+    monkeypatch.setattr(gate, "installation_differences", lambda *_given: [])
 
 
 @pytest.fixture(autouse=True)
@@ -569,6 +584,139 @@ def test_each_broken_condition_makes_the_worktree_used(
     assert any(said in reason for reason in reasons), reasons
 
 
+def test_installed_packages_are_part_of_freshness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    monkeypatch.setattr(
+        gate,
+        "installation_differences",
+        lambda *_given: ["its virtual environment is not exactly what uv.lock names"],
+    )
+    assert gate.worktree_freshness(worktree, {}) == (
+        gate.WORKTREE_USED,
+        ["its virtual environment is not exactly what uv.lock names"],
+    )
+
+
+def locked_python_project(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """A project with no dependencies, synced from its lock by the real uv.
+
+    Returns:
+        The project, and the environment to check it in.
+    """
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "probe"\nversion = "0"\n'
+        'requires-python = ">=3.11"\ndependencies = []\n',
+        encoding="utf-8",
+    )
+    environment = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+    for command in (
+        ["uv", "lock", "--offline", "-q"],
+        ["uv", "sync", "--locked", "--offline", "-q", "--python", sys.executable],
+    ):
+        subprocess.run(command, cwd=project, env=environment, check=True)
+    return project, environment
+
+
+def test_a_virtual_environment_holding_an_unlocked_package_is_not_fresh(
+    tmp_path: Path,
+) -> None:
+    project, environment = locked_python_project(tmp_path)
+    assert gate.python_installation_difference(project, environment) == ""
+    # A package uv.lock does not name, as pip would leave one: pytest would
+    # load it if it were a plugin.
+    site_packages = subprocess.run(
+        [
+            str(project / ".venv" / "bin" / "python"),
+            "-c",
+            "import sysconfig; print(sysconfig.get_paths()['purelib'])",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    stray = Path(site_packages) / "stray-1.0.dist-info"
+    stray.mkdir()
+    (stray / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: stray\nVersion: 1.0\n", encoding="utf-8"
+    )
+    (stray / "RECORD").write_text("", encoding="utf-8")
+
+    difference = gate.python_installation_difference(project, environment)
+
+    assert "not exactly what uv.lock names" in difference
+    assert [
+        reason
+        for reason in REAL_INSTALLATION_DIFFERENCES(project, environment)
+        if "uv.lock" in reason
+    ] == [difference]
+
+
+def installed_node_packages(tmp_path: Path) -> Path:
+    """A checkout whose node_modules is what its package-lock.json names.
+
+    One package installed, and one optional package for another platform that
+    npm left out, as npm ci leaves them.
+    """
+    checkout = tmp_path / "node-checkout"
+    left_out = "node_modules/@scope/binding-linux-musl"
+    installed = {"node_modules/ms": {"version": "2.1.3", "integrity": "sha512-a"}}
+    locked = {
+        "": {"name": "probe"},
+        **installed,
+        left_out: {"version": "1.0.0", "optional": True, "os": ["linux"]},
+    }
+    (checkout / "node_modules" / "ms").mkdir(parents=True)
+    (checkout / "package-lock.json").write_text(
+        json.dumps({"packages": locked}), encoding="utf-8"
+    )
+    installed_lockfile = checkout / "node_modules" / ".package-lock.json"
+    installed_lockfile.write_text(json.dumps({"packages": installed}), encoding="utf-8")
+    # npm writes its record last.
+    for folder in (checkout / "node_modules" / "ms", checkout / "node_modules"):
+        os.utime(folder, ns=(1_000_000_000, 1_000_000_000))
+    os.utime(installed_lockfile, ns=(2_000_000_000, 2_000_000_000))
+    return checkout
+
+
+@pytest.mark.parametrize(
+    ("broken", "said"),
+    [
+        ("lock moved", "not what package-lock.json names: node_modules/ms"),
+        ("package added", "changed since npm recorded it: node_modules"),
+        (
+            "package removed",
+            "changed since npm recorded it: node_modules, node_modules/ms",
+        ),
+        ("never installed", "holds no .package-lock.json"),
+    ],
+)
+def test_node_modules_that_differ_from_the_lockfile_are_not_fresh(
+    tmp_path: Path, broken: str, said: str
+) -> None:
+    checkout = installed_node_packages(tmp_path)
+    assert gate.node_installation_difference(checkout) == ""
+    lockfile = checkout / "package-lock.json"
+    if broken == "lock moved":
+        # A pull that moves a package to another version, in range or not.
+        locked = json.loads(lockfile.read_text(encoding="utf-8"))
+        locked["packages"]["node_modules/ms"]["version"] = "2.1.4"
+        lockfile.write_text(json.dumps(locked), encoding="utf-8")
+    elif broken == "package added":
+        (checkout / "node_modules" / "intruder").mkdir()
+    elif broken == "package removed":
+        (checkout / "node_modules" / "ms").rmdir()
+    else:
+        (checkout / "node_modules" / ".package-lock.json").unlink()
+
+    difference = gate.node_installation_difference(checkout)
+
+    assert said in difference, difference
+
+
 def test_freshness_is_read_before_the_first_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -600,6 +748,10 @@ def test_the_dotenv_names_are_the_ones_settings_reads() -> None:
     assert f'BASE_DIR / "{gate.DOTENV_FILE_NAME}"' in settings
 
 
+# What the stand-in interpreters print for gate.PYTHON_IDENTITY_CODE.
+STAND_IN_PYTHON = "3.14.0 /uv/python/cpython-3.14.0"
+
+
 def stand_in_tools(tmp_path: Path) -> tuple[Path, Path, Path]:
     """A PATH whose uv, node and psql print versions, and a checkout to read in.
 
@@ -614,7 +766,13 @@ def stand_in_tools(tmp_path: Path) -> tuple[Path, Path, Path]:
     saw = tmp_path / "saw"
     (bin_dir / "uv").write_text(
         f'#!/bin/bash\necho "uv $*" >> {saw}\n'
-        'case "$*" in *pango*) echo 1.58.2;; *) echo 3.14.0;; esac\n',
+        'case "$*" in *pango*) echo 1.58.2;; '
+        f'*"python find"*) echo {bin_dir}/python3;; '
+        f"*) echo {STAND_IN_PYTHON};; esac\n",
+        encoding="utf-8",
+    )
+    (bin_dir / "python3").write_text(
+        f'#!/bin/bash\necho "python3 $*" >> {saw}\necho {STAND_IN_PYTHON}\n',
         encoding="utf-8",
     )
     (bin_dir / "node").write_text("#!/bin/bash\necho v26.0.0\n", encoding="utf-8")
@@ -642,8 +800,9 @@ def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
     # through that interpreter; the server's own database, with libpq's own
     # choice of server left out.
     assert saw.read_text().splitlines() == [
-        f"uv python find --system --show-version --project {checkout}",
-        f"{uv_run} {gate.PYTHON_VERSION_CODE}",
+        f"uv python find --system --project {checkout}",
+        f"python3 -c {gate.PYTHON_IDENTITY_CODE}",
+        f"{uv_run} {gate.PYTHON_IDENTITY_CODE}",
         f"psql postgres://%2Ftmp/{gate.POSTGRES_MAINTENANCE_DATABASE} -XAtqc "
         f"{gate.POSTGRES_VERSION_QUERY} PGHOST=",
         f"{uv_run} {gate.PANGO_VERSION_CODE}",
@@ -653,10 +812,11 @@ def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
 def test_a_python_other_than_the_one_uv_would_pick_is_unknown(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # The same version, made from another installation: a different
+    # interpreter all the same.
     checkout, bin_dir, _ = stand_in_tools(tmp_path)
-    (bin_dir / "uv").write_text(
-        '#!/bin/bash\ncase "$*" in *find*) echo 3.14.7;; *) echo 3.14.0;; esac\n',
-        encoding="utf-8",
+    (bin_dir / "python3").write_text(
+        "#!/bin/bash\necho 3.14.0 /opt/homebrew/python\n", encoding="utf-8"
     )
 
     toolchain = REAL_READ_TOOLCHAIN(
@@ -666,7 +826,7 @@ def test_a_python_other_than_the_one_uv_would_pick_is_unknown(
     )
 
     assert toolchain.startswith(f"python {gate.TOOLCHAIN_UNKNOWN}, node v26.0.0")
-    assert "uv sync would pick 3.14.7" in capsys.readouterr().out
+    assert "uv sync would pick 3.14.0 /opt/homebrew/python" in (capsys.readouterr().out)
 
 
 def test_a_version_that_cannot_be_read_is_unknown(
