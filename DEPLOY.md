@@ -295,36 +295,50 @@ so the order is:
 ```bash
 gh pr update-branch <number>                 # 1. bring the head up to date with main
 gh pr view <number> --json headRefName,headRefOid,labels  # 2. note branch, head, labels
-started=$(date -u +%FT%TZ)                   # 3. note the time, then start the suite:
-gh pr edit <number> --remove-label full-suite  #  only if step 2 listed the label
+gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
+  --json databaseId,headSha \
+  --jq '[.[] | select(.headSha == "<head>") | .databaseId] | max // 0'
+                                             # 3. note the newest run, then start the suite:
+gh pr edit <number> --remove-label full-suite  #  if the pull request has the label now
 gh pr edit <number> --add-label full-suite
 gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
-  --json databaseId,headSha,status,conclusion,createdAt \
-  --jq ".[] | select(.headSha == \"<head>\" and .createdAt > \"$started\")"  # 4.
+  --json databaseId,headSha,status,conclusion \
+  --jq '.[] | select(.headSha == "<head>" and .databaseId > <newest>)'  # 4. find the run
 gh run watch <run-id> --exit-status          # 5. `test (default canon)` must pass
 gh pr merge <number> --merge                 # 6. merge
 ```
 
 Step 3 always starts a new run, labelled or not: removing the label starts
-no run, and adding it starts the run to watch. Step 4 lists only runs on the
-head from step 2 that GitHub created after the time step 3 noted, newest
-first, so a run created earlier, such as the unlabelled run that cancelled
-itself after step 1's push, cannot qualify. A run that step 1's push started
-can still be created a moment after that time; the run step 3 starts cancels
-it. So list again until a run shows, and watch the newest one that is queued
-or in progress. If main moves before step 6, start again at step 1.
+no run, and adding it starts the run to watch. On a pull request that was
+already labelled, this cancels a full suite that step 1's push may have
+started; the new run replaces it. Step 4 lists only runs on the head from
+step 2 whose `databaseId` is larger than the newest one step 3 noted (0 when
+there was none), so a run from before step 3, such as the unlabelled run
+that cancelled itself after step 1's push, cannot qualify. A run that step
+1's push started can still appear after step 3 noted the newest; the run
+step 3 starts cancels it. So list again until a run shows, and watch the
+newest one that is queued or in progress. If none shows within a minute, go
+back to step 1. If main moves before step 6, go back to step 1.
 
 Add the label when the batch is ready to merge, not before: every push to a
 labelled pull request runs the whole suite again, and so does adding any
 other label to it. A newer run on the same pull request cancels the one in
 progress, so the run watched in step 5 can end cancelled. When it does, list
-again first (step 4, without the time filter, newest first): if the newest
-run on the head is queued or in progress, watch that one instead; only if the
-newest run on the head ended cancelled, go back to step 3. `gh run rerun
-<run-id>` also works, but only on a run started while the label was on: a
-rerun replays the event it started from, labels included, so an unlabelled
-run cancels itself again. A fix that must ship at once goes through the same
-steps on its own pull request; everything else can wait to share one run.
+again first, newest first and without step 4's filter:
+
+```bash
+gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
+  --json databaseId,headSha,status,conclusion
+```
+
+If the newest run on the head is queued or in progress, watch that one
+instead; only if the newest run on the head ended cancelled, go back to step
+1, which also covers a head that moved, a label already on and an
+update-branch that changed nothing. `gh run rerun <run-id>` also works, but
+only on a run started while the label was on: a rerun replays the event it
+started from, labels included, so an unlabelled run cancels itself again. A
+fix that must ship at once goes through the same steps on its own pull
+request; everything else can wait to share one run.
 
 On a pull request without the label, ci.yml still starts on every push (no
 trigger can ask for a label) and cancels itself at once: its `test (default
