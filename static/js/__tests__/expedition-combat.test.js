@@ -6,13 +6,16 @@
 
 const { init, onChange, onInput, paintSet } = require('../expedition-combat.js');
 
-// Most tests load this file without expedition.js, which init says in the
-// console; the one test that asks for it reads what was said.
-let logged;
+// What expedition.js gives the page before this file: the event it fires
+// after every redraw. The tests that load neither leave jest.setup.js's
+// console guard as it is.
+const PAINTED_EVENT = 'expedition:painted';
 beforeEach(() => {
-    logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+    window.expedition = { PAINTED_EVENT };
 });
-afterEach(() => logged.mockRestore());
+afterEach(() => {
+    delete window.expedition;
+});
 
 describe('the combat workbench', () => {
     beforeEach(() => {
@@ -135,6 +138,8 @@ describe('the damage set by hand, as the page loads', () => {
     test('a reason with no words for an unreadable form keeps the words it shows', () => {
         document.body.innerHTML = damageForm({ without: 'number' });
         document.getElementById('unchanged').removeAttribute('data-unreadable');
+        // On before the load, so that the paint is what turns it off.
+        document.getElementById('button').disabled = false;
         init();
         expect(document.getElementById('button').disabled).toBe(true);
         expect(document.getElementById('unchanged').textContent).toBe('Change a box');
@@ -143,16 +148,25 @@ describe('the damage set by hand, as the page loads', () => {
     test('without expedition.js before it, it says so in the console', () => {
         document.body.innerHTML = damageForm();
         delete window.expedition;
-        init();
-        expect(logged).toHaveBeenCalledWith(
-            expect.stringContaining('PAINTED_EVENT'),
-        );
+        // The one message this test means to reach, kept out of the guard.
+        const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            init();
+            expect(logged).toHaveBeenCalledWith(
+                expect.stringContaining('PAINTED_EVENT'),
+            );
+        } finally {
+            logged.mockRestore();
+        }
     });
 });
 
 describe('the damage set by hand, after the dashboard is drawn again', () => {
     test('a box typed in and put back by the redraw turns Set on', () => {
         jest.resetModules();
+        // Handed on to jest.setup.js's guard, and counted: the real
+        // expedition.js loaded first means nothing is said.
+        const logged = jest.spyOn(console, 'error');
         document.body.innerHTML = `
             <div id="expedition-dashboard">
                 <div data-expedition-panel="combat">${damageForm()}</div>
@@ -166,5 +180,7 @@ describe('the damage set by hand, after the dashboard is drawn again', () => {
         expect(document.getElementById('fatigue').value).toBe('6');
         expect(document.getElementById('button').disabled).toBe(false);
         expect(document.getElementById('unchanged').hidden).toBe(true);
+        expect(logged).not.toHaveBeenCalled();
+        logged.mockRestore();
     });
 });
