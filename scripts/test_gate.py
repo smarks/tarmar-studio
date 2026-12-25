@@ -33,6 +33,35 @@ STEP_CHOICES = {
 }
 
 
+# The real reader, kept before the fixture below stands in for it.
+REAL_READ_TOOLCHAIN = gate.read_toolchain
+STUB_TOOLCHAIN = "python 3.14.0, node v26.0.0, postgres 16.9, pango 1.58.2"
+
+
+@pytest.fixture(autouse=True)
+def toolchain_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with a fixed toolchain line, whatever this machine has.
+
+    Reading it runs the checkout's Python, node and psql, which a test
+    repository does not have; the tests of the reader itself use stand-ins.
+    """
+    monkeypatch.setattr(gate, "read_toolchain", lambda **_choices: STUB_TOOLCHAIN)
+
+
+# The real installs, kept before the fixture below stands in for them.
+REAL_PROVISIONING_STEPS = gate.provisioning_steps
+
+
+@pytest.fixture(autouse=True)
+def nothing_is_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with a fresh worktree's installs doing nothing.
+
+    A test repository has no uv.lock or package-lock.json; the tests of the
+    installs themselves give their own.
+    """
+    monkeypatch.setattr(gate, "provisioning_steps", lambda: [])
+
+
 @pytest.fixture(autouse=True)
 def caller_has_no_canon_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start every test with no ``TARMAR_CANON_DIR`` in the environment.
@@ -234,8 +263,12 @@ def test_the_migration_check_runs_with_debug_so_it_needs_no_production_env() -> 
 def test_the_note_names_the_commit_the_port_and_every_step() -> None:
     body = gate.gate_note_body(
         commit_sha="0123456789abcdef0123456789abcdef01234567",
+        tree="89abcdef0123456789abcdef0123456789abcdef",
         recorded_at=datetime(2026, 9, 21, 17, 4, 5, tzinfo=UTC),
         host="quantumfoam",
+        toolchain=STUB_TOOLCHAIN,
+        worktree=gate.WORKTREE_FRESH,
+        installed=gate.RECORD_INSTALLED_BY_GATE,
         canon_name="tarmar",
         canon_dir=Path("/srv/canon"),
         canon_commit="fedcba9876543210fedcba9876543210fedcba98",
@@ -246,8 +279,13 @@ def test_the_note_names_the_commit_the_port_and_every_step() -> None:
     assert body.splitlines() == [
         "gate: pass",
         "commit: 0123456789abcdef0123456789abcdef01234567",
+        "tree: 89abcdef0123456789abcdef0123456789abcdef",
         "recorded: 2026-09-21T17:04:05Z",
         "host: quantumfoam",
+        f"toolchain: {STUB_TOOLCHAIN}",
+        "worktree: fresh",
+        "environment: allowlisted",
+        "installed: by-gate",
         "canon: tarmar",
         "canon-dir: /srv/canon",
         "canon-commit: fedcba9876543210fedcba9876543210fedcba98",
@@ -406,6 +444,65 @@ def test_a_dirty_tree_is_refused_before_a_single_step_runs(
     assert note_on(checkout, gate.head_commit_sha(checkout)) is None
 
 
+def test_no_step_sees_a_variable_outside_the_allowlist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A gate started by hand holds its steps to the list ship does, and no
+    # step gets the sign-ins the gate itself keeps for its push and Deploy.
+    checkout, _ = make_repository_with_remote(tmp_path)
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k nothing")
+    monkeypatch.setenv("DATABASE_URL", "postgres://elsewhere/db")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    signed_in = (*gate.GIT_SIGN_IN_NAMES, *gate.GH_SIGN_IN_NAMES)
+    for name in signed_in:
+        monkeypatch.setenv(name, f"{name.lower()}-value")
+    sign_ins_seen = "".join(f"[${{{name}-}}]" for name in signed_in)
+    saw = tmp_path / "saw"
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(
+            gate.GateStep(
+                "reads its environment",
+                [
+                    "bash",
+                    "-c",
+                    'echo "[${PYTEST_ADDOPTS-}][${DATABASE_URL-}][$HOME]'
+                    f'{sign_ins_seen}" > {saw}',
+                ],
+            )
+        ),
+    )
+
+    status = gate.run_gate(
+        repository_root=checkout, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    assert saw.read_text() == f"[][][{tmp_path}]" + "[]" * len(signed_in) + "\n"
+    record = note_on(checkout, gate.head_commit_sha(checkout))
+    assert record is not None
+    fields = gate.parse_gate_record(record)
+    assert fields[gate.RECORD_ENVIRONMENT] == gate.ENVIRONMENT_ALLOWLISTED
+
+
+def test_an_untracked_file_is_refused_whatever_the_checkout_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout, _ = make_repository_with_remote(tmp_path)
+    git(checkout, "config", "status.showUntrackedFiles", "no")
+    (checkout / "untracked.txt").write_text("not committed\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "gate_steps", steps_stub(passing_step()))
+
+    status = gate.run_gate(
+        repository_root=checkout, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 1
+    assert "untracked.txt" in capsys.readouterr().out
+    assert note_on(checkout, gate.head_commit_sha(checkout)) is None
+
+
 def test_every_step_passing_records_the_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -424,8 +521,469 @@ def test_every_step_passing_records_the_commit(
     assert status == 0
     record = note_on(checkout, commit_sha)
     assert record is not None
-    assert f"commit: {commit_sha}" in record
-    assert "e2e-port: 8399" in record
+    fields = gate.parse_gate_record(record)
+    assert fields["commit"] == commit_sha
+    assert fields["tree"] == git(checkout, "rev-parse", "HEAD^{tree}")
+    assert fields["toolchain"] == STUB_TOOLCHAIN
+    # A repository's main checkout is never fresh.
+    assert fields["worktree"] == gate.WORKTREE_USED
+    assert fields["e2e-port"] == "8399"
+
+
+# As the repository's .gitignore has them: node_modules with no slash, so a
+# link to it is ignored too, and .venv/ with one, so a link to it is not.
+FRESH_IGNORES = ".venv/\nnode_modules\n.env\n*.log\n"
+
+
+def make_linked_worktree(tmp_path: Path) -> Path:
+    """A linked worktree, provisioned as ship leaves one: .venv and node_modules."""
+    checkout, _ = make_repository_with_remote(tmp_path)
+    (checkout / ".gitignore").write_text(FRESH_IGNORES, encoding="utf-8")
+    git(checkout, "add", ".gitignore")
+    git(checkout, "commit", "--quiet", "-m", "ignores")
+    worktree = tmp_path / "linked"
+    git(checkout, "worktree", "add", "--quiet", "--detach", str(worktree))
+    for provisioned in (".venv", "node_modules"):
+        (worktree / provisioned).mkdir()
+        (worktree / provisioned / "installed").write_text("", encoding="utf-8")
+    return worktree
+
+
+def test_a_provisioned_linked_worktree_is_fresh(tmp_path: Path) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    assert gate.worktree_freshness(worktree, {}) == (gate.WORKTREE_FRESH, [])
+
+
+@pytest.mark.parametrize(
+    ("broken", "said"),
+    [
+        ("dotenv", f"holds {gate.DOTENV_FILE_NAME}"),
+        ("dotenv path", f"{gate.DOTENV_PATH_ENV} is set"),
+        ("other ignored", "!! server.log"),
+        ("main", "not a linked worktree"),
+        ("untracked, hidden by the checkout's settings", "?? notes.txt"),
+        ("ignored, with untracked files hidden", "!! server.log"),
+        # A link to someone else's packages, which the installs would go
+        # through: ignored, but not as the folder npm ci makes.
+        ("node_modules a link", "!! node_modules"),
+    ],
+)
+def test_each_broken_condition_makes_the_worktree_used(
+    tmp_path: Path, broken: str, said: str
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    environment: dict[str, str] = {}
+    if broken == "dotenv":
+        (worktree / gate.DOTENV_FILE_NAME).write_text("DEBUG=true\n", encoding="utf-8")
+    elif broken == "dotenv path":
+        environment[gate.DOTENV_PATH_ENV] = str(tmp_path / "elsewhere.env")
+    elif broken == "other ignored":
+        (worktree / "server.log").write_text("left over\n", encoding="utf-8")
+    elif broken == "untracked, hidden by the checkout's settings":
+        git(worktree, "config", "status.showUntrackedFiles", "no")
+        (worktree / "notes.txt").write_text("not committed\n", encoding="utf-8")
+    elif broken == "ignored, with untracked files hidden":
+        git(worktree, "config", "status.showUntrackedFiles", "no")
+        (worktree / "server.log").write_text("left over\n", encoding="utf-8")
+    elif broken == "node_modules a link":
+        link_to_elsewhere(worktree, "node_modules", tmp_path)
+    else:
+        worktree = tmp_path / "checkout"
+        for provisioned in (".venv", "node_modules"):
+            (worktree / provisioned).mkdir()
+
+    worktree_state, reasons = gate.worktree_freshness(worktree, environment)
+
+    assert worktree_state == gate.WORKTREE_USED
+    assert any(said in reason for reason in reasons), reasons
+
+
+def test_a_fresh_worktree_is_installed_by_the_gate_before_anything_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    order = tmp_path / "order"
+    # An install that leaves an ignored file the freshness check would refuse:
+    # freshness is read before the installs, as the record says.
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [
+            gate.GateStep(
+                "install one", ["bash", "-c", f"echo install-one >> {order}; : > a.log"]
+            ),
+            gate.GateStep(
+                "install two", ["bash", "-c", f"echo install-two >> {order}"]
+            ),
+        ],
+    )
+
+    def toolchain_after_the_installs(**_choices: object) -> str:
+        with order.open("a", encoding="utf-8") as log:
+            log.write("toolchain\n")
+        return STUB_TOOLCHAIN
+
+    monkeypatch.setattr(gate, "read_toolchain", toolchain_after_the_installs)
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(gate.GateStep("suite", ["bash", "-c", f"echo suite >> {order}"])),
+    )
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    # The toolchain is read from what the gate installed.
+    assert order.read_text().splitlines() == [
+        "install-one",
+        "install-two",
+        "toolchain",
+        "suite",
+    ]
+    record = note_on(worktree, gate.head_commit_sha(worktree))
+    assert record is not None
+    fields = gate.parse_gate_record(record)
+    assert fields[gate.RECORD_WORKTREE] == gate.WORKTREE_FRESH
+    assert fields[gate.RECORD_INSTALLED] == gate.RECORD_INSTALLED_BY_GATE
+
+
+def test_the_installs_see_the_allowlist_without_the_sign_ins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    saw = tmp_path / "saw"
+    for name, value in {
+        "PYTEST_ADDOPTS": "-k nothing",
+        "UV_INDEX_URL": "https://elsewhere/simple",
+        "SSH_AUTH_SOCK": "/agent.sock",
+        "GH_TOKEN": "gh-token",
+        "HOME": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [
+            gate.GateStep(
+                "reads its environment",
+                [
+                    "bash",
+                    "-c",
+                    'echo "[${PYTEST_ADDOPTS-}][${UV_INDEX_URL-}]'
+                    f'[${{SSH_AUTH_SOCK-}}][${{GH_TOKEN-}}][$HOME]" > {saw}',
+                ],
+            )
+        ],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    assert saw.read_text() == f"[][][][][{tmp_path}]\n"
+
+
+def test_a_failed_install_fails_the_gate_before_any_suite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    suite_ran = tmp_path / "suite-ran"
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install", ["bash", "-c", "echo no network; exit 3"])],
+    )
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(gate.GateStep("suite", ["bash", "-c", f": > {suite_ran}"])),
+    )
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 3
+    assert not suite_ran.exists()
+    assert note_on(worktree, gate.head_commit_sha(worktree)) is None
+    assert "no network" in capsys.readouterr().out
+
+
+def test_a_missing_install_tool_fails_the_gate_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worktree = make_linked_worktree(tmp_path)
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install node packages", ["no-such-npm-anywhere"])],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == gate.MISSING_PROGRAM_STATUS
+    assert note_on(worktree, gate.head_commit_sha(worktree)) is None
+    said = capsys.readouterr().out
+    assert "no-such-npm-anywhere is not installed" in said
+    assert "Traceback" not in said
+
+
+def test_a_step_that_cannot_start_says_whether_its_program_or_folder_is_missing(
+    tmp_path: Path,
+) -> None:
+    missing_program = gate.run_step(
+        gate.GateStep("npx", ["no-such-npx-anywhere"]),
+        repository_root=tmp_path,
+        environment=dict(os.environ),
+    )
+    missing_folder = gate.run_step(
+        gate.GateStep("ruff", ["bash", "-c", "true"]),
+        repository_root=tmp_path / "gone",
+        environment=dict(os.environ),
+    )
+
+    assert missing_program.returncode == gate.MISSING_PROGRAM_STATUS
+    assert missing_program.output_tail == ("no-such-npx-anywhere is not installed",)
+    assert missing_folder.returncode == gate.MISSING_PROGRAM_STATUS
+    assert missing_folder.output_tail == (
+        f"the folder {tmp_path / 'gone'} does not exist, so bash could not start there",
+    )
+
+
+def test_a_venv_link_leaves_the_tree_untracked_and_the_gate_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # .venv/ ignores the folder only, so a link to one is untracked: the gate
+    # refuses at its dirty-tree check, before any install, and records nothing.
+    worktree = make_linked_worktree(tmp_path)
+    link_to_elsewhere(worktree, ".venv", tmp_path)
+    installed = tmp_path / "installed"
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install", ["bash", "-c", f": > {installed}"])],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 1
+    assert not installed.exists()
+    assert note_on(worktree, gate.head_commit_sha(worktree)) is None
+    said = capsys.readouterr().out
+    assert "refusing to run: the working tree has changes" in said
+    assert "?? .venv" in said
+
+
+def link_to_elsewhere(worktree: Path, name: str, tmp_path: Path) -> None:
+    """Move the worktree's ``name`` folder out and leave a link to it."""
+    elsewhere = tmp_path / f"elsewhere-{name}"
+    (worktree / name).rename(elsewhere)
+    (worktree / name).symlink_to(elsewhere)
+
+
+def test_the_record_push_and_deploy_start_use_the_gate_process_s_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No env= given: they inherit the gate process's own environment, sign-ins
+    # included, never a step's.
+    calls: list[dict[str, object]] = []
+
+    def record_run(command: list[str], **options: object) -> object:
+        calls.append(options)
+        return subprocess.CompletedProcess(command, 0, stdout="run 1", stderr="")
+
+    monkeypatch.setattr(gate.subprocess, "run", record_run)
+
+    gate.push_gate_notes(Path("/checkout"))
+    gate.dispatch_deploy_workflow(Path("/checkout"), "a" * 40)
+
+    assert len(calls) == 2
+    assert all("env" not in options for options in calls)
+
+
+def test_a_checkout_that_is_not_fresh_is_gated_as_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Someone's own checkout: the gate installs nothing over their packages.
+    checkout, _ = make_repository_with_remote(tmp_path)
+    installed = tmp_path / "installed"
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install", ["bash", "-c", f": > {installed}"])],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
+
+    status = gate.run_gate(
+        repository_root=checkout, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    assert not installed.exists()
+    record = note_on(checkout, gate.head_commit_sha(checkout))
+    assert record is not None
+    fields = gate.parse_gate_record(record)
+    assert fields[gate.RECORD_WORKTREE] == gate.WORKTREE_USED
+    assert fields[gate.RECORD_INSTALLED] == gate.RECORD_INSTALLED_AS_FOUND
+    assert "installed: as found" in capsys.readouterr().out
+
+
+def test_the_gate_installs_exactly_what_the_lockfiles_name() -> None:
+    assert [step.command for step in REAL_PROVISIONING_STEPS()] == [
+        ["uv", "sync", "--locked", "--exact"],
+        ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
+    ]
+
+
+def test_freshness_is_read_before_the_first_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The suites leave ignored files behind; the record says what the
+    # checkout was when they started.
+    worktree = make_linked_worktree(tmp_path)
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(
+            gate.GateStep("writes a log", ["bash", "-c", "echo ran > suite.log"])
+        ),
+    )
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    assert (worktree / "suite.log").exists()
+    record = note_on(worktree, gate.head_commit_sha(worktree))
+    assert record is not None
+    assert gate.parse_gate_record(record)["worktree"] == gate.WORKTREE_FRESH
+
+
+def test_the_dotenv_names_are_the_ones_settings_reads() -> None:
+    settings = (gate.REPOSITORY_ROOT / "tarmar_studio" / "settings.py").read_text()
+    assert f'os.environ.get("{gate.DOTENV_PATH_ENV}")' in settings
+    assert f'BASE_DIR / "{gate.DOTENV_FILE_NAME}"' in settings
+
+
+# What the stand-in interpreters print for gate.PYTHON_IDENTITY_CODE.
+STAND_IN_PYTHON = "3.14.0 /uv/python/cpython-3.14.0"
+
+
+def stand_in_tools(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A PATH whose uv, node and psql print versions, and a checkout to read in.
+
+    Returns:
+        The checkout, the PATH directory, and the file each stand-in writes
+        its arguments to (psql adds the libpq server variable it saw).
+    """
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    saw = tmp_path / "saw"
+    (bin_dir / "uv").write_text(
+        f'#!/bin/bash\necho "uv $*" >> {saw}\n'
+        'case "$*" in *pango*) echo 1.58.2;; '
+        f'*"python find"*) echo {bin_dir}/python3;; '
+        f"*) echo {STAND_IN_PYTHON};; esac\n",
+        encoding="utf-8",
+    )
+    (bin_dir / "python3").write_text(
+        f'#!/bin/bash\necho "python3 $*" >> {saw}\necho {STAND_IN_PYTHON}\n',
+        encoding="utf-8",
+    )
+    (bin_dir / "node").write_text("#!/bin/bash\necho v26.0.0\n", encoding="utf-8")
+    (bin_dir / "psql").write_text(
+        f'#!/bin/bash\necho "psql $* PGHOST=$PGHOST" >> {saw}\necho 16.9\n',
+        encoding="utf-8",
+    )
+    for tool in bin_dir.iterdir():
+        tool.chmod(0o755)
+    return checkout, bin_dir, saw
+
+
+def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
+    checkout, bin_dir, saw = stand_in_tools(tmp_path)
+
+    toolchain = REAL_READ_TOOLCHAIN(
+        repository_root=checkout,
+        environment={"PATH": f"{bin_dir}:/usr/bin:/bin", "PGHOST": "elsewhere"},
+        postgres_url="postgres://%2Ftmp/gate_8399",
+    )
+
+    assert toolchain == STUB_TOOLCHAIN
+    uv_run = f"uv run --no-sync --project {checkout} python -c"
+    # Python as a fresh uv sync picks it and as the suites run it, pango
+    # through that interpreter; the server's own database, with libpq's own
+    # choice of server left out.
+    assert saw.read_text().splitlines() == [
+        f"uv python find --system --project {checkout}",
+        f"python3 -c {gate.PYTHON_IDENTITY_CODE}",
+        f"{uv_run} {gate.PYTHON_IDENTITY_CODE}",
+        f"psql postgres://%2Ftmp/{gate.POSTGRES_MAINTENANCE_DATABASE} -XAtqc "
+        f"{gate.POSTGRES_VERSION_QUERY} PGHOST=",
+        f"{uv_run} {gate.PANGO_VERSION_CODE}",
+    ]
+
+
+def test_a_python_other_than_the_one_uv_would_pick_is_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The same version, made from another installation: a different
+    # interpreter all the same.
+    checkout, bin_dir, _ = stand_in_tools(tmp_path)
+    (bin_dir / "python3").write_text(
+        "#!/bin/bash\necho 3.14.0 /opt/homebrew/python\n", encoding="utf-8"
+    )
+
+    toolchain = REAL_READ_TOOLCHAIN(
+        repository_root=checkout,
+        environment={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
+    )
+
+    assert toolchain.startswith(f"python {gate.TOOLCHAIN_UNKNOWN}, node v26.0.0")
+    assert "uv sync would pick 3.14.0 /opt/homebrew/python" in (capsys.readouterr().out)
+
+
+def test_a_version_that_cannot_be_read_is_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout, bin_dir, _ = stand_in_tools(tmp_path)
+    (bin_dir / "node").unlink()
+    (bin_dir / "uv").unlink()
+    postgres_url = "postgres://gate:secret@localhost/postgres"
+    (bin_dir / "psql").write_text(
+        f'#!/bin/bash\necho "could not reach {postgres_url}" >&2\nexit 2\n',
+        encoding="utf-8",
+    )
+
+    toolchain = REAL_READ_TOOLCHAIN(
+        repository_root=checkout,
+        environment={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        postgres_url=postgres_url,
+    )
+
+    unknown = gate.TOOLCHAIN_UNKNOWN
+    assert toolchain == (
+        f"python {unknown}, node {unknown}, postgres {unknown}, pango {unknown}"
+    )
+    # Each warning names its part, never the command, which holds the URL.
+    said = capsys.readouterr().out
+    for label in ("python", "node", "postgres", "pango"):
+        assert f"toolchain: {label}'s version could not be read" in said
+    assert "secret" not in said
 
 
 def test_the_first_failing_step_stops_the_run_and_records_nothing(

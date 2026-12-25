@@ -103,6 +103,39 @@ def github_fetch(token: str) -> Fetch:
     return fetch
 
 
+@dataclass(frozen=True)
+class MergedPull:
+    """The pull request a commit on main is the merge of."""
+
+    number: int
+    head_sha: str
+
+
+def merged_pull_request(
+    fetch: Fetch, repository: str, commit_sha: str
+) -> MergedPull | None:
+    """The one pull request whose merge is ``commit_sha``, if there is one.
+
+    A merge, squash or rebase merge alike: GitHub names the commit it made as
+    the pull request's ``merge_commit_sha``. ``./run ship`` asks the same
+    question before it reuses a gate record (issue #488).
+
+    Args:
+        fetch: Reads a path under the API root as JSON.
+        repository: ``owner/name``.
+        commit_sha: The commit main points at.
+
+    Returns:
+        Its number and head, or None when the commit is no one pull request's
+        merge.
+    """
+    pulls = fetch(f"repos/{repository}/commits/{commit_sha}/pulls")
+    merged_here = [pull for pull in pulls if pull.get("merge_commit_sha") == commit_sha]
+    if len(merged_here) != 1:
+        return None
+    return MergedPull(merged_here[0]["number"], merged_here[0]["head"]["sha"])
+
+
 def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
     """Whether ``commit_sha`` on main holds a tree the full suite passed.
 
@@ -111,18 +144,16 @@ def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
         repository: ``owner/name``.
         commit_sha: The commit main now points at.
     """
-    pulls = fetch(f"repos/{repository}/commits/{commit_sha}/pulls")
-    merged_here = [pull for pull in pulls if pull.get("merge_commit_sha") == commit_sha]
-    if len(merged_here) != 1:
+    merged = merged_pull_request(fetch, repository, commit_sha)
+    if merged is None:
         return Proof(False, f"{commit_sha} is not one pull request's merge")
-    pull = merged_here[0]
-    head_sha = pull["head"]["sha"]
+    head_sha = merged.head_sha
     commit_tree = fetch(f"repos/{repository}/commits/{commit_sha}")["commit"]["tree"]
     head_tree = fetch(f"repos/{repository}/commits/{head_sha}")["commit"]["tree"]
     if commit_tree["sha"] != head_tree["sha"]:
         return Proof(
             False,
-            f"{commit_sha}'s tree differs from #{pull['number']}'s head {head_sha}",
+            f"{commit_sha}'s tree differs from #{merged.number}'s head {head_sha}",
         )
     workflow_runs = fetch(
         f"repos/{repository}/actions/runs?head_sha={head_sha}&per_page=100"
@@ -135,13 +166,13 @@ def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
         and (run.get("head_repository") or {}).get("full_name") == repository
     ]
     if not suite_runs:
-        return Proof(False, f"the whole suite never ran on #{pull['number']}'s head")
+        return Proof(False, f"the whole suite never ran on #{merged.number}'s head")
     # The latest run decides: a later failed one on the same head wins.
     latest = max(suite_runs, key=lambda run: (run["created_at"], run["id"]))
     if latest["status"] != "completed" or latest["conclusion"] != "success":
         return Proof(
             False,
-            f"the latest whole-suite run on #{pull['number']}'s head, "
+            f"the latest whole-suite run on #{merged.number}'s head, "
             f"{latest['id']}, is {latest['status']}, {latest['conclusion']}",
         )
     check_name = urllib.parse.quote(REQUIRED_CHECK)
@@ -159,11 +190,11 @@ def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
         return Proof(
             False,
             f"{REQUIRED_CHECK!r} did not pass in run {latest['id']} on "
-            f"#{pull['number']}'s head",
+            f"#{merged.number}'s head",
         )
     return Proof(
         True,
-        f"{commit_sha} holds #{pull['number']}'s head {head_sha}, where run "
+        f"{commit_sha} holds #{merged.number}'s head {head_sha}, where run "
         f"{latest['id']} of the whole suite passed {REQUIRED_CHECK!r}",
     )
 
