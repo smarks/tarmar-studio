@@ -523,7 +523,10 @@ const faceNeeded = (exchange) => Math.min(20, Math.max(2, exchange.target_number
 /**
  * What the server reads for each pairing of the expedition a dashboard path
  * names (with the engine's name for the attack each priced row resolves),
- * each fighter's card, and what the engine says each fact is worth.
+ * each fighter's card, what the engine says each fact is worth, and the
+ * Game Master's workbench: the draft, its reasons, what its actions, leaves
+ * and settings wrote, and the newest action's damage as the control that
+ * sets it by hand reads it.
  * @param {string} dashboard - the dashboard's path
  */
 function onTheRecord(dashboard) {
@@ -531,15 +534,22 @@ function onTheRecord(dashboard) {
     return readDjangoJson(`
 import json
 from tarmar_engine import hexes
-from expeditions.combat import ATTACKER_ID, TARGET_ID, combat_table, lay_pairing, menu_for, paired_attack, read_exchange
-from expeditions import workbench
-from expeditions.models import Expedition
-from expeditions.seating import seated
+from tarmar_engine.actions import ENGAGED_OPTIONS
+from expeditions.combat import ATTACKER_ID, TARGET_ID, combat_table, lay_pairing, members_at_the_table, menu_for, paired_attack, read_exchange
+from expeditions import damage_set, workbench
+from expeditions.models import Expedition, Seat
+from expeditions.resolve import PAYLOAD_PAIRING, PAYLOAD_SEATS, ROLLS
+from expeditions.seating import DEFENDING, seated
+from expeditions.wording import words
 
 expedition = Expedition.objects.get(pk=${id})
 table = combat_table(expedition)
 draft = expedition.workbenches.first()
 bench = workbench.reading(expedition, draft.game_master) if draft else None
+member_seat = Seat.objects.filter(expedition=expedition, member__isnull=False).first()
+member = next(iter(members_at_the_table(expedition)), None)
+action = expedition.events.filter(kind="action", undone_at__isnull=True).order_by("-sequence").first()
+setting = damage_set.setting(expedition, action) if action else None
 
 def attack_named(pairing):
     """The engine's name for the attack a priced row resolves."""
@@ -597,6 +607,37 @@ print("COMBAT_RECORD " + json.dumps({
     },
     "pairings": expedition.pairings.count(),
     "held": [pairing.stated for pairing in expedition.pairings.order_by("pk")],
+    # The faces the site rolled for each of those dice; null for one typed.
+    "faces": [pairing.held_faces for pairing in expedition.pairings.order_by("pk")],
+    # The workbench's draft and what it says, whatever is chosen.
+    "actor": bench.actor if bench else "",
+    "target": bench.target if bench else "",
+    "letter": bench.letter if bench else "",
+    "response": bench.response if bench else "",
+    "resolveWhyNot": bench.resolve_why_not if bench else "",
+    "nextActorWhyNot": bench.next_actor_why_not if bench else "",
+    "actAgainWhyNot": bench.act_again_why_not if bench else "",
+    "defendLetter": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
+    "defendingWord": words().combat_panel.defending,
+    "seats": expedition.seats.count(),
+    "actions": expedition.events.filter(kind="action", undone_at__isnull=True).count(),
+    "setAside": expedition.events.filter(kind="dice_set_aside").count(),
+    "settings": expedition.events.filter(kind="damage_set", undone_at__isnull=True).count(),
+    "leaves": expedition.events.filter(kind="act_again", undone_at__isnull=True).count(),
+    # The newest action's line: the pairing it was for, its sides and rolls.
+    "newestPairing": action.payload.get(PAYLOAD_PAIRING) if action else None,
+    "newestSides": len(action.payload.get(PAYLOAD_SEATS, [])) if action else 0,
+    "newestRolls": len(action.payload.get(ROLLS, [])) if action else 0,
+    "memberDefends": bool(member_seat and member_seat.table_state.get(DEFENDING)),
+    "memberId": member.pk if member else None,
+    "memberFatigue": member.current_fatigue if member else None,
+    # The newest action's damage, as the control that sets it by hand reads it.
+    "setting": {
+        "fatigue": setting.fatigue,
+        "body": setting.body,
+        "mostFatigue": setting.most_fatigue,
+        "whyNot": setting.why_not,
+    } if setting else None,
     "figures": [
         {"fatigue_damage": figure.fatigue_damage, "body_damage": figure.body_damage}
         for figure in expedition.figures.order_by("pk")

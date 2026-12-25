@@ -21,7 +21,7 @@
  *
  * No number is this file's. What the page shows is held to what the server
  * reads for the same choices, asked through a Django shell
- * (expeditions.workbench.reading). No control is found by what it says: the
+ * (expeditions.workbench.reading, through e2e/expedition.js's onTheRecord). No control is found by what it says: the
  * dashboard's words are configuration (config/expeditions.toml).
  */
 
@@ -29,73 +29,14 @@ const {
     test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { readDjangoJson } = require('./django');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, expeditionIdOf, COMBAT,
+    armWithASword, onTheRecord, COMBAT,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
 const ACTOR = '#expedition-workbench-actor';
 const TARGET = '#expedition-workbench-target';
-
-/** What the server reads for the Game Master's draft now. */
-function onTheRecord(dashboard) {
-    const id = expeditionIdOf(dashboard);
-    return readDjangoJson(`
-import json
-from tarmar_engine.actions import ENGAGED_OPTIONS
-from expeditions import damage_set, workbench
-from expeditions.resolve import PAYLOAD_PAIRING, PAYLOAD_SEATS, ROLLS
-from expeditions.combat import members_at_the_table
-from expeditions.models import Expedition, Pairing, Seat
-from expeditions.seating import DEFENDING
-from expeditions.wording import words
-
-expedition = Expedition.objects.get(pk=${id})
-draft = expedition.workbenches.first()
-read = workbench.reading(expedition, draft.game_master) if draft else None
-pairing = Pairing.objects.filter(expedition=expedition).first()
-member_seat = Seat.objects.filter(expedition=expedition, member__isnull=False).first()
-member = next(iter(members_at_the_table(expedition)), None)
-action = expedition.events.filter(kind="action", undone_at__isnull=True).order_by("-sequence").first()
-setting = damage_set.setting(expedition, action) if action else None
-print("WORKBENCH " + json.dumps({
-    "nobody": workbench.NOBODY,
-    "defendLetter": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
-    # The newest action's line: the pairing it was for, its sides and rolls.
-    "newestPairing": action.payload.get(PAYLOAD_PAIRING) if action else None,
-    "newestSides": len(action.payload.get(PAYLOAD_SEATS, [])) if action else 0,
-    "newestRolls": len(action.payload.get(ROLLS, [])) if action else 0,
-    "actor": read.actor if read else "",
-    "target": read.target if read else "",
-    "letter": read.letter if read else "",
-    "response": read.response if read else "",
-    "line": read.exchange.line if read and read.exchange and read.priced else "",
-    "seats": Seat.objects.filter(expedition=expedition).count(),
-    "pairings": Pairing.objects.filter(expedition=expedition).count(),
-    "held": pairing.stated if pairing else [],
-    "faces": pairing.held_faces if pairing else [],
-    "setAside": expedition.events.filter(kind="dice_set_aside").count(),
-    "actions": expedition.events.filter(kind="action", undone_at__isnull=True).count(),
-    "memberDefends": bool(member_seat and member_seat.table_state.get(DEFENDING)),
-    "defendingWord": words().combat_panel.defending,
-    "resolveWhyNot": read.resolve_why_not if read else "",
-    "nextActorWhyNot": read.next_actor_why_not if read else "",
-    "settings": expedition.events.filter(kind="damage_set", undone_at__isnull=True).count(),
-    "leaves": expedition.events.filter(kind="act_again", undone_at__isnull=True).count(),
-    "actAgainWhyNot": read.act_again_why_not if read else "",
-    "memberId": member.pk if member else None,
-    "memberFatigue": member.current_fatigue if member else None,
-    "setting": {
-        "fatigue": setting.fatigue,
-        "body": setting.body,
-        "mostFatigue": setting.most_fatigue,
-        "whyNot": setting.why_not,
-    } if setting else None,
-}))
-`, 'WORKBENCH');
-}
 
 /** A dashboard with a member armed with a sword and one beast; the bench. */
 async function aTable(page, name) {
@@ -150,7 +91,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator('#expedition-workbench-responses')).not.toHaveAttribute('disabled');
         let record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actor: actorRef, target: targetRef, letter });
-        await expect(bench.locator('#expedition-workbench-line')).toHaveText(record.line);
+        await expect(bench.locator('#expedition-workbench-line')).toHaveText(record.bench.line);
 
         // A response: the line is the server's for it.
         const none = bench.locator('#expedition-workbench-responses input[value="none"]');
@@ -158,7 +99,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         record = onTheRecord(dashboard);
         expect(record.response).toBe('none');
         await expect(bench.locator('#expedition-workbench-responses input[value="none"]')).toBeChecked();
-        await expect(bench.locator('#expedition-workbench-line')).toHaveText(record.line);
+        await expect(bench.locator('#expedition-workbench-line')).toHaveText(record.bench.line);
 
         // Nothing was set at the table: no seat, no pairing.
         expect(record).toMatchObject({ seats: 0, pairings: 0 });
@@ -201,7 +142,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
             await bench.locator('#expedition-workbench-held').innerText(),
         );
         let record = onTheRecord(dashboard);
-        expect(record).toMatchObject({ pairings: 1, held: [Number(face)] });
+        expect(record).toMatchObject({ pairings: 1, held: [[Number(face)]] });
 
         // Start over: the dice go, and so does what was set up for them.
         await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
@@ -215,9 +156,11 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
         await expect(bench.locator('#expedition-workbench-held-dice')).toBeVisible();
         record = onTheRecord(dashboard);
-        expect(record.held.length).toBeGreaterThan(0);
-        record.faces.forEach((faces, index) => {
-            expect(faces.reduce((sum, die) => sum + die, 0)).toBe(record.held[index]);
+        // The one pairing's dice, and the faces of each.
+        const [held] = record.held;
+        expect(held.length).toBeGreaterThan(0);
+        record.faces[0].forEach((faces, index) => {
+            expect(faces.reduce((sum, die) => sum + die, 0)).toBe(held[index]);
         });
         // Let go, the rolled dice are said in the log, not thrown away unseen.
         await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
@@ -257,7 +200,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(outcome).toHaveAttribute('data-written', 'true');
         await expect(outcome.locator('li')).toHaveText(lines);
         record = onTheRecord(dashboard);
-        expect(record).toMatchObject({ actions: 1, pairings: 1, held: [], memberDefends: true });
+        expect(record).toMatchObject({ actions: 1, pairings: 1, held: [[]], memberDefends: true });
         await expect(page.locator(COMBAT).locator('.expedition-pairing')).toHaveCount(1);
         await expect(bench.locator('#expedition-workbench-target-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(1);
 
@@ -303,7 +246,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
         await expect(bench.locator('#expedition-workbench-outcome')).toHaveAttribute('data-written', 'true');
         record = onTheRecord(dashboard);
-        expect(record).toMatchObject({ actions: 1, pairings: 1, held: [] });
+        expect(record).toMatchObject({ actions: 1, pairings: 1, held: [[]] });
 
         // The actor has taken their action: Resolve and the dice are off,
         // the reason beside them as the server reads it (pointing to Next
