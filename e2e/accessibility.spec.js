@@ -196,10 +196,16 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
-        // A count past the most the server holds: refused, in words, on the panel.
+        // A count past the most the server holds: Set is off for it, with
+        // its reason beside it, and the form sent anyway (as a stale or
+        // scripted page would) is refused, in words, on the panel.
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-set'), { expectStatus: 400 });
+        await expect(page.locator('#expedition-days-set')).toBeDisabled();
+        await expect(page.locator('#expedition-days-set-why')).toBeVisible();
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => (
+            page.locator('#expedition-days-set-count').evaluate((box) => box.form.requestSubmit())
+        ), { expectStatus: 400 });
         await expect(page.locator(`${DAYS_PANEL} [data-expedition-error]`)).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });

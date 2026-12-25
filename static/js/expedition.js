@@ -140,8 +140,9 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Why the count's "Set" is off for what its box holds, or '' while it may
    * be pressed: a count the box takes (a whole number, no more than its own
-   * most, where it has one), other than the count, and no higher one on an
-   * expedition with no terrain.
+   * most, where it has one), other than the count, no higher one on an
+   * expedition with no terrain, and, where days added are checked, no more
+   * above the count than may each be checked at once.
    * @param {HTMLFormElement} form
    * @returns {string}
    */
@@ -154,6 +155,9 @@ if (typeof module !== 'undefined' && module.exports) {
     const shown = Number(form.querySelector('input[name="seen_days"]').value);
     if (count === shown) return form.dataset.whySame || '';
     if (count > shown && form.dataset.whyNoTerrain) return form.dataset.whyNoTerrain;
+    if (form.dataset.mostAdded && count - shown > Number(form.dataset.mostAdded)) {
+      return form.dataset.whyTooMany || '';
+    }
     return '';
   }
 
@@ -174,11 +178,12 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /**
    * Switch a form's button off with its reason beside it, or on with the
-   * reason put away.
+   * reason put away. The days panel's forms and the encounters panel's adds
+   * both use it.
    * @param {HTMLFormElement} form
    * @param {string} why
    */
-  function switchDaysControl(form, why) {
+  function switchControl(form, why) {
     const button = form.querySelector('button[type="submit"]');
     if (!button) return;
     button.disabled = Boolean(why);
@@ -193,7 +198,7 @@ if (typeof module !== 'undefined' && module.exports) {
    * @param {HTMLFormElement} form
    */
   function refreshDaysForm(form) {
-    switchDaysControl(form, form.matches(DAYS_COUNT_FORM) ? whyCountIsOff(form) : whyTerrainIsOff(form));
+    switchControl(form, form.matches(DAYS_COUNT_FORM) ? whyCountIsOff(form) : whyTerrainIsOff(form));
   }
 
   /**
@@ -337,13 +342,16 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Where the focus was, in the terms a panel drawn again can answer: the
    * control's own key, the member whose card it was on and the members beside
-   * that one, and whether it was in the search.
-   * @returns {{key: string, member: string, neighbours: string[], inSearch: boolean}}
+   * that one, whether it was in the search, and the key of the first
+   * control of the form it was in.
+   * @returns {{key: string, member: string, neighbours: string[], inSearch: boolean, formStart: string}}
    */
   function focusBeforePaint() {
     const focused = root.document.activeElement;
     const within = focused && focused.closest ? focused : null;
     const card = within ? within.closest(CARD) : null;
+    const form = within ? within.closest('form') : null;
+    const start = form ? firstFocusable(form) : null;
     const neighbours = [];
     if (card) {
       [card.nextElementSibling, card.previousElementSibling].forEach((beside) => {
@@ -358,6 +366,7 @@ if (typeof module !== 'undefined' && module.exports) {
       neighbours,
       inSearch: Boolean(within && within.closest(PICKER)),
       panel: panel ? panel.dataset.expeditionPanel : '',
+      formStart: start && start.dataset ? start.dataset.focusKey || '' : '',
     };
   }
 
@@ -366,8 +375,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
    * added from; or, with none of those left, that panel itself. A control that came back switched off (a day more, at
-   * the most the count holds) cannot hold the focus, so the first control of its panel takes
-   * it. A focus that was nowhere in a panel that was drawn again is still
+   * the most the count holds) cannot hold the focus, so the first control of
+   * its own form takes it (an Add, its name box emptied for the next), and
+   * where that is the control itself, the first control of its panel. A focus that was nowhere in a panel that was drawn again is still
    * where it was, and is left alone.
    * @param {HTMLElement} page
    * @param {ReturnType<typeof focusBeforePaint>} before
@@ -382,6 +392,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const fromACard = before.inSearch || before.card;
     const candidates = [
       () => usable(before.key ? elementByFocusKey(page, before.key) : null),
+      () => usable(before.formStart ? elementByFocusKey(page, before.formStart) : null),
       () => (before.card && card(before.card) ? firstFocusable(card(before.card)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
       () => (fromACard && drawn ? drawn.querySelector(PICKER_SEARCH) : null),

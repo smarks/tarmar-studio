@@ -35,16 +35,16 @@ the list chosen from (days_controls, expeditions/days.py).
         <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
         <button type="submit" class="button" id="expedition-days-more" data-focus-key="days-more" aria-describedby="expedition-days-more-why"{% if controls.more %} disabled{% endif %}>{{ days_words.more_button }}</button>
     </form>
-    <p class="expedition-why" id="expedition-days-more-why"{% if not controls.more %} hidden{% endif %}>{{ controls.more }}</p>
+    <p class="control-why" id="expedition-days-more-why"{% if not controls.more %} hidden{% endif %}>{{ controls.more }}</p>
 </div>
-<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-set" data-expedition-action data-expedition-days-count data-why-same="{{ controls.count_same }}" data-why-invalid="{{ controls.count_invalid }}" data-why-no-terrain="{{ controls.count_no_terrain }}">
+<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-set" data-expedition-action data-expedition-days-count data-why-same="{{ controls.count_same }}" data-why-invalid="{{ controls.count_invalid }}" data-why-no-terrain="{{ controls.count_no_terrain }}"{% if controls.most_added %} data-most-added="{{ controls.most_added }}" data-why-too-many="{{ controls.count_too_many }}"{% endif %}>
     <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
     <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
     <label>{{ days_words.set_label }}
         <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count">
     </label>
     <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set" aria-describedby="expedition-days-set-why" disabled>{{ days_words.set_button }}</button>
-    <p class="expedition-why" id="expedition-days-set-why" data-expedition-why>{{ controls.count_same }}</p>
+    <p class="control-why" id="expedition-days-set-why">{{ controls.count_same }}</p>
 </form>
 <form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-terrain" data-expedition-action data-expedition-days-terrain data-why-same="{{ controls.terrain_same }}" data-why-choose="{{ controls.terrain_choose }}">
     <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
@@ -57,7 +57,7 @@ the list chosen from (days_controls, expeditions/days.py).
         </select>
     </label>
     <button type="submit" class="button secondary" id="expedition-days-terrain-set" data-focus-key="days-terrain-set" aria-describedby="expedition-days-terrain-why" disabled>{{ days_words.terrain_button }}</button>
-    <p class="expedition-why" id="expedition-days-terrain-why" data-expedition-why>{{ controls.terrain }}</p>
+    <p class="control-why" id="expedition-days-terrain-why">{{ controls.terrain }}</p>
 </form>
 {% endwith %}
 {% endif %}

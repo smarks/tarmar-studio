@@ -18,6 +18,7 @@ from expeditions.models import MAX_DAYS_IN_WILDERNESS, STARTING_TERRAIN, Expedit
 from expeditions.wording import words
 
 from .helpers import ExpeditionTestCase, with_fixed_wording
+from .test_day_encounters import TERRAIN, ChecksPage
 
 #: Each control's id on the panel, and the id of the line that says why it
 #: is off.
@@ -31,8 +32,9 @@ WHY = {
 }
 
 
-@with_fixed_wording
-class DaysControlsTest(ExpeditionTestCase):
+class PanelReading(ExpeditionTestCase):
+    """Reads the days panel's controls off the dashboard, as the Game Master."""
+
     def setUp(self):
         super().setUp()
         self.login_as(self.game_master)
@@ -49,7 +51,7 @@ class DaysControlsTest(ExpeditionTestCase):
     def why(self, panel: str, control: str) -> tuple[bool, str]:
         """Whether the control's reason is hidden, and what it says."""
         found = re.search(
-            rf'<p class="expedition-why" id="{WHY[control]}"([^>]*)>(.*?)</p>',
+            rf'<p class="control-why" id="{WHY[control]}"([^>]*)>(.*?)</p>',
             panel,
             re.S,
         )
@@ -66,6 +68,9 @@ class DaysControlsTest(ExpeditionTestCase):
         self.assertIn(f'aria-describedby="{WHY[control]}"', self.button(panel, control))
         self.assertEqual(self.why(panel, control), (False, why))
 
+
+@with_fixed_wording
+class DaysControlsTest(PanelReading):
     def test_a_new_expedition_may_add_a_day_and_has_nothing_to_set_yet(self):
         said = words().days_panel
         controls = day_count.days_controls(self.expedition)
@@ -86,6 +91,12 @@ class DaysControlsTest(ExpeditionTestCase):
         )
         self.assertIn('data-why-no-terrain=""', panel)
         self.assertIn(f'data-why-choose="{said.terrain_choose}"', panel)
+        # No day added here is checked (the tests' canon has no page of
+        # checks), so any count may be set at once.
+        self.assertEqual(controls.count_too_many, "")
+        self.assertIsNone(controls.most_added)
+        self.assertNotIn("data-most-added", panel)
+        self.assertNotIn("data-why-too-many", panel)
         self.assertIn('id="expedition-days-check"', panel)
 
     def test_with_no_terrain_no_day_may_be_added_and_the_panel_says_why(self):
@@ -131,3 +142,35 @@ class DaysControlsTest(ExpeditionTestCase):
         for control in (MORE, SET, TERRAIN_SET):
             self.assertNotIn(f'id="{control}"', panel)
             self.assertNotIn(f'id="{WHY[control]}"', panel)
+
+
+@with_fixed_wording
+class TooManyAtOnceTest(ChecksPage, PanelReading):
+    """Where days added are checked, the server refuses more set at once than
+    may each be checked (days.py, day_encounters.too_many), so the count's
+    form carries that most and why, for "Set" to switch off past it."""
+
+    def test_the_form_carries_the_most_added_at_once_and_why(self):
+        Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAIN)
+        self.expedition.refresh_from_db()
+        too_many = words().day_encounters.too_many.format(
+            maximum=day_count.MAX_DAYS_CHECKED_AT_ONCE
+        )
+        controls = day_count.days_controls(self.expedition)
+        self.assertEqual(controls.count_too_many, too_many)
+        self.assertEqual(controls.most_added, day_count.MAX_DAYS_CHECKED_AT_ONCE)
+        panel = self.panel()
+        self.assertIn(f'data-most-added="{day_count.MAX_DAYS_CHECKED_AT_ONCE}"', panel)
+        self.assertIn(f'data-why-too-many="{too_many}"', panel)
+
+    def test_the_count_the_form_allows_is_the_count_the_server_takes(self):
+        Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAIN)
+        most = day_count.MAX_DAYS_CHECKED_AT_ONCE
+        with self.assertRaises(day_count.ExpeditionRefusal):
+            day_count.set_days(
+                self.expedition.pk,
+                self.game_master,
+                most + 1,
+                seen_days=0,
+                seen_terrain=TERRAIN,
+            )

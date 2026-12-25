@@ -717,6 +717,15 @@ th {
     opacity: 0.45;
     cursor: not-allowed;
 }
+/* Why a control beside it is switched off, in words that show where it
+   stands, not only in a tooltip (#405, #490; the site-wide review, #493):
+   one class for every such line, so each page says it alike. Where the line
+   sits is the page's own rule. */
+.control-why {
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+    overflow-wrap: anywhere;
+}
 /* The character sheet's own rules live in character-edit.css (#338 item 10);
    .actions and hr below are shared by many pages. */
 .actions {

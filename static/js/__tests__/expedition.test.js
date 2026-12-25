@@ -1908,13 +1908,16 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
     const NO_TERRAIN = 'configured: no day until a terrain is set';
     const TERRAIN_SAME = 'configured: in the forest already';
     const CHOOSE = 'configured: choose a terrain';
+    const TOO_MANY = 'configured: no more than 30 days at once while each is checked';
+    const MOST_ADDED = 30;
 
     /** The days panel's two Set forms as the server draws them: each button
      *  off, its reason beside it, and the reasons on the form. */
-    function switchedPanel({ count = 4, terrain = 'forest' } = {}) {
+    function switchedPanel({ count = 4, terrain = 'forest', checked = true } = {}) {
+        const tooMany = terrain && checked ? ` data-most-added="${MOST_ADDED}" data-why-too-many="${TOO_MANY}"` : '';
         return `${refusal()}
             <form action="${DAYS_URL}" data-expedition-action data-expedition-days-count
-                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}">
+                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}"${tooMany}>
                 <input type="hidden" name="seen_days" value="${count}">
                 <input type="hidden" name="seen_terrain" value="${terrain}">
                 <input type="number" name="days" value="${count}" max="${MOST_DAYS}" data-focus-key="days-count">
@@ -1986,6 +1989,25 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
             typeCount(typed);
             expectOff(byKey('days-set'), why('days-set-why'), INVALID);
         });
+        // The box's own most is a count it takes, though in a terrain whose
+        // days are checked it is too far above 4 to set at once.
+        typeCount(String(MOST_DAYS));
+        expectOff(byKey('days-set'), why('days-set-why'), TOO_MANY);
+    });
+
+    test('where days are checked, Set is off for a count more above it than may each be checked at once', () => {
+        loadSwitched({ count: 4 });
+        typeCount(String(4 + MOST_ADDED));
+        expectOn(byKey('days-set'), why('days-set-why'));
+        typeCount(String(4 + MOST_ADDED + 1));
+        expectOff(byKey('days-set'), why('days-set-why'), TOO_MANY);
+        // Any count lower is on: days taken back are not checked.
+        typeCount('0');
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
+    test('where days are not checked, any count the box takes may be set at once', () => {
+        loadSwitched({ count: 4, checked: false });
         typeCount(String(MOST_DAYS));
         expectOn(byKey('days-set'), why('days-set-why'));
     });
@@ -2007,6 +2029,31 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
         chooseTerrain('forest');
         expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
+    });
+
+    test('a Set pressed from the keyboard, switched off by its own answer, leaves the focus in its own form', async () => {
+        loadSwitched();
+        typeCount('7');
+        byKey('days-set').focus();
+        global.fetch.mockReturnValue(recorded({ days: switchedPanel({ count: 7 }) }, 'Days in the wilderness: 7 (was 4)'));
+        document.querySelector('[data-expedition-days-count]').dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+        );
+        await flush();
+        await flush();
+        expect(byKey('days-set').disabled).toBe(true);
+        expect(document.activeElement).toBe(byKey('days-count'));
+
+        chooseTerrain('plains');
+        byKey('days-terrain-set').focus();
+        global.fetch.mockReturnValue(recorded({ days: switchedPanel({ count: 7, terrain: 'plains' }) }, 'Terrain: plains'));
+        document.querySelector('[data-expedition-days-terrain]').dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+        );
+        await flush();
+        await flush();
+        expect(byKey('days-terrain-set').disabled).toBe(true);
+        expect(document.activeElement).toBe(byKey('days-terrain'));
     });
 
     test('a panel drawn again with a count typed and not sent puts it back, and Set follows it', async () => {

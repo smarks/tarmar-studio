@@ -168,18 +168,23 @@ const PANEL_WORDS_TAG = 'DAYS_PANEL_WORDS';
  * What the days panel says beside a control it has switched off (#490), read
  * from the server: the words are configuration. Those that name a count or a
  * terrain come with their placeholder, for fill() to fill.
+ * Also the most days set at once past the count while each is checked.
  * @returns {{no_terrain: string, more_at_most: string, set_same: string,
- *     terrain_same: string, terrain_choose: string}}
+ *     terrain_same: string, terrain_choose: string, too_many: string,
+ *     most_added: number}}
  */
 function panelWords() {
     return readDjangoJsonOnce(`
 import json
+from expeditions.days import MAX_DAYS_CHECKED_AT_ONCE
 from expeditions.models import MAX_DAYS_IN_WILDERNESS
 from expeditions.wording import words
 
 said = words().days_panel
 print("${PANEL_WORDS_TAG} " + json.dumps({
     "no_terrain": words().day_encounters.no_terrain,
+    "too_many": words().day_encounters.too_many.format(maximum=MAX_DAYS_CHECKED_AT_ONCE),
+    "most_added": MAX_DAYS_CHECKED_AT_ONCE,
     "more_at_most": said.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS),
     "set_same": said.set_same,
     "terrain_same": said.terrain_same,
@@ -476,11 +481,18 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         const refusal = page.locator(`${DAYS_PANEL} [data-expedition-error]`);
         await expect(refusal).toBeHidden();
 
-        // A count past the most the server holds (the box's own limit taken
-        // off, as a stale or scripted page would send it): refused in words.
+        // A count past the most the server holds: Set is off for it, far more
+        // above the count than may each be checked at once. Sent anyway (the
+        // box's own limit taken off, the form sent past its switched-off
+        // button, as a stale or scripted page would send it): refused in
+        // words.
         await page.locator(SET_COUNT).evaluate((box) => box.removeAttribute('max'));
         await page.fill(SET_COUNT, '10000');
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET), { expectStatus: 400 });
+        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET_WHY)).toHaveText(panelWords().too_many);
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => (
+            page.locator(SET_COUNT).evaluate((box) => box.form.requestSubmit())
+        ), { expectStatus: 400 });
         await expect(refusal).toBeVisible();
         await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
         // On its own panel, not on the party's.
@@ -502,7 +514,6 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         const said = panelWords();
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Days Switched'));
-        await pinQuietDays(page, { days: 2 });
 
         // The box holds the count: Set is off, and says so beside it. Another
         // count turns it on; the count again turns it off.
@@ -511,6 +522,14 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await page.fill(SET_COUNT, '2');
         await expect(page.locator(SET)).toBeEnabled();
         await expect(page.locator(SET_WHY)).toBeHidden();
+        // The plains' days are checked, so no more may be set at once past
+        // the count than may each be checked: one more than that is off, and
+        // says why.
+        await page.fill(SET_COUNT, String(said.most_added + 1));
+        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET_WHY)).toHaveText(said.too_many);
+        await page.fill(SET_COUNT, String(said.most_added));
+        await expect(page.locator(SET)).toBeEnabled();
         await page.fill(SET_COUNT, '0');
         await expect(page.locator(SET)).toBeDisabled();
         await expect(page.locator(SET_WHY)).toBeVisible();
@@ -526,8 +545,10 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(TERRAIN_WHY)).toBeHidden();
 
         // An outlined secondary button that may be pressed looks nothing
-        // like one switched off: whole, with the pointer and words that read
-        // on its own ground, where the one switched off is dimmed.
+        // like one switched off: whole, with the pointer, words that read on
+        // its own fill, and a ring that stands out from the panel behind it
+        // (3:1, as for any part of a control); where the one switched off is
+        // dimmed. Pointed at, it is still all of those.
         const looks = (selector) => page.locator(selector).evaluate((button) => {
             const style = getComputedStyle(button);
             const channels = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
@@ -538,21 +559,39 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
                 });
                 return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
             };
-            const [lighter, darker] = [luminance(channels(style.color)), luminance(channels(style.backgroundColor))]
-                .sort((first, second) => second - first);
+            const contrast = (one, other) => {
+                const [lighter, darker] = [luminance(channels(one)), luminance(channels(other))]
+                    .sort((first, second) => second - first);
+                return (lighter + 0.05) / (darker + 0.05);
+            };
+            // The first fill behind the button that is not see-through.
+            let behind = button.parentElement;
+            while (behind && /rgba\([^)]*,\s*0\)|transparent/.test(getComputedStyle(behind).backgroundColor)) {
+                behind = behind.parentElement;
+            }
+            const ground = behind ? getComputedStyle(behind).backgroundColor : 'rgb(255, 255, 255)';
             return {
                 opacity: Number(style.opacity),
                 cursor: style.cursor,
-                contrast: (lighter + 0.05) / (darker + 0.05),
+                fill: style.backgroundColor,
+                words: contrast(style.color, style.backgroundColor),
+                ring: style.boxShadow === 'none' ? 0 : contrast(style.boxShadow, ground),
             };
         });
         const live = await looks(DAYS_TERRAIN_SET);
         const off = await looks(SET);
         expect(live.opacity).toBe(1);
         expect(live.cursor).toBe('pointer');
-        expect(live.contrast).toBeGreaterThanOrEqual(4.5);
+        expect(live.words).toBeGreaterThanOrEqual(4.5);
+        expect(live.ring).toBeGreaterThanOrEqual(3);
         expect(off.opacity).toBeLessThan(0.6);
         expect(off.cursor).toBe('not-allowed');
+        await page.hover(DAYS_TERRAIN_SET);
+        const pointedAt = await looks(DAYS_TERRAIN_SET);
+        expect(pointedAt.fill).not.toBe(live.fill);
+        expect(pointedAt.opacity).toBe(1);
+        expect(pointedAt.words).toBeGreaterThanOrEqual(4.5);
+        expect(pointedAt.ring).toBeGreaterThanOrEqual(3);
 
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(DAYS_TERRAIN_SET));
         await expect(page.locator(DAYS_TERRAIN)).toHaveValue(another);

@@ -166,6 +166,12 @@ class DaysControls:
         count_no_terrain: Why it is off while the box holds a count higher
             than the count on an expedition with no terrain; ``""`` where
             there is a terrain.
+        count_too_many: Why it is off while the box holds a count more than
+            :attr:`most_added` above the count; ``""`` where days added are
+            not checked, and so may be added any number at once.
+        most_added: The most days set at once past the count while each is
+            checked (:data:`MAX_DAYS_CHECKED_AT_ONCE`), or ``None`` where days
+            added are not checked.
         terrain_same: Why "Set terrain" is off while the list shows the
             terrain set, as it does when drawn; ``""`` where none is set.
         terrain_choose: Why it is off while the list shows no terrain.
@@ -175,6 +181,8 @@ class DaysControls:
     count_same: str
     count_invalid: str
     count_no_terrain: str
+    count_too_many: str
+    most_added: int | None
     terrain_same: str
     terrain_choose: str
 
@@ -188,9 +196,14 @@ def days_controls(expedition: Expedition) -> DaysControls:
     """Why each of the days panel's controls is off as it is drawn.
 
     Reads only.
+
+    Raises:
+        ValueError: The loaded canon's page of checks is wrong
+            (:func:`how_days_are_checked`).
     """
     said = words().days_panel
     no_terrain = words().day_encounters.no_terrain
+    checks, _why_not = how_days_are_checked(expedition)
     days = expedition.days_in_wilderness
     if days >= MAX_DAYS_IN_WILDERNESS:
         more = said.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS)
@@ -203,6 +216,12 @@ def days_controls(expedition: Expedition) -> DaysControls:
         count_same=said.set_same.format(days=days),
         count_invalid=said.set_invalid.format(maximum=MAX_DAYS_IN_WILDERNESS),
         count_no_terrain="" if expedition.terrain else no_terrain,
+        count_too_many=(
+            words().day_encounters.too_many.format(maximum=MAX_DAYS_CHECKED_AT_ONCE)
+            if checks is not None
+            else ""
+        ),
+        most_added=MAX_DAYS_CHECKED_AT_ONCE if checks is not None else None,
         terrain_same=(
             said.terrain_same.format(terrain=expedition.terrain)
             if expedition.terrain
