@@ -35,8 +35,6 @@ const EXPEDITION_POSTS = {
     figureRefine: /\/figures\/\d+\/refine\/$/,
     figureTables: /\/figures\/\d+\/tables\/$/,
     // The combat panel.
-    pair: '/combat/pair/',
-    pairingFacts: /\/combat\/pairings\/\d+\/facts\/$/,
     unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
     stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
@@ -48,12 +46,8 @@ const EXPEDITION_POSTS = {
     workbenchRoll: '/combat/workbench/roll/',
     workbenchResolve: '/combat/workbench/resolve/',
     workbenchSetDamage: '/combat/workbench/damage/',
-    resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
     ready: '/combat/ready/',
-    state: /\/combat\/pairings\/\d+\/state\/$/,
     startOver: /\/combat\/pairings\/\d+\/start-over\/$/,
-    resolveAll: '/combat/resolve-all/',
-    rolledHere: '/combat/rolled-here/',
     endCombat: '/combat/end/',
     // Who has fallen: the save a fighter owes, a death and a return.
     fighterSave: '/combat/save/',
@@ -77,19 +71,16 @@ const PARTY_PANEL = panel('party');
 const DAYS_PANEL = panel('days');
 const MONSTERS_PANEL = panel('monsters');
 /**
- * The combat panel, and in it each pairing's row, the row's line and its box
- * for a die stated at the table.
+ * The combat panel; in it the list of who is set against whom, and the
+ * workbench with its line, its box for a die thrown at the table, and its
+ * outcome.
  */
 const COMBAT = panel('combat');
-const EXCHANGE = '.expedition-exchange';
-const LINE = '.expedition-exchange-line';
-const STATE_FORM = 'form[action$="/state/"]';
-/**
- * A fighter's name as a button that sets them against another; the attribute
- * holds how the page names the fighter.
- */
-const PICK_ATTRIBUTE = 'data-expedition-pick';
-const PICK = `[${PICK_ATTRIBUTE}]`;
+const PAIRING = '.expedition-pairing';
+const WORKBENCH = '#expedition-workbench';
+const WORKBENCH_LINE = '#expedition-workbench-line';
+const WORKBENCH_STATE = '#expedition-workbench-state';
+const WORKBENCH_OUTCOME = '#expedition-workbench-outcome';
 /**
  * The combat panel's two sides, the party's cards and everyone else's, and a
  * fighter's card.
@@ -108,16 +99,95 @@ function expeditionIdOf(dashboard) {
     return Number(dashboard.match(/(\d+)\/$/)[1]);
 }
 
+/** The party's cards on the combat panel. */
+const partyCards = (page) => page.locator(`${COMBAT} ${PARTY_SIDE} ${FIGHTER_CARD}`);
+/** Everyone else's cards on the combat panel: monsters and people. */
+const othersCards = (page) => page.locator(`${COMBAT} ${OTHERS_SIDE} ${FIGHTER_CARD}`);
+
 /**
- * A member's name button on the combat panel.
- * @param {import('@playwright/test').Page} page
- * @param {string} member - the member's name
+ * How the page names a fighter (``member-<id>`` or ``figure-<id>``): the
+ * card's own attribute, the value the workbench's lists send.
+ * @param {import('@playwright/test').Locator} card - a fighter's card
+ * @returns {Promise<string>}
  */
-const memberButton = (page, member) => page.locator(`${COMBAT} ${PICK}`, { hasText: member });
-/** The party's name buttons on the combat panel. */
-const partyButtons = (page) => page.locator(`${COMBAT} ${PARTY_SIDE} ${PICK}`);
-/** Everyone else's name buttons on the combat panel: monsters and people. */
-const othersButtons = (page) => page.locator(`${COMBAT} ${OTHERS_SIDE} ${PICK}`);
+const fighterRef = (card) => card.getAttribute('data-fighter');
+
+/**
+ * Choose on the combat workbench, each choice sent as it changes: the actor
+ * and the target by their refs, the range when one is given, one of the
+ * actor's options and, when the option asks for one, the target's response.
+ * A choice the workbench already shows is not sent again.
+ * @param {import('@playwright/test').Page} page
+ * @param {{actor: string, target: string, range?: string, letter?: string|null, response?: string}} choices
+ *   - letter: the option's letter; left out, the first that can be chosen;
+ *     null, none is chosen. response: by its value, "none" unless another
+ *     is given.
+ * @returns {Promise<import('@playwright/test').Locator>} the workbench
+ */
+async function chooseOnTheWorkbench(page, {
+    actor, target, range = undefined, letter = undefined, response = 'none',
+}) {
+    const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
+    const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
+    for (const [select, ref] of [['#expedition-workbench-actor', actor], ['#expedition-workbench-target', target]]) {
+        if (await bench.locator(select).inputValue() !== ref) {
+            await choose(() => bench.locator(select).selectOption(ref));
+        }
+    }
+    if (range !== undefined && await bench.locator('input[name="range"]').inputValue() !== range) {
+        await setOnTheWorkbench(page, 'range', range);
+    }
+    if (letter === null) return bench;
+    const options = '#expedition-workbench-options input[name="letter"]';
+    const option = bench.locator(letter ? `${options}[value="${letter}"]` : `${options}:not([disabled])`).first();
+    if (!await option.isChecked()) await choose(() => option.check());
+    const responses = bench.locator('#expedition-workbench-responses');
+    const chosen = responses.locator(`input[value="${response}"]`);
+    if (await responses.getAttribute('disabled') === null && !await chosen.isChecked()) {
+        await choose(() => chosen.check());
+    }
+    return bench;
+}
+
+/**
+ * Choose the attack the workbench prices for an actor against a target (the
+ * paired attack, or the shot from a range), as the server reads it.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} dashboard - the dashboard's path
+ * @param {{actor: string, target: string, range?: string, response?: string}} choices
+ * @returns {Promise<import('@playwright/test').Locator>} the workbench
+ */
+async function chooseThePricedAttack(page, dashboard, choices) {
+    await chooseOnTheWorkbench(page, { ...choices, letter: null });
+    const letter = onTheRecord(dashboard).pricedLetter;
+    expect(letter, 'the workbench prices an attack').not.toBe('');
+    return chooseOnTheWorkbench(page, { ...choices, letter });
+}
+
+/**
+ * Set one of the workbench's numbers (the range or the modifier) and send it
+ * as the box is left.
+ * @param {import('@playwright/test').Page} page
+ * @param {'range'|'modifier'} name
+ * @param {string} value
+ */
+async function setOnTheWorkbench(page, name, value) {
+    const box = page.locator(`${COMBAT} ${WORKBENCH} input[name="${name}"]`);
+    await box.fill(value);
+    await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => box.blur());
+}
+
+/**
+ * Type a total thrown at the table into the workbench's box and send it.
+ * @param {import('@playwright/test').Page} page
+ * @param {string|number} total
+ * @param {object} [options] - as untilAnswered takes them
+ */
+async function stateOnTheWorkbench(page, total, options = {}) {
+    const box = page.locator(`${COMBAT} ${WORKBENCH_STATE}`);
+    await box.locator('input[name="total"]').fill(String(total));
+    await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click(), options);
+}
 
 /** The button that says yes in the page's confirm panel. */
 const CONFIRM_YES = '.notice-confirm .confirm-actions button:not(.secondary)';
@@ -460,13 +530,15 @@ function onTheRecord(dashboard) {
     return readDjangoJson(`
 import json
 from tarmar_engine import hexes
-from expeditions.combat import ATTACKER_ID, TARGET_ID, combat_table, lay_pairing, menu_for, paired_attack
+from expeditions.combat import ATTACKER_ID, TARGET_ID, combat_table, lay_pairing, menu_for, paired_attack, read_exchange
+from expeditions import workbench
 from expeditions.models import Expedition
 from expeditions.seating import seated
-from expeditions.wording import words
 
 expedition = Expedition.objects.get(pk=${id})
 table = combat_table(expedition)
+draft = expedition.workbenches.first()
+bench = workbench.reading(expedition, draft.game_master) if draft else None
 
 def attack_named(pairing):
     """The engine's name for the attack a priced row resolves."""
@@ -492,8 +564,24 @@ print("COMBAT_RECORD " + json.dumps({
             "bonus": exchange.bonus,
             "options": [option.letter for option in exchange.options],
         }
-        for exchange in table.exchanges
+        for exchange in (read_exchange(pairing) for pairing in expedition.pairings.order_by("pk"))
     ],
+    # The workbench's line for the option chosen, priced as the engine
+    # prices it, with the facts it was priced from.
+    "bench": {
+        "arc": bench.arc,
+        "range": bench.range_hexes,
+        "modifier": bench.modifier,
+        "line": bench.exchange.line,
+        "face": bench.exchange.face,
+        "target_number": bench.exchange.target_number,
+        "bonus": bench.exchange.bonus,
+        "options": [option.letter for option in bench.options],
+        "outcome": list(bench.outcome.lines) if bench.outcome else [],
+        "acted": bench.actor_acted,
+    } if bench and bench.exchange and bench.priced else None,
+    "benchWhyNot": bench.dice_why_not if bench else "",
+    "pricedLetter": bench.exchange.priced_letter if bench and bench.exchange else "",
     "stances": {seat.pk: seat.table_state for seat in expedition.seats.all()},
     "cards": {
         card.ref: {
@@ -534,84 +622,8 @@ print("COMBAT_RECORD " + json.dumps({
     "side_bonus": hexes.arc_to_hit_bonus("side"),
     "rear_bonus": hexes.arc_to_hit_bonus("rear"),
     "defend_bonus": hexes.DEFEND_DODGE_TN_BONUS,
-    "resolve_words": {
-        "resolved_all": words().combat_panel.resolved_all,
-        "no_monster_set": words().combat_panel.no_monster_set,
-    },
 }))
 `, 'COMBAT_RECORD');
-}
-
-/**
- * Seeds for the pinned dice, found by asking the engine and not by knowing
- * any beast's dice. Each seed is played on the pairings' own tables with a
- * roller seeded as the pin seeds one (common.rolling.pinned_dice), and
- * nothing is written.
- *   hit: the first pairing's attack lands and wounds;
- *   miss: it misses, with no fumble;
- *   allMiss: every monster's pairing, played in order off one roller as
- *     "Resolve every monster's attack" plays them, misses with no fumble.
- * @param {string} dashboard - the dashboard's path
- * @param {'monsters'|'members'|'rolled-here'} [whose] - whose pairings are
- *   played: every monster's and person's (as before a member is set to be
- *   rolled here), the party members' own, or everyone "resolve every attack"
- *   takes in
- * @returns {{hit: number, miss: number, allMiss: number}}
- */
-function seedsFor(dashboard, whose = 'monsters') {
-    const id = expeditionIdOf(dashboard);
-    const played = {
-        monsters: 'Q(attacker__member__isnull=True)',
-        members: 'Q(attacker__member__isnull=False)',
-        'rolled-here': 'Q(attacker__member__isnull=True) | Q(attacker__member_id__in=expedition.rolled_here)',
-    }[whose];
-    return readDjangoJson(`
-import json
-from tarmar_engine.engine import TurnRunner
-from battle.profiles import tarmar_engine_profile
-from django.db.models import Q
-from common.rolling import Roller
-from expeditions.combat import ATTACKER_ID, TARGET_ID, lay_pairing, menu_for, paired_attack
-from expeditions.models import Expedition
-from expeditions.seating import seated
-
-expedition = Expedition.objects.get(pk=${id})
-pairings = list(expedition.pairings.filter(${played}).order_by("pk"))
-
-def played(pairing, roller, rolls):
-    """The attack's d20, what the blow took and how many rolls it made."""
-    attacker = seated(pairing.attacker, ATTACKER_ID)
-    target = seated(pairing.target, TARGET_ID)
-    laid = lay_pairing(pairing, attacker, target)
-    option = paired_attack(pairing, menu_for(laid, attacker))
-    attacker.chosen_letter, attacker.chosen_target = option.letter, option.target_id
-    before = (target.fatigue, target.body)
-    made = len(rolls)
-    TurnRunner(laid.state, roller, lambda event: None, tarmar_engine_profile()).execute_action(attacker)
-    took = before[0] - target.fatigue + before[1] - target.body
-    return rolls[made].faces[0], took, len(rolls) - made
-
-def a_clean_miss(d20, took, thrown):
-    return took == 0 and thrown == 1 and d20 > 1
-
-seeds = {}
-for seed in range(1, 2000):
-    rolls = []
-    roller = Roller(seed=seed, on_roll=rolls.append)
-    first = played(pairings[0], roller, rolls)
-    if "hit" not in seeds and first[1] > 0:
-        seeds["hit"] = seed
-    if "miss" not in seeds and a_clean_miss(*first):
-        seeds["miss"] = seed
-    # A miss changes no record, so the rest are played as they will be.
-    if "allMiss" not in seeds and a_clean_miss(*first) and all(
-        a_clean_miss(*played(pairing, roller, rolls)) for pairing in pairings[1:]
-    ):
-        seeds["allMiss"] = seed
-    if len(seeds) == 3:
-        break
-print("COMBAT_SEEDS " + json.dumps(seeds))
-`, 'COMBAT_SEEDS');
 }
 
 /** The first word of the line daysThatMeetNothing's read prints. */
@@ -676,14 +688,20 @@ module.exports = {
     CONFIRM_YES,
     LOG_ENTRY,
     COMBAT,
-    EXCHANGE,
-    LINE,
-    PICK,
+    PAIRING,
+    WORKBENCH,
+    WORKBENCH_LINE,
+    WORKBENCH_STATE,
+    WORKBENCH_OUTCOME,
     PARTY_SIDE,
+    partyCards,
+    othersCards,
+    fighterRef,
+    chooseOnTheWorkbench,
+    chooseThePricedAttack,
+    setOnTheWorkbench,
+    stateOnTheWorkbench,
     OTHERS_SIDE,
-    memberButton,
-    partyButtons,
-    othersButtons,
     expeditionIdOf,
     MONSTERS_PANEL,
     PARTY_PANEL,
@@ -691,8 +709,6 @@ module.exports = {
     FIGHTER_CARD,
     OTHERS_CARD,
     LOG_UNDER,
-    STATE_FORM,
-    PICK_ATTRIBUTE,
     startExpedition,
     choosePartyNamed,
     memberRow,
@@ -712,5 +728,4 @@ module.exports = {
     armWithASword,
     faceNeeded,
     onTheRecord,
-    seedsFor,
 };

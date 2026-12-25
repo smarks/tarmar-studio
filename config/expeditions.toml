@@ -97,8 +97,6 @@ no_person_tables = "The rules loaded here have no tables to roll for a person"
 # this table: not in the party, not standing in an encounter.
 unknown_fighter = "Nobody of that name is at this table"
 paired_with_themself = "Nobody is set against themself"
-# {attacker}, {target}: the two already paired that way round.
-paired_already = "{attacker} is set against {target} already"
 unknown_arc = "Choose front, side or rear"
 # {maximum}: the farthest a shot may be set.
 range_out_of_range = "A range is a whole number of hexes from 1 to {maximum}; leave it empty for a blow hand to hand"
@@ -120,11 +118,6 @@ ready_while_down = "{name} is out of the fight and is made ready for nothing"
 ready_moved_on = "{name}'s weapon or last shot has changed since the page was drawn. Nothing was changed. The card now shows them as they are."
 # A stance asked for with neither "take it" nor "let it go".
 stance_taken_unknown = "Say whether the stance is taken or let go"
-# Whose dice roll for a fighter when every attack is resolved at once: asked
-# of a monster or a person, whose dice are always rolled here; and asked
-# with neither "here" nor "their player".
-rolled_here_members_only = "A monster's and a person's dice are always rolled here"
-rolled_here_unknown = "Say whether their dice are rolled here or by their player"
 # An action asked of a figure that is dead, unconscious or down for good.
 acts_while_down = "{name} is out of the fight and does nothing"
 # A stated total that is no whole number.
@@ -146,8 +139,6 @@ nothing_seen = "The page did not say what it was showing when this was pressed, 
 # was rolled, or before the turn moved on. The page is drawn again with it,
 # so a further save can be asked for knowingly. {name}: the fighter.
 save_moved_on = "A survival save has been rolled for {name}, or the turn has moved on, since this page was drawn. Nothing was rolled. The page now shows what happened: roll again only if another save is meant."
-# A row's arc, range or modifier sent from a form drawn before they changed.
-facts_moved_on = "This row's arc, range or modifier changed since the page was drawn. Nothing was changed. The row now shows them as they are."
 # Start over pressed on a page drawn before the dice held changed.
 start_over_moved_on = "The dice held for this row have changed since the page was drawn. None were let go. The row now shows the dice held."
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
@@ -156,15 +147,18 @@ turn_moved_on = "It is already turn {turn}: the turn moved on since this page wa
 # Undo pressed on a page drawn before the log moved on. {line}: the line
 # Undo would take back now.
 undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone."
-# Resolve, or an option's button, asked for while dice thrown at the table
-# are held for the row.
-dice_held = "Dice stated at the table are held for this row. State the rest, or start over."
-# Arc, range or modifier changed while dice are held.
-facts_locked = "The dice were thrown against these numbers. Start over to change them."
 # A range stated on a row whose figures are paired the other way round too,
 # while dice are held there: the two share one distance. {attacker},
 # {target}: the other row's two, as it names them.
 reverse_facts_locked = "Dice are held on {attacker} → {target}, which stands at the same distance. Start over there to change the range."
+# Part pressed for two fighters while dice are held for them; beside Part too.
+parted_while_held = "Dice are held for these two: Start over lets them go before they are parted."
+# Resolve asked of a fighter's own action (an option aimed at nobody) that the
+# engine does not offer them now, or the dashboard does not resolve.
+not_on_own_menu = "{name} has no such option now."
+# A fighter's own action that asks for a die: none is thrown on the dashboard
+# for an action aimed at nobody.
+own_action_rolls = "This option rolls a die here: play it at the table."
 # Resolve asked for a blow from a range: a charge.
 charge_at_the_table = "A charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
 # {name}: a character seated in a battle on the hex board that writes to
@@ -178,7 +172,6 @@ no_attack_to_resolve = "{attacker} has no attack at {target} to resolve"
 # An option asked for that the rules do not offer {attacker} against
 # {target} now, or that is played at the table.
 not_on_the_menu = "{attacker} has no such option against {target} now"
-unknown_option = "Choose an option from the list"
 # Undo with nothing left to undo.
 undo_nothing = "There is nothing to undo"
 # The newest line that could be undone touches a character sealed since: a
@@ -187,8 +180,6 @@ undo_nothing = "There is nothing to undo"
 undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history. Set their Fatigue and Body by hand."
 # A survival save asked for a monster that owes none now. {name}: the monster.
 no_save_due = "{name} owes no survival save now"
-# A dead fighter chosen as an attacker or a target. {name}: who.
-paired_dead = "{name} is dead, and is set against nobody"
 # Mark dead for a monster dead already, and Revive for one that is not.
 already_dead = "{name} is dead already"
 not_dead = "{name} is not dead"
@@ -505,16 +496,10 @@ set_initiative_legend = "Set a total by hand"
 set_initiative_fighter_label = "Fighter"
 set_initiative_total_label = "Total"
 set_initiative_button = "Set total"
-# Until the dashboard resolves blows itself.
-no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: Resolve rolls a blow here, or type what their player's dice showed on their row."
+no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: Roll dice rolls them here, or type what their player's dice showed on the workbench."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
-pick_help = "Choose an attacker, then a target. Escape lets go."
-# Said once an attacker is chosen. {name}: the attacker.
-picked = "{name} attacks: choose a target"
-# Said when the attacker chosen is let go, by Escape or a second press.
-let_go = "{name} is let go. Nobody is chosen."
 unconscious = "Unconscious"
 dead = "Dead"
 # The chips on a card.
@@ -566,7 +551,6 @@ from_down = "because the target is down"
 breakdown = "Of the {bonus}: {position} {where}, {modifier} your modifier, {rest} everything else the rules count."
 range_label = "Range in hexes (empty: hand to hand)"
 modifier_label = "Your modifier"
-facts_button = "Set"
 unpair_button = "Part them"
 # The line of one pairing. {weapon}: the weapon in hand, or one of the two
 # names below. {needs}: one of the two sentences after them. {damage}: one
@@ -610,14 +594,10 @@ left_off_joiner = ", "
 # different distance, as a table set before the two rows were kept in step
 # can be. {attacker}, {target}: this row's two.
 distance_note = "{target} → {attacker} is set at a different distance. Change either row's facts and both take the range stated then."
-options_summary = "Everything the attacker may do"
 # One option. {letter}: the engine's letter. {line}: its sentence.
 option = "{letter}: {line}"
 # After it, what it costs. {cost}: in the engine's words.
 option_cost = "costs {cost}"
-# The two kinds of option.
-on_dashboard = "on the dashboard"
-at_table = "at the table"
 end_combat_button = "End combat"
 end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
 # Said when End combat finds nobody at the table and no turn counted.
@@ -627,44 +607,6 @@ no_combat_to_end = "There is no fight to end"
 stance_unchanged = "Nothing to change: that is how they stand already"
 # Why a fight closed by itself, after "is closed:".
 closed_left = "they are no longer at the table"
-# On any row with a blow the dashboard resolves: the server rolls it, for a
-# monster, a person or a party member alike.
-resolve_button = "Resolve"
-# Every monster's and person's attack, and each party member's whose dice
-# are set to be rolled here.
-resolve_all_button = "Resolve every attack rolled here"
-# Beside an option the dashboard resolves. {letter}: the engine's letter.
-act_button = "Do {letter}"
-# Shown under "Resolve every attack rolled here" after a press, and kept until
-# it is put away or the panel is drawn again. {count}: how many were
-# resolved. {passed}: those passed over, each as passed_over says, joined by
-# passed_over_joiner.
-resolved_all = "{count} resolved; each is a line in the log"
-resolved_some = "{count} resolved; each is a line in the log. Passed over: {passed}"
-# A press that resolved nothing, and why.
-resolved_none = "Nothing was resolved. Passed over: {passed}"
-# Nobody whose dice are rolled here is set against anyone: no monster, no
-# person, and no party member set to be rolled here.
-no_monster_set = "Nothing to resolve: no monster is set against anyone, and no party member set to be rolled here"
-# {attacker}, {target}: a pairing passed over. {reason}: why, in the words
-# its own Resolve would have been refused in.
-passed_over = "{attacker} against {target}: {reason}"
-passed_over_joiner = "; "
-# On a row whose attacker is a party member. {name}: the member.
-member_note = "Resolve rolls it here. Or type what {name}'s player rolled, one roll at a time."
-# On a party member's card: whose dice roll for them when every attack is
-# resolved at once. The button says what a press changes it to; the chip
-# shows while the site rolls for them.
-rolled_here_button = "Roll their dice here"
-rolled_at_table_button = "Their player rolls"
-rolled_here_chip = "dice rolled here"
-# Said when it is changed, or was that way already. {name}: the member.
-rolled_here_said = "{name}'s attacks are rolled here when every attack is resolved"
-rolled_at_table_said = "{name}'s attacks are left for their player"
-rolled_unchanged = "Nothing to change for {name}"
-# Stating dice thrown at the table. The first on a monster's or a person's
-# row, where it is the Game Master's own dice in place of the server's.
-state_summary = "State dice rolled at the table"
 # The box's label. {dice}: the dice to throw (1d20, 2d6). {purpose}: the
 # rules' word for the roll (attack, confirm, fumble, damage). {minimum},
 # {maximum}: what those dice can show.
@@ -682,8 +624,6 @@ nothing_held = "No dice are held for that row"
 # The dice held can go no further. {reason}: a refusal, or the words below.
 stated_stale = "The dice held no longer fit. {reason} Start over."
 stated_stale_changed = "The figures have changed since they were thrown."
-# Beside the facts while dice are held.
-facts_locked_note = "Arc, range and modifier are locked while dice are held."
 # Said when a die is taken and another is owed.
 owed_said = "Taken. Next: {dice} for the {purpose}"
 # What a die of a quick archer's second shot in one action is for, in the
@@ -1021,6 +961,13 @@ actor_entry = "{name}, {initiative}"
 initiative = "initiative {total}"
 initiative_not_rolled = "initiative not rolled"
 next_actor_button = "Next actor"
+# On the list of who is set against whom: chooses a pairing's two as actor
+# and target.
+select_pairing_button = "Select"
+# Beside Select when the pairing's two are already the actor and target.
+pairing_chosen = "These two are chosen on the workbench."
+# Beside a pairing on that list while dice are held for it.
+pairing_held = "dice held"
 next_actor_none = "Nobody after this actor in the Actions order can act."
 # Beside the dice and Resolve once the actor has taken their action for the
 # turn (one a turn). {next_actor}: next_actor_button. The second when nobody
@@ -1039,6 +986,8 @@ stats = "ST {strength} · adjDEX {dexterity} · IQ {intelligence} · armour stop
 options_legend = "Options (choose one)"
 # Beside an option the dashboard does not resolve.
 played_at_the_table = "played at the table"
+# Beside an option aimed at nobody while a fighter is the target.
+aimed_at_nobody = "Aimed at nobody: choose Nobody as the target to take it."
 responses_legend = "Response"
 response_none = "None"
 response_defending = "Defend"

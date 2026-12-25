@@ -4,8 +4,9 @@ With every die held, the workbench shows what the dice would do before
 anything is written; Resolve writes it, die by die as the dice were held,
 or with none held commits the choices and rolls every die in one press. The
 line carries what the workbench set up to hold the first die, and its undo
-hands it back. A blow the panel's own row finishes against dice the
-workbench holds is written the same way.
+hands it back. With Nobody the target, the actor's own action (Defend,
+Sheathe, Pick up) is taken with no die and no pairing, through the same
+resolving.
 """
 
 import re
@@ -15,7 +16,7 @@ from django.utils.html import escape
 
 from characters import services as character_services
 from characters.models import Character
-from expeditions import combat, resolve, undo, workbench
+from expeditions import combat, damage_set, resolve, services, undo, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie
 from expeditions.events import record_event
 from expeditions.models import KIND_ACTION, KIND_STANCE, Pairing, Seat, Workbench
@@ -24,6 +25,7 @@ from expeditions.seating import DEFENDING, DODGING, PRONE, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
+from .helpers import pair, set_facts
 from .test_encounter_views import found
 from .test_held_dice import HeldDicePanelTestCase, HeldDiceTestCase
 from .test_refine import form_fields
@@ -188,9 +190,7 @@ class OneReadingOfALetterTest(ResolveTestCase):
     line, the workbench's choices and outcome and the resolving agree."""
 
     def kael_at_the_wolf_saved(self) -> Pairing:
-        made = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
+        made = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         return Pairing.objects.get(pk=made.pk)
 
     def played_at_the_table(self, read: workbench.WorkbenchReading) -> list[str]:
@@ -443,9 +443,7 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
         """A stance line written before it said which stance it changed is
         read by what it holds: Defend or Dodge counts, though the line may
         have taken only a Prone; the next turn clears it."""
-        wolf = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        ).target
+        wolf = pair(self.expedition.pk, self.kael_ref, self.wolf_ref).target
 
         def older_line(table_state):
             record_event(
@@ -478,9 +476,7 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
         """A response of none, given to a wolf whose seat holds a Defend
         from no line this turn, writes a stance with neither Defend nor
         Dodge: it is no action."""
-        made = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
+        made = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         Seat.objects.filter(pk=made.target_id).update(table_state={DEFENDING: True})
         read = self.kael_at_the_wolf()
         letter = self.the_attack(read).letter
@@ -519,9 +515,7 @@ class TheResolvingsRefusalsMirroredTest(ResolveTestCase):
         changed (forced here: the pairing moved to a range, where the bite is
         a charge and asks for no die) is refused, and the commit, its seats,
         its facts and the stance are rolled back with it."""
-        made = combat.pair(
-            self.expedition.pk, self.game_master, self.mira_ref, self.wolf_ref
-        )
+        made = pair(self.expedition.pk, self.mira_ref, self.wolf_ref)
         letter = self.chosen(DEFENDING)
         self.choose(
             actor=self.wolf_ref,
@@ -567,14 +561,11 @@ class UndoHandsBackTheSetupTest(ResolveTestCase):
         self.chosen(DEFENDING)
         event = self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         pairing = self.pairing()
-        combat.set_facts(
-            self.expedition.pk,
-            self.game_master,
+        set_facts(
             pairing.pk,
             arc=pairing.arc,
             range_hexes="",
             modifier=3,
-            seen=combat.facts_mark(pairing),
         )
         line = self.undo_last()
         self.assertEqual(self.pairing().modifier, 3)
@@ -589,9 +580,7 @@ class UndoHandsBackTheSetupTest(ResolveTestCase):
         self.assertTrue(event.payload[PAYLOAD_SETUP][combat.SETUP_MADE])
 
     def test_a_pairing_there_before_gets_its_facts_back(self):
-        made = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
-        )
+        made = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         letter = self.chosen()
         self.choose(
             actor=self.wolf_ref,
@@ -607,60 +596,183 @@ class UndoHandsBackTheSetupTest(ResolveTestCase):
         self.assertEqual(self.pairing().modifier, 0)
 
 
-class TheOldRowFinishesAHeldBlowTest(ResolveTestCase):
-    def test_the_row_writes_the_real_faces_and_the_setup(self):
-        """Dice the workbench holds, a die rolled here among them, finished
-        by a total typed on the panel's own row: the line shows the rolled
-        die as thrown and the typed one as stated, and carries the setup,
-        which its undo hands back."""
-        self.chosen(DEFENDING)
-        hit = self.hit()
-        self.state(hit)
-        pairing = self.pairing()
-        # As Roll dice keeps a die the site rolled: its faces beside it.
-        pairing.held_faces = [[hit]]
-        pairing.save(update_fields=["held_faces"])
-        setup = dict(pairing.held_setup)
-        row = combat.read_exchange(self.pairing())
-        assert row.owed is not None
-        event = resolve.state_die(
-            self.expedition.pk,
-            self.game_master,
-            pairing.pk,
-            row.owed.minimum,
-            len(pairing.stated),
-            row.asked_mark,
-        )
-        assert not isinstance(event, type(row.owed))
-        self.assertEqual(event.kind, KIND_ACTION)
-        flags = [roll[ROLL_STATED] for roll in event.payload[ROLLS]]
-        self.assertEqual(flags[0], False)
-        self.assertTrue(all(flags[1:]))
-        self.assertTrue(any(f"[{hit}]" in line for line in event.lines))
-        self.assertEqual(event.payload[PAYLOAD_SETUP], setup)
-        self.undo_last()
-        self.assertFalse(Pairing.objects.exists())
-        self.assertFalse(Seat.objects.exists())
+class OwnActionTest(ResolveTestCase):
+    """An option aimed at nobody, the actor's own action, taken on the
+    workbench with Nobody the target (expeditions.resolve.resolve_own_action)."""
 
-    def test_the_row_s_own_dice_set_up_nothing(self):
-        made = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
+    def own(self, ref: str, letter: str) -> workbench.WorkbenchReading:
+        """Choose a fighter's own action, Nobody the target."""
+        self.choose(actor=ref)
+        self.choose(actor=ref, target=workbench.NOBODY)
+        return self.choose(actor=ref, target=workbench.NOBODY, letter=letter)
+
+    def resolve_own(self):
+        """Press Resolve as a page just drawn would: no die held or asked."""
+        return workbench.resolve_chosen(
+            self.expedition.pk, self.game_master, self.read().mark, 0, ""
         )
-        row = combat.read_exchange(Pairing.objects.get(pk=made.pk))
-        assert row.face is not None
-        # A miss: the one die is every die.
-        event = resolve.state_die(
-            self.expedition.pk,
-            self.game_master,
-            made.pk,
-            row.face - 1,
-            0,
-            row.asked_mark,
+
+    def kael_seat(self) -> Seat | None:
+        return Seat.objects.filter(member=self.kael).first()
+
+    def test_each_own_option_is_taken_with_no_die_and_no_pairing(self):
+        """Every option the workbench offers Kael with Nobody the target is
+        resolved on his own table and written as one part, his: those
+        beside him (the wolf set hand to hand with him) are read, never
+        written. Each undone, his seat is as it was."""
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        wolf_before = list(Seat.objects.filter(figure=self.wolf).values())
+        self.choose(actor=self.kael_ref)
+        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        offered = [option.letter for option in read.options if not option.why_not]
+        self.assertIn("k", offered)
+        said = words().workbench
+        for letter in offered:
+            with self.subTest(letter=letter):
+                kael_before = Seat.objects.filter(member=self.kael).values()[0]
+                read = self.choose(
+                    actor=self.kael_ref, target=workbench.NOBODY, letter=letter
+                )
+                self.assertEqual(
+                    (read.dice_why_not, read.resolve_why_not), (said.rolls_no_dice, "")
+                )
+                event = self.resolve_own()
+                payload = event.payload
+                self.assertEqual(event.kind, KIND_ACTION)
+                self.assertIsNone(payload[resolve.PAYLOAD_PAIRING])
+                self.assertEqual(payload[resolve.PAYLOAD_LETTER], letter)
+                self.assertEqual(
+                    [side[resolve.SEAT_REF] for side in payload[resolve.PAYLOAD_SEATS]],
+                    [self.kael_ref],
+                )
+                self.assertEqual(payload[ROLLS], [])
+                self.assertNotIn(PAYLOAD_SETUP, payload)
+                self.assertEqual(
+                    list(Seat.objects.filter(figure=self.wolf).values()), wolf_before
+                )
+                # One action a turn: his is taken.
+                self.assertTrue(self.read().actor_acted)
+                undo.undo(self.expedition.pk, self.game_master, event.sequence)
+                self.assertEqual(
+                    Seat.objects.filter(member=self.kael).values()[0], kael_before
+                )
+        defended = self.own(self.kael_ref, "k")
+        self.assertEqual(defended.resolve_why_not, "")
+        self.resolve_own()
+        seat = self.kael_seat()
+        assert seat is not None
+        self.assertEqual(seat.table_state, {DEFENDING: True})
+
+    def test_a_seat_saved_to_take_it_is_handed_back_by_its_undo(self):
+        """Kael in no pairing has no seat; his own action saves one, which
+        the line keeps, and its undo deletes it while it holds nothing."""
+        self.assertIsNone(self.kael_seat())
+        read = self.choose(actor=self.kael_ref)
+        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        letter = next(option.letter for option in read.options if not option.why_not)
+        self.own(self.kael_ref, letter)
+        event = self.resolve_own()
+        seat = self.kael_seat()
+        assert seat is not None
+        self.assertEqual(event.payload[PAYLOAD_SETUP], {combat.SETUP_SEATS: [seat.pk]})
+        undo.undo(self.expedition.pk, self.game_master, event.sequence)
+        self.assertIsNone(self.kael_seat())
+
+    def test_the_undo_keeps_a_seat_a_pairing_names(self):
+        """Set against the wolf since, by another tab, the seat holds a
+        pairing whose dice may come to depend on it: the undo keeps it."""
+        read = self.choose(actor=self.kael_ref)
+        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        letter = next(option.letter for option in read.options if not option.why_not)
+        self.own(self.kael_ref, letter)
+        event = self.resolve_own()
+        paired = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+        undo.undo(self.expedition.pk, self.game_master, event.sequence)
+        self.assertEqual(self.kael_seat(), paired.attacker)
+
+    def test_after_a_blow_the_actor_s_own_action_waits_for_the_next_turn(self):
+        self.chosen()
+        self.resolve_now(Named((2,)))
+        self.choose(actor=self.wolf_ref)
+        read = self.choose(actor=self.wolf_ref, target=workbench.NOBODY)
+        self.assertTrue(read.actor_acted)
+        self.assertEqual(read.resolve_why_not, read.actor_acted)
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.resolve_own()
+        self.assertEqual(str(refused.exception), read.actor_acted)
+
+    def test_an_own_action_that_asks_for_a_die_is_refused_and_writes_nothing(self):
+        """None the engine offers on a fighter's own table asks for a die,
+        so the menu is patched: an attack with no target, which the engine
+        rolls against whoever is beside him."""
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        seat = self.kael_seat()
+        assert seat is not None
+        rolling = mock.Mock(letter="j", target_id=None)
+        rolling.name = combat.ATTACK
+        stood = (self.kinds(), list(Seat.objects.order_by("pk").values()))
+        with (
+            mock.patch.object(resolve, "own_menu", return_value=[rolling]),
+            self.assertRaises(ExpeditionRefusal) as refused,
+            services.locked(self.expedition.pk, self.game_master) as expedition,
+        ):
+            resolve.resolve_own_action(expedition, self.game_master, seat, "j")
+        self.assertEqual(str(refused.exception), words().refusals.own_action_rolls)
+        self.assertEqual(
+            (self.kinds(), list(Seat.objects.order_by("pk").values())), stood
         )
-        assert not isinstance(event, type(row.owed))
-        self.assertNotIn(PAYLOAD_SETUP, event.payload)
-        self.undo_last()
-        self.assertTrue(Pairing.objects.filter(pk=made.pk).exists())
+
+    def test_an_option_not_on_the_own_menu_is_refused_in_words(self):
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        seat = self.kael_seat()
+        assert seat is not None
+        for letter in ("zz", "j", "n", ""):
+            with (
+                self.subTest(letter=letter),
+                self.assertRaises(ExpeditionRefusal) as refused,
+                services.locked(self.expedition.pk, self.game_master) as expedition,
+            ):
+                resolve.resolve_own_action(expedition, self.game_master, seat, letter)
+            self.assertEqual(
+                str(refused.exception),
+                words().refusals.not_on_own_menu.format(name="Kael"),
+            )
+
+    def test_a_player_takes_no_own_action(self):
+        from django.core.exceptions import PermissionDenied
+
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        self.own(self.kael_ref, "k")
+        mark = self.read().mark
+        with self.assertRaises(PermissionDenied):
+            workbench.resolve_chosen(self.expedition.pk, self.player, mark, 0, "")
+        self.assertFalse(self.expedition.events.filter(kind=KIND_ACTION).exists())
+
+    def test_its_line_has_no_damage_to_set(self):
+        """A fighter's own action hurts nobody: setting its damage by hand
+        is refused before any part of the line is read for a target, and
+        the workbench shows its lines alone."""
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        self.own(self.kael_ref, "k")
+        event = self.resolve_own()
+        refusal = words().refusals.damage_set_not_aimed
+        self.assertEqual(damage_set.setting(self.expedition, event).why_not, refusal)
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            damage_set.set_damage(
+                self.expedition.pk,
+                self.game_master,
+                event.sequence,
+                event.sequence,
+                0,
+                0,
+            )
+        self.assertEqual(str(refused.exception), refusal)
+        outcome = self.read().outcome
+        assert outcome is not None
+        self.assertEqual(
+            (outcome.written, outcome.losses, outcome.setting), (True, (), None)
+        )
+        self.assertEqual(outcome.lines, tuple(event.lines))
 
 
 class ResolvePanelTest(HeldDicePanelTestCase):

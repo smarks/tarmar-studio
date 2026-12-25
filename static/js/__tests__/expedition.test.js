@@ -167,34 +167,26 @@ function partyPanel(cards, { found = '', withSearch = true } = {}) {
     return `${refusal()}<ul>${cards.join('')}</ul>${withSearch ? search(found) : ''}`;
 }
 
-const PAIR_URL = '/tarmar/gm/expeditions/4/combat/pair/';
-
 /** A fighter's card on the combat panel as the server draws it. */
 function fighterCard(ref, name) {
-    return `
-        <li data-fighter="${ref}">
-            <button type="button" data-expedition-pick="${ref}" data-fighter-name="${name}" aria-pressed="false" data-focus-key="pick-${ref}">${name}</button>
-        </li>`;
+    return `<li data-fighter="${ref}"><strong>${name}</strong></li>`;
 }
 
 /**
  * The combat panel as the server draws it: Kael and Mira on one side, two
- * wolves on the other, and a row for each pairing given.
+ * wolves on the other, and an entry on the list of who is set against whom
+ * for each pairing given.
  * @param {Array<[string, string]>} pairings - attacker and target references
  */
 function combatPanel(pairings = []) {
     return `${refusal()}
-        <div data-expedition-combat data-picked-words="{name} attacks: choose a target" data-let-go-words="{name} is let go">
-            <svg data-expedition-arrows aria-hidden="true"></svg>
+        <div data-expedition-combat>
             <ul>${fighterCard('member-7', 'Kael')}${fighterCard('member-8', 'Mira')}</ul>
             <ul>${fighterCard('figure-21', 'Wolf')}${fighterCard('figure-22', 'Wolf (2)')}
                 <li data-fighter="figure-23"><strong>Nobody's</strong></li></ul>
         </div>
-        <form action="${PAIR_URL}" id="expedition-pair-form" data-expedition-action hidden>
-            <input type="hidden" name="attacker" value=""><input type="hidden" name="target" value="">
-        </form>
         <ul>${pairings.map(([attacker, target], index) => `
-            <li class="expedition-exchange" data-pairing-id="${index + 1}" data-attacker="${attacker}" data-target="${target}">${attacker} against ${target}</li>`).join('')}</ul>`;
+            <li class="expedition-pairing" data-pairing-id="${index + 1}">${attacker} → ${target}</li>`).join('')}</ul>`;
 }
 
 function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, ended = false, monsters = [], combat = null } = {}) {
@@ -597,10 +589,9 @@ describe('after a change, the keyboard is where the reader left it', () => {
         expect(document.activeElement).toBe(byKey('undo'));
     });
 
-    test('a press on a combat row from a page gone stale draws its panels again and is said on the combat panel', async () => {
+    test('a press on a combat card from a page gone stale draws its panels again and is said on the combat panel', async () => {
         const row = (saves) => `${refusal()}
-            <ul><li class="expedition-exchange" data-pairing-id="1" data-expedition-error-scope>
-                ${refusal()}
+            <ul><li data-fighter="figure-21">
                 <form action="/tarmar/gm/expeditions/4/combat/save/" data-expedition-action>
                     <input type="hidden" name="fighter" value="figure-21">
                     <input type="hidden" name="turn" value="0">
@@ -625,7 +616,6 @@ describe('after a change, the keyboard is where the reader left it', () => {
         // Drawn again, the button says the save the page has now seen.
         expect(combat.querySelector('input[name="saves"]').value).toBe('1');
         expect(refusalIn(combat)).toBe('a save has been rolled since');
-        expect(refusalIn(combat.querySelector('.expedition-exchange'))).toBeNull();
     });
 
     test('a focus in a box no change draws again stays there, whatever is drawn', () => {
@@ -1275,334 +1265,6 @@ describe('encounters and monsters', () => {
     });
 });
 
-describe('the combat panel', () => {
-    const pickButton = (ref) => document.querySelector(`[data-expedition-pick="${ref}"]`);
-    const pressed = () => Array.from(document.querySelectorAll('[data-expedition-pick][aria-pressed="true"]'))
-        .map((button) => button.dataset.expeditionPick);
-    const arrows = () => document.querySelectorAll('[data-expedition-arrows] line');
-    const paired = (pairings) => recorded({ combat: combatPanel(pairings) }, '');
-
-    function click(ref) {
-        pickButton(ref).focus();
-        pickButton(ref).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        return flush();
-    }
-
-    /** Give each fighter's card a place on the screen, which jsdom does not. */
-    function placeCards(places) {
-        document.querySelector('[data-expedition-combat]').getBoundingClientRect = () => (
-            { left: 100, top: 50, width: 600, height: 300 }
-        );
-        Object.entries(places).forEach(([ref, [left, top]]) => {
-            document.querySelector(`[data-fighter="${ref}"]`).getBoundingClientRect = () => (
-                { left, top, width: 200, height: 40 }
-            );
-        });
-    }
-
-    test('one press chooses an attacker and says so, and a second on another fighter sets them against each other', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-        global.fetch.mockReturnValue(paired([['member-7', 'figure-21']]));
-
-        await click('member-7');
-        expect(pressed()).toEqual(['member-7']);
-        expect(statusText()).toBe('Kael attacks: choose a target');
-        expect(global.fetch).not.toHaveBeenCalled();
-
-        await click('figure-21');
-        await flush();
-        const [url, options] = global.fetch.mock.calls[0];
-        expect(url).toContain(PAIR_URL);
-        expect(JSON.parse(options.body)).toEqual({ attacker: 'member-7', target: 'figure-21' });
-        // The panel is the server's again: nobody is chosen, the pairing is
-        // listed, and the keyboard is on the fighter last pressed.
-        expect(pressed()).toEqual([]);
-        expect(document.querySelectorAll('.expedition-exchange')).toHaveLength(1);
-        expect(document.activeElement).toBe(pickButton('figure-21'));
-    });
-
-    test('a second press on the same fighter lets go, and so does Escape', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-
-        await click('member-7');
-        await click('member-7');
-        expect(pressed()).toEqual([]);
-
-        await click('figure-22');
-        expect(pressed()).toEqual(['figure-22']);
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        expect(pressed()).toEqual([]);
-        expect(global.fetch).not.toHaveBeenCalled();
-    });
-
-    test('letting go is said in the live status, in the page\'s own words, by Escape and by a second press', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-
-        await click('figure-22');
-        await flush();
-        expect(statusText()).toBe('Wolf (2) attacks: choose a target');
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        await flush();
-        expect(statusText()).toBe('Wolf (2) is let go');
-
-        await click('member-7');
-        await flush();
-        expect(statusText()).toBe('Kael attacks: choose a target');
-        await click('member-7');
-        await flush();
-        expect(statusText()).toBe('Kael is let go');
-
-        // With nobody chosen, Escape says nothing new.
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        await flush();
-        expect(statusText()).toBe('Kael is let go');
-    });
-
-    test('a target chosen is not said to be let go: the server\'s answer is what is said', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-        global.fetch.mockReturnValue(paired([['member-7', 'figure-21']]));
-
-        await click('member-7');
-        await click('figure-21');
-        await flush();
-
-        expect(statusText()).not.toContain('let go');
-    });
-
-    test('anyone may be set against anyone: a monster against a member', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-        global.fetch.mockReturnValue(paired([['figure-21', 'member-8']]));
-
-        await click('figure-21');
-        await click('member-8');
-        await flush();
-
-        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ attacker: 'figure-21', target: 'member-8' });
-    });
-
-    test('a refusal is said on the panel and nobody stays chosen', async () => {
-        loadPage(undefined, { combat: combatPanel([['member-7', 'figure-21']]) });
-        global.fetch.mockReturnValue(jsonResponse({ error: 'Kael is set against Wolf already' }, 400));
-
-        await click('member-7');
-        await click('figure-21');
-        await flush();
-
-        expect(refusalIn(document.querySelector('[data-expedition-panel="combat"]')))
-            .toBe('Kael is set against Wolf already');
-        expect(pressed()).toEqual([]);
-    });
-
-    test('a drag from one fighter dropped on another\'s card sets the first against the second', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-        global.fetch.mockReturnValue(paired([['member-8', 'figure-22']]));
-        const page = document.getElementById('expedition-dashboard');
-        const target = document.querySelector('[data-fighter="figure-22"]');
-        document.elementFromPoint = jest.fn(() => target);
-
-        pickButton('member-8').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }));
-        await expedition.endDrag(page, { clientX: 310, clientY: 60 });
-        await flush();
-
-        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ attacker: 'member-8', target: 'figure-22' });
-    });
-
-    test('a press that hardly moved, a drop on nobody and a drop on oneself pair no one', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-        const page = document.getElementById('expedition-dashboard');
-        const down = (ref) => pickButton(ref).dispatchEvent(
-            new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }),
-        );
-
-        document.elementFromPoint = jest.fn(() => document.querySelector('[data-fighter="figure-22"]'));
-        down('member-8');
-        expect(await expedition.endDrag(page, { clientX: 12, clientY: 13 })).toBe(false);
-
-        // A card with nobody to pair: its fighter cannot be seated.
-        document.elementFromPoint = jest.fn(() => document.querySelector('[data-fighter="figure-23"]'));
-        down('member-8');
-        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
-
-        document.elementFromPoint = jest.fn(() => document.querySelector('[data-fighter="member-8"]'));
-        down('member-8');
-        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
-
-        document.elementFromPoint = jest.fn(() => null);
-        down('member-8');
-        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
-        // With no press held, the end of a drag is nothing.
-        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
-        expect(global.fetch).not.toHaveBeenCalled();
-    });
-
-    test('an arrow runs from the edge of one card to the edge of the other', () => {
-        loadPage(undefined, { combat: combatPanel() });
-        const left = { left: 0, top: 0, width: 200, height: 40 };
-        const right = { left: 400, top: 0, width: 200, height: 40 };
-
-        expect(expedition.arrowGeometry(left, right)).toEqual({ x1: 200, y1: 20, x2: 400, y2: 20 });
-        expect(expedition.arrowGeometry(right, left)).toEqual({ x1: 400, y1: 20, x2: 200, y2: 20 });
-        // One above the other: from the bottom edge to the top edge.
-        const below = { left: 0, top: 100, width: 200, height: 40 };
-        expect(expedition.arrowGeometry(left, below)).toEqual({ x1: 100, y1: 40, x2: 100, y2: 100 });
-        // Moved to the right of its own direction, so the arrow back does not
-        // lie on it: going right that is down the screen, going left, up.
-        expect(expedition.arrowGeometry(left, right, 6)).toEqual({ x1: 200, y1: 26, x2: 400, y2: 26 });
-        expect(expedition.arrowGeometry(right, left, 6)).toEqual({ x1: 400, y1: 14, x2: 200, y2: 14 });
-        // A card on top of itself has no direction, and still an arrow of no length.
-        expect(expedition.arrowGeometry(left, left)).toEqual({ x1: 100, y1: 20, x2: 100, y2: 20 });
-    });
-
-    test('an arrow leaves a card by its nearer edge towards a card aslant', () => {
-        loadPage(undefined, { combat: combatPanel() });
-        const box = { left: 0, top: 0, width: 200, height: 40 };
-
-        // Steeply down: out through the bottom, short of the corner.
-        expect(expedition.edgePoint(box, { x: 120, y: 220 })).toEqual({ x: 102, y: 40 });
-        // Nearly level: out through the side.
-        expect(expedition.edgePoint(box, { x: 500, y: 30 })).toEqual({ x: 200, y: 22.5 });
-    });
-
-    test('an arrow\'s head points where the arrow ends', () => {
-        loadPage(undefined, { combat: combatPanel() });
-
-        expect(expedition.arrowHeadPath({ x1: 0, y1: 0, x2: 100, y2: 0 })).toBe('M 100 0 L 90 4 L 90 -4 Z');
-    });
-
-    test('an arrow is drawn for each pairing listed, between the cards as they lie', () => {
-        loadPage(undefined, { combat: combatPanel([['member-7', 'figure-21'], ['figure-21', 'member-7']]) });
-        placeCards({ 'member-7': [100, 50], 'figure-21': [500, 50] });
-
-        expedition.drawArrows(document.getElementById('expedition-dashboard'));
-
-        // Measured from the panel's own corner, each to the right of its way.
-        const [there, back] = Array.from(arrows()).map((line) => (
-            ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name)))
-        ));
-        expect(there).toEqual([200, 26, 400, 26]);
-        expect(back).toEqual([400, 14, 200, 14]);
-        expect(document.querySelectorAll('[data-expedition-arrows] path')).toHaveLength(2);
-    });
-
-    test('the arrows are drawn again when the panel is, and none for a fighter who is not on it', async () => {
-        loadPage(undefined, { combat: combatPanel() });
-        expect(arrows()).toHaveLength(0);
-        global.fetch.mockReturnValue(paired([['member-7', 'figure-21'], ['member-8', 'figure-99']]));
-
-        await click('member-7');
-        await click('figure-21');
-        await flush();
-
-        expect(arrows()).toHaveLength(1);
-        expect(arrows()[0].getAttribute('data-arrow')).toBe('1');
-    });
-
-    test('where the stylesheet hides the arrows, none is drawn', () => {
-        loadPage(undefined, { combat: combatPanel([['member-7', 'figure-21']]) });
-        const page = document.getElementById('expedition-dashboard');
-        expedition.drawArrows(page);
-        expect(arrows()).toHaveLength(1);
-
-        document.querySelector('[data-expedition-arrows]').style.display = 'none';
-        expedition.drawArrows(page);
-
-        expect(arrows()).toHaveLength(0);
-    });
-
-    test('a page with no combat panel draws nothing and pairs no one', async () => {
-        loadPage();
-        const page = document.getElementById('expedition-dashboard');
-
-        expedition.drawArrows(page);
-        expect(await expedition.pair('member-7', 'figure-21')).toBe(false);
-        expect(global.fetch).not.toHaveBeenCalled();
-    });
-});
-
-describe('what a press did', () => {
-    const RESOLVE_ALL_URL = '/tarmar/gm/expeditions/4/combat/resolve-all/';
-    /** The combat panel with Resolve every monster's attack and the place
-     *  under it where what a press did is shown, hidden as the server draws it. */
-    const withOutcome = () => `${combatPanel()}
-        <form method="post" action="${RESOLVE_ALL_URL}" data-expedition-action>
-            <button type="submit" id="expedition-resolve-all" data-focus-key="resolve-all">Resolve every monster's attack</button>
-        </form>
-        <div class="expedition-outcome" data-expedition-outcome="resolve-all" hidden>
-            <p data-expedition-outcome-text></p>
-            <button type="button" data-expedition-outcome-dismiss aria-label="Dismiss">x</button>
-        </div>`;
-    const outcome = () => document.querySelector('[data-expedition-outcome="resolve-all"]');
-    const answered = (outcomes, said = '2 resolved') => jsonResponse(
-        { success: true, said, panels: { combat: withOutcome() }, outcomes },
-    );
-
-    test('is shown under its control, as well as said, and stays', async () => {
-        loadPage(undefined, { combat: withOutcome() });
-        expect(outcome().hidden).toBe(true);
-        global.fetch.mockReturnValue(answered({ 'resolve-all': '2 resolved' }));
-
-        await submit(RESOLVE_ALL_URL);
-        await flush();
-
-        expect(outcome().hidden).toBe(false);
-        expect(outcome().textContent).toContain('2 resolved');
-        expect(statusText()).toBe('2 resolved');
-    });
-
-    test('is put away by its own button, and the focus stays in the panel', async () => {
-        loadPage(undefined, { combat: withOutcome() });
-        global.fetch.mockReturnValue(answered({ 'resolve-all': '2 resolved' }));
-        await submit(RESOLVE_ALL_URL);
-
-        outcome().querySelector('[data-expedition-outcome-dismiss]').click();
-
-        expect(outcome().hidden).toBe(true);
-        expect(outcome().querySelector('[data-expedition-outcome-text]').textContent).toBe('');
-        expect(document.activeElement.closest('[data-expedition-panel="combat"]')).not.toBeNull();
-    });
-
-    test('is gone once its panel is drawn again by another change', async () => {
-        loadPage(undefined, { combat: withOutcome() });
-        global.fetch.mockReturnValueOnce(answered({ 'resolve-all': '2 resolved' }));
-        await submit(RESOLVE_ALL_URL);
-        global.fetch.mockReturnValue(answered(undefined, ''));
-
-        await submit(RESOLVE_ALL_URL);
-
-        expect(outcome().hidden).toBe(true);
-    });
-
-    test('is put away when a later press of the panel is refused', async () => {
-        loadPage(undefined, { combat: withOutcome() });
-        global.fetch.mockReturnValueOnce(answered({ 'resolve-all': '3 resolved' }));
-        await submit(RESOLVE_ALL_URL);
-        expect(outcome().hidden).toBe(false);
-        global.fetch.mockReturnValue(jsonResponse(
-            { error: 'Nothing to resolve' }, { ok: false, status: 400, statusText: 'Bad Request' },
-        ));
-
-        await submit(RESOLVE_ALL_URL);
-        await flush();
-
-        const combat = document.querySelector('[data-expedition-panel="combat"]');
-        expect(refusalIn(combat)).toBe('Nothing to resolve');
-        expect(outcome().hidden).toBe(true);
-        expect(outcome().textContent).not.toContain('3 resolved');
-    });
-
-    test('an outcome with no place on the page shows nothing and stops nothing', async () => {
-        loadPage(undefined, { combat: withOutcome() });
-        global.fetch.mockReturnValue(answered({ elsewhere: 'lost' }, 'said all the same'));
-
-        await submit(RESOLVE_ALL_URL);
-        await flush();
-
-        expect(outcome().hidden).toBe(true);
-        expect(document.body.textContent).not.toContain('lost');
-        expect(statusText()).toBe('said all the same');
-    });
-});
-
 describe('taking a party for an expedition that has none', () => {
     const SENTENCE = 'configured: use {party}? Changes here change {party} itself.';
 
@@ -1823,7 +1485,7 @@ describe('a member\'s sheet saved in the edit panel (#427)', () => {
         expect(options.headers['X-CSRFToken']).toBe('test-token');
         expect(memberCard(7).querySelector('.expedition-pool-figure').textContent).toBe('30/44');
         expect(memberCard(8).querySelector('.expedition-pool-figure').textContent).toBe('44/44');
-        expect(document.querySelectorAll('.expedition-exchange')).toHaveLength(1);
+        expect(document.querySelectorAll('.expedition-pairing')).toHaveLength(1);
     });
 
     test('saves that come while one is sent are drawn by one more post', async () => {

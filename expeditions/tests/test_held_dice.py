@@ -14,7 +14,7 @@ from typing import Any
 from django.utils.html import escape
 
 from characters.models import Character
-from expeditions import combat, resolve, workbench
+from expeditions import combat, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie, Owed, StatedDice, held_dice
 from expeditions.models import (
     KIND_DICE_LET_GO,
@@ -28,6 +28,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.table import play
 from expeditions.wording import words
 
+from .helpers import pair, set_facts, state_on_the_workbench
 from .test_encounter_views import found
 from .test_refine import form_fields
 from .test_resolve import Named
@@ -90,6 +91,17 @@ class HeldDiceTestCase(WorkbenchTestCase):
             self.game_master,
             pairing.pk,
             combat.stated_mark(pairing.stated),
+        )
+
+    def held_by_another(self, pairing: Pairing, total: int) -> object:
+        """Hold a die for a pairing from another Game Master's workbench,
+        which this one's draft does not hold: dice held at the table that
+        this Game Master's choices meet."""
+        return state_on_the_workbench(
+            self.expedition.pk,
+            self.create_dm(username="another-gm"),
+            pairing.pk,
+            total,
         )
 
     def kael_stance(self) -> tuple[bool, bool]:
@@ -302,7 +314,7 @@ class RolledDiceTest(HeldDiceTestCase):
                 for one in combat.menu_for(laid, attacker)
                 if one.letter == pairing.held_letter
             )
-            play(laid, attacker, option, dice, modifier=pairing.modifier)
+            play(laid.state, attacker, option, dice, modifier=pairing.modifier)
             after.append((asdict(attacker), asdict(target)))
         self.assertEqual(after[0], after[1])
 
@@ -346,7 +358,7 @@ class HandingBackTest(HeldDiceTestCase):
     def test_a_seat_another_tab_paired_since_is_kept(self):
         self.chosen()
         self.state(self.hit())
-        combat.pair(self.expedition.pk, self.game_master, self.mira_ref, self.wolf_ref)
+        pair(self.expedition.pk, self.mira_ref, self.wolf_ref)
         self.assertTrue(self.start_over())
         (left,) = Pairing.objects.all()
         self.assertEqual(left.attacker.member, self.mira)
@@ -432,17 +444,12 @@ class HandingBackTest(HeldDiceTestCase):
         self.assertFalse(self.expedition.events.filter(kind=KIND_DICE_LET_GO))
 
     def test_a_pairing_there_before_keeps_itself_and_gets_its_facts_back(self):
-        made = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
-        )
-        combat.set_facts(
-            self.expedition.pk,
-            self.game_master,
+        made = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        set_facts(
             made.pk,
             arc=made.arc,
             range_hexes="",
             modifier=2,
-            seen=combat.facts_mark(made),
         )
         letter = self.chosen()
         read = self.choose(
@@ -486,29 +493,6 @@ class HandingBackTest(HeldDiceTestCase):
         self.assertEqual(line.lines[index + 1], self.left_table())
 
 
-class TheOldPanelTest(HeldDiceTestCase):
-    def test_a_die_typed_on_the_row_goes_to_the_held_option(self):
-        """Design item 7: the panel's row takes the next die of dice the
-        workbench holds, for the workbench's option, and resolves it."""
-        letter = self.chosen()
-        self.state(self.hit())
-        pairing = self.pairing()
-        row = combat.read_exchange(pairing)
-        self.assertEqual(row.priced_letter, letter)
-        assert row.owed is not None
-        outcome = resolve.state_die(
-            self.expedition.pk,
-            self.game_master,
-            pairing.pk,
-            row.owed.minimum,
-            len(pairing.stated),
-            row.asked_mark,
-        )
-        assert not isinstance(outcome, type(row.owed))
-        self.assertEqual(outcome.kind, "action")
-        self.assertEqual(self.pairing().stated, [])
-
-
 class HeldDiceReadTest(HeldDiceTestCase):
     def test_faces_from_another_release_read_as_stated(self):
         """A release that predates the faces writes totals alone, and may let
@@ -528,80 +512,54 @@ class HeldDiceReadTest(HeldDiceTestCase):
 class ReverseAndStaleTest(HeldDiceTestCase):
     def test_no_die_is_taken_while_the_range_would_move_under_reverse_dice(self):
         """Kael's shot at the wolf from six hexes holds a die; the wolf's
-        blow hand to hand would give that pairing another distance. Roll
-        dice and the die box say why they wait, and a die is refused with
-        the same words, committing nothing."""
+        blow hand to hand would give that pairing another distance. The
+        range says why it is off, and a range sent is refused with the same
+        words, committing nothing."""
         Character.objects.filter(pk=self.kael.pk).update(
             equipment=[{"item_id": "longbow", "quantity": 1}]
         )
-        reverse = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
-        reverse = combat.set_facts(
-            self.expedition.pk,
-            self.game_master,
+        reverse = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+        reverse = set_facts(
             reverse.pk,
             arc=reverse.arc,
             range_hexes=6,
             modifier=0,
-            seen=combat.facts_mark(reverse),
         )
         row = combat.read_exchange(Pairing.objects.get(pk=reverse.pk))
         assert row.owed is not None and row.face is not None
-        held = resolve.state_die(
-            self.expedition.pk,
-            self.game_master,
-            reverse.pk,
-            row.face,
-            0,
-            row.asked_mark,
-        )
+        held = self.held_by_another(reverse, row.face)
         # A hit: the damage is owed, and the die is held.
         self.assertIsInstance(held, Owed)
         reverse.refresh_from_db()
         self.assertEqual(reverse.stated, [row.face])
         self.choose(actor=self.wolf_ref)
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref)
-        # The pair takes the reverse's range; from there the wolf's blow is
-        # a charge, moved at the table.
+        # The pair takes the reverse's range, which the dice there were
+        # thrown against: the range is off, saying why, and a range sent all
+        # the same is refused in those words.
         self.assertEqual(read.range_hexes, 6)
-        read = self.choose(actor=self.wolf_ref, target=self.kael_ref, range="")
-        letter = self.the_attack(read).letter
-        self.choose(actor=self.wolf_ref, target=self.kael_ref, letter=letter)
-        read = self.choose(
-            actor=self.wolf_ref,
-            target=self.kael_ref,
-            letter=letter,
-            response=workbench.RESPONSE_NONE,
-        )
         locked = words().refusals.reverse_facts_locked.format(
             attacker="Kael", target=self.wolf.display_name
         )
-        self.assertEqual(read.dice_why_not, locked)
-        self.assertEqual(read.held, "")
-        for press in (lambda: self.state(10), lambda: self.roll(Named((10,), (3,)))):
-            with self.assertRaises(ExpeditionRefusal) as refused:
-                press()
-            self.assertEqual(str(refused.exception), locked)
+        self.assertEqual(read.range_why_not, locked)
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.choose(actor=self.wolf_ref, target=self.kael_ref, range="")
+        self.assertEqual(str(refused.exception), locked)
+        self.assertEqual(self.read().range_hexes, 6)
         self.assertFalse(Pairing.objects.filter(attacker__figure=self.wolf).exists())
         reverse.refresh_from_db()
         self.assertEqual((reverse.range_hexes, reverse.stated), (6, [row.face]))
 
     def test_while_dice_are_held_the_facts_shown_are_the_pairing_s(self):
-        """Dice held on the panel's row for the pair the draft names: the
-        locked arc, range and modifier read as the pairing holds them, not
-        as the draft does."""
-        made = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
-        )
-        made = combat.set_facts(
-            self.expedition.pk,
-            self.game_master,
+        """Dice held from another workbench for the pair the draft names:
+        the locked arc, range and modifier read as the pairing holds them,
+        not as the draft does."""
+        made = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        made = set_facts(
             made.pk,
             arc=made.arc,
             range_hexes="",
             modifier=2,
-            seen=combat.facts_mark(made),
         )
         letter = self.chosen()
         read = self.choose(
@@ -614,9 +572,7 @@ class ReverseAndStaleTest(HeldDiceTestCase):
         self.assertEqual(read.modifier, -1)
         row = combat.read_exchange(self.pairing())
         assert row.owed is not None and row.face is not None
-        resolve.state_die(
-            self.expedition.pk, self.game_master, made.pk, row.face, 0, row.asked_mark
-        )
+        self.held_by_another(made, row.face)
         read = self.read()
         self.assertTrue(read.held)
         self.assertEqual(self.draft().modifier, -1)
@@ -625,17 +581,12 @@ class ReverseAndStaleTest(HeldDiceTestCase):
         )
 
     def test_the_range_moved_on_the_reverse_pairing_is_handed_back(self):
-        reverse = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
-        combat.set_facts(
-            self.expedition.pk,
-            self.game_master,
+        reverse = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+        set_facts(
             reverse.pk,
             arc=reverse.arc,
             range_hexes=3,
             modifier=0,
-            seen=combat.facts_mark(reverse),
         )
         self.choose(actor=self.wolf_ref)
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref)
@@ -677,7 +628,9 @@ class ReverseAndStaleTest(HeldDiceTestCase):
         self.assertEqual(read.dice_why_not, words().workbench.choose_option_first)
         letter = next(one.letter for one in read.options if not one.why_not)
         read = self.choose(actor=self.wolf_ref, target=workbench.NOBODY, letter=letter)
-        self.assertEqual(read.dice_why_not, words().workbench.responses_nobody)
+        # No die is thrown here for it; Resolve takes it at once.
+        self.assertEqual(read.dice_why_not, words().workbench.rolls_no_dice)
+        self.assertEqual(read.resolve_why_not, "")
 
 
 class HeldDiceAnswerTest(HeldDiceTestCase):

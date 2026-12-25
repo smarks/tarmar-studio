@@ -23,8 +23,9 @@ never saved, between seats that may never have been saved either.
 option aimed at nobody; then one of the actor's options; then, for an option
 aimed at the target, the target's response. Arc, range and modifier belong
 to the pair. A new actor lets go of everything after it, a new target of the
-option and the response. Each control that cannot be used yet says why
-beside it.
+option and the response. A pairing on the list of who is set against whom
+chooses both of its fighters at once. Each control that cannot be used yet
+says why beside it.
 """
 
 from __future__ import annotations
@@ -35,16 +36,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.combat_math import stops_counted
 
-from battle.persistence import TARMAR_PROFILE
-from battle.turn_menu import player_menu
 from common.rolling import Roller
 
 from . import damage_set, initiative
 from .combat import (
-    ON_THE_DASHBOARD,
     SETUP_FACTS,
     SETUP_LEFT,
     SETUP_MADE,
@@ -57,12 +54,16 @@ from .combat import (
     STANCE_TAKEN,
     Exchange,
     FighterCard,
+    at_another_distance,
     card_of,
     clear_departed,
     even_the_reverse,
-    hand_to_hand_with,
+    held_on_the_reverse,
     kept_with_response,
+    lay_own,
+    may_act,
     needs_words,
+    own_menu,
     parse_modifier,
     parse_range,
     play_held,
@@ -87,6 +88,7 @@ from .models import (
 )
 from .panels import ACTION_PANELS, ARRANGED_PANELS
 from .resolve import (
+    PAYLOAD_PAIRING,
     PAYLOAD_SEATS,
     PAYLOAD_SETUP,
     SEAT_REF,
@@ -94,10 +96,16 @@ from .resolve import (
     live_fight_refusal,
     pairing_of,
     resolve_action,
+    resolve_own_action,
 )
 from .seating import DEFENDING, DODGING, seat_ref
-from .services import ExpeditionRefusal, locked, refuse_unless_seen, turn_began
-from .table import lay_alone
+from .services import (
+    ExpeditionRefusal,
+    MovedOn,
+    locked,
+    refuse_unless_seen,
+    turn_began,
+)
 from .wording import words
 
 #: The target chosen for an option aimed at nobody: Defend, picking up a
@@ -121,6 +129,9 @@ RESPONSE = "response"
 ARC = "arc"
 RANGE = "range"
 MODIFIER = "modifier"
+#: What a pairing's Select sends: the pairing, whose two fighters it chooses
+#: as actor and target.
+PAIRING = "pairing"
 #: The fields of the draft, in the order a choice lets go of what follows it.
 DRAFT_FIELDS: tuple[str, ...] = (
     "actor",
@@ -260,6 +271,28 @@ class Outcome:
 
 
 @dataclass(frozen=True)
+class PairingChoice:
+    """One pairing on the list of who is set against whom, with its
+    Select and its Part.
+
+    Attributes:
+        pairing_id: The pairing, which Select and Part send.
+        title: The two, in words.
+        held: Said while dice are held for the pairing; else ``""``.
+        select_why_not: Why Select cannot be pressed, in words; ``""`` when
+            it can: it chooses the attacker as actor and the target as
+            target.
+        part_why_not: Why Part cannot be pressed; ``""`` when it can.
+    """
+
+    pairing_id: int
+    title: str
+    held: str = ""
+    select_why_not: str = ""
+    part_why_not: str = ""
+
+
+@dataclass(frozen=True)
 class WorkbenchReading:
     """The workbench as it stands, for one Game Master.
 
@@ -291,6 +324,11 @@ class WorkbenchReading:
         modifier: The Game Master's modifier chosen.
         facts_shown: Whether arc, range and modifier apply: a fighter is
             the target.
+        range_why_not: Why the range cannot be changed: the pairing the
+            other way round holds dice thrown against the distance as it
+            stands; ``""`` when it can.
+        pairings: Who is set against whom at the table, each with its
+            Select and its Part.
         held: While dice are held for the pair, the words that say so and
             how to change the choices, which are locked; else ``""``.
         dice_why_not: Why no die can be rolled or stated now; ``""`` when
@@ -298,8 +336,11 @@ class WorkbenchReading:
         resolve_why_not: Why Resolve cannot be pressed now; ``""`` when it
             can: every die is held, or none is and the site rolls them all.
         outcome: With every die held, what they would do; else, the action
-            last resolved for the pair this turn, while it stands; else
-            ``None``.
+            last resolved for the pair (or the actor's own, with Nobody the
+            target) this turn, while it stands; else ``None``.
+        own_refusal: With Nobody the target, why the actor's own action
+            cannot be taken here: their fight is on a live board
+            (:func:`expeditions.resolve.live_fight_refusal`); else ``""``.
     """
 
     mark: str
@@ -321,10 +362,13 @@ class WorkbenchReading:
     range_hexes: int | None = None
     modifier: int = 0
     facts_shown: bool = False
+    range_why_not: str = ""
+    pairings: tuple[PairingChoice, ...] = ()
     held: str = ""
     dice_why_not: str = ""
     resolve_why_not: str = ""
     outcome: Outcome | None = None
+    own_refusal: str = ""
 
     @property
     def actor(self) -> str:
@@ -424,11 +468,11 @@ def _draft_pairing(draft: Workbench, actor: Seat, target: Seat) -> Pairing:
 
 def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
     """The actor's options aimed at nobody, read from the engine's menu for
-    the actor on a table of its own, with whoever it is engaged with beside
-    it, for an action with no target."""
+    the actor on a table of its own (:func:`expeditions.combat.lay_own`),
+    for an action with no target: the menu
+    :func:`expeditions.resolve.resolve_own_action` takes it from."""
     figure = card.figure
     assert figure is not None
-    state = lay_alone(figure, hand_to_hand_with(actor))
     at_the_table = words().workbench.played_at_the_table
     return tuple(
         OptionChoice(
@@ -436,10 +480,9 @@ def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
             line=option.plain,
             cost=option.cost,
             aimed=False,
-            why_not="" if option.name in ON_THE_DASHBOARD else at_the_table,
+            why_not="" if may_act(option) else at_the_table,
         )
-        for option in player_menu(TARMAR_PROFILE, state, figure)
-        if option.target_id is None and not option.letter.endswith(YIELD_SUFFIX)
+        for option in own_menu(lay_own(actor, figure), figure)
     )
 
 
@@ -460,8 +503,7 @@ def _stance_line_takes_an_action(payload: Mapping[str, Any]) -> bool:
     carried that is read by what it holds: Defend or Dodge. That is the
     limit of the older lines: in a turn under way across the deploy, an
     older Prone line that recorded a response's Defend still counts as the
-    action. The next turn clears it, and until slice 5 the panel's old row
-    (:func:`expeditions.resolve.act`) still takes a second action.
+    action. The next turn clears it.
     """
     if STANCE_CHANGED in payload:
         return (
@@ -544,7 +586,9 @@ def _dice_why_not(read: WorkbenchReading) -> str:
     if why_not := _choices_why_not(read):
         return why_not
     exchange = read.exchange
-    assert exchange is not None
+    if exchange is None:
+        # The actor's own action, which throws no die here.
+        return words().workbench.rolls_no_dice
     if exchange.complete:
         return words().workbench.every_die_in
     return _rolls_none(exchange)
@@ -557,8 +601,8 @@ def _resolve_why_not(read: WorkbenchReading) -> str:
     if why_not := _choices_why_not(read):
         return why_not
     exchange = read.exchange
-    assert exchange is not None
-    if exchange.complete:
+    if exchange is None or exchange.complete:
+        # The actor's own action takes no die; every die held is played.
         return ""
     if why_not := _rolls_none(exchange):
         return why_not
@@ -598,6 +642,10 @@ def _choices_why_not(read: WorkbenchReading) -> str:
         return said.choose_target_first
     if not read.letter:
         return said.choose_option_first
+    if read.target == NOBODY:
+        # The actor's own action: no pairing, no response, and none of the
+        # pair's dice (expeditions.resolve.resolve_own_action).
+        return read.own_refusal
     if not read.priced or exchange is None:
         return said.responses_nobody
     for seat in (exchange.pairing.attacker, exchange.pairing.target):
@@ -607,7 +655,7 @@ def _choices_why_not(read: WorkbenchReading) -> str:
     if exchange.stated_note:
         return exchange.stated_note
     if not read.response and not read.held:
-        # Dice held on a row of the panel were thrown with no response
+        # Dice held from before the workbench were thrown with no response
         # chosen: the target's stance as it stands is the one.
         return said.choose_response_first
     if not read.held and (
@@ -678,6 +726,7 @@ def _read(
         arc=draft.arc,
         range_hexes=draft.range_hexes,
         modifier=draft.modifier,
+        pairings=_pairings(expedition, draft, by_ref, cards, held),
         held=held,
     )
     if not actor:
@@ -709,10 +758,65 @@ def _read(
             base,
             options=_chosen(options, draft.letter),
             responses_why_not=said.responses_nobody,
+            own_refusal=live_fight_refusal(by_ref[actor]),
+            outcome=_outcome_written(expedition, cards, actor, NOBODY),
         )
     return _read_pair(
         expedition, draft, by_ref, cards, order, acting, base, target, held_for
     )
+
+
+def _pairings(
+    expedition: Expedition,
+    draft: Workbench,
+    by_ref: Mapping[str, Seat],
+    cards: Mapping[str, FighterCard],
+    held: str,
+) -> tuple[PairingChoice, ...]:
+    """Who is set against whom, between fighters still at the table, each
+    with why Select and Part cannot be pressed now, if they cannot: Select
+    as :func:`choose` refuses a pairing, Part while the pairing holds dice
+    (:func:`expeditions.combat.unpair`).
+
+    Args:
+        held: The words that say dice are held for the draft's pair, which
+            lock every choice (:func:`_held_words`); else ``""``.
+    """
+    said = words().workbench
+    refs = {seat.pk: ref for ref, seat in by_ref.items() if seat.pk is not None}
+    entries = []
+    for pairing in expedition.pairings.all():
+        attacker, target = refs.get(pairing.attacker_id), refs.get(pairing.target_id)
+        if attacker is None or target is None:
+            continue
+        entries.append(
+            PairingChoice(
+                pairing_id=pairing.pk,
+                title=words().combat_panel.pair_title.format(
+                    attacker=cards[attacker].name, target=cards[target].name
+                ),
+                held=said.pairing_held if pairing.stated else "",
+                select_why_not=held or _why_not_select(draft, cards, attacker, target),
+                part_why_not=(
+                    words().refusals.parted_while_held if pairing.stated else ""
+                ),
+            )
+        )
+    return tuple(entries)
+
+
+def _why_not_select(
+    draft: Workbench, cards: Mapping[str, FighterCard], attacker: str, target: str
+) -> str:
+    """Why a pairing's two cannot be chosen as actor and target now, in
+    words; ``""`` when they can. Choosing the two already chosen changes
+    nothing: the draft names them, and either can be chosen, so the reading
+    shows them chosen (:func:`_read`)."""
+    if why_not := _why_not_act(cards[attacker]) or _why_not_struck(cards[target]):
+        return why_not
+    if (draft.actor, draft.target) == (attacker, target):
+        return words().workbench.pairing_chosen
+    return ""
 
 
 def _acted_words(name: str, next_actor: str) -> str:
@@ -776,7 +880,19 @@ def _read_pair(
         pairing = _draft_pairing(draft, by_ref[actor], by_ref[target])
         letter = draft.letter
         as_is = read_exchange(pairing, letter=letter)
-        base = replace(base, outcome=_outcome_written(expedition, cards, actor, target))
+        reverse = reverse_of(pairing)
+        base = replace(
+            base,
+            outcome=_outcome_written(expedition, cards, actor, target),
+            # A range that differs from the one the dice there were thrown
+            # against may still be put back to it; one that matches may not
+            # move (expeditions.combat.reverse_refusal).
+            range_why_not=(
+                ""
+                if at_another_distance(reverse, pairing)
+                else held_on_the_reverse(reverse)
+            ),
+        )
     figure = cards[target].figure
     holding = (
         ""
@@ -792,7 +908,6 @@ def _read_pair(
         if stored is not None
         else (draft.response or holding)
     )
-    at_the_table = said.played_at_the_table
     options = _chosen(
         tuple(
             OptionChoice(
@@ -800,7 +915,13 @@ def _read_pair(
                 line=option.line,
                 cost=option.cost,
                 aimed=option.aimed,
-                why_not="" if option.on_dashboard else at_the_table,
+                why_not=(
+                    said.played_at_the_table
+                    if not option.on_dashboard
+                    else said.aimed_at_nobody
+                    if not option.aimed and stored is None
+                    else ""
+                ),
             )
             for option in as_is.options
         ),
@@ -878,7 +999,7 @@ def _outcome_held(pairing: Pairing, letter: str) -> Outcome:
     """What every die held for a pair would do, played on scratch figures:
     nothing is written.
 
-    Called only while the pair's row reads every die in and the dice as
+    Called only while the pair's reading has every die in and the dice as
     fitting the table (``Exchange.complete``, no ``stated_note``). So the
     table is the one the dice were held against (its mark unchanged), the
     menu is the one they were held for, which offered the letter, and the
@@ -901,9 +1022,11 @@ def _outcome_written(
     target: str,
 ) -> Outcome | None:
     """The action last resolved this turn, read from its line, when it was
-    the actor's against the target and still stands; else ``None``. With
-    its damage set by hand, the lines and losses are the setting's, and the
-    control to set it is beside them."""
+    the actor's against the target (or, with Nobody the target, the actor's
+    own) and still stands; else ``None``. With its damage set by hand, the
+    lines and losses are the setting's, and the control to set it is beside
+    them. An action of the actor's own hurts nobody and has no damage to
+    set, so it shows its lines alone."""
     line = (
         expedition.events.filter(
             kind=KIND_ACTION,
@@ -916,7 +1039,12 @@ def _outcome_written(
     if line is None:
         return None
     sides = line.payload.get(PAYLOAD_SEATS) or []
-    if [side.get(SEAT_REF) for side in sides] != [actor, target]:
+    refs = [side.get(SEAT_REF) for side in sides]
+    if target == NOBODY:
+        if refs != [actor] or line.payload.get(PAYLOAD_PAIRING) is not None:
+            return None
+        return Outcome(lines=tuple(line.lines), losses=(), written=True)
+    if refs != [actor, target]:
         return None
     return Outcome(
         lines=tuple(damage_set.standing_on(expedition, line).lines),
@@ -964,8 +1092,8 @@ def _fighter(given: object, by_ref: Mapping[str, Seat]) -> str:
 
 def _facts_of(draft: Workbench, actor: Seat, target: Seat) -> None:
     """Take the pair's facts from its pairing, if the table has one; else
-    the range from the pairing the other way round, as
-    :func:`expeditions.combat.pair` does; else none."""
+    the range from the pairing the other way round, since the two share a
+    distance (:func:`expeditions.combat.reverse_of`); else none."""
     draft.arc, draft.range_hexes, draft.modifier = ARC_FRONT, None, 0
     existing = stored_pairing(actor, target)
     if existing is None and (actor.pk is None or target.pk is None):
@@ -985,13 +1113,16 @@ def choose(
 ) -> WorkbenchReading:
     """Make one choice on the workbench.
 
-    The form sends every control it holds, so a choice is the first field,
-    in the order the choices are made, that differs from the draft: a new
-    actor lets go of the target, the option, the response and the pair's
-    facts; a new target of the option and the response, and takes the
-    pair's facts from the table. Otherwise the option, the response and the
-    facts are taken as sent. A field the form does not send is left as it
-    is.
+    A pairing's Select sends the pairing alone (:data:`PAIRING`): its
+    attacker becomes the actor and its target the target, the option and the
+    response are let go, and the pair's facts are taken from the table.
+    Otherwise the form sends every control it holds, so a choice is the
+    first field, in the order the choices are made, that differs from the
+    draft: a new actor lets go of the target, the option, the response and
+    the pair's facts; a new target of the option and the response, and takes
+    the pair's facts from the table. Otherwise the option, the response and
+    the facts are taken as sent. A field the form does not send is left as
+    it is.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -1004,9 +1135,11 @@ def choose(
 
     Raises:
         ExpeditionRefusal: A choice names nobody at the table, or one who
-            cannot be chosen now (and says why); an option or a response
-            the workbench does not offer; a fact out of its bounds; or the
-            page showed another draft.
+            cannot be chosen now (and says why); a pairing whose two are
+            chosen already; an option or a response the workbench does not
+            offer; a fact out of its bounds; a range moved while the pairing
+            the other way round holds dice; or the page showed another
+            draft, or a pairing no longer at the table.
     """
     refusals = words().refusals
     chosen = ""
@@ -1027,7 +1160,19 @@ def choose(
             # the dice are let go, as the page draws them
             # (:attr:`WorkbenchReading.held`).
             raise ExpeditionRefusal(_held_words(draft, cards))
-        if ACTOR in given and given[ACTOR] != draft.actor:
+        range_before = draft.range_hexes
+        if PAIRING in given:
+            attacker, target = _pair_named(expedition, given[PAIRING], by_ref)
+            if why_not := _why_not_select(draft, cards, attacker, target):
+                raise ExpeditionRefusal(why_not)
+            draft.actor, draft.target, draft.letter, draft.response = (
+                attacker,
+                target,
+                "",
+                "",
+            )
+            _facts_of(draft, by_ref[attacker], by_ref[target])
+        elif ACTOR in given and given[ACTOR] != draft.actor:
             chosen = "" if given[ACTOR] == "" else _fighter(given[ACTOR], by_ref)
             if chosen and (why_not := _why_not_act(cards[chosen])):
                 raise ExpeditionRefusal(why_not)
@@ -1050,12 +1195,45 @@ def choose(
                 draft.arc, draft.range_hexes, draft.modifier = ARC_FRONT, None, 0
         else:
             chosen = _take_the_rest(draft, given)
+            if draft.range_hexes != range_before and draft.target in by_ref:
+                # The page keeps the range off while this would be refused
+                # (WorkbenchReading.range_why_not).
+                pairing = _draft_pairing(
+                    draft, by_ref[draft.actor], by_ref[draft.target]
+                )
+                if why_not := reverse_refusal(pairing, reverse_of(pairing)):
+                    raise ExpeditionRefusal(why_not)
         # One reading, both to hold the choice to what is offered and to
         # draw the answer.
         read = reading(expedition, actor, draft)
         _check_offered(read, draft, chosen)
         draft.save()
         return read
+
+
+def _pair_named(
+    expedition: Expedition, given: object, by_ref: Mapping[str, Seat]
+) -> tuple[str, str]:
+    """The attacker and the target of the pairing a Select names, as the
+    page names them.
+
+    Raises:
+        MovedOn: The expedition has no such pairing, or either of its two
+            has left the table: the page showed a list that has changed.
+    """
+    refs = {seat.pk: ref for ref, seat in by_ref.items() if seat.pk is not None}
+    pairing = (
+        expedition.pairings.filter(pk=given).first()
+        if isinstance(given, int | str) and str(given).isdigit()
+        else None
+    )
+    if (
+        pairing is None
+        or pairing.attacker_id not in refs
+        or pairing.target_id not in refs
+    ):
+        raise MovedOn(words().refusals.workbench_moved_on, ARRANGED_PANELS)
+    return refs[pairing.attacker_id], refs[pairing.target_id]
 
 
 def _take_the_rest(draft: Workbench, given: Mapping[str, object]) -> str:
@@ -1391,6 +1569,8 @@ def resolve_chosen(
         read = reading(expedition, actor, draft)
         if read.resolve_why_not:
             raise ExpeditionRefusal(read.resolve_why_not)
+        if read.target == NOBODY:
+            return _resolve_own(expedition, actor, draft, held, asked)
         assert read.exchange is not None
         refuse_unless_seen(
             held, len(read.exchange.stated), refusals.stated_out_of_step, ACTION_PANELS
@@ -1426,6 +1606,32 @@ def resolve_chosen(
             pairing.stated = []
             pairing.save(update_fields=["stated"])
         return event
+
+
+def _resolve_own(
+    expedition: Expedition, actor: Any, draft: Workbench, held: object, asked: object
+) -> ExpeditionEvent:
+    """Take the actor's own action chosen on the workbench (Nobody the
+    target), in :func:`resolve_chosen`'s lock: no die is held for it nor
+    asked, and the actor's seat is saved first if it never was, which the
+    line keeps for its undo to hand back.
+    """
+    refusals = words().refusals
+    refuse_unless_seen(held, 0, refusals.stated_out_of_step, ACTION_PANELS)
+    refuse_unless_seen(asked, "", refusals.stated_out_of_step, ACTION_PANELS)
+    by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
+    seat = by_ref[draft.actor]
+    saved = []
+    if seat.pk is None:
+        seat.save()
+        saved.append(seat.pk)
+    return resolve_own_action(
+        expedition,
+        actor,
+        seat,
+        draft.letter,
+        setup={SETUP_SEATS: saved} if saved else None,
+    )
 
 
 def _commit(

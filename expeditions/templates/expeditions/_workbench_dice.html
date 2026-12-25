@@ -12,13 +12,15 @@ by hand. Every post carries the draft, the dice
 held and the roll asked for as this page shows them, so a page another tab
 has moved on is refused and drawn again.
 
-Takes bench, expedition, combat_words and workbench_words.
+Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
 {% endcomment %}
-{% load wording %}
+{% load signed_numbers wording %}
 {% with exchange=bench.exchange %}
 <fieldset class="expedition-workbench-dice" id="expedition-workbench-dice" data-stated-count="{{ exchange.stated|length|default:0 }}">
     <legend>{{ workbench_words.dice_legend }}</legend>
     {% if exchange.stated %}<p class="expedition-stated-so-far" id="expedition-workbench-held-dice">{% filled combat_words.stated_so_far totals=exchange.stated|join:", " %}</p>{% endif %}
+    {# A member's sheet saved in the edit panel since the dice were held: their figures may have changed under them, until the dice are resolved or let go (Pairing.sheet_changed_while_held). #}
+    {% if exchange.stated and exchange.pairing.sheet_changed_while_held %}<p class="expedition-saves-note expedition-sheet-changed" id="expedition-workbench-sheet-changed" data-sheet-changed>{{ edit_panel_words.held_dice_changed }}</p>{% endif %}
     {% if bench.dice_why_not %}<p class="expedition-saves-note" id="expedition-workbench-dice-why-not">{{ bench.dice_why_not }}</p>{% endif %}
     <form method="post" action="{% url 'expeditions:workbench_roll' expedition.pk %}" class="expedition-control-form" data-expedition-action>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
@@ -37,6 +39,9 @@ Takes bench, expedition, combat_words and workbench_words.
             <input type="number" name="total" min="{{ owed.minimum }}" max="{{ owed.maximum }}" required inputmode="numeric" autocomplete="off" data-focus-key="workbench-stated">
         </label>
         <button type="submit" class="button" data-focus-key="workbench-state">{{ combat_words.state_button }}</button>
+        {% if owed.modifier or owed.note %}
+        <span class="expedition-saves-note" id="expedition-workbench-state-adds">{% if owed.modifier %}{% filled combat_words.state_adds modifier=owed.modifier|signed %}{% endif %}{% if owed.note %} {% filled combat_words.state_note note=owed.note %}{% endif %}</span>
+        {% endif %}
     </form>
     {% endwith %}
     {% endif %}

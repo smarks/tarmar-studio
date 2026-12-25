@@ -14,7 +14,8 @@ While dice are held for the pair the choices are locked, and the dice
 (_workbench_dice.html) say what is held, what is owed and how to let go.
 
 Takes bench (a WorkbenchReading), expedition, arcs, max_range,
-max_modifier, combat_words, workbench_words, party_words and words.
+max_modifier, combat_words, workbench_words, edit_panel_words, party_words
+and words.
 {% endcomment %}
 {% load wording %}
 <section class="expedition-workbench" id="expedition-workbench" aria-labelledby="expedition-workbench-heading" data-expedition-error-scope>
@@ -46,14 +47,22 @@ max_modifier, combat_words, workbench_words, party_words and words.
                 {% if bench.actor_box %}{% include "expeditions/_workbench_box.html" with box=bench.actor_box %}{% endif %}
                 {% if bench.facts_shown %}
                 <div class="expedition-workbench-facts">
+                    {% if bench.exchange.arc_moot %}
+                    {# Down, the target shows its rear to every hex: no choice of arc would change the number, so none is offered. The arc chosen is kept. #}
+                    <input type="hidden" name="arc" value="{{ bench.arc }}">
+                    <span class="expedition-arc-moot" id="expedition-workbench-arc-moot">{{ bench.exchange.arc_moot }}</span>
+                    {% else %}
                     <label>{{ combat_words.arc_label }}
                         <select name="arc" autocomplete="off" data-focus-key="workbench-arc">
                             {% for arc, word in arcs %}<option value="{{ arc }}"{% if arc == bench.arc %} selected{% endif %}>{{ word }}</option>{% endfor %}
                         </select>
                     </label>
+                    {% endif %}
                     <label>{{ combat_words.range_label }}
-                        <input type="number" name="range" value="{{ bench.range_hexes|default_if_none:'' }}" min="1" max="{{ max_range }}" inputmode="numeric" autocomplete="off" data-focus-key="workbench-range">
+                        {# Off, the reason beside it, while the dice held on the pairing the other way round fix the distance the two share. #}
+                        <input type="number" name="range" value="{{ bench.range_hexes|default_if_none:'' }}" min="1" max="{{ max_range }}" inputmode="numeric" autocomplete="off" data-focus-key="workbench-range"{% if bench.range_why_not %} disabled aria-describedby="expedition-workbench-range-why-not"{% endif %}>
                     </label>
+                    {% if bench.range_why_not %}<span class="expedition-saves-note" id="expedition-workbench-range-why-not">{{ bench.range_why_not }}</span>{% endif %}
                     <label>{{ combat_words.modifier_label }}
                         <input type="number" name="modifier" value="{{ bench.modifier }}" min="-{{ max_modifier }}" max="{{ max_modifier }}" inputmode="numeric" autocomplete="off" data-focus-key="workbench-modifier">
                     </label>
@@ -73,7 +82,7 @@ max_modifier, combat_words, workbench_words, party_words and words.
                 {% with exchange=bench.exchange %}
                 {% if bench.priced and exchange.line %}
                 <p class="expedition-exchange-line" id="expedition-workbench-line" data-face="{{ exchange.face }}" data-target-number="{{ exchange.target_number }}" data-bonus="{{ exchange.bonus }}">{{ exchange.line }}</p>
-                {% if exchange.breakdown %}<p class="expedition-saves-note" id="expedition-workbench-breakdown">{{ exchange.breakdown }}</p>{% endif %}
+                {% if exchange.breakdown %}<p class="expedition-saves-note" id="expedition-workbench-breakdown" data-position-bonus="{{ exchange.position_bonus }}" data-priced-arc="{{ exchange.priced_arc }}">{{ exchange.breakdown }}</p>{% endif %}
                 {% endif %}
                 {% if exchange %}
                 {% if exchange.arc_note %}<p class="expedition-saves-note">{{ exchange.arc_note }}</p>{% endif %}

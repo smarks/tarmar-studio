@@ -194,14 +194,25 @@ def _arena_radius(figures: Sequence[CombatantState], least: int) -> int:
     return max(least, reach + 1)
 
 
-def lay_alone(figure: CombatantState, beside: Sequence[Beside]) -> BattleState:
+def lay_alone(
+    figure: CombatantState,
+    beside: Sequence[Beside],
+    at_feet: Sequence[WeaponState] = (),
+) -> BattleState:
     """A figure on a table of its own, with whoever it is set hand to hand
     with in its pairings beside it: what the engine reads its engagement
-    from when its turn begins.
+    from when its turn begins, and what an action of its own aimed at
+    nobody is taken on.
 
-    Whoever is left without room is left off here as on a row. Those who
-    engage the figure are placed first, so none of them is left off for
-    room taken by one who does not.
+    Whoever is left without room is left off, as on a pairing's table.
+    Those who engage the figure are placed first, so none of them is left
+    off for room taken by one who does not.
+
+    Args:
+        figure: The figure, seated.
+        beside: Whoever it is set hand to hand with (:class:`Beside`).
+        at_feet: The weapons lying where it stands, which the engine's PICK
+            UP WEAPON finds there.
     """
     figure.position = (0, 0)
     figure.facing = 0
@@ -209,7 +220,11 @@ def lay_alone(figure: CombatantState, beside: Sequence[Beside]) -> BattleState:
     placed, _left_off = _beside(figure, beside, set(figure.footprint))
     figures = [figure, *placed]
     return BattleState(
-        arena_radius=_arena_radius(figures, TABLE_MARGIN), combatants=figures
+        arena_radius=_arena_radius(figures, TABLE_MARGIN),
+        combatants=figures,
+        ground_weapons=[
+            GroundWeapon(q=figure.q, r=figure.r, weapon=weapon) for weapon in at_feet
+        ],
     )
 
 
@@ -344,7 +359,7 @@ class TableRunner(TurnRunner):
 
 
 def play(
-    laid: Table,
+    state: BattleState,
     attacker: CombatantState,
     option: Any,
     dice: Any,
@@ -359,8 +374,9 @@ def play(
     write down what became of them, or to throw them away.
 
     Args:
-        laid: The pairing's table.
-        attacker: The figure acting, one of the table's two.
+        state: The engine's state of the table the figure acts on: a
+            pairing's (:attr:`Table.state`) or its own (:func:`lay_alone`).
+        attacker: The figure acting, on that table.
         option: The option of the engine's menu to take.
         dice: What answers the engine's rolls (:mod:`expeditions.dice`).
         modifier: The Game Master's modifier to any attack in it.
@@ -383,7 +399,7 @@ def play(
     told: list[dict[str, Any]] = []
     try:
         runner(
-            laid.state, dice, told.append, tarmar_engine_profile(), modifier=modifier
+            state, dice, told.append, tarmar_engine_profile(), modifier=modifier
         ).execute_action(attacker)
     except DieOwed as asked:
         if not any(

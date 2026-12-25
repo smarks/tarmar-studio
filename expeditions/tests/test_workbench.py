@@ -14,17 +14,17 @@ from django.utils.html import escape
 from tarmar_engine.combat_math import action_order_key
 
 from characters.models import Character
-from expeditions import combat, initiative, resolve, workbench
+from common.rolling import Roller
+from expeditions import combat, initiative, workbench
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.models import Pairing, Seat, Workbench
 from expeditions.seating import DEFENDING, DODGING, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
+from .helpers import pair, resolve_pairing
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
-from .test_encounter_views import found
-from .test_refine import form_fields
 from .test_resolve import Named
 
 
@@ -301,7 +301,11 @@ class ChoicesTest(WorkbenchTestCase):
                     **{"actor": self.kael_ref, "target": self.wolf_ref, **given}
                 )
             self.assertEqual(str(refused.exception), refusal)
-        at_the_table = next(option for option in read.options if option.why_not)
+        at_the_table = next(
+            option
+            for option in read.options
+            if option.why_not == words().workbench.played_at_the_table
+        )
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.choose(
                 actor=self.kael_ref, target=self.wolf_ref, letter=at_the_table.letter
@@ -411,15 +415,14 @@ class ResponsesTest(WorkbenchTestCase):
         assert read.exchange is not None
         self.assertIn(defend.needs, read.exchange.line)
         # A new option lets the response go, whatever the form still holds.
-        other = next(
-            option
-            for option in read.options
-            if option.letter != read.letter and not option.why_not
-        )
+        # Kael has one option aimed at the wolf, so the draft is left
+        # holding another, as a page drawn before would have it.
+        attack = read.letter
+        Workbench.objects.filter(pk=self.draft().pk).update(letter="k")
         read = self.choose(
             actor=self.kael_ref,
             target=self.wolf_ref,
-            letter=other.letter,
+            letter=attack,
             response=DEFENDING,
         )
         self.assertEqual(self.draft().response, "")
@@ -449,16 +452,37 @@ class ResponsesTest(WorkbenchTestCase):
                 )
             self.assertEqual(str(refused.exception), response.why_not)
 
-    def test_an_option_aimed_at_nobody_has_no_response(self):
+    def test_an_option_aimed_at_nobody_is_taken_with_nobody_the_target(self):
+        """With a fighter the target, an option aimed at nobody is shown
+        but cannot be chosen, saying to choose Nobody; one played at the
+        table says that first."""
+        said = words().workbench
         read = self.kael_at_the_wolf()
-        alone = next(
-            option for option in read.options if not option.aimed and not option.why_not
-        )
+        alone = [option for option in read.options if not option.aimed]
+        self.assertTrue(alone)
+        for option in alone:
+            with self.subTest(letter=option.letter):
+                self.assertIn(
+                    option.why_not, (said.aimed_at_nobody, said.played_at_the_table)
+                )
+                with self.assertRaises(ExpeditionRefusal) as refused:
+                    self.choose(
+                        actor=self.kael_ref, target=self.wolf_ref, letter=option.letter
+                    )
+                self.assertEqual(str(refused.exception), option.why_not)
+        defend = next(option for option in alone if option.letter == "k")
+        self.assertEqual(defend.why_not, said.aimed_at_nobody)
+        # With Nobody the target it is chosen, and has no response: on
+        # Kael's own table, with the wolf he is set hand to hand with beside
+        # him, as the engine offers a Defend only to one engaged.
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
         read = self.choose(
-            actor=self.kael_ref, target=self.wolf_ref, letter=alone.letter
+            actor=self.kael_ref, target=workbench.NOBODY, letter=defend.letter
         )
+        self.assertEqual(read.letter, defend.letter)
         self.assertEqual(read.responses, ())
-        self.assertEqual(read.responses_why_not, words().workbench.responses_nobody)
+        self.assertEqual(read.responses_why_not, said.responses_nobody)
 
     def test_nobody_as_target_offers_the_options_aimed_at_nobody(self):
         self.choose(actor=self.kael_ref)
@@ -478,12 +502,11 @@ class ResponsesTest(WorkbenchTestCase):
             said.target_acts_later.format(name=self.wolf.display_name, actor="Kael"),
         )
         # Once the wolf has struck this turn, that is what is said.
-        resolve.act(
+        resolve_pairing(
             self.expedition.pk,
             self.game_master,
-            combat.pair(
-                self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
-            ).pk,
+            pair(self.expedition.pk, self.wolf_ref, self.kael_ref).pk,
+            roller=Roller(),
         )
         read = self.read()
         self.assertEqual(
@@ -545,19 +568,8 @@ class TurnAndFightTest(WorkbenchTestCase):
 class WorkbenchPanelTestCase(CombatPanelTestCase):
     """The workbench as the dashboard draws it, and posts from its forms."""
 
-    def bench(self, panel: str | None = None) -> str:
-        return found(
-            r'<section class="expedition-workbench".*?</section>',
-            panel if panel is not None else self.panel(),
-        )
-
     def post(self, name: str, fields: dict[str, str]):
         return self.post_json(self.url(name), fields)
-
-    def form(self, bench: str) -> dict[str, str]:
-        return form_fields(
-            found(r'<form[^>]*id="expedition-workbench-form".*?</form>', bench)
-        )
 
 
 class WorkbenchPanelTest(WorkbenchPanelTestCase):
@@ -586,19 +598,22 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertIn('name="letter"', bench)
         self.assertIn('name="arc"', bench)
-        # An option played at the table is disabled, its reason tied to it.
+        # An option played at the table, or aimed at nobody, is disabled,
+        # its reason tied to it.
+        said = words().workbench
         tied = re.findall(
-            r'name="letter" value="[^"]+"[^>]* disabled aria-describedby="([^"]+)"',
+            r'name="letter" value="([^"]+)"[^>]* disabled aria-describedby="([^"]+)"',
             bench,
         )
         self.assertTrue(tied)
-        for described in tied:
-            with self.subTest(option=described):
-                self.assertIn(
-                    f'id="{described}">'
-                    f"{escape(words().workbench.played_at_the_table)}<",
-                    bench,
-                )
+        reasons = {}
+        for letter, described in tied:
+            with self.subTest(option=letter):
+                reason = re.search(rf'id="{described}">([^<]*)<', bench)
+                assert reason is not None
+                reasons[letter] = reason.group(1)
+        self.assertEqual(reasons["k"], escape(said.aimed_at_nobody))
+        self.assertIn(escape(said.played_at_the_table), reasons.values())
 
     def test_a_stale_choice_is_refused_and_the_panel_drawn_again(self):
         fields = self.form(self.bench())

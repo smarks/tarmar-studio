@@ -266,11 +266,10 @@ class Expedition(models.Model):
     # The combat turn the table is in: 0 until the first "Next turn". Held
     # by expeditions.combat. db_default for the reason above.
     turn = models.PositiveIntegerField(default=0, db_default=0)
-    # The party members whose dice the site rolls when every attack is
-    # resolved at once, by character id: for a player who is away or would
-    # sooner not roll. Kept here and not on a seat, so it outlasts a fight.
-    # A monster's and a person's dice are always the site's. Held by
-    # expeditions.combat. db_default for the reason above.
+    # Unused since the combat workbench (#427) resolves one pair at a time:
+    # it held the party members whose dice "Resolve every attack" rolled.
+    # Kept, since migrations here are additive and the release still serving
+    # during a deploy names it; a later migration may drop it.
     rolled_here = models.JSONField(default=list, blank=True, db_default=[])
     # The initiative rolled for one turn of combat, by the engine's own rule
     # (expeditions.initiative): the turn it was rolled for and each fighter's
@@ -663,7 +662,7 @@ class Pairing(models.Model):
     # facts the Game Master sets (arc, range_hexes, modifier) are locked, so
     # that he cannot move the number a die was thrown against after the die
     # is seen. Nothing else is: the figures' own records can still change
-    # under held dice, and the row then says the dice no longer fit.
+    # under held dice, and the workbench then says the dice no longer fit.
     stated = models.JSONField(default=list, blank=True, db_default=[])
     # Whether a sheet of either figure was changed in the dashboard's edit
     # panel while dice were held here (#427): the numbers they were thrown
@@ -676,7 +675,7 @@ class Pairing(models.Model):
     sheet_changed_while_held = models.BooleanField(default=False, db_default=False)
     # What the dice held were thrown against: a fingerprint of the pairing's
     # table as the first of them was stated (expeditions.combat.table_mark).
-    # The row reads its table again against it each time it is drawn, and
+    # The workbench reads the table again against it each time it is drawn, and
     # dice held against a table that has changed since are stale. Empty
     # while none are held, and for dice held from before it was kept.
     stated_against = models.CharField(
@@ -684,10 +683,10 @@ class Pairing(models.Model):
     )
     # Dice held by the combat workbench (#427), cleared by save() with the
     # dice. The attacker's option they are for, by the engine's letter: ""
-    # for the paired attack, which is what a row of the panel holds dice for.
+    # for dice held before the workbench, which were for the paired attack.
     held_letter = models.CharField(max_length=8, blank=True, default="", db_default="")
     # The target's response they were thrown against: "none" or a stance by
-    # the engine's field name; "" for dice held on a row of the panel.
+    # the engine's field name; "" for dice held before the workbench.
     held_response = models.CharField(
         max_length=16, blank=True, default="", db_default=""
     )

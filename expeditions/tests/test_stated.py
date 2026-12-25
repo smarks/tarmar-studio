@@ -11,7 +11,7 @@ from unittest import mock
 from characters.models import Character
 from characters.refusal_words import refusal_words
 from common.rolling import Roller
-from expeditions import combat, resolve, undo
+from expeditions import combat, resolve, undo, workbench
 from expeditions.combat import ATTACKER_ID, figure_ref, read_exchange
 from expeditions.dice import DieOwed, Owed, StatedDice
 from expeditions.models import KIND_ACTION, ExpeditionFigure, Pairing, Seat
@@ -20,14 +20,18 @@ from expeditions.resolve import (
     PAYLOAD_OPTION,
     ROLL_STATED,
     ROLLS,
-    act,
-    state_die,
 )
 from expeditions.seating import DEFENDING, OFF_BALANCE, WEAPON, seated
-from expeditions.services import ExpeditionRefusal
+from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
-from .helpers import set_facts, start_over
+from .helpers import (
+    pair,
+    ready_on_the_workbench,
+    set_facts,
+    start_over,
+    state_on_the_workbench,
+)
 from .test_resolve import ResolveTestCase
 
 
@@ -36,9 +40,7 @@ class StatedTestCase(ResolveTestCase):
 
     def setUp(self):
         super().setUp()
-        self.mine = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
+        self.mine = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         never = mock.patch.object(
             Roller,
             "roll",
@@ -65,18 +67,22 @@ class StatedTestCase(ResolveTestCase):
         held=None,
         asked=None,
     ):
-        """State a total, as a page just drawn would send it: saying how
-        many dice it shows as held and which roll its box asks for, unless
-        the test names another."""
-        row = pairing or self.mine
-        return state_die(
+        """Type a total into the workbench for a pairing, as a page just
+        drawn would send it: saying how many dice it shows as held and which
+        roll its box asks for, unless the test names another
+        (:func:`state_on_the_workbench`)."""
+        return state_on_the_workbench(
             self.expedition.pk,
             actor or self.game_master,
-            row.pk,
+            (pairing or self.mine).pk,
             total,
-            len(self.held(row)) if held is None else held,
-            self.asked(row) if asked is None else asked,
+            held=held,
+            asked=asked,
         )
+
+    def mark(self) -> str:
+        """The workbench's draft as a page just drawn shows it."""
+        return workbench.reading(self.expedition, self.game_master).mark
 
     def asked(self, pairing: Pairing | None = None) -> str:
         """The roll the row's box asks for now, as the box would send it."""
@@ -104,6 +110,33 @@ class StatedTestCase(ResolveTestCase):
             Character.objects.filter(pk=self.kael.pk).values()[0],
             list(Seat.objects.order_by("pk").values()),
         )
+
+    def assert_drawn_before_refused(self, drawn: workbench.WorkbenchReading) -> None:
+        """A die typed on a workbench drawn before the shot is refused as
+        coming from a page the record has left, and nothing is written."""
+        exchange = drawn.exchange
+        assert exchange is not None
+        stood = self.what_stands()
+        with self.assertRaises(MovedOn) as refused:
+            workbench.state_held_die(
+                self.expedition.pk,
+                self.game_master,
+                drawn.mark,
+                15,
+                len(exchange.stated),
+                exchange.asked_mark,
+            )
+        self.assertEqual(str(refused.exception), words().refusals.workbench_moved_on)
+        self.assertEqual(self.what_stands(), stood)
+
+    def assert_nothing_to_choose(self, pairing: Pairing) -> None:
+        """No option aimed at the pairing's target is one the workbench
+        takes, so no die is taken for it, saying to choose an option."""
+        read = ready_on_the_workbench(self.expedition.pk, self.game_master, pairing.pk)
+        self.assertFalse(
+            [option for option in read.options if option.aimed and not option.why_not]
+        )
+        self.assert_refused(words().workbench.choose_option_first, 15, pairing=pairing)
 
     def assert_refused(self, refusal: str, total: object, **asked) -> None:  # type: ignore[override]
         stood, held = self.what_stands(), self.held(asked.get("pairing"))
@@ -343,6 +376,8 @@ class ABlowStatedTest(StatedTestCase):
                     (target.fatigue, target.body),
                 )
             self.assertEqual(self.held(), [])
+            # Taken back, so Kael's one action this turn is his again.
+            undo.undo(self.expedition.pk, self.game_master, outcome.sequence)
 
     def test_a_natural_1_asks_for_the_fumble_s_die(self):
         owed = self.state(1)
@@ -412,43 +447,6 @@ class RefusedAndHeldTest(StatedTestCase):
                 )
         self.assertEqual(self.held(), [face])
 
-    def test_the_facts_cannot_change_while_dice_are_held(self):
-        self.state(self.a_hit())
-        facts = {"arc": "rear", "range_hexes": "", "modifier": 4}
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            set_facts(self.expedition.pk, self.game_master, self.mine.pk, **facts)
-        self.assertEqual(str(refused.exception), words().refusals.facts_locked)
-        pairing = self.fresh(self.mine)
-        self.assertEqual((pairing.arc, pairing.modifier), ("front", 0))
-
-        self.assertTrue(start_over(self.expedition.pk, self.game_master, self.mine.pk))
-        self.assertEqual(self.held(), [])
-        self.assertFalse(start_over(self.expedition.pk, self.game_master, self.mine.pk))
-        set_facts(self.expedition.pk, self.game_master, self.mine.pk, **facts)
-        self.assertEqual(self.fresh(self.mine).modifier, 4)
-
-    def test_the_server_rolls_nothing_for_a_row_with_dice_held(self):
-        self.state(self.a_hit(self.wolf_at_kael), self.wolf_at_kael)
-        kinds = self.kinds()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            act(self.expedition.pk, self.game_master, self.wolf_at_kael.pk)
-        self.assertEqual(str(refused.exception), words().refusals.dice_held)
-        # Resolve every monster's attack resolves nothing, and says why.
-        with self.assertRaises(ExpeditionRefusal) as passed_over:
-            resolve.resolve_all(self.expedition.pk, self.game_master)
-        said = words().combat_panel
-        self.assertEqual(
-            str(passed_over.exception),
-            said.resolved_none.format(
-                passed=said.passed_over.format(
-                    attacker=self.wolf.display_name,
-                    target=self.kael.name,
-                    reason=words().refusals.dice_held,
-                )
-            ),
-        )
-        self.assertEqual(self.kinds(), kinds)
-
     def test_dice_held_that_no_longer_fit_are_said_so_and_resolve_nothing(self):
         """An exact hit is held; then the wolf defends, and the same die is
         a miss. The blow would end before the dice held ran out."""
@@ -473,14 +471,14 @@ class RefusedAndHeldTest(StatedTestCase):
     def test_dice_held_from_before_the_table_was_kept_are_read_by_replaying(self):
         """Dice held with no table kept beside them (stated before it was)
         are checked as they always were: by playing them again."""
-        self.state(self.a_hit())
-        Pairing.objects.filter(pk=self.mine.pk).update(stated_against="")
+        Pairing.objects.filter(pk=self.mine.pk).update(
+            stated=[self.a_hit()], stated_against=""
+        )
         combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
         stale = combat.stale_words()
         self.assertEqual(read_exchange(self.fresh(self.mine)).stated_note, stale)
-        self.assert_refused(stale, 7)
 
     def test_a_blow_ending_before_the_dice_held_run_out_writes_nothing(self):
         """Should the reading ever pass dice the blow then does not take,
@@ -490,12 +488,12 @@ class RefusedAndHeldTest(StatedTestCase):
         combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
-        reading = resolve.read_exchange
+        reading = workbench.read_exchange
 
-        def unaware(pairing: Pairing) -> combat.Exchange:
-            return replace(reading(pairing), stated_note="", owed=before.owed)
+        def unaware(pairing: Pairing, **asked: str) -> combat.Exchange:
+            return replace(reading(pairing, **asked), stated_note="", owed=before.owed)
 
-        with mock.patch.object(resolve, "read_exchange", side_effect=unaware):
+        with mock.patch.object(workbench, "read_exchange", side_effect=unaware):
             self.assert_refused(combat.stale_words(), 7, asked=before.asked_mark)
 
     def test_a_die_held_that_its_dice_can_no_longer_show_is_said_so(self):
@@ -513,24 +511,20 @@ class RefusedAndHeldTest(StatedTestCase):
         )
 
     def test_what_cannot_be_resolved_from_here_cannot_be_stated_either(self):
-        refusals = words().refusals
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             self.mine.pk,
             arc="front",
             range_hexes="4",
             modifier=0,
         )
         # A charge from a range is priced and asks for no dice, and has
-        # nothing to say of dice it never took.
+        # nothing to say of dice it never took: the workbench offers it as
+        # played at the table.
         charging = read_exchange(self.fresh(self.mine))
         self.assertTrue(charging.line)
         self.assertEqual((charging.owed, charging.stated_note), (None, ""))
-        self.assert_refused(refusals.charge_at_the_table, 15)
+        self.assert_refused(words().workbench.played_at_the_table, 15)
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             self.mine.pk,
             arc="front",
             range_hexes="",
@@ -540,23 +534,18 @@ class RefusedAndHeldTest(StatedTestCase):
             body_damage=self.wolf.body_maximum
         )
         self.assertIsNone(read_exchange(self.fresh(self.mine)).owed)
+        # The workbench says why first: nothing is aimed at the fallen.
         self.assert_refused(
-            refusals.no_attack_to_resolve.format(
-                attacker="Kael", target=self.wolf.display_name
-            ),
+            words().combat_panel.target_is_down.format(name=self.wolf.display_name),
             15,
         )
 
-    def test_a_player_states_nothing_and_another_s_pairing_is_not_found(self):
+    def test_a_player_states_nothing_and_another_s_pairing_is_not_started_over(self):
         from django.core.exceptions import PermissionDenied
 
         with self.assertRaises(PermissionDenied):
             self.state(15, actor=self.player)
         self.assertEqual(self.held(), [])
-        with self.assertRaises(Pairing.DoesNotExist):
-            state_die(
-                self.expedition.pk, self.game_master, self.mine.pk + 999, 15, 0, ""
-            )
         with self.assertRaises(Pairing.DoesNotExist):
             start_over(self.expedition.pk, self.game_master, self.mine.pk + 999)
 
@@ -604,7 +593,9 @@ class TheRollThePageAskedForTest(StatedTestCase):
                 )
         # Not said at all: refused in words that say so.
         with self.assertRaises(ExpeditionRefusal) as refused:
-            state_die(self.expedition.pk, self.game_master, self.mine.pk, 7, 1, None)
+            workbench.state_held_die(
+                self.expedition.pk, self.game_master, self.mark(), 7, 1, None
+            )
         self.assertEqual(str(refused.exception), refusals.nothing_seen)
         self.assertEqual(self.held(), [20])
         # The page as it now is is answered.
@@ -670,13 +661,8 @@ class TheRollThePageAskedForTest(StatedTestCase):
                 self.assert_refused(refusal, 15, held=held)
         # Not said at all: refused in words that say so.
         with self.assertRaises(ExpeditionRefusal) as refused:
-            state_die(
-                self.expedition.pk,
-                self.game_master,
-                self.mine.pk,
-                15,
-                None,
-                self.asked(),
+            workbench.state_held_die(
+                self.expedition.pk, self.game_master, self.mark(), 15, None, ""
             )
         self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
         self.assertEqual(self.held(), [])
@@ -690,9 +676,7 @@ class DiceHeldOnARowWithNoNumberTest(StatedTestCase):
         said = words().combat_panel
         face = self.a_hit()
         guard = self.a_person_rolled_here("guard")
-        theirs = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, figure_ref(guard.pk)
-        )
+        theirs = pair(self.expedition.pk, self.kael_ref, figure_ref(guard.pk))
         their_face = self.a_hit(theirs)
 
         def kael(**record):
@@ -765,20 +749,38 @@ class DiceHeldOnARowWithNoNumberTest(StatedTestCase):
 
 
 class AMemberSOwnOptionsTest(StatedTestCase):
-    def test_a_weapon_their_fumble_dropped_is_picked_up_by_its_button(self):
-        """A member's option that rolls nothing is taken here, with no
-        roller at hand at all."""
+    def own_action(self, ref: str, letter: str):
+        """Choose a fighter's own action on the workbench, Nobody the
+        target, and press Resolve as a page just drawn would."""
+        read = workbench.reading(self.expedition, self.game_master)
+        for given in (
+            {workbench.ACTOR: ref},
+            {workbench.TARGET: workbench.NOBODY},
+            {workbench.LETTER: letter},
+        ):
+            read = workbench.choose(
+                self.expedition.pk, self.game_master, read.mark, given
+            )
+        self.assertEqual(read.resolve_why_not, "")
+        return workbench.resolve_chosen(
+            self.expedition.pk, self.game_master, read.mark, 0, ""
+        )
+
+    def test_a_weapon_their_fumble_dropped_is_picked_up_with_nobody_the_target(self):
+        """A member's own option that rolls nothing is taken on the
+        workbench with Nobody the target, with no roller at hand at all:
+        the weapon at their feet is found on their own table."""
         self.assertIsInstance(self.state(1), Owed)
         self.assertNotIsInstance(self.state(4), Owed)
         seat = Seat.objects.get(member=self.kael)
         self.assertEqual(seat.table_state[WEAPON]["item_id"], "")
         self.assertEqual(len(seat.ground_weapons), 1)
-        row = read_exchange(self.fresh(self.mine))
-        (pick_up,) = [
-            option for option in row.options if option.letter == "q" and option.can_act
-        ]
-
-        event = act(self.expedition.pk, self.game_master, self.mine.pk, pick_up.letter)
+        # His action for the turn was the blow: the pick-up is the next
+        # turn's, whose initiative the site rolls.
+        self.never.stop()
+        combat.next_turn(self.expedition.pk, self.game_master, 0)
+        self.never.start()
+        event = self.own_action(self.kael_ref, "q")
 
         self.assertEqual(event.payload[ROLLS], [])
         self.assertFalse(event.message.endswith(words().log.action_stated))
@@ -805,9 +807,8 @@ class AMemberSOwnOptionsTest(StatedTestCase):
         self.assertEqual(self.held(), [])
 
     def test_a_member_struck_by_stated_dice_is_hurt_on_their_own_record(self):
-        mira = combat.pair(
+        mira = pair(
             self.expedition.pk,
-            self.game_master,
             self.kael_ref,
             combat.member_ref(self.mira.pk),
         )

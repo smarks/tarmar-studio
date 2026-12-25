@@ -58,6 +58,7 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .helpers import (
     ExpeditionTestCase,
+    pair,
     survival_save_showing,
     with_fixed_wording,
 )
@@ -86,9 +87,8 @@ class GatingTest(ExpeditionTestCase):
         # figure, and the log as it stood before anybody knocked.
         (self.wolf,) = self.stand()
         # And a pairing, for the addresses that name one.
-        self.pairing = combat.pair(
+        self.pairing = pair(
             self.expedition.pk,
-            self.game_master,
             combat.member_ref(self.kael.pk),
             combat.figure_ref(self.wolf.pk),
         )

@@ -61,7 +61,6 @@ from .helpers import (
     ExpeditionTestCase,
     roll_fighter_save,
     roll_member_save,
-    set_facts,
     start_over,
     survival_save_showing,
     with_fixed_wording,
@@ -165,21 +164,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "roll_person_tables": lambda: person_tables.roll_person_tables(
                 self.expedition.pk, self.player, self.wolf.pk
             ),
-            "pair": lambda: combat.pair(
-                self.expedition.pk,
-                self.player,
-                combat.member_ref(self.kael.pk),
-                combat.figure_ref(self.wolf.pk),
-            ),
             "unpair": lambda: combat.unpair(self.expedition.pk, self.player, 1),
-            "set_facts": lambda: set_facts(
-                self.expedition.pk,
-                self.player,
-                1,
-                arc="rear",
-                range_hexes="",
-                modifier=0,
-            ),
             "set_stance": lambda: combat.set_stance(
                 self.expedition.pk,
                 self.player,
@@ -216,19 +201,11 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "set_damage": lambda: damage_set.set_damage(
                 self.expedition.pk, self.player, 1, 1, 0, 0
             ),
-            "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
-            "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
             "create_character": lambda: new_character.create_character(
                 self.expedition.pk, self.player
             ),
             "undo": lambda: undo.undo(self.expedition.pk, self.player, 1),
-            "state_die": lambda: resolve.state_die(
-                self.expedition.pk, self.player, 1, 10, 0, ""
-            ),
             "start_over": lambda: start_over(self.expedition.pk, self.player, 1),
-            "set_rolled_here": lambda: combat.set_rolled_here(
-                self.expedition.pk, self.player, "member-1", True
-            ),
             "roll_save": lambda: roll_fighter_save(
                 self.expedition.pk, self.player, "member-1"
             ),
@@ -285,7 +262,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
         # is looking. save_for_character, close_fight, close_fights,
-        # clear_departed, let_go_of_dice, resolve_action and settle are parts
+        # clear_departed, let_go_of_dice, resolve_action, resolve_own_action
+        # and settle are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
         # it was; so are take_off_roster and roll_encounter_on, which
@@ -300,6 +278,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "clear_departed",
             "let_go_of_dice",
             "resolve_action",
+            "resolve_own_action",
             "settle",
             "save_for_character",
             "take_off_roster",

@@ -26,7 +26,11 @@ from expeditions.views import PANEL_COMBAT, member_card_name
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
 
-from .helpers import ExpeditionTestCase, start_over
+from .helpers import (
+    ExpeditionTestCase,
+    pair,
+    start_over,
+)
 from .test_stated import StatedTestCase
 
 SHEET_CHANGED = "member_sheet_changed"
@@ -94,9 +98,8 @@ class SheetChangedTest(ExpeditionTestCase):
     def setUp(self):
         super().setUp()
         (self.wolf,) = self.stand()
-        combat.pair(
+        pair(
             self.expedition.pk,
-            self.game_master,
             combat.member_ref(self.kael.pk),
             combat.figure_ref(self.wolf.pk),
         )

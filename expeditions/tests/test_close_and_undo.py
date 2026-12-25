@@ -51,7 +51,11 @@ from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
-from .helpers import roll_member_save, survival_save_showing
+from .helpers import (
+    pair,
+    roll_member_save,
+    survival_save_showing,
+)
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -132,7 +136,7 @@ class ClosingTest(FightTestCase):
         assert event is not None
         self.assertEqual(event.payload[PAYLOAD_CLOSED], [])
         self.assertEqual(self.fight_lines(), [])
-        combat.pair(self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref)
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         self.act(A_BLOW, Pairing.objects.get())
         combat.end_combat(self.expedition.pk, self.game_master)
         ended_once = self.kinds()
@@ -161,9 +165,7 @@ class ClosingTest(FightTestCase):
         combat.end_combat(self.expedition.pk, self.game_master)
         between = self.kael_now().condition
         assert between is not None
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         self.act(A_BLOW, pairing)
         combat.end_combat(self.expedition.pk, self.game_master)
         first, second = self.fight_lines()
@@ -271,9 +273,8 @@ class ClosingTest(FightTestCase):
         self.assertEqual(len(self.fight_lines()), 1)
         self.assertFalse(self.kael_now().is_alive)
 
-        pairing = combat.pair(
+        pairing = pair(
             self.expedition.pk,
-            self.game_master,
             self.wolf_ref,
             combat.member_ref(self.mira.pk),
         )
@@ -287,9 +288,7 @@ class ClosingTest(FightTestCase):
 
     def test_clearing_an_encounter_closes_its_people_and_then_whoever_is_left(self):
         guard = self.a_person("guard")
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         self.act(A_BLOW, at_guard)
         self.act(A_BLOW)
         character = Character.objects.get(pk=guard.character_id)
@@ -311,9 +310,7 @@ class ClosingTest(FightTestCase):
 
     def test_a_person_removed_is_closed_before_their_character_is_retired(self):
         guard = self.a_person("guard")
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         self.act(A_BLOW, at_guard)
         character = Character.objects.get(pk=guard.character_id)
         event = encounters.remove_figure(self.expedition.pk, self.game_master, guard.pk)
@@ -344,9 +341,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_monster_struck_is_handed_back_its_own(self):
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act(A_BLOW, pairing)
         mate.refresh_from_db()
         self.assertGreater(mate.fatigue_damage + mate.body_damage, 0)
@@ -361,9 +356,7 @@ class UndoABlowTest(FightTestCase):
         ExpeditionFigure.objects.filter(pk=mate.pk).update(
             fatigue_damage=6, body_damage=2
         )
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act([*A_SEVERE_CRITICAL, *DAMAGE], pairing)
         mate.refresh_from_db()
         # A severe critical reaches Body: both columns moved.
@@ -429,9 +422,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_weapon_picked_up_since_is_not_dropped_again_by_an_older_undo(self):
         guard = self.a_person("guard")
-        at_kael = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
-        )
+        at_kael = pair(self.expedition.pk, figure_ref(guard.pk), self.kael_ref)
         dropped = self.act(A_FUMBLE_DROPPING, at_kael)
         picked_up = self.act([], at_kael, letter="q")
         ExpeditionEvent.objects.filter(pk=picked_up.pk).update(undoable=False)
@@ -460,9 +451,7 @@ class UndoABlowTest(FightTestCase):
             ],
         )
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act(A_BLOW, pairing)
         line = self.undo()
         mate.refresh_from_db()
@@ -479,9 +468,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_monster_gone_since_is_handed_nothing_and_the_rest_is_undone(self):
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act(A_FUMBLE_OFF_BALANCE, pairing)
         blow = self.act(A_BLOW, pairing)
         encounters.remove_figure(self.expedition.pk, self.game_master, mate.pk)
@@ -535,9 +522,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_blow_at_a_person_whose_character_is_gone_is_set_aside(self):
         guard = self.a_person("guard")
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         event = self.act(A_BLOW, at_guard)
         Character.objects.filter(pk=guard.character_id).update(is_deleted=True)
         with self.assertRaises(SetAside) as refused:
@@ -550,9 +535,7 @@ class UndoABlowTest(FightTestCase):
         """Both of an action's characters are asked before either is
         written to."""
         guard = self.a_person("guard")
-        at_kael = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
-        )
+        at_kael = pair(self.expedition.pk, figure_ref(guard.pk), self.kael_ref)
         self.act(A_BLOW, at_kael)
         seat = Seat.objects.get(figure=guard)
         Seat.objects.filter(pk=seat.pk).update(table_state={OFF_BALANCE: True})
@@ -729,9 +712,7 @@ class TheLineThePageNamedTest(FightTestCase):
 class SealedTest(FightTestCase):
     def test_a_fight_closed_seals_its_character_and_nobody_else(self):
         (mate,) = self.stand()
-        at_mate = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        at_mate = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         monsters_only = self.act(A_BLOW, at_mate)
         at_kael = self.act(A_BLOW)
         taken = self.damage()
@@ -1199,9 +1180,8 @@ class UndoEveryKindTest(FightTestCase):
                 pk__in=added.payload[PAYLOAD_FIGURES]
             ).values_list("character_id", flat=True)
         )
-        combat.pair(
+        pair(
             self.expedition.pk,
-            self.game_master,
             self.wolf_ref,
             figure_ref(added.payload[PAYLOAD_FIGURES][0]),
         )
@@ -1230,9 +1210,7 @@ class UndoEveryKindTest(FightTestCase):
         )
         guard = ExpeditionFigure.objects.get(pk=added.payload[PAYLOAD_FIGURES][0])
         character = Character.objects.get(pk=guard.character_id)
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         blow = self.act(A_BLOW, at_guard)
         self.assertIsNotNone(Seat.objects.get(figure=guard).started_pools)
         # The blow stands (say its undo was set aside): Undo goes on to the

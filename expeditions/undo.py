@@ -48,7 +48,7 @@ from characters import services as character_services
 from characters.models import Character
 
 from . import initiative
-from .combat import hand_back_setup, left_as_is_said
+from .combat import SETUP_SEATS, hand_back_seats, hand_back_setup, left_as_is_said
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_ENCOUNTER
 from .events import record_event
@@ -756,15 +756,17 @@ def _hand_back_sides(
 def _undo_action(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
-    """Hand back what an action took from each of its two figures, and put
-    back what the table knew of each, where it still stands
-    (:func:`_hand_back_sides`).
+    """Hand back what an action took from each of its figures (two, or the
+    one of a fighter's own action), and put back what the table knew of
+    each, where it still stands (:func:`_hand_back_sides`).
 
     Then what the combat workbench set up to hold the action's first die,
     which the line carries (:func:`expeditions.combat.hand_back_setup`): the
     target's stance, the pairing's facts, and the pairing itself when the
     workbench made it, each only while it still holds what the workbench
-    left.
+    left. A fighter's own action (no pairing) set up only the seat it
+    saved, handed back only while it holds nothing else
+    (:func:`expeditions.combat.hand_back_seats`).
 
     Returns:
         The lines of :func:`_hand_back_sides`, and one for a pairing the
@@ -773,7 +775,9 @@ def _undo_action(
     sides = event.payload[PAYLOAD_SEATS]
     names, left_as_is, lines = _hand_back_sides(expedition, actor, event)
     setup = event.payload.get(PAYLOAD_SETUP)
-    if setup:
+    if setup and event.payload[PAYLOAD_PAIRING] is None:
+        hand_back_seats(setup.get(SETUP_SEATS, []))
+    elif setup:
         target = sides[1]
         back = hand_back_setup(event.payload[PAYLOAD_PAIRING], target[SEAT], setup)
         lines.extend(

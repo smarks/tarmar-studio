@@ -420,6 +420,16 @@ def _kept(rolls: Sequence[Mapping[str, Any]]) -> list[KeptRoll]:
     ]
 
 
+def _aimed(action: ExpeditionEvent) -> bool:
+    """Whether an action's line names a target: a fighter's own action
+    (an option aimed at nobody, ``expeditions.resolve.resolve_own_action``)
+    keeps one part and no pairing, and has no damage to set."""
+    return (
+        len(action.payload.get(PAYLOAD_SEATS) or []) == 2
+        and action.payload.get(PAYLOAD_PAIRING) is not None
+    )
+
+
 def _shared(action: ExpeditionEvent) -> bool:
     """Whether the engine shared the action's damage among several figures."""
     return any(
@@ -515,6 +525,8 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
         ExpeditionRefusal: It may not, in the words the control shows.
     """
     refusals = words().refusals
+    if not _aimed(action):
+        raise ExpeditionRefusal(refusals.damage_set_not_aimed)
     course = _course(expedition, action)
     standing = course[-1]
     sides = action.payload[PAYLOAD_SEATS]
@@ -582,7 +594,7 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     if option is None:
         raise ExpeditionRefusal(refusals.damage_set_replay)
     try:
-        told = play(laid, attacker, option, dice, modifier=pairing.modifier)
+        told = play(laid.state, attacker, option, dice, modifier=pairing.modifier)
     except (DieOwed, ExpeditionRefusal):
         raise ExpeditionRefusal(refusals.damage_set_replay) from None
     as_written = [
@@ -636,6 +648,15 @@ def setting(expedition: Expedition, action: ExpeditionEvent) -> Setting:
     it: what the blow takes from its target now, the most that may be set,
     and why it cannot be, if it cannot. Reads only."""
     standing = standing_on(expedition, action)
+    if not _aimed(action):
+        return Setting(
+            action=action.sequence,
+            seen=standing.sequence,
+            target="",
+            fatigue=0,
+            body=0,
+            why_not=words().refusals.damage_set_not_aimed,
+        )
     _ref, fatigue, body = blow_losses(expedition, action)[1]
     target_seat = (
         expedition.seats.filter(pk=action.payload[PAYLOAD_SEATS][1][SEAT])
@@ -752,7 +773,7 @@ def set_damage(
         # the press; it cannot be stated at the table, nor seen before it.
         dice = MatchedDice(_kept(line.payload[ROLLS]), roller or Roller())
         told = play(
-            laid,
+            laid.state,
             attacker,
             ready.option,
             dice,

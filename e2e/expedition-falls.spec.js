@@ -2,8 +2,8 @@
  * Who has fallen on the adventure dashboard (tarmar-studio #427): a monster
  * struck to nothing is shown down, one deep enough below nothing owes a
  * survival save, which the server rolls by the engine's own rule, and one
- * that fails is dead: set against nobody until the Game Master brings it
- * back. A party member's save is their character record's own.
+ * that fails is dead: chosen on the workbench by nobody until the Game
+ * Master brings it back. A party member's save is their character record's own.
  *
  * No number here is this file's. Which dice make a save and which fail it
  * are found by running the rules themselves beside the server (the engine's
@@ -22,8 +22,9 @@ const { readDjangoJson } = require('./django');
 const { pinDice } = require('./dice');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed, setFatigue, memberRow,
-    deleteExpeditionsNamed, armWithASword, LOG_ENTRY, COMBAT, EXCHANGE, LINE, PICK, PARTY_SIDE,
-    memberButton, expeditionIdOf, MONSTERS_PANEL, FIGHTER_CARD, OTHERS_CARD, LOG_UNDER,
+    deleteExpeditionsNamed, armWithASword, LOG_ENTRY, COMBAT, WORKBENCH_LINE, PARTY_SIDE,
+    expeditionIdOf, MONSTERS_PANEL, FIGHTER_CARD, OTHERS_CARD, LOG_UNDER, fighterRef,
+    chooseOnTheWorkbench,
 } = require('./expedition');
 
 const SAVE_DUE = '[data-save-due]';
@@ -48,6 +49,7 @@ from battle.profiles import tarmar_engine_profile
 from characters.dice import roll_dice_logged
 from characters.services import SURVIVAL_SAVE_DICE
 from common.rolling import Roller
+from expeditions import workbench
 from expeditions.models import Expedition, Seat
 from expeditions.seating import fall_of, save_due, seated
 from expeditions.undo import offer
@@ -118,7 +120,11 @@ for membership in expedition.party.memberships.select_related("character").order
     })
 saves = expedition.events.filter(kind="survival_save").order_by("-sequence")
 newest_save = saves.first()
+draft = expedition.workbenches.first()
+bench = workbench.reading(expedition, draft.game_master) if draft else None
 print("FALLS_RECORD " + json.dumps({
+    # Why the workbench will not take each fighter as its target, by ref.
+    "target_why_not": {choice.ref: choice.why_not for choice in bench.targets} if bench else {},
     # The dice of the newest save a monster made or failed, as its line keeps them.
     "newest_save_faces": [
         roll["faces"] for roll in (newest_save.payload.get("rolls", []) if newest_save else [])
@@ -179,48 +185,56 @@ test.describe('The adventure dashboard: who has fallen', () => {
         ));
     }
 
-    test('a monster brought down owes a save, which the server rolls; failed, it is dead and set against nobody until it is brought back', async ({ page }) => {
+    test('a monster brought down owes a save, which the server rolls; failed, it is dead and chosen by nobody until it is brought back', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard, member } = await aTable(page, 'E2E Monster Falls');
         const combat = page.locator(COMBAT);
+        const beastRef = await fighterRef(beastCard(page));
+        const memberRef = await fighterRef(combat.locator(`${PARTY_SIDE} ${FIGHTER_CARD}`, { hasText: member }));
+        /** The beast in a list of the workbench's. */
+        const listed = (list) => combat.locator(`#expedition-workbench-${list} option[value="${beastRef}"]`);
 
         // Standing: nothing says it has fallen, and no save is offered.
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveCount(0);
         await expect(page.locator(SAVE_DUE)).toHaveCount(0);
 
-        // The member is set against it, then it is brought to nothing: down
-        // and unconscious on both its cards, priced nothing, and owing no
-        // save yet.
-        await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastCard(page).locator(PICK).click());
-        const row = combat.locator(EXCHANGE).first();
+        // The member's blow at it is chosen on the workbench, then it is
+        // brought to nothing: down and unconscious on both its cards, no
+        // blow priced at it, and owing no save yet.
+        await chooseOnTheWorkbench(page, { actor: memberRef, target: beastRef });
+        await expect(combat.locator(WORKBENCH_LINE)).toHaveCount(1);
         await setMonsterBody(page, 0);
         let record = onTheRecord(dashboard);
         expect(record.figures[0].save_due).toBe(false);
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveText(record.figures[0].state);
         await expect(beastCard(page).locator('.expedition-fighter-state')).toHaveText(record.figures[0].state);
-        await expect(row.locator(LINE)).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-roll')).toBeDisabled();
         await expect(page.locator(SAVE_DUE)).toHaveCount(0);
 
         // Deep below nothing it owes a save: said, and offered, on its card
-        // in the monsters panel, on its card at the table and on its row.
+        // in the monsters panel and on its card at the table.
         await setMonsterBody(page, -record.figures[0].body_maximum);
         record = onTheRecord(dashboard);
         expect(record.figures[0].save_due).toBe(true);
         expect(Object.keys(record.figures[0].seeds).sort()).toEqual(['failed', 'made']);
-        for (const place of [monsterCard(page), beastCard(page), row]) {
+        // Down, it is no target for a blow, and the workbench says why.
+        const downWhyNot = record.target_why_not[beastRef];
+        expect(downWhyNot).not.toBe('');
+        await expect(listed('target')).toContainText(downWhyNot);
+        for (const place of [monsterCard(page), beastCard(page)]) {
             await expect(place.locator(SAVE_DUE)).toBeVisible();
             await expect(place.locator(`${SAVE_DUE} button`)).toBeVisible();
         }
 
         // A turn begins. Each button says the turn its page shows, so the
         // turn's answer draws the monsters panel again with the table: the
-        // save is pressed below on the row and then on the monsters card,
-        // and neither press is taken for one from a page gone stale.
+        // save is pressed below on the card at the table and then on the
+        // monsters card, and neither press is taken for one from a page gone
+        // stale.
         await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => (
             combat.locator('form[action$="/combat/next-turn/"] button').click()
         ));
-        for (const place of [monsterCard(page), beastCard(page), row]) {
+        for (const place of [monsterCard(page), beastCard(page)]) {
             await expect(place.locator(`${ROLL_SAVE} input[name="turn"]`)).toHaveValue('1');
         }
 
@@ -229,7 +243,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         // the line back.
         const { made, failed } = record.figures[0].seeds;
         await pinDice(page, SAVE_ADDRESS, made.seed);
-        await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => row.locator(`${SAVE_DUE} button`).click());
+        await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => beastCard(page).locator(`${SAVE_DUE} button`).click());
         let line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'survival_save');
         expect(await line.locator(LOG_UNDER).count()).toBeGreaterThan(0);
@@ -240,8 +254,9 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'undone');
 
-        // Failed: it is dead. Its cards say so, no save is owed, its name at
-        // the table is no button to choose, and the line cannot be undone.
+        // Failed: it is dead. Its cards say so, no save is owed, the
+        // workbench offers it neither as an actor nor as a target, and the
+        // line cannot be undone.
         await page.unroute(SAVE_ADDRESS);
         await pinDice(page, SAVE_ADDRESS, failed.seed);
         await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => (
@@ -255,7 +270,11 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveText(record.figures[0].state);
         await expect(beastCard(page).locator('.expedition-fighter-state')).toHaveText(record.figures[0].state);
         await expect(page.locator(SAVE_DUE)).toHaveCount(0);
-        await expect(beastCard(page).locator(PICK)).toHaveCount(0);
+        const deadWhyNot = record.target_why_not[beastRef];
+        expect(deadWhyNot).not.toBe(downWhyNot);
+        await expect(listed('actor')).toHaveAttribute('disabled', '');
+        await expect(listed('target')).toHaveAttribute('disabled', '');
+        await expect(listed('target')).toContainText(deadWhyNot);
         await expect(monsterCard(page).locator('form[action$="/combat/mark-dead/"]')).toHaveCount(0);
         // The log marks the line as one that cannot be undone, and Undo's
         // offer says the last line stands, in the server's own sentence,
@@ -266,9 +285,8 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.undo_last_stands).not.toBe('');
         await expect(page.locator('#expedition-undo-would')).toHaveText(record.undo_last_stands);
 
-        // Chosen as a target all the same (a member's name pressed, then
-        // nothing to press on the dead): no second pairing can be made.
-        expect(record.pairings).toBe(1);
+        // Nothing was set at the table for the blow only chosen.
+        expect(record.pairings).toBe(0);
 
         // Brought back, asked first: alive, as hurt as it was, and owing
         // its save again.
@@ -278,7 +296,9 @@ test.describe('The adventure dashboard: who has fallen', () => {
         record = onTheRecord(dashboard);
         expect(record.figures[0].is_dead).toBe(false);
         expect(record.figures[0].save_due).toBe(true);
-        await expect(beastCard(page).locator(PICK)).toHaveCount(1);
+        // Down, not dead: the workbench says so of it again.
+        expect(record.target_why_not[beastRef]).toBe(downWhyNot);
+        await expect(listed('target')).toContainText(downWhyNot);
         await expect(monsterCard(page).locator(SAVE_DUE)).toBeVisible();
 
         // Marked dead by the Game Master's own word, with its cause.
@@ -293,7 +313,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
 
         // A reload draws the same: the death is the record's.
         await page.reload();
-        await expect(beastCard(page).locator(PICK)).toHaveCount(0);
+        await expect(listed('target')).toContainText(deadWhyNot);
         await expect(monsterCard(page).locator('form[action$="/combat/revive/"]')).toHaveCount(1);
     });
 
@@ -303,11 +323,11 @@ test.describe('The adventure dashboard: who has fallen', () => {
         const combat = page.locator(COMBAT);
         const card = combat.locator(`${PARTY_SIDE} ${FIGHTER_CARD}`, { hasText: member });
 
-        // The beast is set against the member, who is then brought to minus
-        // their whole Fatigue on their own card: the save is due.
-        await beastCard(page).locator(PICK).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => memberButton(page, member).click());
-        const row = combat.locator(EXCHANGE).first();
+        // The beast's blow at the member is chosen on the workbench, and the
+        // member is then brought to minus their whole Fatigue on their own
+        // card: the save is due.
+        const memberRef = await fighterRef(card);
+        await chooseOnTheWorkbench(page, { actor: await fighterRef(beastCard(page)), target: memberRef });
         await expect(page.locator(`${COMBAT} ${SAVE_DUE}`)).toHaveCount(0);
         let record = onTheRecord(dashboard);
         await setFatigue(page, member, -record.members[0].fatigue_maximum);
@@ -316,7 +336,6 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(save).not.toBeNull();
         expect(Object.keys(save.seeds).sort()).toEqual(['failed', 'made']);
         await expect(card.locator(SAVE_DUE)).toBeVisible();
-        await expect(row.locator(SAVE_DUE)).toBeVisible();
 
         // A turn begins, and the party panel's own button, on the member's
         // row there, is drawn again saying it: pressed, the save is rolled,
@@ -349,20 +368,20 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.members[0].last_save).toBe('');
         expect(record.members[0].is_alive).toBe(true);
 
-        // Failed, on the row: dead on their own record, and the party
-        // panel, the table and the row all show it.
+        // Failed: dead on their own record, and the party panel, the table
+        // and the workbench all show it.
         await page.unroute(SAVE_ADDRESS);
         await pinDice(page, SAVE_ADDRESS, save.seeds.failed.seed);
-        await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => row.locator(`${ROLL_SAVE} button`).click());
+        await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => card.locator(`${ROLL_SAVE} button`).click());
         await page.unroute(SAVE_ADDRESS);
         await expect(page.locator(LOG_ENTRY).first()).toContainText(save.seeds.failed.dice);
         record = onTheRecord(dashboard);
         expect(record.members[0].is_alive).toBe(false);
         expect(record.newest_undoable).toBe(false);
         await expect(memberRow(page, member)).toHaveClass(/expedition-member-dead/);
-        await expect(card.locator(PICK)).toHaveCount(0);
+        await expect(combat.locator(`#expedition-workbench-actor option[value="${memberRef}"]`)).toHaveAttribute('disabled', '');
         await expect(page.locator(`${COMBAT} ${SAVE_DUE}`)).toHaveCount(0);
-        await expect(row.locator(LINE)).toHaveCount(0);
+        await expect(combat.locator(WORKBENCH_LINE)).toHaveCount(0);
     });
 
     test('a save pressed twice as first drawn is rolled once: the stale press is refused and its page drawn again', async ({ page, context }) => {

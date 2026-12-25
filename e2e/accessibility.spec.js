@@ -37,8 +37,8 @@ const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
-    armWithASword, COMBAT, EXCHANGE, PICK, OTHERS_SIDE, partyButtons, othersButtons, DAYS_PANEL,
-    STATE_FORM, daysThatMeetNothing,
+    armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
+    chooseOnTheWorkbench, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -111,8 +111,8 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await loginAs(page, TEST_ADMIN);
         await createNamedCharacter(page, member);
         // A sword in hand and the same numbers every run, so the member's
-        // row prices a blow whatever their attributes were rolled as: the
-        // steps below state a die for it.
+        // blow is priced whatever their attributes were rolled as: the steps
+        // below state a die for it.
         armWithASword(member);
         expeditionName = uniqueName('Axe Expedition');
         const dashboard = await startExpedition(page, expeditionName);
@@ -139,31 +139,28 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await expect(page.locator('.expedition-person-tables').first()).toBeVisible();
         }
 
-        // The combat panel with a pairing on it, an attacker chosen for
-        // another, and a figure holding a stance.
+        // The combat panel with a figure holding a stance, and on the
+        // workbench a blow chosen and a die thrown at the table held for it
+        // (a natural 20 always owes its confirm): the pairing it set is
+        // listed, and the workbench draws what is held, Start over, and its
+        // choices locked.
         const combat = page.locator(COMBAT);
-        await partyButtons(page).first().click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            othersButtons(page).first().click()
-        ));
         await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
             combat.locator(`${OTHERS_SIDE} .expedition-stances button`).first().click()
         ));
-        // A die thrown at the table is held for the pairing (a natural 20
-        // always owes its confirm), so the row draws what is held, Start
-        // over, and its facts locked.
-        const stated = combat.locator(`${EXCHANGE} ${STATE_FORM}`).first();
-        await stated.locator('input[name="total"]').fill('20');
-        await untilAnswered(page, EXPEDITION_POSTS.state, () => stated.locator('button').click());
-        await expect(combat.locator(`${EXCHANGE} form[action$="/start-over/"]`)).toHaveCount(1);
+        await chooseOnTheWorkbench(page, {
+            actor: await fighterRef(partyCards(page).first()),
+            target: await fighterRef(othersCards(page).first()),
+        });
+        await stateOnTheWorkbench(page, 20);
+        await expect(combat.locator(`${WORKBENCH} #expedition-workbench-start-over`)).toHaveCount(1);
+        await expect(combat.locator(PAIRING)).toHaveCount(1);
 
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
-            await page.locator(`${COMBAT} ${EXCHANGE} details summary`).first().click();
-            await page.locator(`${COMBAT} ${PICK}`).last().click();
-            // Every control drawn: the row's two disclosures opened, and a
-            // monster's.
+            // Every control drawn: the member's row's disclosures opened,
+            // and a monster's.
             for (const summary of await memberRow(page, member).locator('summary').all()) {
                 await summary.click();
             }
@@ -240,11 +237,12 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await addMember(page, member);
         const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, firstBeast, 2);
-        // The member set against the first, so a row is drawn for it too.
-        await partyButtons(page).first().click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            othersButtons(page).first().click()
-        ));
+        // The member's blow at the first chosen on the workbench, so its
+        // boxes are drawn too.
+        await chooseOnTheWorkbench(page, {
+            actor: await fighterRef(partyCards(page).first()),
+            target: await fighterRef(othersCards(page).first()),
+        });
         // The first deep enough below nothing to owe its save, the second
         // dead: set on the records, since which dice kill is not this
         // spec's to know.
@@ -261,8 +259,8 @@ dead.save(update_fields=["is_dead"])
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
-            // The save said and offered on a card in each panel and on the row.
-            await expect(page.locator('[data-save-due]')).toHaveCount(3);
+            // The save said and offered on a card in each panel.
+            await expect(page.locator('[data-save-due]')).toHaveCount(2);
             await expect(page.locator('.expedition-figure form[action$="/combat/revive/"]')).toHaveCount(1);
             for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
                 await summary.click();

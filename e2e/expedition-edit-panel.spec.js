@@ -15,7 +15,8 @@ const { uniqueName } = require('./unique-name');
 const { PHONE_SCREEN } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, COMBAT, EXCHANGE, memberButton, othersButtons, STATE_FORM,
+    armWithASword, COMBAT, WORKBENCH, WORKBENCH_STATE, partyCards, othersCards, fighterRef,
+    chooseOnTheWorkbench, stateOnTheWorkbench,
 } = require('./expedition');
 
 const PANEL = '#expedition-edit-panel';
@@ -230,19 +231,15 @@ test.describe('The adventure dashboard: the edit panel', () => {
         const { member, path } = await dashboardWithAMember(page, { armed: true });
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 1);
-        const combat = page.locator(COMBAT);
-        await memberButton(page, member).click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            othersButtons(page).first().click()
-        ));
-        const row = combat.locator(EXCHANGE).first();
-        const changed = row.locator('[data-sheet-changed]');
+        const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
+        await chooseOnTheWorkbench(page, {
+            actor: await fighterRef(partyCards(page).first()),
+            target: await fighterRef(othersCards(page).first()),
+        });
+        const changed = bench.locator('[data-sheet-changed]');
         // A natural 20, which any attack's die may show: held, the confirm owed.
-        await row.locator(`${STATE_FORM} input[name="total"]`).fill('20');
-        await untilAnswered(page, EXPEDITION_POSTS.state, () => (
-            row.locator(`${STATE_FORM} input[name="total"]`).press('Enter')
-        ));
-        await expect(row.locator('form[action$="/start-over/"]')).toBeVisible();
+        await stateOnTheWorkbench(page, 20);
+        await expect(bench.locator('#expedition-workbench-start-over')).toBeVisible();
         await expect(changed).toHaveCount(0);
 
         // The member's sheet changed in the panel while the die is held.
@@ -260,11 +257,11 @@ test.describe('The adventure dashboard: the edit panel', () => {
 
         // Started over, the dice and the word go together.
         await untilAnswered(page, EXPEDITION_POSTS.startOver, () => (
-            row.locator('form[action$="/start-over/"] button').click()
+            bench.locator('#expedition-workbench-start-over').click()
         ));
         await expect(changed).toHaveCount(0);
         await page.reload();
-        await expect(row.locator(STATE_FORM)).toBeVisible();
+        await expect(bench.locator(WORKBENCH_STATE)).toBeVisible();
         await expect(changed).toHaveCount(0);
     });
 

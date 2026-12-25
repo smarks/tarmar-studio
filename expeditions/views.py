@@ -135,9 +135,6 @@ PANEL_TEMPLATES = {
 #: is read from those records, and would otherwise say what was true a moment
 #: ago. What is typed in it and not sent is kept, as in any panel.
 PARTY_CHANGE_PANELS = (PANEL_PARTY, PANEL_COMBAT, PANEL_LOG)
-#: Where the combat panel shows what Resolve every monster's attack did
-#: (``data-expedition-outcome``, :func:`outcome_answer`).
-RESOLVED_ALL_OUTCOME = "resolve-all"
 #: What goes with one card drawn again after a change that was logged.
 CARD_CHANGE_PANELS = (PANEL_COMBAT, PANEL_LOG)
 DAYS_CHANGE_PANELS = (PANEL_DAYS, PANEL_LOG)
@@ -347,7 +344,6 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "encounters_words": words().encounters_panel,
         "monsters_words": words().monsters_panel,
         "combat_words": words().combat_panel,
-        "resolved_all_outcome": RESOLVED_ALL_OUTCOME,
         "refusal_words": words().refusals,
         "edit_panel_words": words().edit_panel,
         # Seats every fighter and reads every pairing: only when drawn.
@@ -529,36 +525,8 @@ def said_answer(
         said: What the page's live status says; ``""`` to say nothing.
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
-    return outcome_answer(request, pk, said, names, {})
-
-
-def outcome_answer(
-    request: HttpRequest,
-    pk: int,
-    said: str,
-    names: tuple[str, ...],
-    outcomes: dict[str, str],
-) -> JsonResponse:
-    """As :func:`said_answer`, with lines the page shows as well as says.
-
-    Each outcome is written into the element the panels drawn name for it
-    (``data-expedition-outcome``), where it stays until its own button puts
-    it away or its panel is drawn again, as a refusal does.
-
-    Args:
-        request: The request, for who is looking.
-        pk: The expedition's primary key.
-        said: What the page's live status says; ``""`` to say nothing.
-        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
-        outcomes: The lines to show, by the name of the element each goes in.
-    """
     return JsonResponse(
-        {
-            "success": True,
-            "said": said,
-            "panels": _panels(request, pk, names),
-            "outcomes": outcomes,
-        }
+        {"success": True, "said": said, "panels": _panels(request, pk, names)}
     )
 
 
