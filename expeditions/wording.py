@@ -121,6 +121,7 @@ class RefusalWords:
     initiative_order_moved_on: str = sentence()
     initiative_set_before_roll: str = sentence("turn")
     initiative_not_in_order: str = sentence()
+    initiative_set_fallen: str = sentence("name", "state")
     initiative_total_out_of_range: str = sentence(
         "lowest", "highest", required=("lowest", "highest")
     )

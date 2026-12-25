@@ -57,8 +57,8 @@ max_modifier, combat_words, workbench_words, party_words and words.
                     <legend>{{ workbench_words.options_legend }}</legend>
                     {% for option in bench.options %}
                     <label class="expedition-workbench-option" data-option="{{ option.letter }}"{% if option.why_not %} data-option-where="table"{% endif %}>
-                        <input type="radio" name="letter" value="{{ option.letter }}" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}{% if option.why_not %} disabled{% endif %}>
-                        {% filled combat_words.option letter=option.letter line=option.line %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %}{% if option.why_not %} <span class="party-member-detail">{{ option.why_not }}</span>{% endif %}
+                        <input type="radio" name="letter" value="{{ option.letter }}" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}{% if option.why_not %} disabled aria-describedby="expedition-workbench-option-{{ option.letter }}-why-not"{% endif %}>
+                        {% filled combat_words.option letter=option.letter line=option.line %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %}{% if option.why_not %} <span class="party-member-detail" id="expedition-workbench-option-{{ option.letter }}-why-not">{{ option.why_not }}</span>{% endif %}
                     </label>
                     {% empty %}
                     <p class="expedition-saves-note" id="expedition-workbench-options-why-not">{{ bench.options_why_not }}</p>
@@ -84,8 +84,8 @@ max_modifier, combat_words, workbench_words, party_words and words.
                     <legend>{{ workbench_words.responses_legend }}</legend>
                     {% for response in bench.responses %}
                     <label class="expedition-workbench-response" data-response="{{ response.value }}">
-                        <input type="radio" name="response" value="{{ response.value }}" data-focus-key="workbench-response-{{ response.value }}"{% if response.chosen %} checked{% endif %}{% if response.why_not %} disabled{% endif %}>
-                        {{ response.label }}{% if response.why_not %} <span class="party-member-detail">{{ response.why_not }}</span>{% elif response.needs %} <span class="party-member-detail">{{ response.needs }}</span>{% endif %}
+                        <input type="radio" name="response" value="{{ response.value }}" data-focus-key="workbench-response-{{ response.value }}"{% if response.chosen %} checked{% endif %}{% if response.why_not %} disabled aria-describedby="expedition-workbench-response-{{ response.value }}-why-not"{% endif %}>
+                        {{ response.label }}{% if response.why_not %} <span class="party-member-detail" id="expedition-workbench-response-{{ response.value }}-why-not">{{ response.why_not }}</span>{% elif response.needs %} <span class="party-member-detail">{{ response.needs }}</span>{% endif %}
                     </label>
                     {% empty %}
                     <p class="expedition-saves-note" id="expedition-workbench-responses-why-not">{{ bench.responses_why_not }}</p>

@@ -214,6 +214,9 @@ initiative_order_moved_on = "The initiative order has changed since this page wa
 # {turn}: the turn the table is in.
 initiative_set_before_roll = "No initiative has been rolled for turn {turn}, so there is no total to set."
 initiative_not_in_order = "That fighter has not rolled for initiative this turn."
+# Setting the initiative of a fighter who has fallen since they rolled: the
+# engine orders only those who can act. {state}: unconscious or dead.
+initiative_set_fallen = "{name} cannot act ({state}): only a fighter who can act is ordered."
 # {lowest}, {highest}: the band a total set by hand is held to.
 initiative_total_out_of_range = "An initiative total is a whole number from {lowest} to {highest}."
 # {name}: the fighter. {total}: the total they have.

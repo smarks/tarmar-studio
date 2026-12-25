@@ -25,10 +25,10 @@ the actor list runs in that order, each fighter's initiative beside them).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from tarmar_engine import hexes
+from tarmar_engine import combat_math, hexes
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState, CombatantState
 
@@ -95,11 +95,15 @@ class Rolled:
     lines: list[str]
     rolls: list[RollRecord]
     joined: list[str]
+    fallen: frozenset[str] = frozenset()
 
     @property
     def names(self) -> list[str]:
-        """The fighters in the order they move."""
-        return [entry[NAME] for entry in self.kept[ORDER]]
+        """The fighters in the order they move: those kept in the order who
+        have fallen since they rolled (:attr:`fallen`) move no more."""
+        return [
+            entry[NAME] for entry in self.kept[ORDER] if entry[REF] not in self.fallen
+        ]
 
 
 class _KeptTotals:
@@ -292,8 +296,10 @@ def set_total(
     Everyone else keeps what they rolled. The die the fighter threw is kept
     beside the total set, so the line can say what the dice gave. Only those
     who rolled for the turn are ordered: one who joined since and has not
-    rolled stays unrolled, and one who rolled and cannot act now drops out,
-    as the engine orders only those who can.
+    rolled stays unrolled. One who rolled and has fallen since is not
+    ordered, as the engine orders only those who can act, but keeps their
+    entry, after everyone who is: the strip shows them struck through, and
+    if they are revived they read as rolled, not as joined.
 
     Args:
         seats: Every fighter at the table.
@@ -309,7 +315,17 @@ def set_total(
         figure for figure in figures if seat_ref(by_id[figure.combatant_id]) in known
     ]
     # Kept in the list's own order, so the last tie still falls as it did.
-    return _ordered(rolled, by_id, turn, None, known)
+    ordered = _ordered(rolled, by_id, turn, None, known)
+    fallen = [
+        known[seat_ref(by_id[figure.combatant_id])]
+        for figure in rolled
+        if not figure.active
+    ]
+    return replace(
+        ordered,
+        kept={**ordered.kept, ORDER: [*ordered.kept[ORDER], *fallen]},
+        fallen=frozenset(entry[REF] for entry in fallen),
+    )
 
 
 def joined(
@@ -360,35 +376,32 @@ def mark(order: Sequence[dict[str, Any]] | None) -> str:
 
 def actions_order(seats: Sequence[Seat], reading: InitiativeReading) -> list[Seat]:
     """Everyone at the table in the turn's Actions order, the order the
-    blows are struck in: adjDEX high to low, a tie to the list written
-    before the fight (``combat_math.action_order_key``, which reads the same
-    two things off the engine's figures).
+    blows are struck in, by the engine's own key
+    (``combat_math.action_order_key``): adjDEX high to low, a tie to the
+    lower combatant id, which on the scratch table (:func:`_laid`) is the
+    place in the list written before the fight.
 
     The order is pinned for the turn: each fighter who rolled initiative is
-    placed by the adjDEX they had then, so a weapon dropped or a sheet
-    changed mid-turn does not reshuffle Select actor. One who has not rolled
-    (joined since, or rolled before adjDEX was kept) is placed by their
-    adjDEX now. One who cannot be seated goes last, in the table's order.
+    placed by the adjDEX they had then, substituted for their adjDEX in the
+    engine's key, so a weapon dropped or a sheet changed mid-turn does not
+    reshuffle Select actor. One who has not rolled (joined since, or rolled
+    before adjDEX was kept) is placed by their adjDEX now. A seat whose
+    fighter cannot be seated has no place on the scratch table, and is
+    listed after everyone who has, in the table's order.
 
     Args:
         seats: Those at the table, in the list written before the fight.
         reading: The turn's initiative (:func:`reading`).
     """
     figures, by_id = _laid(seats)
-    now = {
-        seat_ref(by_id[figure.combatant_id]): figure.adjusted_dexterity
-        for figure in figures
-    }
-    pinned = {**now, **reading.adj_dex}
-    place = {seat_ref(seat): index for index, seat in enumerate(seats)}
 
-    def key(seat: Seat) -> tuple[bool, int, int]:
-        ref = seat_ref(seat)
-        if ref not in pinned:
-            return True, 0, place[ref]
-        return False, -pinned[ref], place[ref]
+    def key(figure: CombatantState) -> tuple[int, int]:
+        adjusted, combatant_id = combat_math.action_order_key(figure)
+        pinned = reading.adj_dex.get(seat_ref(by_id[figure.combatant_id]))
+        return (adjusted if pinned is None else -pinned), combatant_id
 
-    return sorted(seats, key=key)
+    ordered = [by_id[figure.combatant_id] for figure in sorted(figures, key=key)]
+    return ordered + [seat for seat in seats if seat not in ordered]
 
 
 def of_turn(expedition: Expedition) -> list[dict[str, Any]] | None:

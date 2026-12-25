@@ -44,6 +44,8 @@ from battle.turn_menu import player_menu
 from . import initiative
 from .combat import (
     ON_THE_DASHBOARD,
+    STANCE_SEAT,
+    STANCE_TABLE_STATE,
     Exchange,
     FighterCard,
     card_of,
@@ -61,6 +63,7 @@ from .models import (
     ARCS,
     EVENT_SEQUENCE,
     KIND_ACTION,
+    KIND_STANCE,
     Expedition,
     Pairing,
     Seat,
@@ -360,17 +363,26 @@ def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
 
 
 def _has_acted(expedition: Expedition, ref: str) -> bool:
-    """Whether a fighter has struck or acted this turn, by an action the log
-    holds since the turn began that has not been undone."""
-    actions = expedition.events.filter(
-        kind=KIND_ACTION,
+    """Whether a fighter has acted this turn, by the log since the turn
+    began: an action they took that has not been undone, or Defend or Dodge
+    taken by hand and not let go since (each is the figure's action for the
+    turn)."""
+    this_turn = expedition.events.filter(
         undone_at__isnull=True,
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
     )
-    return any(
+    if any(
         (action.payload.get(PAYLOAD_SEATS) or [{}])[0].get(SEAT_REF) == ref
-        for action in actions
-    )
+        for action in this_turn.filter(kind=KIND_ACTION)
+    ):
+        return True
+    stances = [
+        line.payload
+        for line in this_turn.filter(kind=KIND_STANCE).order_by(EVENT_SEQUENCE)
+        if line.payload.get(STANCE_SEAT) == ref
+    ]
+    held = (stances[-1].get(STANCE_TABLE_STATE) or {}) if stances else {}
+    return bool(held.get(DEFENDING) or held.get(DODGING))
 
 
 def reading(
@@ -625,6 +637,7 @@ def choose(
             page showed another draft.
     """
     refusals = words().refusals
+    chosen = ""
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         draft = draft_of(expedition, actor)
@@ -656,19 +669,27 @@ def choose(
             else:
                 draft.arc, draft.range_hexes, draft.modifier = ARC_FRONT, None, 0
         else:
-            _take_the_rest(expedition, actor, draft, given)
+            chosen = _take_the_rest(draft, given)
+        # One reading, both to hold the choice to what is offered and to
+        # draw the answer.
+        read = reading(expedition, actor, draft)
+        _check_offered(read, draft, chosen)
         draft.save()
-        return reading(expedition, actor, draft)
+        return read
 
 
-def _take_the_rest(
-    expedition: Expedition,
-    game_master: Any,
-    draft: Workbench,
-    given: Mapping[str, object],
-) -> None:
-    """Take the option, the response and the pair's facts off a choice, each
-    held to what the workbench offers now."""
+def _take_the_rest(draft: Workbench, given: Mapping[str, object]) -> str:
+    """Take the pair's facts, the option and the response off a choice,
+    each as sent; what the workbench offers is checked afterwards, against
+    the one reading the answer draws (:func:`_check_offered`).
+
+    Returns:
+        Which of :data:`LETTER` and :data:`RESPONSE` was chosen anew, if
+        either was; else ``""``.
+
+    Raises:
+        ExpeditionRefusal: A fact out of its bounds.
+    """
     refusals = words().refusals
     if ARC in given:
         if given[ARC] not in ARCS:
@@ -680,23 +701,33 @@ def _take_the_rest(
         draft.modifier = parse_modifier(given[MODIFIER])
     if LETTER in given and given[LETTER] != draft.letter:
         draft.letter = given[LETTER] if isinstance(given[LETTER], str) else "?"
-        draft.response = ""
-        if draft.letter:
-            read = reading(expedition, game_master, draft)
-            option = next(
-                (one for one in read.options if one.letter == draft.letter), None
-            )
-            if option is None:
-                raise ExpeditionRefusal(
-                    read.options_why_not or refusals.workbench_option_not_offered
-                )
-            if option.why_not:
-                raise ExpeditionRefusal(option.why_not)
         # The response sent with a new option was chosen for the old one.
-        return
+        draft.response = ""
+        return LETTER if draft.letter else ""
     if RESPONSE in given and given[RESPONSE] not in ("", draft.response):
         draft.response = given[RESPONSE] if given[RESPONSE] in RESPONSES else "?"
-        read = reading(expedition, game_master, draft)
+        return RESPONSE
+    return ""
+
+
+def _check_offered(read: WorkbenchReading, draft: Workbench, chosen: str) -> None:
+    """Hold an option or a response just chosen to what the workbench, read
+    with it, offers.
+
+    Raises:
+        ExpeditionRefusal: It is not offered, or is offered disabled; the
+            refusal gives the reason the page shows beside it.
+    """
+    refusals = words().refusals
+    if chosen == LETTER:
+        option = next((one for one in read.options if one.letter == draft.letter), None)
+        if option is None:
+            raise ExpeditionRefusal(
+                read.options_why_not or refusals.workbench_option_not_offered
+            )
+        if option.why_not:
+            raise ExpeditionRefusal(option.why_not)
+    elif chosen == RESPONSE:
         response = next(
             (one for one in read.responses if one.value == draft.response), None
         )

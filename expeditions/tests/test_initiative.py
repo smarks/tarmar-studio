@@ -471,6 +471,46 @@ class SetByHandTest(InitiativeTestCase):
         undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
         self.assertEqual(self.kept(), before)
 
+    def test_one_fallen_since_cannot_be_set_and_keeps_their_entry(self):
+        self.roll_now(Named((2,), (5,), (3,)))
+        wolf, kael = figure_ref(self.wolf.pk), member_ref(self.kael.pk)
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        kept = self.kept()
+        name = next(
+            entry[initiative.NAME]
+            for entry in kept[initiative.ORDER]
+            if entry[initiative.REF] == wolf
+        )
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.set_initiative_as_shown(wolf, 30)
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.initiative_set_fallen.format(
+                name=name, state=words().combat_panel.unconscious
+            ),
+        )
+        self.assertEqual(self.kept(), kept)
+        # Setting another keeps the fallen one's entry, after everyone who
+        # moves, and the line's order leaves them out.
+        line = self.set_initiative_as_shown(kael, 30)
+        self.assertEqual(self.order()[-1], wolf)
+        self.assertEqual(
+            self.totals()[wolf],
+            next(
+                entry[initiative.TOTAL]
+                for entry in kept[initiative.ORDER]
+                if entry[initiative.REF] == wolf
+            ),
+        )
+        self.assertNotIn(name, line.message)
+        # Revived, they read as rolled, not as joined.
+        self.wolf.fatigue_damage = 0
+        self.wolf.save(update_fields=["fatigue_damage"])
+        self.expedition.refresh_from_db()
+        seats = combat.seats_at_the_table(self.expedition)
+        self.assertEqual(initiative.reading(self.expedition, seats).joined, ())
+
     def test_each_wrong_setting_is_refused_and_changes_nothing(self):
         refusals = words().refusals
         kael = member_ref(self.kael.pk)
@@ -618,8 +658,15 @@ class ThePanelTest(CombatPanelTestCase):
         self.roll()
         self.wolf.fatigue_damage = self.wolf.fatigue_maximum
         self.wolf.save(update_fields=["fatigue_damage"])
-        item = found(
-            rf'<li data-initiative-ref="{self.wolf_ref}".*?</li>', self.strip()
-        )
+        strip = self.strip()
+        item = found(rf'<li data-initiative-ref="{self.wolf_ref}".*?</li>', strip)
         self.assertIn('data-initiative-down="1"', item)
         self.assertIn("<s>", item)
+        # Set by hand offers them, disabled, the reason where it stands.
+        form = found(r'<form[^>]*action="[^"]*/set-initiative/".*?</form>', strip)
+        option = found(rf'<option value="{self.wolf_ref}"[^>]*>[^<]*', form)
+        self.assertIn(" disabled", option)
+        said = words().combat_panel
+        self.assertIn(
+            escape(said.initiative_fallen.format(state=said.unconscious)), option
+        )

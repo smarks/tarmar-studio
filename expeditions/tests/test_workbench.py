@@ -156,6 +156,21 @@ class ActorsTest(WorkbenchTestCase):
         mira = seated(Seat(expedition=self.expedition, member=self.mira), 1)
         self.assertLess(kept[self.mira_ref], mira.adjusted_dexterity)
 
+    def test_a_tie_on_the_pinned_adj_dex_goes_to_the_lower_combatant_id(self):
+        """The engine's key breaks a tie on the lower combatant id, not on
+        adjDEX now: Mira, listed after Kael, ties him on the adjDEX kept at
+        the roll and has risen past him since, and still acts after him."""
+        Character.objects.filter(pk__in=[self.kael.pk, self.mira.pk]).update(
+            dexterity=12
+        )
+        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
+        Character.objects.filter(pk=self.mira.pk).update(dexterity=18)
+        refs = [choice.ref for choice in self.read().actors]
+        seats = combat.seats_at_the_table(self.expedition)
+        listed = [seat_ref(seat) for seat in seats]
+        self.assertLess(listed.index(self.kael_ref), listed.index(self.mira_ref))
+        self.assertLess(refs.index(self.kael_ref), refs.index(self.mira_ref))
+
     def test_who_cannot_act_is_listed_disabled_and_cannot_be_chosen(self):
         Character.objects.filter(pk=self.mira.pk).update(
             is_alive=False, death_cause="a fall"
@@ -470,6 +485,26 @@ class ResponsesTest(WorkbenchTestCase):
             read.order_note, said.target_has_acted.format(name=self.wolf.display_name)
         )
 
+    def test_defend_taken_by_hand_this_turn_is_the_target_s_action(self):
+        said = words().workbench
+        Character.objects.filter(pk=self.kael.pk).update(dexterity=18)
+        self.chose_the_attack()
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        self.assertEqual(
+            self.read().order_note,
+            said.target_has_acted.format(name=self.wolf.display_name),
+        )
+        # Let go of again, it is no action taken.
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, False
+        )
+        self.assertEqual(
+            self.read().order_note,
+            said.target_acts_later.format(name=self.wolf.display_name, actor="Kael"),
+        )
+
 
 class TurnAndFightTest(WorkbenchTestCase):
     def test_next_turn_lets_the_response_go_and_end_combat_the_draft(self):
@@ -532,6 +567,19 @@ class WorkbenchPanelTest(CombatPanelTestCase):
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertIn('name="letter"', bench)
         self.assertIn('name="arc"', bench)
+        # An option played at the table is disabled, its reason tied to it.
+        tied = re.findall(
+            r'name="letter" value="[^"]+"[^>]* disabled aria-describedby="([^"]+)"',
+            bench,
+        )
+        self.assertTrue(tied)
+        for described in tied:
+            with self.subTest(option=described):
+                self.assertIn(
+                    f'id="{described}">'
+                    f"{escape(words().workbench.played_at_the_table)}<",
+                    bench,
+                )
 
     def test_a_stale_choice_is_refused_and_the_panel_drawn_again(self):
         fields = self.form(self.bench())

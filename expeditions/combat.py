@@ -616,6 +616,11 @@ def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
     )
 
 
+#: A stance line's payload: whose seat, and what it keeps after the change.
+STANCE_SEAT = "seat"
+STANCE_TABLE_STATE = "table_state"
+
+
 def _stance_words(stance: str, taken: bool) -> str:
     """What the log says a figure did, for a stance taken or let go."""
     said = words().combat_panel
@@ -690,7 +695,7 @@ def set_stance(
             expedition,
             KIND_STANCE,
             actor=actor,
-            payload={"seat": seat_ref(seat), "table_state": seat.table_state},
+            payload={STANCE_SEAT: seat_ref(seat), STANCE_TABLE_STATE: seat.table_state},
             name=name,
             stance=_stance_words(str(stance), taken),
         )
@@ -956,8 +961,8 @@ def set_initiative(
     Raises:
         ExpeditionRefusal: The page did not say what it showed or the order
             has changed since; the turn has no initiative yet; the fighter
-            did not roll for it; the total is not a whole number in the band; or it is
-            the total they have already.
+            did not roll for it, or cannot act now; the total is not a whole
+            number in the band; or it is the total they have already.
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
@@ -976,6 +981,22 @@ def set_initiative(
         entry = next((one for one in order if one[initiative.REF] == fighter), None)
         if entry is None:
             raise ExpeditionRefusal(refusals.initiative_not_in_order)
+        seats = seats_at_the_table(expedition)
+        shown = next(
+            (
+                one
+                for one in initiative.reading(expedition, seats).entries
+                if one.ref == fighter
+            ),
+            None,
+        )
+        if shown is not None and shown.down:
+            # The engine orders only those who can act.
+            raise ExpeditionRefusal(
+                refusals.initiative_set_fallen.format(
+                    name=entry[initiative.NAME], state=shown.down
+                )
+            )
         if (
             not isinstance(total, int)
             or isinstance(total, bool)
@@ -993,7 +1014,7 @@ def set_initiative(
                 )
             )
         rolled = initiative.set_total(
-            seats_at_the_table(expedition), expedition.turn, order, str(fighter), total
+            seats, expedition.turn, order, str(fighter), total
         )
         before = expedition.initiative
         expedition.initiative = rolled.kept
