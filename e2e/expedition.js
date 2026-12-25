@@ -10,6 +10,7 @@
 
 const { expect, searchPicker, untilAnswered } = require('./fixtures');
 const { runDjangoShell, readDjangoJson, readDjangoJsonOnce } = require('./django');
+const { PAINTED_EVENT } = require('../static/js/expedition.js');
 
 /** Where the pages live. */
 const EXPEDITIONS_PATH = '/tarmar/gm/expeditions/';
@@ -113,19 +114,29 @@ const othersCards = (page) => page.locator(`${COMBAT} ${OTHERS_SIDE} ${FIGHTER_C
  */
 const fighterRef = (card) => card.getAttribute('data-fighter');
 
-/** The workbench's responses as an answer draws them shut (_workbench.html). */
-const RESPONSES_SHUT = /id="expedition-workbench-responses"[^>]*\sdisabled[\s>]/;
-
 /**
- * The first option a drawn workbench leaves open to choose.
- * @param {string} markup - the combat panel as an answer drew it
- * @returns {string|null} the option's letter, or null if none is open
+ * Do something on the dashboard that posts, and come back once the page has
+ * painted the server's answer (issue #512): the answer lands before
+ * static/js/expedition.js draws it, so a read straight after untilAnswered
+ * can see the panel as it stood before. A refusal is not waited on, as only
+ * some refusals are drawn.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} post - one of EXPEDITION_POSTS
+ * @param {() => Promise<unknown>} action - what posts, e.g. a click
+ * @param {object} [options] - as untilAnswered takes them
+ * @returns {Promise<import('@playwright/test').Response>} the server's answer
  */
-function firstOpenOption(markup) {
-    for (const [input] of markup.matchAll(/<input[^>]*name="letter"[^>]*>/g)) {
-        if (!/\sdisabled[\s>]/.test(input)) return input.match(/value="([^"]*)"/)[1];
-    }
-    return null;
+async function untilPainted(page, post, action, options = {}) {
+    const before = await page.evaluate((name) => {
+        if (window.e2ePaints === undefined) {
+            window.e2ePaints = 0;
+            document.addEventListener(name, () => { window.e2ePaints += 1; });
+        }
+        return window.e2ePaints;
+    }, PAINTED_EVENT);
+    const answer = await untilAnswered(page, post, action, options);
+    if (answer.ok()) await page.waitForFunction((count) => window.e2ePaints > count, before);
+    return answer;
 }
 
 /**
@@ -144,34 +155,24 @@ async function chooseOnTheWorkbench(page, {
     actor, target, range = undefined, letter = undefined, response = 'none',
 }) {
     const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
-    // An answer lands before the page paints it, so the workbench is read as
-    // the last answer drew it, not as the page still shows it: the response
-    // offered once an attack is priced is drawn with that answer.
-    let drawn = null;
-    const drawnBy = async (answer) => { drawn = (await answer.json()).panels.combat; };
-    const choose = async (act) => drawnBy(await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act));
+    const choose = (act) => untilPainted(page, EXPEDITION_POSTS.workbenchChoose, act);
     for (const [select, ref] of [['#expedition-workbench-actor', actor], ['#expedition-workbench-target', target]]) {
         if (await bench.locator(select).inputValue() !== ref) {
             await choose(() => bench.locator(select).selectOption(ref));
         }
     }
     if (range !== undefined && await bench.locator('input[name="range"]').inputValue() !== range) {
-        await drawnBy(await setOnTheWorkbench(page, 'range', range));
+        await setOnTheWorkbench(page, 'range', range);
     }
     if (letter === null) return bench;
     const options = '#expedition-workbench-options input[name="letter"]';
-    const chosenLetter = letter ?? (drawn === null ? null : firstOpenOption(drawn));
-    const option = bench.locator(chosenLetter ? `${options}[value="${chosenLetter}"]` : `${options}:not([disabled])`).first();
-    if (drawn !== null) await expect(option).toBeEnabled();
+    const option = bench.locator(letter ? `${options}[value="${letter}"]` : `${options}:not([disabled])`).first();
     if (!await option.isChecked()) await choose(() => option.check());
     const responses = bench.locator('#expedition-workbench-responses');
     const chosen = responses.locator(`input[value="${response}"]`);
-    const offered = drawn === null
-        ? await responses.getAttribute('disabled') === null
-        : !RESPONSES_SHUT.test(drawn);
-    if (!offered) return bench;
-    await expect(responses).toBeEnabled();
-    if (!await chosen.isChecked()) await choose(() => chosen.check());
+    if (await responses.getAttribute('disabled') === null && !await chosen.isChecked()) {
+        await choose(() => chosen.check());
+    }
     return bench;
 }
 
@@ -196,12 +197,11 @@ async function chooseThePricedAttack(page, dashboard, choices) {
  * @param {import('@playwright/test').Page} page
  * @param {'range'|'modifier'} name
  * @param {string} value
- * @returns {Promise<import('@playwright/test').Response>} the server's answer
  */
 async function setOnTheWorkbench(page, name, value) {
     const box = page.locator(`${COMBAT} ${WORKBENCH} input[name="${name}"]`);
     await box.fill(value);
-    return untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => box.blur());
+    await untilPainted(page, EXPEDITION_POSTS.workbenchChoose, () => box.blur());
 }
 
 /**
@@ -213,7 +213,7 @@ async function setOnTheWorkbench(page, name, value) {
 async function stateOnTheWorkbench(page, total, options = {}) {
     const box = page.locator(`${COMBAT} ${WORKBENCH_STATE}`);
     await box.locator('input[name="total"]').fill(String(total));
-    await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click(), options);
+    await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click(), options);
 }
 
 /** The button that says yes in the page's confirm panel. */
@@ -780,6 +780,7 @@ module.exports = {
     chooseThePricedAttack,
     setOnTheWorkbench,
     stateOnTheWorkbench,
+    untilPainted,
     OTHERS_SIDE,
     expeditionIdOf,
     MONSTERS_PANEL,
