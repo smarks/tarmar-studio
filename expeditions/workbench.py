@@ -448,31 +448,25 @@ def _takes_an_action(table_state: Mapping[str, Any]) -> bool:
     return any(table_state.get(stance) for stance in ACTION_STANCES)
 
 
-def _stance_line_takes_an_action(
-    payload: Mapping[str, Any], before: Mapping[str, Any] | None
-) -> bool:
+def _stance_line_takes_an_action(payload: Mapping[str, Any]) -> bool:
     """Whether a stance line took Defend or Dodge itself
     (:data:`ACTION_STANCES`), not merely recorded one held already (a line
     keeps the figure's whole table state after its change, so a Prone taken
     while a response's Defend is held records the Defend too).
 
     A line says which stance it changed and whether it was taken. One
-    written before it did is read against ``before``, the table state the
-    seat's previous stance line this turn recorded: it took a stance the
-    previous did not hold. With no previous line this turn, it is read as
-    it always was: it holds Defend or Dodge.
+    written before it did (before 2026-12-24) is read by what it holds:
+    Defend or Dodge. That is the limit of the older lines: in a turn under
+    way across the deploy, an older Prone line that recorded a response's
+    Defend still counts as the action; the Game Master's override (slice
+    5) and the next turn clear it.
     """
     if STANCE_CHANGED in payload:
         return (
             payload[STANCE_CHANGED] in ACTION_STANCES
             and payload.get(STANCE_TAKEN) is True
         )
-    after = payload.get(STANCE_TABLE_STATE) or {}
-    if before is None:
-        return _takes_an_action(after)
-    return any(
-        after.get(stance) and not before.get(stance) for stance in ACTION_STANCES
-    )
+    return _takes_an_action(payload.get(STANCE_TABLE_STATE) or {})
 
 
 def _action_this_turn(expedition: Expedition, ref: str) -> int | None:
@@ -497,14 +491,12 @@ def _action_this_turn(expedition: Expedition, ref: str) -> int | None:
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
     ).order_by(EVENT_SEQUENCE)
     taken_at: int | None = None
-    before: Mapping[str, Any] | None = None
     for line in lines:
         if line.kind == KIND_STANCE:
-            if line.payload.get(STANCE_SEAT) != ref:
-                continue
-            if _stance_line_takes_an_action(line.payload, before):
+            if line.payload.get(STANCE_SEAT) == ref and (
+                _stance_line_takes_an_action(line.payload)
+            ):
                 taken_at = line.sequence
-            before = line.payload.get(STANCE_TABLE_STATE) or {}
             continue
         sides = line.payload.get(PAYLOAD_SEATS) or [{}]
         if sides[0].get(SEAT_REF) == ref:

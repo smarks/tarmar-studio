@@ -441,8 +441,8 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
 
     def test_a_stance_line_from_before_its_change_was_written_is_read_back(self):
         """A stance line written before it said which stance it changed is
-        read against the seat's previous line this turn; with none, by the
-        Defend or Dodge it holds."""
+        read by what it holds: Defend or Dodge counts, though the line may
+        have taken only a Prone; the next turn clears it."""
         wolf = combat.pair(
             self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
         ).target
@@ -466,13 +466,12 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
 
         older_line({PRONE: True})
         self.assertFalse(acted())
-        # Against the previous line: Dodge taken here.
-        older_line({PRONE: True, DODGING: True})
+        # A Prone line that recorded a Defend held: read as the action.
+        older_line({PRONE: True, DEFENDING: True})
         self.assertTrue(acted())
         self.next_turn()
         self.assertFalse(acted())
-        # No previous line this turn: the Defend it holds.
-        older_line({DEFENDING: True})
+        older_line({DODGING: True})
         self.assertTrue(acted())
 
     def test_a_response_that_lets_a_stance_go_is_no_action(self):
