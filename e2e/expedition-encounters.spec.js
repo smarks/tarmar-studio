@@ -296,9 +296,15 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         await expect(page.locator(PERSON_WHY)).toBeHidden();
         // A check that gets no answer leaves Add off, saying so; the next
         // key asks again.
+        // The check is a GET, which untilAborted (posts only) does not
+        // watch: the wait is on the browser's own requestfailed event.
         const isCheck = (url) => url.pathname.endsWith('/encounters/person-check/');
         await page.route(isCheck, (route) => route.abort());
+        const checkFailed = page.waitForEvent(
+            'requestfailed', (request) => isCheck(new URL(request.url())),
+        );
         await who.fill('bandit');
+        await checkFailed;
         await expect(page.locator(PERSON_ADD)).toBeDisabled();
         await expect(page.locator(PERSON_WHY)).toHaveText(words.request_failed);
         await page.unroute(isCheck);
