@@ -432,9 +432,14 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         };
         await thumbSized('a die held');
 
-        // The rest of the dice rolled and the blow written: its outcome,
-        // the damage set by hand beside it, and act again on.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => combat.locator('#expedition-workbench-roll').click());
+        // The rest of the dice typed, each the least it can show, and the
+        // blow written: its outcome, the damage set by hand beside it, and
+        // act again on. Rolled, a confirmed natural 20 could fell the beast
+        // on some throws and not others; the least each die shows cannot.
+        const owed = combat.locator(WORKBENCH_STATE);
+        while (await owed.count()) {
+            await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
+        }
         await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         await expect(combat.locator('#expedition-workbench-set-fatigue')).toBeVisible();
         await expect(combat.locator('#expedition-workbench-act-again')).toBeEnabled();

@@ -39,7 +39,7 @@ const {
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
-    onTheRecord,
+    onTheRecord, WORKBENCH_STATE,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -307,10 +307,15 @@ dead.save(update_fields=["is_dead"])
         await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
         await atEveryWidth('a blow chosen');
 
-        // Every die rolled and held: the choices locked with the reason
+        // Every die typed and held: the choices locked with the reason
         // above them, what is held, Start over, and the outcome shown before
-        // anything is written.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
+        // anything is written. Each die is the least it can show, so the
+        // blow cannot fell the beast, as a rolled one could on some throws:
+        // the outcome written below stays the beast's whatever is thrown.
+        const owed = bench.locator(WORKBENCH_STATE);
+        while (await owed.count()) {
+            await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
+        }
         await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
         await expect(outcome).toHaveAttribute('data-written', 'false');
         await atEveryWidth('its dice held');
