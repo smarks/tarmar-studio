@@ -100,10 +100,13 @@ GIT_SIGN_IN_NAMES = ("SSH_AUTH_SOCK",)
 # gh's tokens, for the gate starting Deploy; a rehearsal starts none, so its
 # gate does not get them. Without them gh signs in from its own settings.
 GH_SIGN_IN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
-# Set by ship, beside TMPDIR. Python writes no __pycache__ into the worktree:
-# the gate's own imports, and its loading of ./run, would otherwise leave
-# ignored files there before it reads whether the worktree is fresh.
-NO_BYTECODE = {"PYTHONDONTWRITEBYTECODE": "1"}
+# Set by ship, beside TMPDIR: Python keeps its compiled bytecode in a folder
+# of the workspace, outside the app worktree. The gate's own imports, and its
+# loading of ./run, would otherwise leave __pycache__ folders in the worktree
+# before it reads whether the worktree is fresh; caching itself stays on for
+# the suites and the dev servers.
+BYTECODE_CACHE_ENV = "PYTHONPYCACHEPREFIX"
+BYTECODE_CACHE_FOLDER = "bytecode"
 USAGE = (
     "usage: ./run ship [--rehearse [--ref COMMIT]]  "
     f"({CANON_DIR_ENV} names another canon checkout)"
@@ -267,7 +270,7 @@ def those_set(caller: dict[str, str], names: Iterable[str]) -> dict[str, str]:
 
 
 def provisioning_environment(
-    caller: dict[str, str], *, scratch: Path
+    caller: dict[str, str], *, scratch: Path, bytecode_cache: Path
 ) -> dict[str, str]:
     """The environment ``uv sync`` and ``npm ci`` run with: no sign-ins.
 
@@ -275,15 +278,17 @@ def provisioning_environment(
         caller: Ship's own environment.
         scratch: Where temporary files go, inside the workspace, so they go
             when it does (issue #987).
+        bytecode_cache: Where Python keeps compiled bytecode, inside the
+            workspace and outside the app worktree.
 
     Returns:
         The names in ``ENVIRONMENT_NAMES`` that ``caller`` sets, TMPDIR and
-        ``NO_BYTECODE``.
+        ``BYTECODE_CACHE_ENV``.
     """
     return {
         **those_set(caller, ENVIRONMENT_NAMES),
         "TMPDIR": str(scratch),
-        **NO_BYTECODE,
+        BYTECODE_CACHE_ENV: str(bytecode_cache),
     }
 
 
@@ -292,6 +297,7 @@ def gate_environment(
     *,
     canon: Path,
     scratch: Path,
+    bytecode_cache: Path,
     kept_e2e_output: Path,
     deploy: bool,
 ) -> dict[str, str]:
@@ -301,6 +307,7 @@ def gate_environment(
         caller: Ship's own environment.
         canon: The canon worktree the gate runs against.
         scratch: Where the suites' temporary files go.
+        bytecode_cache: Where Python keeps compiled bytecode.
         kept_e2e_output: Where Playwright keeps a failed test's trace.
         deploy: Whether the gate will start Deploy, which gh's tokens are for.
 
@@ -309,7 +316,9 @@ def gate_environment(
         ``deploy`` is True, and the canon and trace folders.
     """
     return {
-        **provisioning_environment(caller, scratch=scratch),
+        **provisioning_environment(
+            caller, scratch=scratch, bytecode_cache=bytecode_cache
+        ),
         **those_set(caller, GIT_SIGN_IN_NAMES),
         **(those_set(caller, GH_SIGN_IN_NAMES) if deploy else {}),
         CANON_DIR_ENV: str(canon),
@@ -1203,7 +1212,10 @@ def ship(
         add_worktree(canon_checkout, canon, canon_sha)
         scratch = workspace / "tmp"
         scratch.mkdir()
-        provisioning = provisioning_environment(dict(os.environ), scratch=scratch)
+        bytecode_cache = workspace / BYTECODE_CACHE_FOLDER
+        provisioning = provisioning_environment(
+            dict(os.environ), scratch=scratch, bytecode_cache=bytecode_cache
+        )
         run_step(["uv", "sync", "--locked"], cwd=app, environment=provisioning)
         run_step(
             ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
@@ -1216,6 +1228,7 @@ def ship(
                 dict(os.environ),
                 canon=canon,
                 scratch=scratch,
+                bytecode_cache=bytecode_cache,
                 kept_e2e_output=kept_e2e_output,
                 deploy=deploy,
             ),

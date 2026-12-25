@@ -87,11 +87,11 @@ def stand_in(
     deploy_outcome: str = ship.DEPLOYED,
 ) -> dict[str, Any]:
     """Replace gh, provisioning, the gate and the Deploy follow-up."""
-    seen: dict[str, Any] = {"steps": []}
+    seen: dict[str, Any] = {"steps": [], "step_environments": []}
 
     def record_step(command, *, cwd, environment):
         seen["steps"].append(tuple(command))
-        seen["step_environment"] = dict(environment)
+        seen["step_environments"].append(dict(environment))
 
     def record_gate(app: Path, environment: dict[str, str], *, deploy: bool) -> str:
         canon_dir = Path(environment[ship.CANON_DIR_ENV])
@@ -179,12 +179,18 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
         "DATABASE_URL": "postgres://elsewhere/db",
         gate.DOTENV_PATH_ENV: "/somewhere/.env",
         "CI": "true",
-        "PYTHONPYCACHEPREFIX": "/somewhere/cache",
+        ship.BYTECODE_CACHE_ENV: "/somewhere/cache",
         **SIGN_INS,
         **SSH_AGENT,
+        # Every allowed name set, so each one's presence is checked.
+        "LANG": "en_US.UTF-8",
+        "TERM": "xterm",
+        "GH_HOST": "github.com",
+        "GH_CONFIG_DIR": "/somewhere/gh",
         gate.GATE_POSTGRES_URL_ENV: "postgres://%2Ftmp/postgres",
     }.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setenv("USER", "shipper")
     seen = stand_in(monkeypatch)
 
     status = ship.ship(
@@ -195,12 +201,22 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
     )
 
     assert status == ship.EXIT_LIVE
-    provisioning = seen["step_environment"]
+    # uv sync and npm ci alike: every allowed caller variable, the workspace's
+    # TMPDIR and bytecode folder, and nothing else.
+    uv_sync, npm_ci = seen["step_environments"]
+    assert uv_sync == npm_ci
+    provisioning = uv_sync
+    tmpdir = provisioning["TMPDIR"]
+    bytecode_cache = provisioning[ship.BYTECODE_CACHE_ENV]
+    assert provisioning == {
+        **{name: os.environ[name] for name in ship.ENVIRONMENT_NAMES},
+        "TMPDIR": tmpdir,
+        ship.BYTECODE_CACHE_ENV: bytecode_cache,
+    }
+    assert tmpdir.startswith(str(workspaces))
+    workspace = Path(tmpdir).parent
+    assert Path(bytecode_cache) == workspace / ship.BYTECODE_CACHE_FOLDER
     gate_environment = seen["environment"]
-    caller_names = set(ship.ENVIRONMENT_NAMES)
-    assert set(provisioning) - caller_names == {"TMPDIR", *ship.NO_BYTECODE}
-    assert provisioning["PATH"] == os.environ["PATH"]
-    assert provisioning[gate.GATE_POSTGRES_URL_ENV] == "postgres://%2Ftmp/postgres"
     # The gate gets provisioning's environment, the ssh agent for its notes
     # push, gh's tokens only when it starts Deploy, and the two folders.
     assert gate_environment == {
@@ -210,7 +226,6 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
         ship.CANON_DIR_ENV: gate_environment[ship.CANON_DIR_ENV],
         ship.E2E_OUTPUT_DIR_ENV: gate_environment[ship.E2E_OUTPUT_DIR_ENV],
     }
-    assert gate_environment["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
 # What ./run gate imports before it reads whether the worktree is fresh:
@@ -254,11 +269,12 @@ def test_the_gate_reads_a_ships_worktree_as_fresh(
         dict(os.environ),
         canon=tmp_path / "canon",
         scratch=tmp_path,
+        bytecode_cache=tmp_path / ship.BYTECODE_CACHE_FOLDER,
         kept_e2e_output=tmp_path / "kept",
         deploy=False,
     )
     if bytecode_written:
-        del environment["PYTHONDONTWRITEBYTECODE"]
+        del environment[ship.BYTECODE_CACHE_ENV]
 
     completed = subprocess.run(
         [sys.executable, "-c", FRESHNESS_AS_THE_GATE_READS_IT],
@@ -269,9 +285,12 @@ def test_the_gate_reads_a_ships_worktree_as_fresh(
     )
 
     assert completed.returncode == 0, completed.stderr
-    # Without ship's setting, the gate's own imports leave __pycache__ behind.
+    # Without ship's setting, the gate's own imports leave __pycache__ behind;
+    # with it, they are still cached, in the workspace's folder.
     expected = gate.WORKTREE_USED if bytecode_written else gate.WORKTREE_FRESH
     assert completed.stdout.strip() == expected
+    cached = list((tmp_path / ship.BYTECODE_CACHE_FOLDER).rglob("*.pyc"))
+    assert bool(cached) is not bytecode_written
 
 
 def push_a_branch(tmp_path: Path, branch: str, content: str) -> str:
