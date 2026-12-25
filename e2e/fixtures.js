@@ -610,6 +610,7 @@ function scrollsSideways(page) {
 
 module.exports = {
     DEFAULT_CANON,
+    SETUP_ARCHETYPES,
     scrollsSideways,
     escaped,
     loadedCanon,

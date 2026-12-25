@@ -21,6 +21,7 @@ from characters.tests.test_attack_service import (
 )
 from common.signed_numbers import signed
 from common.test_helpers import studio_modules
+from reference.rules_file import forget_values_derived_from_rules
 
 #: A penalty no rules page uses, so a reader that kept its own number shows.
 MOVED_PENALTY = 7
@@ -94,6 +95,12 @@ class GamesMasterPromptFumbleTest(SimpleTestCase):
     def test_the_prompt_says_a_moved_penalty(self) -> None:
         from gm.engine import system_prompt
 
+        # The prompt is built once and held for the process (#70), so one
+        # built before this test would never see the moved penalty, and one
+        # built under it would be served to every later test (#481): forget
+        # it before the patch and again after.
+        forget_values_derived_from_rules()
+        self.addCleanup(forget_values_derived_from_rules)
         with mock.patch.object(combat, "OFF_BALANCE_PENALTY", MOVED_PENALTY):
             prompt = system_prompt()
         self.assertIn(_the_effect_for(MOVED_PENALTY).lower(), prompt)
