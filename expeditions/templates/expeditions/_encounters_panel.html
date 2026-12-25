@@ -49,7 +49,7 @@ dashboard.html), drawn once.
     <h3 id="expedition-by-name-heading">{{ encounters_words.by_hand_heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:beasts_add' expedition.pk %}" class="expedition-control-form" id="expedition-beast-by-name" data-expedition-action
-          data-expedition-add data-why-empty="{{ refusal_words.beast_name_required }}" data-why-unknown="{{ refusal_words.unknown_beast }}" data-why-count="{{ why_count }}">
+          data-expedition-add data-list-only data-why-empty="{{ refusal_words.beast_name_required }}" data-why-unknown="{{ refusal_words.unknown_beast }}" data-why-count="{{ why_count }}">
         <label>{{ encounters_words.beast_label }}
             <input type="text" name="beast" id="expedition-beast-name" list="expedition-beast-names" required autocomplete="off" data-focus-key="beast-name" data-expedition-add-name>
         </label>

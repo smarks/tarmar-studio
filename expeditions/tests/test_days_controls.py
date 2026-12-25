@@ -9,6 +9,10 @@ each, and that the panel draws it so.
 
 from __future__ import annotations
 
+import re
+
+from django.utils.html import escape
+
 from common.rolling import pinned_dice
 from encounters.generation import TERRAINS
 from expeditions import days as day_count
@@ -43,7 +47,9 @@ class DaysControlsTest(PanelReading):
         controls = day_count.days_controls(self.expedition)
         self.assertEqual(controls.more, "")
         self.assertEqual(controls.count_no_terrain, "")
+        self.assertFalse(controls.no_terrain)
         panel = self.drawn_page()
+        self.assertNotIn("data-no-terrain", panel)
         self.assert_on(panel, MORE)
         # The box holds the count and the list the terrain: nothing to set.
         self.assert_off(panel, SET, said.set_same.format(days=0))
@@ -72,12 +78,32 @@ class DaysControlsTest(PanelReading):
         panel = self.drawn_page()
         self.assert_off(panel, MORE, no_terrain)
         self.assert_off(panel, TERRAIN_SET, words().days_panel.terrain_choose)
-        # A count set higher says so too, as the box is typed in.
+        # A count set higher says so too, as the box is typed in: the form
+        # is marked as having no terrain, and carries why.
+        self.assertTrue(
+            day_count.days_controls(
+                Expedition.objects.get(pk=self.expedition.pk)
+            ).no_terrain
+        )
+        self.assertIn(" data-no-terrain", panel)
         self.assertIn(f'data-why-no-terrain="{no_terrain}"', panel)
         self.assertIn('data-why-same=""', panel)
         # The line under the count would say what the reason beside the
         # button says, so it is left out.
         self.assertNotIn('id="expedition-days-check"', panel)
+
+    def test_the_dashboard_carries_its_line_for_a_control_off_without_reason(self):
+        """Every reason the page reads off a form falls back to this line
+        (``expedition.js``, closedFor), so a control is never switched on
+        for want of words."""
+        found = re.search(
+            r'<div[^>]*id="expedition-dashboard"[^>]*>', self.drawn_page()
+        )
+        assert found is not None
+        self.assertIn(
+            f'data-off-without-reason="{escape(words().dashboard.off_without_reason)}"',
+            found.group(0),
+        )
 
     def test_at_the_most_days_no_day_may_be_added(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(

@@ -41,7 +41,12 @@ from expeditions.views import (
 )
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, base_of, first_catalog_beast
+from .helpers import (
+    ExpeditionTestCase,
+    base_of,
+    first_catalog_beast,
+    nobody_standing,
+)
 from .test_encounters import a_pack, no_stat_block, seed_for
 
 CARD = '<li class="expedition-figure"'
@@ -52,14 +57,6 @@ def found(pattern: str, markup: str) -> str:
     match = re.search(pattern, markup, re.S)
     assert match is not None, pattern
     return match.group()
-
-
-def nobody_standing() -> str:
-    """What the monsters panel says with nobody standing: it names the
-    encounters panel's generate button as it is labelled."""
-    return words().monsters_panel.none.format(
-        generate=words().encounters_panel.roll_button
-    )
 
 
 class PanelTestCase(ExpeditionTestCase):

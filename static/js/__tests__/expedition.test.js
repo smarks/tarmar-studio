@@ -1918,7 +1918,7 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         const tooMany = terrain && checked ? ` data-most-added="${MOST_ADDED}" data-why-too-many="${TOO_MANY}"` : '';
         return `${refusal()}
             <form action="${DAYS_URL}" data-expedition-action data-expedition-days-count
-                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}"${tooMany}>
+                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}"${terrain ? '' : ' data-no-terrain'}${tooMany}>
                 <input type="hidden" name="seen_days" value="${count}">
                 <input type="hidden" name="seen_terrain" value="${terrain}">
                 <input type="number" name="days" value="${count}" max="${MOST_DAYS}" data-focus-key="days-count">
@@ -2057,6 +2057,15 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
     });
 
+    test('with no terrain and no words for it, a higher count is still off, saying the page\'s own line', () => {
+        loadSwitched({ count: 4, terrain: '' });
+        delete byKey('days-set').closest('form').dataset.whyNoTerrain;
+        typeCount('5');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        typeCount('3');
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
     test('Set terrain comes on for another terrain, and goes off again for the one set', () => {
         loadSwitched();
         chooseTerrain('plains');
@@ -2132,7 +2141,7 @@ describe('the encounters panel switches each Add off unless it names something t
         return `${refusal()}
             <datalist id="beast-names">${options.join('')}</datalist>
             <form action="${ADD_URL_BEAST}" data-expedition-action data-expedition-add
-                  data-why-empty="${EMPTY}" data-why-unknown="${UNKNOWN}" data-why-count="${COUNT}">
+                  data-list-only data-why-empty="${EMPTY}" data-why-unknown="${UNKNOWN}" data-why-count="${COUNT}">
                 <input type="text" name="beast" list="beast-names" data-focus-key="beast-name" data-expedition-add-name>
                 <input type="number" name="count" value="1" min="1" max="30" data-focus-key="beast-count">
                 <button type="submit" data-focus-key="beast-add" aria-describedby="beast-add-why" disabled>Add</button>
@@ -2233,6 +2242,19 @@ describe('the encounters panel switches each Add off unless it names something t
         expectAdd('beast-add', '');
         type('beast-name', 'Cave-Bear');
         expectAdd('beast-add', 'configured: no beast named Cave-Bear');
+    });
+
+    test('a beast\'s Add stays off for a name its list lacks when the form has no words for it, or the list is gone', () => {
+        loadAdds();
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.whyUnknown;
+        type('beast-name', 'Dragon of the Deep');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+        type('beast-name', 'Wolf');
+        expectAdd('beast-add', '');
+        document.getElementById('beast-names').remove();
+        type('beast-name', 'Wolf ');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
     });
 
     test('at random, Add is off for a kind and a difficulty no beast is both, saying the server\'s words', () => {

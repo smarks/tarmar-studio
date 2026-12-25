@@ -40,7 +40,7 @@ from expeditions.figures import (
 from expeditions.models import Encounter, Expedition, ExpeditionFigure, Pairing
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
-from expeditions.wording import ExpeditionsWording
+from expeditions.wording import ExpeditionsWording, words
 from parties.models import Party, PartyMembership
 
 #: Run under words in which each sentence is its own table and key, since the
@@ -226,6 +226,14 @@ class ExpeditionTestCase(BaseTestCase):
         """The kinds in an expedition's log, oldest first."""
         target = expedition or self.expedition
         return list(target.events.values_list("kind", flat=True))
+
+
+def nobody_standing(generate: str | None = None) -> str:
+    """What the monsters panel says with nobody standing: it names the
+    encounters panel's generate button, by ``generate`` (the label as drawn)
+    or by its configured words."""
+    label = words().encounters_panel.roll_button if generate is None else generate
+    return words().monsters_panel.none.format(generate=label)
 
 
 class ControlsReading(ExpeditionTestCase):

@@ -169,7 +169,9 @@ if (typeof module !== 'undefined' && module.exports) {
     const count = Number(typed);
     const shown = Number(form.querySelector('input[name="seen_days"]').value);
     if (count === shown) return closedFor(form.dataset.whySame);
-    if (count > shown && form.dataset.whyNoTerrain) return form.dataset.whyNoTerrain;
+    if (count > shown && form.dataset.noTerrain !== undefined) {
+      return closedFor(form.dataset.whyNoTerrain);
+    }
     if (form.dataset.mostAdded && count - shown > Number(form.dataset.mostAdded)) {
       return closedFor(form.dataset.whyTooMany);
     }
@@ -338,8 +340,8 @@ if (typeof module !== 'undefined' && module.exports) {
     if (named) {
       const written = named.value.trim();
       if (!written) return closedFor(form.dataset.whyEmpty);
-      if (form.dataset.whyUnknown && named.list && !isKnownBeast(named, written)) {
-        return form.dataset.whyUnknown.replace('{name}', written);
+      if (form.dataset.listOnly !== undefined && !(named.list && isKnownBeast(named, written))) {
+        return closedFor(form.dataset.whyUnknown && form.dataset.whyUnknown.replace('{name}', written));
       }
       if (form.dataset.personCheck) {
         const why = whyPersonIsOff(form, written);

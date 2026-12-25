@@ -37,7 +37,7 @@ the list chosen from (days_controls, expeditions/days.py).
     </form>
     <p class="control-why" id="expedition-days-more-why"{% if not controls.more %} hidden{% endif %}>{{ controls.more }}</p>
 </div>
-<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-set" data-expedition-action data-expedition-days-count data-why-same="{{ controls.count_same }}" data-why-invalid="{{ controls.count_invalid }}" data-why-no-terrain="{{ controls.count_no_terrain }}"{% if controls.most_added %} data-most-added="{{ controls.most_added }}" data-why-too-many="{{ controls.count_too_many }}"{% endif %}>
+<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-set" data-expedition-action data-expedition-days-count data-why-same="{{ controls.count_same }}" data-why-invalid="{{ controls.count_invalid }}" data-why-no-terrain="{{ controls.count_no_terrain }}"{% if controls.no_terrain %} data-no-terrain{% endif %}{% if controls.most_added %} data-most-added="{{ controls.most_added }}" data-why-too-many="{{ controls.count_too_many }}"{% endif %}>
     <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
     <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
     <label>{{ days_words.set_label }}

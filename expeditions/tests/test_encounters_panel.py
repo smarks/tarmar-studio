@@ -31,7 +31,7 @@ from expeditions.models import Expedition
 from expeditions.wording import words
 from gm.foe_people import FOE_NAME_MAX_LENGTH
 
-from .helpers import ControlsReading, with_fixed_wording
+from .helpers import ControlsReading, nobody_standing, with_fixed_wording
 
 #: Each Add's id, and the id of the line beside it that says why it is off.
 ADD_WHY = {
@@ -74,14 +74,14 @@ class EncountersPanelTest(ControlsReading):
         line = re.search(
             r'<p class="party-none" id="expedition-no-monsters">(.*?)</p>', page, re.S
         )
-        assert line is not None
-        self.assertIn(words().encounters_panel.roll_button, unescape(line.group(1)))
-        self.assertEqual(
-            unescape(line.group(1)),
-            words().monsters_panel.none.format(
-                generate=words().encounters_panel.roll_button
-            ),
+        button = re.search(
+            r'<button[^>]*id="expedition-encounter-roll"[^>]*>(.*?)</button>',
+            page,
+            re.S,
         )
+        assert line is not None and button is not None
+        drawn_label = unescape(button.group(1)).strip()
+        self.assertEqual(unescape(line.group(1)), nobody_standing(drawn_label))
 
     def test_the_days_come_first_then_what_to_generate_then_what_stands(self):
         page = self.drawn_page()
@@ -102,6 +102,10 @@ class EncountersPanelTest(ControlsReading):
             with self.subTest(control=control):
                 self.assert_off(page, control, reason)
         by_name = self.form(page, BY_NAME)
+        # Only a name from the bestiary's list is taken there; a person is
+        # written freely, so the people's form carries no such mark.
+        self.assertIn(" data-list-only ", by_name)
+        self.assertNotIn("data-list-only", self.form(page, PEOPLE))
         self.assertEqual(
             attribute(by_name, "data-why-empty"), refusals.beast_name_required
         )

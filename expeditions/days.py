@@ -163,6 +163,8 @@ class DaysControls:
         count_same: Why "Set" is off while its box holds the count, as it
             does when drawn.
         count_invalid: Why it is off while the box holds no count it takes.
+        no_terrain: Whether the expedition has no terrain, so that no count
+            higher than the count may be set (the form's marker for it).
         count_no_terrain: Why it is off while the box holds a count higher
             than the count on an expedition with no terrain; ``""`` where
             there is a terrain.
@@ -180,6 +182,7 @@ class DaysControls:
     more: str
     count_same: str
     count_invalid: str
+    no_terrain: bool
     count_no_terrain: str
     count_too_many: str
     most_added: int | None
@@ -218,6 +221,7 @@ def days_controls(expedition: Expedition) -> DaysControls:
         more=more,
         count_same=said.set_same.format(days=days),
         count_invalid=said.set_invalid.format(maximum=MAX_DAYS_IN_WILDERNESS),
+        no_terrain=not expedition.terrain,
         count_no_terrain="" if expedition.terrain else no_terrain,
         count_too_many=(
             words().day_encounters.too_many.format(maximum=most_added)
