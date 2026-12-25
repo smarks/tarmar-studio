@@ -36,7 +36,7 @@ from battle.profiles import tarmar_engine_profile
 from common.rolling import Roller, RollRecord
 
 from .models import Expedition, Seat
-from .seating import NotSeated, seat_name, seat_ref, seated
+from .seating import NotSeated, fall_of, seat_name, seat_ref, seated
 from .wording import words
 
 #: The keys of ``Expedition.initiative``: the turn it was rolled for, and
@@ -44,11 +44,21 @@ from .wording import words
 ROLLED_FOR = "turn"
 ORDER = "order"
 #: The keys of one fighter's roll: who (as the page names them), their name
-#: when it was rolled, the die and the total.
+#: when it was rolled, the dice the engine named, the die and the total.
 REF = "ref"
 NAME = "name"
+DICE = "dice"
 FACE = "face"
 TOTAL = "total"
+#: The band a total set by hand is held to: far past any the dice can give
+#: (a 1d6 and an adjDEX step), so it is no rule, only what keeps a mistyped
+#: figure off the page.
+LOWEST_TOTAL = -99
+HIGHEST_TOTAL = 99
+#: How a press names back the fighters it showed as not rolled.
+REF_JOINER = " "
+#: Between a fighter and their total in the order's mark (:func:`mark`).
+TOTAL_JOINER = ":"
 #: The keys of an initiative line's payload: the turn's initiative before
 #: the roll and after it, which an undo puts back, and every die the engine
 #: thrown for it.
@@ -100,7 +110,9 @@ class _KeptTotals:
     for the turn, and the engine orders them by that total.
     """
 
-    def __init__(self, roller: Roller, kept: Sequence[dict[str, Any] | None]) -> None:
+    def __init__(
+        self, roller: Roller | None, kept: Sequence[dict[str, Any] | None]
+    ) -> None:
         self._roller = roller
         self._kept = list(kept)
         #: Every answer, kept or thrown, in order.
@@ -120,6 +132,7 @@ class _KeptTotals:
         """Answer one of the engine's rolls."""
         kept = self._kept.pop(0)
         if kept is None:
+            assert self._roller is not None, "a die owed with no roller"
             record = self._roller.roll(
                 specification,
                 purpose=purpose,
@@ -161,6 +174,71 @@ def _laid(seats: Sequence[Seat]) -> tuple[list[CombatantState], dict[int, Seat]]
     return figures, by_id
 
 
+def _ordered(
+    figures: list[CombatantState],
+    by_id: dict[int, Seat],
+    turn: int,
+    roller: Roller | None,
+    known: dict[str, dict[str, Any]],
+) -> Rolled:
+    """Run the engine's initiative phase over ``figures``: each fighter in
+    ``known`` answered with the die and total kept for them, anyone else
+    with a die of ``roller``, and every one ordered by the engine."""
+    active = [figure for figure in figures if figure.active]
+    answers = [known.get(seat_ref(by_id[figure.combatant_id])) for figure in active]
+    reach = max(
+        hexes.distance((0, 0), cell) for figure in figures for cell in figure.footprint
+    )
+    state = BattleState(arena_radius=reach + SPACING, combatants=figures)
+    dice = _KeptTotals(roller, answers)
+    told: list[dict[str, Any]] = []
+    runner = TurnRunner(state, dice, told.append, tarmar_engine_profile())
+    order = runner.phase_initiative()
+    # The engine rolls for its active figures in the order the table holds
+    # them, one roll each.
+    ids = [figure.combatant_id for figure in active]
+    records = dict(zip(ids, dice.records, strict=True))
+    kept_by_id = dict(zip(ids, answers, strict=True))
+
+    def entry(figure: CombatantState) -> dict[str, Any]:
+        seat = by_id[figure.combatant_id]
+        was = kept_by_id[figure.combatant_id]
+        if was is not None:
+            return {**was, NAME: seat_name(seat)}
+        record = records[figure.combatant_id]
+        return {
+            REF: seat_ref(seat),
+            NAME: seat_name(seat),
+            DICE: record.specification,
+            FACE: record.faces[0],
+            TOTAL: record.total,
+        }
+
+    # The engine's roll lines, one a fighter in the same order: those for a
+    # total kept are left out, since nothing was thrown for it now.
+    roll_lines = iter(kept_by_id[identity] is None for identity in ids)
+    lines = [
+        event["message"]
+        for event in told
+        if event["event_type"] != PHASE_EVENT
+        and (event["event_type"] != ROLL_EVENT or next(roll_lines))
+    ]
+    return Rolled(
+        kept={ROLLED_FOR: turn, ORDER: [entry(figure) for figure in order]},
+        lines=lines,
+        rolls=dice.thrown,
+        joined=(
+            [
+                seat_name(by_id[identity])
+                for identity in ids
+                if kept_by_id[identity] is None
+            ]
+            if known
+            else []
+        ),
+    )
+
+
 def roll(
     seats: Sequence[Seat],
     turn: int,
@@ -189,63 +267,45 @@ def roll(
     """
     figures, by_id = _laid(seats)
     known = {entry[REF]: entry for entry in rolled_already}
-    active = [figure for figure in figures if figure.active]
-    answers = [known.get(seat_ref(by_id[figure.combatant_id])) for figure in active]
-    if all(answer is not None for answer in answers):
+    if not any(
+        figure.active and seat_ref(by_id[figure.combatant_id]) not in known
+        for figure in figures
+    ):
         return None
-    reach = max(
-        hexes.distance((0, 0), cell) for figure in figures for cell in figure.footprint
-    )
-    state = BattleState(arena_radius=reach + SPACING, combatants=figures)
-    dice = _KeptTotals(roller, answers)
-    told: list[dict[str, Any]] = []
-    runner = TurnRunner(state, dice, told.append, tarmar_engine_profile())
-    order = runner.phase_initiative()
-    # The engine rolls for its active figures in the order the table holds
-    # them, one roll each.
-    records = dict(
-        zip((figure.combatant_id for figure in active), dice.records, strict=True)
-    )
-    kept_by_id = dict(
-        zip((figure.combatant_id for figure in active), answers, strict=True)
-    )
+    return _ordered(figures, by_id, turn, roller, known)
 
-    def entry(figure: CombatantState) -> dict[str, Any]:
-        seat = by_id[figure.combatant_id]
-        was = kept_by_id[figure.combatant_id]
-        if was is not None:
-            return {**was, NAME: seat_name(seat)}
-        record = records[figure.combatant_id]
-        return {
-            REF: seat_ref(seat),
-            NAME: seat_name(seat),
-            FACE: record.faces[0],
-            TOTAL: record.total,
-        }
 
-    # The engine's roll lines, one a fighter in the same order: those for a
-    # total kept are left out, since nothing was thrown for it now.
-    roll_lines = iter(kept_by_id[figure.combatant_id] is None for figure in active)
-    lines = [
-        event["message"]
-        for event in told
-        if event["event_type"] != PHASE_EVENT
-        and (event["event_type"] != ROLL_EVENT or next(roll_lines))
+def set_total(
+    seats: Sequence[Seat],
+    turn: int,
+    order: Sequence[dict[str, Any]],
+    ref: str,
+    total: int,
+) -> Rolled:
+    """The turn's initiative with one fighter's total set by hand, ordered
+    again by the engine: the Game Master's word over the die.
+
+    Everyone else keeps what they rolled. The die the fighter threw is kept
+    beside the total set, so the line can say what the dice gave. Only those
+    who rolled for the turn are ordered: one who joined since and has not
+    rolled stays unrolled, and one who rolled and cannot act now drops out,
+    as the engine orders only those who can.
+
+    Args:
+        seats: Every fighter at the table.
+        turn: The turn the initiative is for.
+        order: The turn's initiative as kept.
+        ref: The fighter whose total is set.
+        total: The total set.
+    """
+    known = {entry[REF]: entry for entry in order}
+    known[ref] = {**known[ref], TOTAL: total}
+    figures, by_id = _laid(seats)
+    rolled = [
+        figure for figure in figures if seat_ref(by_id[figure.combatant_id]) in known
     ]
-    return Rolled(
-        kept={ROLLED_FOR: turn, ORDER: [entry(figure) for figure in order]},
-        lines=lines,
-        rolls=dice.thrown,
-        joined=(
-            [
-                seat_name(by_id[figure.combatant_id])
-                for figure in active
-                if kept_by_id[figure.combatant_id] is None
-            ]
-            if known
-            else []
-        ),
-    )
+    # Kept in the list's own order, so the last tie still falls as it did.
+    return _ordered(rolled, by_id, turn, None, known)
 
 
 def joined(
@@ -260,6 +320,38 @@ def joined(
         for figure in figures
         if figure.active and seat_ref(by_id[figure.combatant_id]) not in known
     ]
+
+
+def why_not_roll(seats: Sequence[Seat]) -> str:
+    """Why initiative cannot be rolled at this table now, in the panel's
+    words, or ``""`` when it can.
+
+    It is rolled only once there is a fight to order: at least one of the
+    party and at least one figure set against them who can act. A table of
+    the party alone, or of figures alone, has nobody to fight.
+    """
+    figures, by_id = _laid(seats)
+    sides = {
+        by_id[figure.combatant_id].member is not None
+        for figure in figures
+        if figure.active
+    }
+    refusals = words().refusals
+    if True not in sides:
+        return refusals.initiative_no_party
+    if False not in sides:
+        return refusals.initiative_no_foe
+    return ""
+
+
+def mark(order: Sequence[dict[str, Any]] | None) -> str:
+    """The turn's initiative as a page shows it, in one mark that a change
+    to it sends back (:func:`expeditions.combat.set_initiative`): each
+    fighter and their total, in order. Empty when none has been rolled for
+    the turn."""
+    return REF_JOINER.join(
+        f"{entry[REF]}{TOTAL_JOINER}{entry[TOTAL]}" for entry in order or ()
+    )
 
 
 def of_turn(expedition: Expedition) -> list[dict[str, Any]] | None:
@@ -278,14 +370,25 @@ class InitiativeEntry:
     Attributes:
         ref: How the page names them.
         name: Their name now.
-        total: What they rolled, all told.
+        total: What they rolled, all told, or what the Game Master set.
         words: The two together, in the panel's words.
+        down: How they have fallen since they rolled (unconscious, dead),
+            in the panel's words, or ``""`` while they can act.
     """
 
     ref: str
     name: str
     total: int
     words: str
+    down: str = ""
+
+
+@dataclass(frozen=True)
+class Joined:
+    """One who can act and has not rolled for the turn."""
+
+    ref: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -296,29 +399,61 @@ class InitiativeReading:
         rolled: Whether it has been rolled for the turn the table is in.
         entries: Each fighter still at the table who rolled, in the order
             they move. A fighter who has left since is passed over.
-        joined: The names of those at the table who can act and have not
-            rolled for the turn: everyone who can act, when it has not been
-            rolled; when it has, those who joined since. They may roll now.
+        joined: Those at the table who can act and have not rolled for the
+            turn: everyone who can act, when it has not been rolled; when it
+            has, those who joined since. They may roll now.
+        why_not: Why it cannot be rolled now, or ``""`` when it can.
+        mark: The order as a change to it sends back (:func:`mark`).
     """
 
     rolled: bool
     entries: tuple[InitiativeEntry, ...] = ()
-    joined: tuple[str, ...] = ()
+    joined: tuple[Joined, ...] = ()
+    why_not: str = ""
+    mark: str = ""
 
     def total_of(self, ref: str) -> int | None:
         """What a fighter rolled this turn, or ``None`` if they did not."""
         return next((entry.total for entry in self.entries if entry.ref == ref), None)
+
+    @property
+    def joined_names(self) -> str:
+        """The names of those who have not rolled, as the panel lists them."""
+        joiner = words().combat_panel.initiative_joiner
+        return joiner.join(one.name for one in self.joined)
+
+    @property
+    def joined_refs(self) -> str:
+        """The same fighters as a press names them back (:data:`REF_JOINER`)."""
+        return REF_JOINER.join(one.ref for one in self.joined)
+
+
+def named_refs(given: object) -> list[str] | None:
+    """The fighters a press named as not rolled, off the request, as
+    :attr:`InitiativeReading.joined_refs` wrote them; ``None`` when the
+    press named none, which is no page of this panel."""
+    if not isinstance(given, str):
+        return None
+    return [ref for ref in given.split(REF_JOINER) if ref]
 
 
 def reading(expedition: Expedition, seats: Sequence[Seat]) -> InitiativeReading:
     """The turn's initiative for the panel, the names read from the seats of
     those at the table now."""
     order = of_turn(expedition)
+    why_not = why_not_roll(seats)
+    not_rolled = tuple(
+        Joined(ref=seat_ref(seat), name=seat_name(seat))
+        for seat in joined(seats, order or ())
+    )
     if order is None:
-        return InitiativeReading(
-            rolled=False, joined=tuple(seat_name(seat) for seat in joined(seats, ()))
-        )
+        return InitiativeReading(rolled=False, joined=not_rolled, why_not=why_not)
     said = words().combat_panel
+    figures, by_id = _laid(seats)
+    falls = {
+        seat_ref(by_id[figure.combatant_id]): fall_of(figure).state
+        for figure in figures
+    }
     here = {seat_ref(seat): seat_name(seat) for seat in seats}
     return InitiativeReading(
         rolled=True,
@@ -330,9 +465,12 @@ def reading(expedition: Expedition, seats: Sequence[Seat]) -> InitiativeReading:
                 words=said.initiative_entry.format(
                     name=here[entry[REF]], total=entry[TOTAL]
                 ),
+                down=falls.get(entry[REF], ""),
             )
             for entry in order
             if entry[REF] in here
         ),
-        joined=tuple(seat_name(seat) for seat in joined(seats, order)),
+        joined=not_rolled,
+        why_not=why_not,
+        mark=mark(order),
     )

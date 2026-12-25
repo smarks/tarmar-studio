@@ -189,7 +189,10 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             ),
             "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player, 0),
             "roll_initiative": lambda: combat.roll_initiative(
-                self.expedition.pk, self.player, 0
+                self.expedition.pk, self.player, 0, []
+            ),
+            "set_initiative": lambda: combat.set_initiative(
+                self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
             ),
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),

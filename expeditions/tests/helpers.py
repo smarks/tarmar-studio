@@ -21,7 +21,7 @@ from common.test_helpers import (
     make_beast,
 )
 from common.wording import fixed_wording
-from expeditions import combat, encounters, falls, services, undo
+from expeditions import combat, encounters, falls, initiative, services, undo
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -170,6 +170,31 @@ class ExpeditionTestCase(BaseTestCase):
         undo is asked from (``sequence``). ``None`` when it offers none."""
         offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
         return offered.sequence if offered is not None else None
+
+    def roll_initiative_as_shown(self, roller: Any = None) -> Any:
+        """Press Roll initiative (or Roll for those who joined) as the combat
+        panel draws it now: for the turn it shows and the fighters it names
+        as not rolled."""
+        expedition = Expedition.objects.get(pk=self.expedition.pk)
+        reading = combat.combat_table(expedition).initiative
+        return combat.roll_initiative(
+            self.expedition.pk,
+            self.game_master,
+            expedition.turn,
+            initiative.named_refs(reading.joined_refs),
+            roller=roller,
+        )
+
+    def set_initiative_as_shown(self, fighter: str, total: object) -> Any:
+        """Set one fighter's initiative total from the order the panel shows."""
+        expedition = Expedition.objects.get(pk=self.expedition.pk)
+        return combat.set_initiative(
+            self.expedition.pk,
+            self.game_master,
+            initiative.mark(initiative.of_turn(expedition)),
+            fighter,
+            total,
+        )
 
     def undo_the_turn_s_initiative(self) -> None:
         """Take back the initiative the last Next turn rolled, which is the

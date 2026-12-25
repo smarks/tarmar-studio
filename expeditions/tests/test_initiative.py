@@ -17,8 +17,14 @@ from battle.profiles import tarmar_engine_profile
 from characters.models import Character
 from common.rolling import Roller
 from expeditions import combat, initiative, undo
+from expeditions import days as day_count
 from expeditions.combat import figure_ref, member_ref
-from expeditions.models import KIND_INITIATIVE_ROLLED, KIND_TURN, Expedition
+from expeditions.models import (
+    KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
+    KIND_TURN,
+    Expedition,
+)
 from expeditions.panels import TURN_PANELS
 from expeditions.seating import NotSeated, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
@@ -27,6 +33,7 @@ from expeditions.wording import words
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
 from .test_encounter_views import found
+from .test_refine import form_fields
 from .test_resolve import Named
 
 #: A seed of the site's roller, for the dice both the dashboard and the
@@ -51,9 +58,7 @@ class InitiativeTestCase(TableTestCase):
 
     def roll_now(self, roller: Roller | None = None):
         self.expedition.refresh_from_db()
-        return combat.roll_initiative(
-            self.expedition.pk, self.game_master, self.expedition.turn, roller=roller
-        )
+        return self.roll_initiative_as_shown(roller)
 
     def the_engine_s_own(self, seed: int) -> tuple[list[str], dict[str, int]]:
         """The order and totals the engine gives the same fighters on the
@@ -173,30 +178,42 @@ class RolledByTheEngineTest(InitiativeTestCase):
         return [refs[figure.combatant_id] for figure in order]
 
     def test_only_those_who_can_act_roll(self):
-        """The dead and the unconscious do not, by the engine's rule; nor
-        does a figure whose character cannot be seated."""
-        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
-        self.wolf.save(update_fields=["fatigue_damage"])
+        """The dead and the unconscious do not, by the engine's rule."""
         Character.objects.filter(pk=self.mira.pk).update(
             is_alive=False, death_cause="a fall"
         )
-        self.roll_now(Named((5,)))
-        self.assertEqual(self.order(), [member_ref(self.kael.pk)])
-
-    def test_with_nobody_able_to_act_nothing_is_rolled_and_it_says_why(self):
-        Character.objects.filter(pk__in=(self.kael.pk, self.mira.pk)).update(
-            is_alive=False, death_cause="a fall"
+        self.roll_now(Named((5,), (2,)))
+        self.assertEqual(
+            set(self.order()), {member_ref(self.kael.pk), figure_ref(self.wolf.pk)}
         )
-        self.wolf.is_dead = True
-        self.wolf.save(update_fields=["is_dead"])
+
+    def test_with_no_fight_to_order_nothing_is_rolled_and_it_says_why(self):
+        """One of the party and one set against them, each able to act, or
+        there is nothing to order."""
+        refusals = words().refusals
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        self.assertEqual(
+            combat.combat_table(self.expedition).initiative.why_not,
+            refusals.initiative_no_foe,
+        )
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.roll_now()
-        self.assertEqual(str(refused.exception), words().refusals.initiative_nobody)
+        self.assertEqual(str(refused.exception), refusals.initiative_no_foe)
         self.assertEqual(self.kept(), {})
         # Next turn begins the turn and writes no initiative line.
         turn = combat.next_turn(self.expedition.pk, self.game_master, 0)
         self.assertEqual(self.kinds()[-1], KIND_TURN)
         self.assertEqual(turn.kind, KIND_TURN)
+        # The other side: the party all down, the wolf up again.
+        self.wolf.fatigue_damage = 0
+        self.wolf.save(update_fields=["fatigue_damage"])
+        Character.objects.filter(pk__in=(self.kael.pk, self.mira.pk)).update(
+            is_alive=False, death_cause="a fall"
+        )
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.roll_now()
+        self.assertEqual(str(refused.exception), refusals.initiative_no_party)
 
 
 class KeptForTheTurnTest(InitiativeTestCase):
@@ -247,10 +264,38 @@ class KeptForTheTurnTest(InitiativeTestCase):
                 self.subTest(seen=stale),
                 self.assertRaises(ExpeditionRefusal) as refused,
             ):
-                combat.roll_initiative(self.expedition.pk, self.game_master, stale)
+                combat.roll_initiative(
+                    self.expedition.pk, self.game_master, stale, self.everyone()
+                )
             self.assertEqual(str(refused.exception), refusal)
         self.expedition.refresh_from_db()
         self.assertIsNone(initiative.of_turn(self.expedition))
+
+    def everyone(self) -> list[str]:
+        return [
+            member_ref(self.kael.pk),
+            member_ref(self.mira.pk),
+            figure_ref(self.wolf.pk),
+        ]
+
+    def test_a_press_naming_other_fighters_than_the_table_holds_rolls_nothing(self):
+        """A page drawn before a figure stood names fewer than would roll:
+        it throws for nobody, and says the table moved on."""
+        refusals = words().refusals
+        named = self.everyone()
+        self.stand()
+        for stale, refusal in (
+            (named, refusals.initiative_fighters_moved_on),
+            (None, refusals.nothing_seen),
+        ):
+            with (
+                self.subTest(named=stale),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                combat.roll_initiative(self.expedition.pk, self.game_master, 0, stale)
+            self.assertEqual(str(refused.exception), refusal)
+        self.assertEqual(self.kept(), {})
+        self.assertEqual(initiative.named_refs(None), None)
 
     def test_end_combat_lets_it_go(self):
         self.roll_now(Named((1,), (2,), (3,)))
@@ -275,7 +320,11 @@ class JoinedSinceTest(InitiativeTestCase):
         self.expedition.refresh_from_db()
         self.assertEqual(
             combat.combat_table(self.expedition).initiative.joined,
-            (newcomer.display_name,),
+            (
+                initiative.Joined(
+                    ref=figure_ref(newcomer.pk), name=newcomer.display_name
+                ),
+            ),
         )
         line = self.roll_now(Named((6,)))
         after = {
@@ -305,8 +354,27 @@ class JoinedSinceTest(InitiativeTestCase):
         (newcomer,) = self.stand()
         newcomer.is_dead = True
         newcomer.save(update_fields=["is_dead"])
-        with self.assertRaises(ExpeditionRefusal):
+        with self.assertRaises(ExpeditionRefusal) as refused:
             self.roll_now()
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.initiative_already_rolled.format(turn=0),
+        )
+
+    def test_one_who_rolled_and_fell_since_is_marked_where_they_stand(self):
+        self.roll_now(Named((2,), (5,), (3,)))
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        self.expedition.refresh_from_db()
+        entries = {
+            entry.ref: entry
+            for entry in combat.combat_table(self.expedition).initiative.entries
+        }
+        self.assertEqual(
+            entries[figure_ref(self.wolf.pk)].down,
+            words().combat_panel.unconscious,
+        )
+        self.assertEqual(entries[member_ref(self.kael.pk)].down, "")
 
 
 class UndoTest(InitiativeTestCase):
@@ -332,23 +400,22 @@ class UndoTest(InitiativeTestCase):
         self.expedition.refresh_from_db()
         self.assertIsNone(initiative.of_turn(self.expedition))
 
-    def test_once_a_later_turn_has_begun_the_roll_stands_and_is_set_aside(self):
-        self.roll_now(Named((1,), (2,), (3,)))
+    def test_once_a_later_turn_has_begun_undo_passes_over_the_roll(self):
+        """The turn before's lines are no longer offered: Undo reaches past
+        them in one press, to the line before."""
+        stepped = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        first = self.roll_now(Named((1,), (2,), (3,)))
+        self.set_initiative_as_shown(member_ref(self.kael.pk), 20)
         combat.next_turn(
             self.expedition.pk, self.game_master, 0, roller=Named(*[(6,)] * 3)
         )
+        first.refresh_from_db()
+        self.assertFalse(first.undoable)
         self.undo_the_turn_s_initiative()
         offered, _why = undo.next_undo(self.expedition)
-        assert offered is not None
-        self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
-        with self.assertRaises(undo.SetAside) as refused:
-            undo.undo(self.expedition.pk, self.game_master, offered.sequence)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.undo_initiative_turn_passed.format(turn=0),
-        )
-        offered.refresh_from_db()
-        self.assertFalse(offered.undoable)
+        self.assertEqual(offered, stepped)
 
     def test_an_initiative_changed_since_is_left_and_the_line_set_aside(self):
         self.roll_now(Named((1,), (2,), (3,)))
@@ -356,6 +423,102 @@ class UndoTest(InitiativeTestCase):
         with self.assertRaises(undo.SetAside) as refused:
             undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
         self.assertEqual(str(refused.exception), words().refusals.undo_changed_since)
+
+
+class SetByHandTest(InitiativeTestCase):
+    """The Game Master's own total for one fighter, over the dice."""
+
+    def test_a_total_set_is_kept_and_everyone_ordered_again_by_the_engine(self):
+        self.roll_now(Named((1,), (1,), (1,)))
+        before = self.kept()
+        wolf = figure_ref(self.wolf.pk)
+        line = self.set_initiative_as_shown(wolf, 30)
+        self.assertEqual(line.kind, KIND_INITIATIVE_SET)
+        self.assertTrue(line.undoable)
+        self.assertEqual(self.order()[0], wolf)
+        self.assertEqual(self.totals()[wolf], 30)
+        # Everyone else keeps what they rolled; the wolf keeps the die it threw.
+        kept = {entry[initiative.REF]: entry for entry in self.kept()[initiative.ORDER]}
+        for entry in before[initiative.ORDER]:
+            self.assertEqual(
+                kept[entry[initiative.REF]][initiative.FACE], entry[initiative.FACE]
+            )
+        self.assertEqual(line.payload[initiative.PAYLOAD_BEFORE], before)
+        self.assertEqual(
+            line.message,
+            words().log.initiative_set.format(
+                name=self.wolf.display_name,
+                turn=0,
+                total=30,
+                before=before[initiative.ORDER][0][initiative.TOTAL]
+                if before[initiative.ORDER][0][initiative.REF] == wolf
+                else next(
+                    entry[initiative.TOTAL]
+                    for entry in before[initiative.ORDER]
+                    if entry[initiative.REF] == wolf
+                ),
+                order=words().combat_panel.initiative_joiner.join(
+                    entry[initiative.NAME] for entry in self.kept()[initiative.ORDER]
+                ),
+            ),
+        )
+        # The engine sorts: set lowest, the wolf moves last.
+        self.set_initiative_as_shown(wolf, -30)
+        self.assertEqual(self.order()[-1], wolf)
+        # Undo puts back what the line found, one press each.
+        undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+        self.assertEqual(self.totals()[wolf], 30)
+        undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+        self.assertEqual(self.kept(), before)
+
+    def test_each_wrong_setting_is_refused_and_changes_nothing(self):
+        refusals = words().refusals
+        kael = member_ref(self.kael.pk)
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.set_initiative_as_shown(kael, 5)
+        self.assertEqual(
+            str(refused.exception), refusals.initiative_set_before_roll.format(turn=0)
+        )
+        self.roll_now(Named((2,), (5,), (3,)))
+        kept = self.kept()
+        (newcomer,) = self.stand()
+        out_of_range = refusals.initiative_total_out_of_range.format(
+            lowest=initiative.LOWEST_TOTAL, highest=initiative.HIGHEST_TOTAL
+        )
+        for fighter, total, refusal in (
+            (figure_ref(newcomer.pk), 5, refusals.initiative_not_in_order),
+            (kael, initiative.HIGHEST_TOTAL + 1, out_of_range),
+            (kael, initiative.LOWEST_TOTAL - 1, out_of_range),
+            (kael, "5", out_of_range),
+            (kael, True, out_of_range),
+            (
+                kael,
+                self.totals()[kael],
+                refusals.initiative_total_unchanged.format(
+                    name="Kael", total=self.totals()[kael]
+                ),
+            ),
+        ):
+            with (
+                self.subTest(fighter=fighter, total=total),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                self.set_initiative_as_shown(fighter, total)
+            self.assertEqual(str(refused.exception), refusal)
+        # From a page drawn before the order changed.
+        for stale, refusal in (
+            ("", refusals.initiative_order_moved_on),
+            (None, refusals.nothing_seen),
+        ):
+            with (
+                self.subTest(seen=stale),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                combat.set_initiative(
+                    self.expedition.pk, self.game_master, stale, kael, 9
+                )
+            self.assertEqual(str(refused.exception), refusal)
+        self.assertEqual(self.kept(), kept)
 
 
 class ThePanelTest(CombatPanelTestCase):
@@ -373,18 +536,27 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertIn(f'action="{self.url("roll_initiative")}"', strip)
         self.assertIn('name="turn" value="0"', strip)
 
-    def test_with_nobody_able_to_act_there_is_no_button_and_it_says_why(self):
-        Character.objects.filter(pk__in=(self.kael.pk, self.mira.pk)).update(
-            is_alive=False, death_cause="a fall"
-        )
+    def test_with_no_fight_to_order_there_is_no_button_and_it_says_why(self):
         self.wolf.is_dead = True
         self.wolf.save(update_fields=["is_dead"])
         strip = self.strip()
         self.assertNotIn(self.url("roll_initiative"), strip)
-        self.assertIn(escape(words().refusals.initiative_nobody), strip)
+        self.assertIn(escape(words().refusals.initiative_no_foe), strip)
+        Character.objects.filter(pk__in=(self.kael.pk, self.mira.pk)).update(
+            is_alive=False, death_cause="a fall"
+        )
+        strip = self.strip()
+        self.assertNotIn(self.url("roll_initiative"), strip)
+        self.assertIn(escape(words().refusals.initiative_no_party), strip)
+
+    def roll(self):
+        form = found(
+            r'<form[^>]*action="[^"]*/roll-initiative/".*?</form>', self.strip()
+        )
+        return self.post_json(self.url("roll_initiative"), form_fields(form))
 
     def test_once_rolled_the_order_is_listed_with_each_total(self):
-        response = self.post_json(self.url("roll_initiative"), {"turn": "0"})
+        response = self.roll()
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(tuple(answer["panels"]), TURN_PANELS)
@@ -406,7 +578,7 @@ class ThePanelTest(CombatPanelTestCase):
         )
 
     def test_one_who_joined_since_is_named_and_offered_the_roll(self):
-        self.post_json(self.url("roll_initiative"), {"turn": "0"})
+        self.roll()
         (newcomer,) = self.stand()
         strip = self.strip()
         self.assertIn(
@@ -417,4 +589,37 @@ class ThePanelTest(CombatPanelTestCase):
             ),
             strip,
         )
-        self.assertIn(f'action="{self.url("roll_initiative")}"', strip)
+        form = found(r'<form[^>]*action="[^"]*/roll-initiative/".*?</form>', strip)
+        self.assertEqual(
+            form_fields(form), {"turn": "0", "fighters": figure_ref(newcomer.pk)}
+        )
+        self.assertEqual(self.roll().status_code, 200)
+
+    def test_a_total_set_from_the_form_reorders_the_list(self):
+        self.roll()
+        form = found(
+            r'<form[^>]*action="[^"]*/set-initiative/".*?</form>', self.strip()
+        )
+        fields = {"seen": form_fields(form)["seen"]}
+        self.assertIn('name="fighter"', form)
+        self.assertIn(f'max="{initiative.HIGHEST_TOTAL}"', form)
+        answer = self.post_json(
+            self.url("set_initiative"),
+            {**fields, "fighter": self.wolf_ref, "total": "40"},
+        ).json()
+        strip = self.strip(answer["panels"]["combat"])
+        first = re.search(
+            r'data-initiative-ref="([^"]+)" data-initiative-total="40"', strip
+        )
+        assert first is not None
+        self.assertEqual(first.group(1), self.wolf_ref)
+
+    def test_one_who_fell_since_is_struck_through(self):
+        self.roll()
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        item = found(
+            rf'<li data-initiative-ref="{self.wolf_ref}".*?</li>', self.strip()
+        )
+        self.assertIn('data-initiative-down="1"', item)
+        self.assertIn("<s>", item)

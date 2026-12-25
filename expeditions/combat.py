@@ -62,8 +62,10 @@ from .models import (
     ARC_REAR,
     ARC_SIDE,
     ARCS,
+    INITIATIVE_KINDS,
     KIND_COMBAT_ENDED,
     KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
     KIND_READIED,
     KIND_STANCE,
     KIND_TURN,
@@ -95,14 +97,10 @@ from .seating import (
     seated,
     weapon_held,
 )
-from .seating import (
-    # How the page names a fighter, which the combat table's callers read
-    # from here.
-    figure_ref as figure_ref,
-)
-from .seating import (
-    member_ref as member_ref,
-)
+
+# How the page names a fighter, which the combat table's callers read from here.
+from .seating import figure_ref as figure_ref
+from .seating import member_ref as member_ref
 from .services import (
     PAYLOAD_CLOSED,
     ExpeditionRefusal,
@@ -865,30 +863,41 @@ def _roll_initiative(
 
 
 def roll_initiative(
-    expedition_id: int, actor: Any, seen: object, *, roller: Roller | None = None
+    expedition_id: int,
+    actor: Any,
+    seen: object,
+    named: object,
+    *,
+    roller: Roller | None = None,
 ) -> ExpeditionEvent:
     """Roll initiative for the turn the table is in: for everyone when the
     turn has none yet, or for those who have joined the table since it was
     rolled, each of the rest keeping what they rolled.
 
     Next turn rolls it for each turn it begins; this is for a turn that has
-    none (the table's first, before any turn is counted, or one whose roll
-    was undone), and for fighters stood or added in the middle of a turn.
+    none (the table's first, before any turn is counted, one whose roll was
+    undone, or one begun before there was a fight), and for fighters stood
+    or added in the middle of a turn.
 
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
         seen: The turn the page that asked was showing: a page drawn before
             the turn moved on would roll for a turn it never showed.
+        named: The fighters the page showed as not rolled
+            (:func:`expeditions.initiative.named_refs`): the ones the press
+            throws for. A page drawn before another fighter joined, or
+            before another tab rolled, would throw for others than it named.
         roller: What throws the dice; the site's own when not given.
 
     Returns:
         The line, the engine's own lines under it.
 
     Raises:
-        ExpeditionRefusal: The page did not say which turn it showed, or the
-            turn is no longer that one; everyone at the table who can act
-            has rolled for the turn already; or nobody at the table can act.
+        ExpeditionRefusal: The page did not say which turn or which fighters
+            it showed, or the table has moved on from either; there is no
+            fight to order (nobody of the party, or nobody set against them,
+            who can act); or everyone who can act has rolled already.
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
@@ -899,15 +908,104 @@ def roll_initiative(
             TURN_PANELS,
         )
         clear_departed(expedition, actor)
+        seats = seats_at_the_table(expedition)
         rolled_already = initiative.of_turn(expedition)
+        refuse_unless_seen(
+            named,
+            [seat_ref(seat) for seat in initiative.joined(seats, rolled_already or ())],
+            refusals.initiative_fighters_moved_on,
+            TURN_PANELS,
+        )
+        why_not = initiative.why_not_roll(seats)
+        if why_not:
+            raise ExpeditionRefusal(why_not)
         event = _roll_initiative(expedition, actor, roller, rolled_already or ())
-        if event is not None:
-            return event
-        if rolled_already is not None:
+        if event is None:
             raise ExpeditionRefusal(
                 refusals.initiative_already_rolled.format(turn=expedition.turn)
             )
-        raise ExpeditionRefusal(refusals.initiative_nobody)
+        return event
+
+
+def set_initiative(
+    expedition_id: int, actor: Any, seen: object, fighter: object, total: object
+) -> ExpeditionEvent:
+    """Set one fighter's initiative total for the turn by hand, the Game
+    Master's word over the dice, and order everyone again by the engine.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        seen: The turn's initiative as the page showed it
+            (:func:`expeditions.initiative.mark`): a page drawn before another roll or
+            another setting would set a total against an order it never
+            showed.
+        fighter: The fighter's reference (:func:`seat_ref`).
+        total: The total, a whole number.
+
+    Returns:
+        The line, the engine's order under it.
+
+    Raises:
+        ExpeditionRefusal: The page did not say what it showed or the order
+            has changed since; the turn has no initiative yet; the fighter
+            did not roll for it; the total is not a whole number in the band; or it is
+            the total they have already.
+    """
+    refusals = words().refusals
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        order = initiative.of_turn(expedition)
+        refuse_unless_seen(
+            seen,
+            initiative.mark(order),
+            refusals.initiative_order_moved_on,
+            TURN_PANELS,
+        )
+        if order is None:
+            raise ExpeditionRefusal(
+                refusals.initiative_set_before_roll.format(turn=expedition.turn)
+            )
+        entry = next((one for one in order if one[initiative.REF] == fighter), None)
+        if entry is None:
+            raise ExpeditionRefusal(refusals.initiative_not_in_order)
+        if (
+            not isinstance(total, int)
+            or isinstance(total, bool)
+            or not initiative.LOWEST_TOTAL <= total <= initiative.HIGHEST_TOTAL
+        ):
+            raise ExpeditionRefusal(
+                refusals.initiative_total_out_of_range.format(
+                    lowest=initiative.LOWEST_TOTAL, highest=initiative.HIGHEST_TOTAL
+                )
+            )
+        if total == entry[initiative.TOTAL]:
+            raise ExpeditionRefusal(
+                refusals.initiative_total_unchanged.format(
+                    name=entry[initiative.NAME], total=total
+                )
+            )
+        rolled = initiative.set_total(
+            seats_at_the_table(expedition), expedition.turn, order, str(fighter), total
+        )
+        before = expedition.initiative
+        expedition.initiative = rolled.kept
+        expedition.save(update_fields=["initiative", "updated_at"])
+        return record_event(
+            expedition,
+            KIND_INITIATIVE_SET,
+            actor=actor,
+            payload={
+                initiative.PAYLOAD_BEFORE: before,
+                initiative.PAYLOAD_AFTER: rolled.kept,
+            },
+            lines=rolled.lines,
+            name=entry[initiative.NAME],
+            turn=expedition.turn,
+            total=total,
+            before=entry[initiative.TOTAL],
+            order=words().combat_panel.initiative_joiner.join(rolled.names),
+        )
 
 
 def next_turn(
@@ -920,8 +1018,9 @@ def next_turn(
     down stays where it lies, a crossbow in hand comes a turn closer to
     loaded, and a figure that starts the turn disengaged has its One Last
     Shot again. Then initiative is rolled for the turn begun, which the
-    rules reroll every turn: a line of its own after the turn's, which Undo
-    can take back.
+    rules reroll every turn, when there is a fight to order: a line of its
+    own after the turn's, which Undo can take back until the next turn
+    begins.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -966,6 +1065,11 @@ def next_turn(
                 seat.save(update_fields=["table_state"])
         expedition.turn += 1
         expedition.save(update_fields=["turn", "updated_at"])
+        # The turn ending had its initiative played on: Undo passes over its
+        # lines from here, rather than offering one it would refuse.
+        expedition.events.filter(
+            kind__in=INITIATIVE_KINDS, undoable=True, undone_at__isnull=True
+        ).update(undoable=False)
         begun = record_event(
             expedition,
             KIND_TURN,
@@ -973,7 +1077,8 @@ def next_turn(
             payload={"turn": expedition.turn, TURN_TABLE_STATES: changed},
             turn=expedition.turn,
         )
-        _roll_initiative(expedition, actor, roller)
+        if not initiative.why_not_roll(seats_at_the_table(expedition)):
+            _roll_initiative(expedition, actor, roller)
         return begun
 
 

@@ -197,13 +197,27 @@ undo_changed_since = "This cannot be undone: what it changed has been changed ag
 # reloaded and gave back last shots by what stood then, which nothing can now
 # replay. {name}: the fighter.
 undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
-# Undo of an initiative roll once a later turn has begun. {turn}: the turn it was rolled for.
-undo_initiative_turn_passed = "A turn has begun since initiative was rolled for turn {turn}, so that roll stands. Undo will pass over this line now."
 # Roll initiative pressed on a page drawn before the turn moved on. {turn}: the turn the table is in now.
 initiative_turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No initiative was rolled."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
-initiative_nobody = "Nobody at the table can act, so nobody rolls for initiative."
+# Initiative is rolled only once there is a fight to order: one of the party
+# and one figure set against them, each able to act. Shown where the roll
+# would stand, and the answer to a press.
+initiative_no_party = "Nobody of the party at the table can act, so there is no fight to roll initiative for."
+initiative_no_foe = "Nobody set against the party at the table can act, so there is no fight to roll initiative for."
+# Roll initiative, or Roll for those who joined, pressed on a page that named
+# other fighters as not rolled than the table now holds.
+initiative_fighters_moved_on = "Who has yet to roll for initiative has changed since this page was drawn. Nothing was rolled."
+# A total set by hand from a page drawn before the order changed.
+initiative_order_moved_on = "The initiative order has changed since this page was drawn. Nothing was set."
+# {turn}: the turn the table is in.
+initiative_set_before_roll = "No initiative has been rolled for turn {turn}, so there is no total to set."
+initiative_not_in_order = "That fighter has not rolled for initiative this turn."
+# {lowest}, {highest}: the band a total set by hand is held to.
+initiative_total_out_of_range = "An initiative total is a whole number from {lowest} to {highest}."
+# {name}: the fighter. {total}: the total they have.
+initiative_total_unchanged = "{name}'s initiative is already {total}."
 
 [list_page]
 title = "Adventure dashboard"
@@ -437,6 +451,13 @@ roll_initiative_button = "Roll initiative"
 # Under the order, for those at the table who joined since it was rolled. {names}: them.
 initiative_not_rolled = "Not rolled for this turn: {names}."
 roll_joined_button = "Roll for those who joined"
+# Beside a fighter in the order who has fallen since they rolled. {state}: unconscious or dead.
+initiative_fallen = "({state} since)"
+# The Game Master's own total for one fighter, over the dice.
+set_initiative_legend = "Set a total by hand"
+set_initiative_fighter_label = "Fighter"
+set_initiative_total_label = "Total"
+set_initiative_button = "Set total"
 # Until the dashboard resolves blows itself.
 no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: Resolve rolls a blow here, or type what their player's dice showed on their row."
 party_heading = "The party"
@@ -819,6 +840,9 @@ combat_ended = "Combat ended in turn {turn}"
 initiative_rolled = "Initiative for turn {turn}{joined}, in the order they move: {order}"
 # {names}: those who joined the table since the turn's initiative was rolled.
 initiative_joined = ", rolled by {names}, who joined since"
+# A total set by hand. {name}: the fighter. {turn}: the turn. {total}: the
+# total set. {before}: what they had. {order}: everyone, first to move first.
+initiative_set = "The {game_master} set {name}'s initiative for turn {turn} to {total}, from {before}. In the order they move: {order}"
 # An action resolved here. {option}: what the rules call it (ATTACK, CHARGE
 # ATTACK, MISSILE ATTACK, READY WEAPON). {against}: the words below for an
 # action aimed at somebody, else nothing. Under the line, the rules' own.

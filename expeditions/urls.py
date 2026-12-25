@@ -13,6 +13,7 @@ from .combat_views import (
     resolve_pairing,
     roll_initiative,
     rolled_here,
+    set_initiative,
     stance,
     start_over,
     state_die,
@@ -201,6 +202,7 @@ urlpatterns = [
     path("<int:pk>/combat/revive/", fighter_revive, name="fighter_revive"),
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
     path("<int:pk>/combat/roll-initiative/", roll_initiative, name="roll_initiative"),
+    path("<int:pk>/combat/set-initiative/", set_initiative, name="set_initiative"),
     path(
         "<int:pk>/sheet/<int:character_id>/",
         member_sheet,

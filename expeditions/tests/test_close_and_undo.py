@@ -847,7 +847,8 @@ class UndoEveryKindTest(FightTestCase):
             ),
             self.act(A_MISS),
             self.kael_made_ready(),
-            combat.roll_initiative(self.expedition.pk, self.game_master, 0),
+            self.roll_initiative_as_shown(),
+            self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),
             refine.refine_figure(
                 self.expedition.pk,
                 self.game_master,

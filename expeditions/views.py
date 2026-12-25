@@ -61,7 +61,7 @@ from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from . import days as day_count
-from . import person_tables, services
+from . import initiative, person_tables, services
 from .combat import arc_choices, combat_table, note_sheet_changed
 from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
 from .events import newest_events
@@ -345,6 +345,9 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "arcs": arc_choices,
         "max_range": MAX_RANGE_HEXES,
         "max_modifier": MAX_SITUATIONAL,
+        # The band a total of initiative set by hand is held to.
+        "lowest_initiative": initiative.LOWEST_TOTAL,
+        "highest_initiative": initiative.HIGHEST_TOTAL,
         # Read when a template draws them, so an answer that carries the
         # party's panel alone does not read the monsters.
         "encounter_groups": functools.partial(encounter_groups, expedition),

@@ -63,6 +63,7 @@ from .models import (
     KIND_FIGURE_REFINED,
     KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
     KIND_POOLS,
@@ -630,20 +631,16 @@ def _undo_readied(
 def _undo_initiative(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> None:
-    """Take back an initiative roll: the turn's initiative goes back to what
-    the line found, which for a turn just begun is none, and the panel then
-    offers the roll again.
+    """Take back an initiative roll, or a total set by hand: the turn's
+    initiative goes back to what the line found, which for a roll of a turn
+    just begun is none, and the panel then offers the roll again.
+
+    Only the turn's own lines are offered: Next turn makes the turn before's
+    lines ones Undo passes over (:func:`expeditions.combat.next_turn`).
 
     Raises:
-        SetAside: A turn has begun since, so the roll stands as the one that
-            turn was played on; or the initiative is no longer what the line
-            left.
+        SetAside: The initiative is no longer what the line left.
     """
-    rolled_for = event.payload[initiative.PAYLOAD_AFTER][initiative.ROLLED_FOR]
-    if expedition.events.filter(kind=KIND_TURN, sequence__gt=event.sequence).exists():
-        raise SetAside(
-            words().refusals.undo_initiative_turn_passed.format(turn=rolled_for)
-        )
     if expedition.initiative != event.payload[initiative.PAYLOAD_AFTER]:
         raise _changed_since()
     expedition.initiative = event.payload[initiative.PAYLOAD_BEFORE]
@@ -771,6 +768,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_CHARACTER_CREATED: _undo_created,
     KIND_READIED: _undo_readied,
     KIND_INITIATIVE_ROLLED: _nothing_to_say(_undo_initiative),
+    KIND_INITIATIVE_SET: _nothing_to_say(_undo_initiative),
 }
 
 

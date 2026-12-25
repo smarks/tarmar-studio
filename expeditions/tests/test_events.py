@@ -26,6 +26,7 @@ from expeditions.models import (
     KIND_FIGURE_REFINED,
     KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
     KIND_MEMBER_ADDED,
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
@@ -168,6 +169,8 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # The combat workbench: initiative rolled for a turn, which
                 # holds the turn's initiative before and after.
                 KIND_INITIATIVE_ROLLED,
+                # A total of initiative set by hand, which holds the same.
+                KIND_INITIATIVE_SET,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -201,6 +204,7 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "archetype",
                 "order",
                 "joined",
+                "total",
             ),
             "x",
         )

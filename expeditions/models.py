@@ -66,6 +66,12 @@ KIND_READIED = "readied"
 #: Initiative rolled for a turn by the engine's own rule, each fighter's 1d6
 #: on the site's roller (expeditions.initiative).
 KIND_INITIATIVE_ROLLED = "initiative_rolled"
+#: One fighter's initiative total for a turn set by the Game Master's hand,
+#: and everyone ordered again by the engine.
+KIND_INITIATIVE_SET = "initiative_set"
+#: The lines that hold a turn's initiative: undoable only until the next
+#: turn begins (expeditions.combat.next_turn).
+INITIATIVE_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET)
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -100,6 +106,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_CHARACTER_CREATED,
     KIND_READIED,
     KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
@@ -129,7 +136,8 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: holds, for each of its two figures, what it took from each pool and what
 #: the table knew of the figure before and after; a fighter made ready to
 #: shoot again holds what the table knew of it before and after.
-#: Initiative rolled holds the turn's initiative before and after.
+#: Initiative rolled, and initiative set by hand, hold the turn's initiative
+#: before and after.
 #:
 #: A fight closed has written its one line in a character's history, which
 #: cannot be taken back: it is never undone, and nothing before it that
@@ -156,6 +164,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_CHARACTER_CREATED,
         KIND_READIED,
         KIND_INITIATIVE_ROLLED,
+        KIND_INITIATIVE_SET,
     }
 )
 

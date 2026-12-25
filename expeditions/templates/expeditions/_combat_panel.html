@@ -38,34 +38,55 @@ combat_words, party_words and words.
 </div>
 {# The turn's movement order as the engine rolled it (expeditions.initiative), or a way to roll it when the turn has none. #}
 <div class="expedition-initiative" id="expedition-initiative" data-initiative-rolled="{{ table.initiative.rolled|yesno:'1,0' }}">
-    {% if table.initiative.rolled %}
+    {% with reading=table.initiative %}
+    {% if reading.rolled %}
     <h3 class="expedition-initiative-heading" id="expedition-initiative-heading">{% filled combat_words.initiative_heading turn=table.turn %}</h3>
     <ol class="expedition-initiative-order" aria-labelledby="expedition-initiative-heading">
-        {% for entry in table.initiative.entries %}<li data-initiative-ref="{{ entry.ref }}" data-initiative-total="{{ entry.total }}">{{ entry.words }}</li>{% endfor %}
+        {% for entry in reading.entries %}<li data-initiative-ref="{{ entry.ref }}" data-initiative-total="{{ entry.total }}"{% if entry.down %} data-initiative-down="1"{% endif %}>{% if entry.down %}<s>{{ entry.words }}</s> <span class="expedition-chip">{% filled combat_words.initiative_fallen state=entry.down %}</span>{% else %}{{ entry.words }}{% endif %}</li>{% endfor %}
     </ol>
-    {% if table.initiative.joined %}
-    <p class="expedition-initiative-joined" id="expedition-initiative-joined">{% filled combat_words.initiative_not_rolled names=table.initiative.joined|join:combat_words.initiative_joiner %}</p>
-    {% if can_change %}
-    <form method="post" action="{% url 'expeditions:roll_initiative' expedition.pk %}" data-expedition-action>
-        <input type="hidden" name="turn" value="{{ table.turn }}">
-        <button type="submit" class="button" id="expedition-roll-joined" data-focus-key="roll-joined">{{ combat_words.roll_joined_button }}</button>
+    {% if can_change and reading.entries %}
+    {# The Game Master's own total for one fighter, over the dice; the order as this page shows it goes with it. #}
+    <form method="post" action="{% url 'expeditions:set_initiative' expedition.pk %}" class="expedition-initiative-set" data-expedition-action>
+        <fieldset>
+            <legend>{{ combat_words.set_initiative_legend }}</legend>
+            <input type="hidden" name="seen" value="{{ reading.mark }}">
+            <label>{{ combat_words.set_initiative_fighter_label }}
+                <select name="fighter" id="expedition-initiative-fighter">
+                    {% for entry in reading.entries %}<option value="{{ entry.ref }}">{{ entry.words }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>{{ combat_words.set_initiative_total_label }}
+                <input type="number" name="total" id="expedition-initiative-total" inputmode="numeric" step="1" min="{{ lowest_initiative }}" max="{{ highest_initiative }}" required>
+            </label>
+            <button type="submit" class="button" id="expedition-set-initiative" data-focus-key="set-initiative">{{ combat_words.set_initiative_button }}</button>
+        </fieldset>
     </form>
-    {% endif %}
     {% endif %}
     {% else %}
     <p class="expedition-initiative-none" id="expedition-initiative-none">{% filled combat_words.initiative_none turn=table.turn %}</p>
-    {% if not table.initiative.joined %}
-    {# Nobody at the table can act, so there is nothing to roll and no button. #}
-    <p class="expedition-saves-note" id="expedition-initiative-nobody">{{ refusal_words.initiative_nobody }}</p>
+    {% endif %}
+    {% if reading.joined %}
+    {% if reading.rolled %}<p class="expedition-initiative-joined" id="expedition-initiative-joined">{% filled combat_words.initiative_not_rolled names=reading.joined_names %}</p>{% endif %}
+    {% if reading.why_not %}
+    {# No fight to order: the roll is not offered, and this says why where it would stand. #}
+    <p class="expedition-saves-note" id="expedition-initiative-why-not">{{ reading.why_not }}</p>
     {% elif can_change %}
     <form method="post" action="{% url 'expeditions:roll_initiative' expedition.pk %}" data-expedition-action>
-        {# The turn this page shows: a page drawn before the turn moved on rolls nothing. #}
+        {# The turn and the fighters this page shows: a page drawn before either moved on rolls nothing. #}
         <input type="hidden" name="turn" value="{{ table.turn }}">
+        <input type="hidden" name="fighters" value="{{ reading.joined_refs }}">
+        {% if reading.rolled %}
+        <button type="submit" class="button" id="expedition-roll-joined" data-focus-key="roll-joined">{{ combat_words.roll_joined_button }}</button>
+        {% else %}
         <button type="submit" class="button" id="expedition-roll-initiative" data-focus-key="roll-initiative">{{ combat_words.roll_initiative_button }}</button>
+        {% endif %}
     </form>
     {% endif %}
+    {% elif not reading.rolled %}
+    <p class="expedition-saves-note" id="expedition-initiative-why-not">{{ reading.why_not }}</p>
     {% endif %}
     <p class="expedition-saves-note">{{ combat_words.initiative_note }}</p>
+    {% endwith %}
 </div>
 {% if can_change %}{% include "expeditions/_outcome.html" with outcome_name=resolved_all_outcome %}{% endif %}
 {% if can_change %}

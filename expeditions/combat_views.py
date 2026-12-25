@@ -13,7 +13,7 @@ from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat, falls, resolve
+from . import combat, falls, initiative, resolve
 from . import undo as undoing
 from .dice import Owed
 from .panels import (
@@ -49,6 +49,8 @@ ROLLED_HERE = "rolled_here"
 CAUSE = "cause"
 HELD = "held"
 TURN = "turn"
+#: The fighters a roll for initiative names as not rolled.
+FIGHTERS = "fighters"
 SEQUENCE = "sequence"
 
 #: What a form sends back to say what it was showing when it was pressed:
@@ -181,13 +183,35 @@ def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def roll_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Roll initiative for the turn the page was showing (``turn``), which
-    has none yet. Draws again what Next turn does, since both are begun from
-    the same page."""
+    """Roll initiative for the turn the page was showing (``turn``), for the
+    fighters it showed as not rolled (``fighters``). Draws again what Next
+    turn does, since both are begun from the same page."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = combat.roll_initiative(pk, request.user, whole_number(data.get(TURN)))
+    event = combat.roll_initiative(
+        pk,
+        request.user,
+        whole_number(data.get(TURN)),
+        initiative.named_refs(data.get(FIGHTERS)),
+    )
+    return panels_answer(request, pk, event, TURN_PANELS)
+
+
+@game_master_endpoint
+def set_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Set one fighter's initiative total for the turn by hand (``fighter``,
+    ``total``), from a page showing the order as ``seen``."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = combat.set_initiative(
+        pk,
+        request.user,
+        data.get(SEEN),
+        data.get(FIGHTER),
+        whole_number(data.get(TOTAL)),
+    )
     return panels_answer(request, pk, event, TURN_PANELS)
 
 

@@ -147,5 +147,18 @@ test.describe('The adventure dashboard: initiative', () => {
             expect(after).toContainEqual(kept);
         }
         await expect(combat.locator(ROLL_JOINED)).toHaveCount(0);
+
+        // The Game Master sets the last to move to a total past everyone's:
+        // the engine orders them first, and Undo puts the order back.
+        const last = after[after.length - 1].ref;
+        await combat.locator('#expedition-initiative-fighter').selectOption(last);
+        await combat.locator('#expedition-initiative-total').fill('50');
+        await untilAnswered(page, EXPEDITION_POSTS.setInitiative, () => page.click('#expedition-set-initiative'));
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'initiative_set');
+        await expect(combat.locator(ORDER).first()).toHaveAttribute('data-initiative-ref', last);
+        await expect(combat.locator(ORDER).first()).toHaveAttribute('data-initiative-total', '50');
+        expect(onTheRecord(dashboard).kept[0]).toEqual({ ref: last, total: 50 });
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        expect(await listed(page)).toEqual(after);
     });
 });
