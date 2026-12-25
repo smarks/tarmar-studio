@@ -151,6 +151,13 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click());
         await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
         await expect(bench.locator('.expedition-workbench-choices')).toHaveAttribute('disabled', '');
+        // Next actor would be refused while the dice are held: disabled,
+        // with the reason beside it, the same words as above the choices.
+        await expect(bench.locator('#expedition-workbench-next-actor')).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-next-actor')).toHaveAttribute('aria-describedby', 'expedition-workbench-next-why-not');
+        await expect(bench.locator('#expedition-workbench-next-why-not')).toHaveText(
+            await bench.locator('#expedition-workbench-held').innerText(),
+        );
         let record = onTheRecord(dashboard);
         expect(record).toMatchObject({ pairings: 1, held: [Number(face)] });
 
@@ -158,6 +165,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
         await expect(bench.locator('#expedition-workbench-held')).toHaveCount(0);
         await expect(bench.locator('.expedition-workbench-choices')).not.toHaveAttribute('disabled');
+        await expect(bench.locator('#expedition-workbench-next-actor')).toBeEnabled();
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ seats: 0, pairings: 0, held: [], setAside: 0 });
 

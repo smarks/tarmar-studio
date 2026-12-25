@@ -349,6 +349,47 @@ class JoinedSinceTest(InitiativeTestCase):
         self.expedition.refresh_from_db()
         self.assertEqual(combat.combat_table(self.expedition).initiative.joined, ())
 
+    def test_one_fallen_since_keeps_their_entry_when_those_who_joined_roll(self):
+        """Rolling for a newcomer orders only those who can act, as the
+        engine does, but keeps the entry of one who rolled and fell since,
+        after everyone who moves: struck through in the strip, left out of
+        the line's order, and read as rolled, not joined, once revived."""
+        self.roll_now(Named((2,), (5,), (3,)))
+        wolf = figure_ref(self.wolf.pk)
+        was = next(
+            entry
+            for entry in self.kept()[initiative.ORDER]
+            if entry[initiative.REF] == wolf
+        )
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        (newcomer,) = self.stand()
+        line = self.roll_now(Named((6,)))
+        self.assertEqual(self.order()[-1], wolf)
+        self.assertEqual(self.kept()[initiative.ORDER][-1], was)
+        # The line's order names those who move, the fallen left out.
+        moving = [
+            entry[initiative.NAME]
+            for entry in self.kept()[initiative.ORDER]
+            if entry[initiative.REF] != wolf
+        ]
+        self.assertIn(newcomer.display_name, moving)
+        # The sentence ends with the order.
+        self.assertTrue(
+            line.message.endswith(words().combat_panel.initiative_joiner.join(moving))
+        )
+        self.expedition.refresh_from_db()
+        entries = {
+            entry.ref: entry
+            for entry in combat.combat_table(self.expedition).initiative.entries
+        }
+        self.assertEqual(entries[wolf].down, words().combat_panel.unconscious)
+        self.wolf.fatigue_damage = 0
+        self.wolf.save(update_fields=["fatigue_damage"])
+        self.expedition.refresh_from_db()
+        seats = combat.seats_at_the_table(self.expedition)
+        self.assertEqual(initiative.reading(self.expedition, seats).joined, ())
+
     def test_with_nobody_new_the_press_rolls_nothing(self):
         self.roll_now(Named((2,), (5,), (3,)))
         (newcomer,) = self.stand()

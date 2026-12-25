@@ -469,20 +469,49 @@ def set_facts(
         pairing.arc = str(arc)
         pairing.range_hexes = parse_range(range_hexes)
         pairing.modifier = parse_modifier(modifier)
-        reverse = reverse_of(pairing)
-        if reverse is not None and reverse.range_hexes != pairing.range_hexes:
-            if reverse.stated:
-                # Its dice were thrown against its distance as well.
-                raise ExpeditionRefusal(
-                    words().refusals.reverse_facts_locked.format(
-                        attacker=seat_name(reverse.attacker),
-                        target=seat_name(reverse.target),
-                    )
-                )
-            reverse.range_hexes = pairing.range_hexes
-            reverse.save(update_fields=["range_hexes"])
+        even_the_reverse(pairing, reverse_of(pairing))
         pairing.save(update_fields=["arc", "range_hexes", "modifier"])
         return pairing
+
+
+def reverse_refusal(pairing: Pairing, reverse: Pairing | None) -> str:
+    """Why a pairing's range cannot be given to the pairing the other way
+    round, in words: that one holds dice, thrown against the distance as it
+    stands, and the range differs; ``""`` when it can, or need not move.
+
+    Args:
+        pairing: The pairing, with the range it is to have; it may be one
+            never saved (the combat workbench's draft).
+        reverse: The pairing the other way round (:func:`reverse_of`).
+    """
+    if reverse is None or reverse.range_hexes == pairing.range_hexes:
+        return ""
+    if not reverse.stated:
+        return ""
+    return words().refusals.reverse_facts_locked.format(
+        attacker=seat_name(reverse.attacker), target=seat_name(reverse.target)
+    )
+
+
+def even_the_reverse(pairing: Pairing, reverse: Pairing | None) -> bool:
+    """Give the pairing the other way round a pairing's range, since the
+    two share a distance (:func:`reverse_of`). Called with the expedition's
+    row locked.
+
+    Returns:
+        Whether its range moved.
+
+    Raises:
+        ExpeditionRefusal: Its range would move under dice it holds
+            (:func:`reverse_refusal`).
+    """
+    if why_not := reverse_refusal(pairing, reverse):
+        raise ExpeditionRefusal(why_not)
+    if reverse is None or reverse.range_hexes == pairing.range_hexes:
+        return False
+    reverse.range_hexes = pairing.range_hexes
+    reverse.save(update_fields=["range_hexes"])
+    return True
 
 
 def facts_mark(pairing: Pairing) -> str:

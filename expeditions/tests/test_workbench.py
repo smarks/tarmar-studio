@@ -157,9 +157,14 @@ class ActorsTest(WorkbenchTestCase):
         self.assertLess(kept[self.mira_ref], mira.adjusted_dexterity)
 
     def test_a_tie_on_the_pinned_adj_dex_goes_to_the_lower_combatant_id(self):
-        """The engine's key breaks a tie on the lower combatant id, not on
-        adjDEX now: Mira, listed after Kael, ties him on the adjDEX kept at
-        the roll and has risen past him since, and still acts after him."""
+        """A tie on the pinned adjDEX is not broken by adjDEX now: Mira,
+        listed after Kael, ties him on the adjDEX kept at the roll and has
+        risen past him since, and still acts after him.
+
+        It cannot tell the engine's key (the lower combatant id) from the
+        place in the list that broke the tie before: on the scratch table
+        the ids follow the list, so the two always agree.
+        """
         Character.objects.filter(pk__in=[self.kael.pk, self.mira.pk]).update(
             dexterity=12
         )

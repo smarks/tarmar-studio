@@ -266,8 +266,9 @@ def roll(
             for it already and others have joined the table since. Each who
             rolled keeps their die and total, matched by who they are; only
             those who joined throw, and the engine orders everyone. One who
-            rolled and cannot act now drops out of the order, as the engine
-            orders only those who can.
+            rolled and cannot act now is not ordered, as the engine orders
+            only those who can, but keeps their entry, after everyone who
+            is (:func:`_keeping_the_fallen`).
 
     Returns:
         What was rolled, or ``None`` when nobody at the table can act, or
@@ -280,7 +281,39 @@ def roll(
         for figure in figures
     ):
         return None
-    return _ordered(figures, by_id, turn, roller, known)
+    ordered = _ordered(figures, by_id, turn, roller, known)
+    return _keeping_the_fallen(ordered, figures, by_id, known)
+
+
+def _keeping_the_fallen(
+    ordered: Rolled,
+    figures: Sequence[CombatantState],
+    by_id: dict[int, Seat],
+    known: dict[str, dict[str, Any]],
+) -> Rolled:
+    """The turn's initiative as the engine ordered it, with the entry kept
+    of each fighter who rolled for the turn and has fallen since, after
+    everyone who moves: the strip shows them struck through, and if they
+    are revived they read as rolled, not as joined. The line's order leaves
+    them out (:attr:`Rolled.names`).
+
+    Args:
+        ordered: What the engine ordered, those who can act alone.
+        figures: The fighters on the scratch table.
+        by_id: Each one's seat, by their id there.
+        known: What was kept for each who rolled, by how the page names
+            them.
+    """
+    fallen = [
+        known[ref]
+        for figure in figures
+        if not figure.active and (ref := seat_ref(by_id[figure.combatant_id])) in known
+    ]
+    return replace(
+        ordered,
+        kept={**ordered.kept, ORDER: [*ordered.kept[ORDER], *fallen]},
+        fallen=frozenset(entry[REF] for entry in fallen),
+    )
 
 
 def set_total(
@@ -296,10 +329,8 @@ def set_total(
     Everyone else keeps what they rolled. The die the fighter threw is kept
     beside the total set, so the line can say what the dice gave. Only those
     who rolled for the turn are ordered: one who joined since and has not
-    rolled stays unrolled. One who rolled and has fallen since is not
-    ordered, as the engine orders only those who can act, but keeps their
-    entry, after everyone who is: the strip shows them struck through, and
-    if they are revived they read as rolled, not as joined.
+    rolled stays unrolled. One who rolled and has fallen since keeps their
+    entry (:func:`_keeping_the_fallen`).
 
     Args:
         seats: Every fighter at the table.
@@ -316,16 +347,7 @@ def set_total(
     ]
     # Kept in the list's own order, so the last tie still falls as it did.
     ordered = _ordered(rolled, by_id, turn, None, known)
-    fallen = [
-        known[seat_ref(by_id[figure.combatant_id])]
-        for figure in rolled
-        if not figure.active
-    ]
-    return replace(
-        ordered,
-        kept={**ordered.kept, ORDER: [*ordered.kept[ORDER], *fallen]},
-        fallen=frozenset(entry[REF] for entry in fallen),
-    )
+    return _keeping_the_fallen(ordered, rolled, by_id, known)
 
 
 def joined(
