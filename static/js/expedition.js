@@ -157,16 +157,21 @@ if (typeof module !== 'undefined' && module.exports) {
    * be pressed: a count the box takes (a whole number, no more than its
    * most), other than the count, no higher one on an expedition with no
    * terrain (the terrain the form shows, which the server holds the press
-   * to, is empty or missing), and, where days added are checked, no more
-   * above the count than may each be checked at once. A box with no most,
-   * or a form missing the count it shows, is off: the page cannot tell.
+   * to, is empty), and, where days added are checked, no more above the
+   * count than may each be checked at once. A box with no most, or a form
+   * missing the count or the terrain it shows, or carrying one that is not
+   * a whole number, is off: the page cannot tell.
    * @param {HTMLFormElement} form
    * @returns {string}
    */
   function whyCountIsOff(form) {
     const box = form.querySelector('input[name="days"]');
     const seenDays = form.querySelector('input[name="seen_days"]');
-    if (!box || box.max === '' || !seenDays) return closedFor();
+    const seenTerrain = form.querySelector('input[name="seen_terrain"]');
+    if (!box || !seenDays || !seenTerrain || !WHOLE_COUNT.test(box.max)
+        || !WHOLE_COUNT.test(seenDays.value)) {
+      return closedFor();
+    }
     const typed = box.value.trim();
     if (!WHOLE_COUNT.test(typed) || Number(typed) > Number(box.max)) {
       return closedFor(form.dataset.whyInvalid);
@@ -174,8 +179,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const count = Number(typed);
     const shown = Number(seenDays.value);
     if (count === shown) return closedFor(form.dataset.whySame);
-    const seenTerrain = form.querySelector('input[name="seen_terrain"]');
-    if (count > shown && !(seenTerrain && seenTerrain.value)) {
+    if (count > shown && !seenTerrain.value) {
       return closedFor(form.dataset.whyNoTerrain);
     }
     // No data-most-added means days added here are not checked, so any
@@ -188,17 +192,40 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /**
    * Why "Set terrain" is off for what its list shows, or '' while it may be
-   * pressed: a terrain, and not the one set.
+   * pressed: a terrain, and not the one set. A form missing its list or the
+   * terrain it shows is off: the page cannot tell.
    * @param {HTMLFormElement} form
    * @returns {string}
    */
   function whyTerrainIsOff(form) {
-    const chosen = form.querySelector('select[name="terrain"]').value;
+    const list = form.querySelector('select[name="terrain"]');
+    const seenTerrain = form.querySelector('input[name="seen_terrain"]');
+    if (!list || !seenTerrain) return closedFor();
+    const chosen = list.value;
     if (!chosen) return closedFor(form.dataset.whyChoose);
-    if (chosen === form.querySelector('input[name="seen_terrain"]').value) {
+    if (chosen === seenTerrain.value) {
       return closedFor(form.dataset.whySame);
     }
     return '';
+  }
+
+  /**
+   * Switch a form's button by what `reasonOf` says of it. A form the page
+   * cannot read (`reasonOf` throws) is switched off with the page's line and
+   * the fault logged, so one broken form neither switches on nor stops the
+   * rest of the page's controls being worked out.
+   * @param {HTMLFormElement} form
+   * @param {function(HTMLFormElement): string} reasonOf
+   */
+  function switchByReason(form, reasonOf) {
+    let why;
+    try {
+      why = reasonOf(form);
+    } catch (error) {
+      root.console.error(error);
+      why = closedFor();
+    }
+    switchControl(form, why);
   }
 
   /**
@@ -223,7 +250,7 @@ if (typeof module !== 'undefined' && module.exports) {
    * @param {HTMLFormElement} form
    */
   function refreshDaysForm(form) {
-    switchControl(form, form.matches(DAYS_COUNT_FORM) ? whyCountIsOff(form) : whyTerrainIsOff(form));
+    switchByReason(form, form.matches(DAYS_COUNT_FORM) ? whyCountIsOff : whyTerrainIsOff);
   }
 
   /**
@@ -370,7 +397,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (why) return why;
     }
     const box = form.querySelector('input[name="count"]');
-    if (!box || box.min === '' || box.max === '') return closedFor();
+    if (!box || !WHOLE_COUNT.test(box.min) || !WHOLE_COUNT.test(box.max)) return closedFor();
     const typed = box.value.trim();
     const count = Number(typed);
     if (!WHOLE_COUNT.test(typed) || count < Number(box.min) || count > Number(box.max)) {
@@ -383,7 +410,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function refreshPersonAdd() {
     const page = dashboard();
     const form = page ? page.querySelector('form[data-person-check]') : null;
-    if (form) switchControl(form, whyAddIsOff(form));
+    if (form) switchByReason(form, whyAddIsOff);
   }
 
   /**
@@ -436,7 +463,7 @@ if (typeof module !== 'undefined' && module.exports) {
    */
   function refreshEncounterAdds(scope) {
     scope.querySelectorAll(ENCOUNTER_ADD_FORM).forEach((form) => {
-      switchControl(form, whyAddIsOff(form));
+      switchByReason(form, whyAddIsOff);
       if (form.dataset.personCheck) schedulePersonCheck(form);
     });
   }
@@ -449,7 +476,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const target = event.target instanceof root.Element ? event.target : null;
     const form = target ? target.closest(ENCOUNTER_ADD_FORM) : null;
     if (!form) return;
-    switchControl(form, whyAddIsOff(form));
+    switchByReason(form, whyAddIsOff);
     if (form.dataset.personCheck) schedulePersonCheck(form);
   }
 

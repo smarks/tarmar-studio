@@ -167,11 +167,13 @@ const PANEL_WORDS_TAG = 'DAYS_PANEL_WORDS';
 /**
  * What the days panel says beside a control it has switched off (#490), read
  * from the server: the words are configuration. Those that name a count or a
- * terrain come with their placeholder, for fill() to fill.
- * Also the most days set at once past the count while each is checked.
+ * terrain come with their placeholder, for fill() to fill. Also the most days
+ * set at once past the count while each is checked, and the page's own line
+ * for a control off when the page cannot tell why (dashboard
+ * off_without_reason).
  * @returns {{no_terrain: string, more_at_most: string, set_same: string,
  *     terrain_same: string, terrain_choose: string, too_many: string,
- *     most_added: number}}
+ *     most_added: number, off_without_reason: string}}
  */
 function panelWords() {
     return readDjangoJsonOnce(`

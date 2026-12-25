@@ -235,9 +235,9 @@ def days_controls(expedition: Expedition) -> DaysControls:
         ),
         most_added=most_added,
         terrain_same=(
-            said.terrain_same.format(terrain=expedition.terrain)
-            if expedition.terrain
-            else ""
+            ""
+            if has_no_terrain(expedition)
+            else said.terrain_same.format(terrain=expedition.terrain)
         ),
         terrain_choose=said.terrain_choose,
     )

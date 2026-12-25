@@ -2066,15 +2066,60 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOn(byKey('days-set'), why('days-set-why'));
     });
 
-    test('a count form missing the terrain it shows reads it as none, as the server holds the press to it', () => {
+    test('a days form missing the terrain it shows, or its list, is off, saying the page\'s own line', () => {
         loadSwitched({ count: 4 });
         const countForm = byKey('days-set').closest('form');
         countForm.querySelector('input[name="seen_terrain"]').remove();
-        countForm.dataset.whyNoTerrain = NO_TERRAIN;
-        typeCount('5');
-        expectOff(byKey('days-set'), why('days-set-why'), NO_TERRAIN);
         typeCount('3');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        const terrainForm = byKey('days-terrain-set').closest('form');
+        chooseTerrain('plains');
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+        terrainForm.querySelector('input[name="seen_terrain"]').remove();
+        chooseTerrain('plains');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('a terrain form missing its list is off, saying the page\'s own line, and does not throw', () => {
+        loadSwitched({ count: 4 });
+        byKey('days-terrain').remove();
+        expect(() => expedition.refreshDaysControls(document)).not.toThrow();
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('a days form carrying a count or a most that is not a whole number is off, saying the page\'s own line', () => {
+        loadSwitched({ count: 4 });
+        const seenDays = byKey('days-set').closest('form').querySelector('input[name="seen_days"]');
+        seenDays.value = 'four';
+        typeCount('7');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        seenDays.value = '4';
+        typeCount('7');
         expectOn(byKey('days-set'), why('days-set-why'));
+        ['lots', '-1', '2.5'].forEach((most) => {
+            byKey('days-count').setAttribute('max', most);
+            typeCount('7');
+            expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        });
+    });
+
+    test('a form the page cannot read is off and logged, and the others are still worked out', () => {
+        loadSwitched({ count: 4 });
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const countForm = byKey('days-set').closest('form');
+        const fault = new Error('unreadable form');
+        // Working out its reason throws; its button is still found.
+        const ownQuery = countForm.querySelector.bind(countForm);
+        countForm.querySelector = (selector) => {
+            if (selector.includes('button')) return ownQuery(selector);
+            throw fault;
+        };
+        chooseTerrain('plains');
+        expect(() => expedition.refreshDaysControls(document)).not.toThrow();
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+        expect(errors).toHaveBeenCalledWith(fault);
+        errors.mockRestore();
     });
 
     test('a count box with no most, or a form missing the count it shows, is off, saying the page\'s own line', () => {
@@ -2337,18 +2382,42 @@ describe('the encounters panel switches each Add off unless it names something t
         expectAdd('person-add', '');
     });
 
-    test('an Add count box missing either limit is off, saying the page\'s own line', () => {
+    test('an Add count box missing either limit, or with one that is not a whole number, is off, saying the page\'s own line', () => {
         loadAdds();
         type('beast-name', 'Wolf');
         expectAdd('beast-add', '');
-        ['min', 'max'].forEach((limit) => {
+        [['min', '1'], ['max', '30']].forEach(([limit, drawn]) => {
             byKey('beast-count').removeAttribute(limit);
             type('beast-count', '2');
             expectAdd('beast-add', OFF_WITHOUT_REASON);
-            byKey('beast-count').setAttribute(limit, limit === 'min' ? '1' : '30');
+            ['one', '-1', '1.5'].forEach((odd) => {
+                byKey('beast-count').setAttribute(limit, odd);
+                type('beast-count', '2');
+                expectAdd('beast-add', OFF_WITHOUT_REASON);
+            });
+            byKey('beast-count').setAttribute(limit, drawn);
             type('beast-count', '2');
             expectAdd('beast-add', '');
         });
+    });
+
+    test('an Add the page cannot read is off and logged, and the other Adds are still worked out', () => {
+        loadAdds();
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const byName = byKey('beast-add').closest('form');
+        const fault = new Error('unreadable form');
+        // Working out its reason throws; its button is still found.
+        const ownQuery = byName.querySelector.bind(byName);
+        byName.querySelector = (selector) => {
+            if (selector.includes('button')) return ownQuery(selector);
+            throw fault;
+        };
+        expect(() => expedition.refreshEncounterAdds(document)).not.toThrow();
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+        expectAdd('random-add', '');
+        expectAdd('person-add', NO_ONE);
+        expect(errors).toHaveBeenCalledWith(fault);
+        errors.mockRestore();
     });
 
     test('a name box with no way to check it is off, saying the page\'s own line', () => {

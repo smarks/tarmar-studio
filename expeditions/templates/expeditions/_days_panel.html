@@ -11,7 +11,7 @@ added rolls the encounter check (expeditions/days.py), and the line under the co
 day is checked. Each change is a POST that writes a log line, and the panel is
 drawn again from the record in the answer. Rendered for the dashboard and
 again in the answer to every change. Takes expedition, can_change, max_days,
-day_step, day_check, days_controls, days_words, terrains and words (the dashboard's, for the refusal's
+day_step, day_check, days_controls, days_no_terrain, days_words, terrains and words (the dashboard's, for the refusal's
 button).
 
 No control is on unless pressing it is a valid choice (#490), and one that is
@@ -27,7 +27,7 @@ the list chosen from (days_controls, expeditions/days.py).
 <p class="expedition-days-count" id="expedition-days-count">{{ expedition.days_in_wilderness }}</p>
 {% if can_change %}
 {% with controls=days_controls %}
-{% if expedition.terrain %}<p class="expedition-days-check" id="expedition-days-check">{{ day_check }}</p>{% endif %}
+{% if not days_no_terrain %}<p class="expedition-days-check" id="expedition-days-check">{{ day_check }}</p>{% endif %}
 <div class="expedition-days-steps">
     <form method="post" action="{% url 'expeditions:days' expedition.pk %}" data-expedition-action>
         <input type="hidden" name="step" value="{{ day_step }}">
@@ -50,7 +50,7 @@ the list chosen from (days_controls, expeditions/days.py).
     <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
     <label>{{ days_words.terrain_label }}
         <select name="terrain" id="expedition-days-terrain" data-focus-key="days-terrain" autocomplete="off" required>
-            {% if not expedition.terrain %}<option value="" selected></option>{% endif %}
+            {% if days_no_terrain %}<option value="" selected></option>{% endif %}
             {% for terrain in terrains %}
             <option value="{{ terrain }}"{% if terrain == expedition.terrain %} selected{% endif %}>{{ terrain|capfirst }}</option>
             {% endfor %}
