@@ -10,10 +10,11 @@ whether that is so for one commit, and prints ``proven=true`` or
 
 * the commit came from a merged pull request (its merge commit is this one),
 * the commit's tree is the same as that pull request's head's tree, and
-* the latest run of the whole suite on that head passed: a run of ci.yml,
-  started by hand in this repository, whose own ``test (default canon)``
-  check passed. The ruleset accepts that check name from any workflow and
-  event, a fork's pull request included, so the name alone proves nothing.
+* the latest run of the whole suite on that head passed: a run of ci.yml in
+  this repository, on the labelled pull request or started by hand, whose
+  own ``test (default canon)`` check passed. The ruleset accepts that check
+  name from any workflow and event, a fork's pull request included, so the
+  name alone proves nothing.
 
 Anything else, a direct push included, is ``false``, and CI runs everything;
 so is GitHub not answering, or answering in a shape this does not expect.
@@ -35,11 +36,12 @@ from typing import Any
 # Actions, the app the ruleset names (scripts/ci-runner/protect-main.sh).
 REQUIRED_CHECK = "test (default canon)"
 GITHUB_ACTIONS_APP_ID = 15368
-# The one run that may stand for the suite: ci.yml, started by hand (DEPLOY.md,
-# "Merging a pull request"). scripts/test_proven_tree.py holds the path to
-# ci_layout's.
+# The runs that may stand for the suite: ci.yml, on a labelled pull request
+# (DEPLOY.md, "Merging a pull request") or started by hand.
+# scripts/test_proven_tree.py holds the path to ci_layout's and the events to
+# ci.yml's triggers.
 FULL_SUITE_WORKFLOW = ".github/workflows/ci.yml"
-FULL_SUITE_EVENT = "workflow_dispatch"
+FULL_SUITE_EVENTS = ("pull_request", "workflow_dispatch")
 API_ROOT = "https://api.github.com"
 # What the workflow reads from GITHUB_OUTPUT.
 OUTPUT_NAME = "proven"
@@ -114,20 +116,17 @@ def prove(fetch: Fetch, repository: str, commit_sha: str) -> Proof:
             f"{commit_sha}'s tree differs from #{pull['number']}'s head {head_sha}",
         )
     workflow_runs = fetch(
-        f"repos/{repository}/actions/runs?head_sha={head_sha}"
-        f"&event={FULL_SUITE_EVENT}&per_page=100"
+        f"repos/{repository}/actions/runs?head_sha={head_sha}&per_page=100"
     )["workflow_runs"]
     suite_runs = [
         run
         for run in workflow_runs
         if run["path"] == FULL_SUITE_WORKFLOW
-        and run["event"] == FULL_SUITE_EVENT
+        and run["event"] in FULL_SUITE_EVENTS
         and (run.get("head_repository") or {}).get("full_name") == repository
     ]
     if not suite_runs:
-        return Proof(
-            False, f"the whole suite never ran by hand on #{pull['number']}'s head"
-        )
+        return Proof(False, f"the whole suite never ran on #{pull['number']}'s head")
     # The latest run decides: a later failed one on the same head wins.
     latest = max(suite_runs, key=lambda run: (run["created_at"], run["id"]))
     if latest["status"] != "completed" or latest["conclusion"] != "success":

@@ -504,8 +504,17 @@ def test_protection_requires_exactly_the_check_the_workflow_produces(
     assert source.count('"context":') == 1
 
 
+# A stand-in for gh on the final step's PATH: it records what it was asked.
+STAND_INS = {"gh": '#!/bin/sh\necho "$@" >> "$GH_CALLS"\n'}
+
+
 def run_final_step(
-    path: Path, job_id: str, results: str, proven: str = ""
+    path: Path,
+    job_id: str,
+    results: str,
+    proven: str = "",
+    unlabelled: str = "",
+    tools: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """A workflow's final job's one step, run as GitHub runs it.
 
@@ -513,12 +522,24 @@ def run_final_step(
         path: The workflow file.
         job_id: Its final job, which judges every other job's result.
         results: The judged jobs' results, space-separated.
-        proven: The proof job's answer, for ci.yml: empty when it did not run.
+        proven: The scope job's proof, for ci.yml: empty when it did not run.
+        unlabelled: The scope job's label answer, for ci.yml.
+        tools: A folder holding the gh stand-in, put first on PATH.
     """
     (step,) = ci_layout.load(path)["jobs"][job_id]["steps"]
+    environment = {
+        **os.environ,
+        "RESULTS": results,
+        "PROVEN": proven,
+        "UNLABELLED": unlabelled,
+        "RUN_ID": "123",
+    }
+    if tools is not None:
+        environment["PATH"] = f"{tools}{os.pathsep}{os.environ['PATH']}"
+        environment["GH_CALLS"] = str(tools / "gh-calls")
     return subprocess.run(
         ["bash", "-e", "-c", step["run"]],
-        env={**os.environ, "RESULTS": results, "PROVEN": proven},
+        env=environment,
         capture_output=True,
         text=True,
     )
@@ -529,6 +550,16 @@ def run_the_gate_step(
 ) -> subprocess.CompletedProcess[str]:
     """The required check's step on ``results``."""
     return run_final_step(WORKFLOW_PATH, "test", results, proven)
+
+
+@pytest.fixture
+def stand_ins(tmp_path: Path) -> Path:
+    """A folder holding the gh stand-in."""
+    for name, body in STAND_INS.items():
+        tool = tmp_path / name
+        tool.write_text(body)
+        tool.chmod(0o755)
+    return tmp_path
 
 
 def test_the_pull_request_verdict_waits_for_every_job_and_passes_only_on_success():
@@ -556,8 +587,12 @@ def test_the_required_check_waits_for_every_job_of_the_suite(workflow: dict):
     assert job["if"] == "always()"
     (step,) = job["steps"]
     judged = re.findall(r"needs\.([\w-]+)\.result", step["env"]["RESULTS"])
-    assert set(judged) == suite_jobs - {"proof"}
-    assert step["env"]["PROVEN"] == "${{ needs.proof.outputs.proven }}"
+    assert set(judged) == suite_jobs - {"scope"}
+    assert step["env"]["PROVEN"] == "${{ needs.scope.outputs.proven }}"
+    assert step["env"]["UNLABELLED"] == "${{ needs.scope.outputs.unlabelled }}"
+    assert step["env"]["RUN_ID"] == "${{ github.run_id }}"
+    # Cancelling its own run needs actions: write, and nothing else more.
+    assert job["permissions"] == {"actions": "write", "contents": "read"}
 
 
 def test_the_required_check_passes_only_when_every_job_succeeded():
@@ -568,6 +603,49 @@ def test_the_required_check_passes_only_when_every_job_succeeded():
         assert run_the_gate_step(f"{other} success").returncode != 0, other
         unproven = run_the_gate_step(f"{other} success", proven="false")
         assert unproven.returncode != 0, other
+
+
+@pytest.mark.parametrize(
+    ("results", "proven"),
+    [
+        ("skipped skipped", ""),
+        ("success success", ""),
+        ("success success", "true"),
+        ("skipped skipped", "true"),
+    ],
+    ids=["suite skipped", "suite passed", "proven too", "proven, skipped"],
+)
+def test_an_unlabelled_pull_request_cancels_its_run_and_never_passes(
+    stand_ins: Path, results: str, proven: str
+):
+    # Without the label the suite never ran; the check must not pass. The step
+    # cancels its own run, so the run ends cancelled, not failed, and fails.
+    completed = run_final_step(
+        WORKFLOW_PATH, "test", results, proven, unlabelled="true", tools=stand_ins
+    )
+    assert completed.returncode != 0
+    assert (stand_ins / "gh-calls").read_text() == "run cancel 123\n"
+
+
+def test_a_labelled_pull_request_is_judged_on_the_suite(stand_ins: Path):
+    for unlabelled in ("false", ""):
+        passed = run_final_step(
+            WORKFLOW_PATH,
+            "test",
+            "success success",
+            unlabelled=unlabelled,
+            tools=stand_ins,
+        )
+        assert passed.returncode == 0
+        failed = run_final_step(
+            WORKFLOW_PATH,
+            "test",
+            "success failure",
+            unlabelled=unlabelled,
+            tools=stand_ins,
+        )
+        assert failed.returncode != 0
+    assert not (stand_ins / "gh-calls").exists()
 
 
 def test_the_required_check_passes_on_main_when_the_tree_is_proven():

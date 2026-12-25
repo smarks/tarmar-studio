@@ -6,6 +6,9 @@ reports the check the ruleset on main requires. A push to main runs the suite
 again only when it cannot show its tree already passed.
 """
 
+import os
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import ci_layout
@@ -28,9 +31,9 @@ def test_a_pull_request_push_runs_only_the_fast_checks_and_unit_suites() -> None
     assert called == {"./.github/workflows/checks.yml"}
 
 
-def test_the_whole_suite_runs_by_hand_and_on_main_and_never_on_a_pull_request() -> None:
+def test_the_whole_suite_runs_on_main_by_hand_and_on_pull_requests() -> None:
     on = triggers(ci_layout.CI_WORKFLOW_PATH)
-    assert set(on) == {"workflow_dispatch", "push"}
+    assert set(on) == {"workflow_dispatch", "push", "pull_request"}
     assert on["push"]["branches"] == ["main"]
 
 
@@ -70,26 +73,62 @@ def test_the_sweep_sees_a_matrix_job_named_for_the_required_check() -> None:
 
 def test_the_suite_is_skipped_only_when_main_holds_a_passed_tree() -> None:
     jobs = ci_layout.load(ci_layout.CI_WORKFLOW_PATH)["jobs"]
-    assert jobs["proof"]["if"] == "github.event_name == 'push'"
-    (prove,) = [step for step in jobs["proof"]["steps"] if step.get("id") == "prove"]
+    scope = jobs["scope"]
+    # The scope job runs on every event; each step picks its own.
+    assert "if" not in scope
+    steps = scope["steps"]
+    (prove,) = [step for step in steps if step.get("id") == "prove"]
+    assert prove["if"] == "github.event_name == 'push'"
     assert prove["run"] == "uv run --no-project scripts/proven_tree.py"
     # Before it, uv with the Python every job uses: the datahorde image has none.
-    steps = jobs["proof"]["steps"]
     uv_index, uv = ci_layout.named_step(steps, "Install uv")
+    assert uv["if"] == "github.event_name == 'push'"
     assert uv_index < steps.index(prove)
     _index, set_up_uv = ci_layout.named_step(
         ci_layout.load(ci_layout.SET_UP_ACTION_PATH)["runs"]["steps"], "Install uv"
     )
     assert uv["with"]["python-version"] == set_up_uv["with"]["python-version"]
-    assert jobs["proof"]["permissions"]["actions"] == "read"
-    # A proof that cannot be had leaves main's run green; the suite decides.
-    assert jobs["proof"]["continue-on-error"] is True
-    assert jobs["proof"]["outputs"][proven_tree.OUTPUT_NAME] == (
+    assert scope["permissions"]["actions"] == "read"
+    # A decision that cannot be had leaves main's run green; the suite decides.
+    assert scope["continue-on-error"] is True
+    assert scope["outputs"][proven_tree.OUTPUT_NAME] == (
         f"${{{{ steps.prove.outputs.{proven_tree.OUTPUT_NAME} }}}}"
     )
     for job_id in ("checks", "browser"):
-        assert jobs[job_id]["needs"] == ["proof"], job_id
-        # Run when the proof was skipped (by hand), failed, or did not hold.
+        assert jobs[job_id]["needs"] == ["scope"], job_id
+        # Run when the scope was skipped or failed, the proof did not hold,
+        # and the pull request (if any) is labelled.
         assert jobs[job_id]["if"] == (
-            "${{ !cancelled() && needs.proof.outputs.proven != 'true' }}"
+            "${{ !cancelled() && needs.scope.outputs.proven != 'true' "
+            "&& needs.scope.outputs.unlabelled != 'true' }}"
         ), job_id
+
+
+def test_a_pull_request_runs_the_suite_only_with_the_label(tmp_path: Path) -> None:
+    on = triggers(ci_layout.CI_WORKFLOW_PATH)
+    assert on["pull_request"] == {
+        "branches": ["main"],
+        "types": ["labeled", "synchronize", "reopened"],
+    }
+    scope = ci_layout.load(ci_layout.CI_WORKFLOW_PATH)["jobs"]["scope"]
+    assert scope["outputs"]["unlabelled"] == "${{ steps.label.outputs.unlabelled }}"
+    (label,) = [step for step in scope["steps"] if step.get("id") == "label"]
+    assert label["if"] == "github.event_name == 'pull_request'"
+    assert label["env"]["LABELLED"] == (
+        "${{ contains(github.event.pull_request.labels.*.name, "
+        f"'{ci_layout.FULL_SUITE_LABEL}') }}}}"
+    )
+    # Run as GitHub runs it: unlabelled is true exactly when the label is absent.
+    for labelled, unlabelled in (("true", "false"), ("false", "true")):
+        output = tmp_path / f"output-{labelled}"
+        subprocess.run(
+            ["bash", "-e", "-c", label["run"]],
+            env={**os.environ, "LABELLED": labelled, "GITHUB_OUTPUT": str(output)},
+            check=True,
+        )
+        assert output.read_text() == f"unlabelled={unlabelled}\n"
+
+
+def test_the_merge_steps_name_the_label() -> None:
+    deploy = (ci_layout.REPOSITORY_ROOT / "DEPLOY.md").read_text()
+    assert f"--add-label {ci_layout.FULL_SUITE_LABEL}" in deploy

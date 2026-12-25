@@ -285,53 +285,46 @@ the lock afresh rather than deploying without one.
 
 Since issue #492 a push to a pull request runs only the fast checks and the
 unit suites (`.github/workflows/pull-request.yml`, a few minutes). The whole
-suite, browser shards included, runs once, by hand, just before the merge
-(`.github/workflows/ci.yml`), and it alone reports `test (default canon)`, the
-check the ruleset on main requires. So a pull request cannot merge until that
-run has passed on its final head. The ruleset also wants the head up to date
-with main, and updating it makes a new head with no check, so the order is:
+suite, browser shards included (`.github/workflows/ci.yml`), runs on a pull
+request only while it carries the `full-suite` label, and it alone reports
+`test (default canon)`, the check the ruleset on main requires. So a pull
+request cannot merge until that run has passed on its final head. The ruleset
+also wants the head up to date with main, and updating it makes a new head,
+so the order is:
 
 ```bash
 gh pr update-branch <number>                     # 1. bring the head up to date with main (skip if it already is)
-gh pr view <number> --json headRefName,headRefOid  # 2. note the branch and the new head
-gh workflow run ci.yml --ref <branch>            # 3. run the whole suite on that head
-gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch \
-  --limit 1 --json databaseId,headSha            # 4. find the run; its headSha must be the head from step 2
-                                                 #    (if not, the new run is not listed yet: wait and list again)
-gh run watch <run-id> --exit-status              # 5. wait for it; `test (default canon)` must pass
-gh pr merge <number> --merge                     # 6. merge
+gh pr edit <number> --add-label full-suite       # 2. start the whole suite (already labelled: step 1's push restarted it)
+gh pr checks <number> --required --watch         # 3. wait; `test (default canon)` must pass on the head
+gh pr merge <number> --merge                     # 4. merge
 ```
 
-If main moves before step 6, another update is needed and the run goes again
-on the newer head. A fix that must ship at once goes through the same steps
-on its own pull request; everything else can wait to share one run.
+Add the label when the batch is ready to merge, not before: every push to a
+labelled pull request runs the whole suite again. If main moves before step
+4, update again; the labelled pull request runs the suite on the new head by
+itself. A fix that must ship at once goes through the same steps on its own
+pull request; everything else can wait to share one run.
 
-A pull request from a fork has no branch here to start the run on. After
-steps 1 and 2, give its head one, run on that, and delete it once the run has
-finished:
+On a pull request without the label, ci.yml still starts on every push (no
+trigger can ask for a label) and cancels itself at once: its `test (default
+canon)` fails, which the ruleset does not accept, while the run itself ends
+cancelled, not failed. Starting ci.yml by hand (`gh workflow run ci.yml --ref <branch>`)
+runs the suite on a branch for a look, but GitHub does not count a hand-started
+run's check for a pull request, so it cannot open one for merging.
 
-```bash
-git fetch origin pull/<number>/head
-git push origin <head-sha>:refs/heads/pr-<number>
-gh workflow run ci.yml --ref pr-<number>         # then steps 4 and 5 with branch pr-<number>
-git push origin --delete pr-<number>
-```
-
-Before pushing a fork's head here, read its whole diff, not only
-`.github/workflows/`. Every run, the hand-started one too, uses the files of
-the commit it runs on, and runs them with this repository's token: the
+A pull request from a fork is labelled the same way; only people with write
+access can add a label, so a fork cannot start the suite itself. Before
+labelling one, or approving its runs, read its whole diff, not only
+`.github/workflows/`. Every run uses the files of the commit it runs on: the
 workflows, but also the tests, `conftest.py`, the pytest and Playwright
 configuration and the npm scripts. A fork can make the suite pass while
-running nothing (a `-k` in pytest's `addopts` is enough), and a passing run
-is only as good as the head it ran on. Never run a fork's head while the
-repository variable `CI_RUNNER` is `datahorde`: that would run a stranger's
-code on the deploy host's runner.
-
-The ruleset accepts a check named `test (default canon)` from any workflow
-run, so a fork's pull request could also add a workflow that reports that
-name and passes; read those changes before approving its runs. The push to
-main does not take such a check as proof: `scripts/proven_tree.py` trusts
-only the latest hand-started `ci.yml` run on the head, in this repository.
+running nothing (a `-k` in pytest's `addopts` is enough), or add a workflow
+that reports `test (default canon)` and passes, since the ruleset accepts
+that name from any workflow; a passing run is only as good as the head it
+ran on. Never run a fork's head while the repository variable `CI_RUNNER` is
+`datahorde`: that would run a stranger's code on the deploy host's runner.
+The push to main does not take a fork's run as proof: `scripts/proven_tree.py`
+trusts only the latest `ci.yml` run on the head in this repository.
 
 After the merge, the push to main does not run the suite again when the merge
 holds the tree its pull request's run passed, which the up-to-date rule makes

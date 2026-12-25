@@ -14,10 +14,7 @@ REPOSITORY = "smarks/tarmar-studio"
 MERGE = "m" * 40
 HEAD = "h" * 40
 TREE = "t" * 40
-RUNS_PATH = (
-    f"repos/{REPOSITORY}/actions/runs?head_sha={HEAD}&event=workflow_dispatch"
-    "&per_page=100"
-)
+RUNS_PATH = f"repos/{REPOSITORY}/actions/runs?head_sha={HEAD}&per_page=100"
 SUITE = 900
 
 
@@ -30,11 +27,11 @@ def check_path(suite: int) -> str:
 
 
 def suite_run(**changes: Any) -> dict[str, Any]:
-    """A completed, passed run of ci.yml started by hand here, as GitHub lists it."""
+    """A completed, passed run of ci.yml on a pull request here, as GitHub lists it."""
     return {
         "id": 1,
         "path": proven_tree.FULL_SUITE_WORKFLOW,
-        "event": proven_tree.FULL_SUITE_EVENT,
+        "event": "pull_request",
         "head_repository": {"full_name": REPOSITORY},
         "status": "completed",
         "conclusion": "success",
@@ -108,8 +105,9 @@ def test_a_tree_that_differs_from_the_head_is_not_proven() -> None:
     "workflow_runs",
     [
         [],
-        # A same-named check from a pull request's own run, a fork's included.
-        [suite_run(event="pull_request")],
+        # A same-named check from another event's run.
+        [suite_run(event="push")],
+        [suite_run(event="pull_request_target")],
         [suite_run(path=".github/workflows/another.yml")],
         [suite_run(head_repository={"full_name": "someone/fork"})],
         [suite_run(head_repository=None)],
@@ -128,7 +126,8 @@ def test_a_tree_that_differs_from_the_head_is_not_proven() -> None:
     ],
     ids=[
         "none",
-        "pull request run",
+        "push run",
+        "pull_request_target run",
         "another workflow",
         "a fork's",
         "no repository",
@@ -164,6 +163,29 @@ def test_runs_started_in_the_same_second_are_ordered_by_id() -> None:
     workflow_runs = [
         suite_run(id=1),
         suite_run(id=2, conclusion="failure", check_suite_id=901),
+    ]
+    assert not proven_tree.prove(
+        github(workflow_runs=workflow_runs), REPOSITORY, MERGE
+    ).proven
+
+
+@pytest.mark.parametrize("event", proven_tree.FULL_SUITE_EVENTS)
+def test_a_labelled_pull_request_run_or_one_by_hand_can_prove(event: str) -> None:
+    workflow_runs = [suite_run(event=event)]
+    assert proven_tree.prove(
+        github(workflow_runs=workflow_runs), REPOSITORY, MERGE
+    ).proven
+
+
+def test_a_newer_cancelled_unlabelled_run_outweighs_an_older_pass() -> None:
+    workflow_runs = [
+        suite_run(id=1),
+        suite_run(
+            id=2,
+            created_at="2026-12-24T23:00:00Z",
+            conclusion="cancelled",
+            check_suite_id=901,
+        ),
     ]
     assert not proven_tree.prove(
         github(workflow_runs=workflow_runs), REPOSITORY, MERGE
@@ -263,7 +285,7 @@ def test_the_run_it_trusts_is_the_full_suite_workflow() -> None:
         ci_layout.CI_WORKFLOW_PATH
     )
     on = ci_layout.load(ci_layout.CI_WORKFLOW_PATH)[True]
-    assert proven_tree.FULL_SUITE_EVENT in on
+    assert set(proven_tree.FULL_SUITE_EVENTS) <= set(on)
 
 
 def test_the_check_it_asks_for_is_the_one_the_full_suite_reports() -> None:

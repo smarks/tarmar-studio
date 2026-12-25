@@ -2220,8 +2220,9 @@ in six shards with `--shard`, each keeping the JS coverage it wrote, then one
 job that gathers it and judges `jsCoverageThreshold` with
 `update_js_coverage_threshold.py --merged`. Every job sets up its own tools
 through `.github/actions/set-up`. `pull-request.yml` runs `checks.yml` on
-every push to a pull request. `ci.yml` runs both, started by hand on a pull
-request's branch just before the merge, and its last job, `test (default
+every push to a pull request. `ci.yml` runs both on a pull request that
+carries the `full-suite` label (added just before the merge; an unlabelled
+pull request's run cancels itself), and its last job, `test (default
 canon)`, is the check the ruleset requires; on a push to main it runs them
 again only when `scripts/proven_tree.py` cannot show that main holds a tree
 that check already passed. DEPLOY.md has the merge steps.
