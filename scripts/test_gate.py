@@ -883,6 +883,10 @@ STAND_IN_PYTHON = "3.14.0 /uv/python/cpython-3.14.0"
 def stand_in_tools(tmp_path: Path) -> tuple[Path, Path, Path]:
     """A PATH whose uv, node and psql print versions, and a checkout to read in.
 
+    The PATH is the stand-ins' folder alone: each stand-in names its shell by
+    full path, and a host's own tools (a deploy host has a node in /usr/bin)
+    must never answer for one a test has taken away.
+
     Returns:
         The checkout, the PATH directory, and the file each stand-in writes
         its arguments to (psql adds the libpq server variable it saw).
@@ -918,7 +922,7 @@ def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
 
     toolchain = REAL_READ_TOOLCHAIN(
         repository_root=checkout,
-        environment={"PATH": f"{bin_dir}:/usr/bin:/bin", "PGHOST": "elsewhere"},
+        environment={"PATH": str(bin_dir), "PGHOST": "elsewhere"},
         postgres_url="postgres://%2Ftmp/gate_8399",
     )
 
@@ -949,7 +953,7 @@ def test_a_python_other_than_the_one_uv_would_pick_is_unknown(
 
     toolchain = REAL_READ_TOOLCHAIN(
         repository_root=checkout,
-        environment={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        environment={"PATH": str(bin_dir)},
         postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
     )
 
@@ -971,7 +975,7 @@ def test_a_version_that_cannot_be_read_is_unknown(
 
     toolchain = REAL_READ_TOOLCHAIN(
         repository_root=checkout,
-        environment={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        environment={"PATH": str(bin_dir)},
         postgres_url=postgres_url,
     )
 
