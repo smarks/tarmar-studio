@@ -9,7 +9,7 @@ const { testTraces } = require('./traces');
 const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const {
-    POSTS, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+    POSTS, isRequestTo, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 } = require('./answered');
 const { battleWord } = require('./rulings');
 
@@ -610,6 +610,7 @@ function scrollsSideways(page) {
 
 module.exports = {
     DEFAULT_CANON,
+    SETUP_ARCHETYPES,
     scrollsSideways,
     escaped,
     loadedCanon,
@@ -627,6 +628,7 @@ module.exports = {
     createCharacter,
     createNamedCharacter,
     POSTS,
+    isRequestTo,
     untilAnswered,
     untilAborted,
     untilLoadedAfter,

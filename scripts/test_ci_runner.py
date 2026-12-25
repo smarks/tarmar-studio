@@ -22,8 +22,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+import ci_layout
 import pytest
-import yaml
 
 CI_RUNNER_DIR = Path(__file__).resolve().parent / "ci-runner"
 INSTALLER_PATH = CI_RUNNER_DIR / "install-runner.sh"
@@ -31,9 +31,7 @@ PROTECT_PATH = CI_RUNNER_DIR / "protect-main.sh"
 REPOSITORY_PATH = CI_RUNNER_DIR / "repository.sh"
 PLIST_PATH = CI_RUNNER_DIR / "com.origamisoftware.tarmar-ci-runner.plist"
 README_PATH = CI_RUNNER_DIR / "README.md"
-WORKFLOW_PATH = (
-    Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
-)
+WORKFLOW_PATH = ci_layout.CI_WORKFLOW_PATH
 
 
 def shell_constant(source: str, name: str) -> str:
@@ -63,7 +61,7 @@ def daemon() -> dict:
 
 @pytest.fixture(scope="module")
 def workflow() -> dict:
-    return yaml.safe_load(WORKFLOW_PATH.read_text())
+    return ci_layout.load(WORKFLOW_PATH)
 
 
 # The commands the installer uses to look at or change the Mac: the directory
@@ -376,11 +374,20 @@ RUNS_ON = (
 )
 
 
-def test_every_job_runs_where_ci_runner_says(workflow: dict):
+def test_every_job_runs_where_ci_runner_says():
     # Unset: GitHub's machines. "datahorde": the container runner there. No
     # value selects the Mac Studio runner, whose labels are not datahorde's.
-    for job_name, job in workflow["jobs"].items():
-        assert job["runs-on"] == RUNS_ON, job_name
+    # A job that calls one of the suite's own workflows runs nowhere itself;
+    # that workflow's jobs are held here too (issue #492).
+    suite_workflows = {
+        f"./{path.relative_to(ci_layout.REPOSITORY_ROOT).as_posix()}"
+        for path in ci_layout.SUITE_WORKFLOW_PATHS
+    }
+    for job_name, job in ci_layout.jobs().items():
+        if "uses" in job:
+            assert job["uses"] in suite_workflows, job_name
+        else:
+            assert job["runs-on"] == RUNS_ON, job_name
 
 
 def test_the_datahorde_labels_are_not_the_mac_runners(installer_source: str):
@@ -389,9 +396,26 @@ def test_the_datahorde_labels_are_not_the_mac_runners(installer_source: str):
     assert set(DATAHORDE_LABELS) - mac_labels == {"Linux", "tarmar-datahorde"}
 
 
-def test_the_job_sets_up_its_own_tools_in_either_mode(workflow: dict):
+def test_every_suite_job_sets_up_its_own_tools_first():
+    # Each job is a machine of its own (issue #492): right after its checkout
+    # it sets up its tools, through the one composite action.
+    for job in (
+        ci_layout.LINT_JOB,
+        ci_layout.PYTEST_JOB,
+        ci_layout.BROWSER_SHARD_JOB,
+        ci_layout.BROWSER_COVERAGE_JOB,
+    ):
+        steps = ci_layout.job_steps(job)
+        assert steps[0]["uses"].startswith("actions/checkout@"), job
+        assert ci_layout.set_up_index(steps) == 1, job
+    shard_steps = ci_layout.job_steps(ci_layout.BROWSER_SHARD_JOB)
+    shard_set_up = shard_steps[ci_layout.set_up_index(shard_steps)]
+    assert shard_set_up["with"]["browser"] == "true"
+
+
+def test_the_job_sets_up_its_own_tools_in_either_mode():
     # Neither machine is trusted to hold uv, Node or the browser already.
-    steps = workflow["jobs"]["test"]["steps"]
+    steps = ci_layout.set_up_steps()
     uses = [step.get("uses", "") for step in steps]
     assert any(action.startswith("astral-sh/setup-uv@") for action in uses)
     assert any(action.startswith("actions/setup-node@") for action in uses)
@@ -480,21 +504,236 @@ def test_protection_requires_exactly_the_check_the_workflow_produces(
     assert source.count('"context":') == 1
 
 
+# Stand-ins for gh on the final step's PATH: each records what it was asked;
+# the refused one then fails, as a fork's read-only token makes gh do.
+STAND_INS = {
+    "gh": '#!/bin/sh\necho "$@" >> "$GH_CALLS"\n',
+    "gh-refused": '#!/bin/sh\necho "$@" >> "$GH_CALLS"\nexit 1\n',
+}
+
+
+def run_final_step(
+    path: Path,
+    job_id: str,
+    results: str,
+    proven: str = "",
+    unlabelled: str = "",
+    tools: Path | None = None,
+    fork: str = "false",
+) -> subprocess.CompletedProcess[str]:
+    """A workflow's final job's one step, run as GitHub runs it.
+
+    Args:
+        path: The workflow file.
+        job_id: Its final job, which judges every other job's result.
+        results: The judged jobs' results, space-separated.
+        proven: The scope job's proof, for ci.yml: empty when it did not run.
+        unlabelled: The scope job's label answer, for ci.yml.
+        tools: A folder holding a gh stand-in, put first on PATH.
+        fork: Whether the pull request comes from a fork, for ci.yml.
+    """
+    (step,) = ci_layout.load(path)["jobs"][job_id]["steps"]
+    environment = {
+        **os.environ,
+        "RESULTS": results,
+        "PROVEN": proven,
+        "UNLABELLED": unlabelled,
+        "FORK": fork,
+        "RUN_ID": "123",
+        "FULL_SUITE_LABEL": ci_layout.FULL_SUITE_LABEL,
+    }
+    if tools is not None:
+        environment["PATH"] = f"{tools}{os.pathsep}{os.environ['PATH']}"
+        environment["GH_CALLS"] = str(tools / "gh-calls")
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+
+
+def run_the_gate_step(
+    results: str, proven: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """The required check's step on ``results``."""
+    return run_final_step(WORKFLOW_PATH, "test", results, proven)
+
+
+def stand_in_folder(folder: Path, which: str) -> Path:
+    """``folder`` holding the ``which`` stand-in as ``gh``."""
+    tool = folder / "gh"
+    tool.write_text(STAND_INS[which])
+    tool.chmod(0o755)
+    return folder
+
+
+@pytest.fixture
+def stand_ins(tmp_path: Path) -> Path:
+    """A folder holding a gh stand-in that does what it is asked."""
+    return stand_in_folder(tmp_path, "gh")
+
+
+def test_the_pull_request_verdict_waits_for_every_job_and_passes_only_on_success():
+    # The same shape as the required check, without the proof (issue #492).
+    jobs = ci_layout.load(ci_layout.PULL_REQUEST_WORKFLOW_PATH)["jobs"]
+    job = jobs["passed"]
+    assert set(job["needs"]) == set(jobs) - {"passed", "notify"}
+    assert job["if"] == "always()"
+    (step,) = job["steps"]
+    assert step["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+    path = ci_layout.PULL_REQUEST_WORKFLOW_PATH
+    assert run_final_step(path, "passed", "success").returncode == 0
+    for other in ("failure", "cancelled", "skipped"):
+        assert run_final_step(path, "passed", other).returncode != 0, other
+
+
+def test_the_required_check_waits_for_every_job_of_the_suite(workflow: dict):
+    # A job added to ci.yml and left out of `needs`, or out of the results the
+    # step judges, would be passed over by the check the ruleset requires
+    # (issue #492).
+    job = workflow["jobs"]["test"]
+    suite_jobs = set(workflow["jobs"]) - {"test", "notify"}
+    assert set(job["needs"]) == suite_jobs
+    # Whatever happened: a skipped required check counts as passing.
+    assert job["if"] == "always()"
+    (step,) = job["steps"]
+    judged = re.findall(r"needs\.([\w-]+)\.result", step["env"]["RESULTS"])
+    assert set(judged) == suite_jobs - {"scope"}
+    assert step["env"]["PROVEN"] == "${{ needs.scope.outputs.proven }}"
+    assert step["env"]["UNLABELLED"] == "${{ needs.scope.outputs.unlabelled }}"
+    assert step["env"]["RUN_ID"] == "${{ github.run_id }}"
+    # Cancelling its own run needs actions: write, and nothing else more.
+    assert job["permissions"] == {"actions": "write", "contents": "read"}
+
+
+def test_the_required_check_passes_only_when_every_job_succeeded():
+    assert run_the_gate_step("success success").returncode == 0
+    assert run_the_gate_step("success success", proven="false").returncode == 0
+    for other in ("failure", "cancelled", "skipped"):
+        assert run_the_gate_step(f"success {other}").returncode != 0, other
+        assert run_the_gate_step(f"{other} success").returncode != 0, other
+        unproven = run_the_gate_step(f"{other} success", proven="false")
+        assert unproven.returncode != 0, other
+
+
+@pytest.mark.parametrize(
+    ("results", "proven"),
+    [
+        ("skipped skipped", ""),
+        ("success success", ""),
+        ("success success", "true"),
+        ("skipped skipped", "true"),
+    ],
+    ids=["suite skipped", "suite passed", "proven too", "proven, skipped"],
+)
+def test_an_unlabelled_pull_request_cancels_its_run_and_never_passes(
+    stand_ins: Path, results: str, proven: str
+):
+    # Without the label the suite never ran; the check must not pass. The step
+    # cancels its own run, so the run ends cancelled, not failed, and fails.
+    completed = run_final_step(
+        WORKFLOW_PATH, "test", results, proven, unlabelled="true", tools=stand_ins
+    )
+    assert completed.returncode != 0
+    assert (stand_ins / "gh-calls").read_text() == "run cancel 123\n"
+
+
+@pytest.mark.parametrize("which", list(STAND_INS))
+@pytest.mark.parametrize("fork", ["true", "false"])
+def test_an_unlabelled_run_never_passes_whatever_the_cancel_does(
+    tmp_path: Path, which: str, fork: str
+):
+    tools = stand_in_folder(tmp_path, which)
+    completed = run_final_step(
+        WORKFLOW_PATH,
+        "test",
+        "skipped skipped",
+        unlabelled="true",
+        tools=tools,
+        fork=fork,
+    )
+    assert completed.returncode != 0
+    calls = tools / "gh-calls"
+    # A fork's token cannot cancel, so a fork's run does not try.
+    if fork == "true":
+        assert not calls.exists()
+    else:
+        assert calls.read_text() == "run cancel 123\n"
+
+
+def test_the_step_tells_a_fork_from_this_repository(workflow: dict):
+    (step,) = workflow["jobs"]["test"]["steps"]
+    assert step["env"]["FORK"] == (
+        "${{ github.event_name == 'pull_request' "
+        "&& github.event.pull_request.head.repo.full_name != github.repository }}"
+    )
+    assert "$FULL_SUITE_LABEL" in step["run"]
+
+
+def test_a_labelled_pull_request_is_judged_on_the_suite(stand_ins: Path):
+    for unlabelled in ("false", ""):
+        passed = run_final_step(
+            WORKFLOW_PATH,
+            "test",
+            "success success",
+            unlabelled=unlabelled,
+            tools=stand_ins,
+        )
+        assert passed.returncode == 0
+        failed = run_final_step(
+            WORKFLOW_PATH,
+            "test",
+            "success failure",
+            unlabelled=unlabelled,
+            tools=stand_ins,
+        )
+        assert failed.returncode != 0
+    assert not (stand_ins / "gh-calls").exists()
+
+
+def test_the_required_check_passes_on_main_when_the_tree_is_proven():
+    # The suite's jobs are skipped then, because nothing needs to run again.
+    assert run_the_gate_step("skipped skipped", proven="true").returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "needs", "condition"),
+    [
+        (
+            ci_layout.CI_WORKFLOW_PATH,
+            ["scope", "test"],
+            "${{ !cancelled() && needs.scope.outputs.unlabelled != 'true' }}",
+        ),
+        (ci_layout.PULL_REQUEST_WORKFLOW_PATH, ["passed"], "${{ !cancelled() }}"),
+    ],
+    ids=["ci", "pull request"],
+)
+def test_a_cancelled_or_unlabelled_run_sends_no_mail(
+    path: Path, needs: list[str], condition: str
+):
+    # A newer push cancels the run, and the final job, which runs whatever
+    # happens, then fails without anything being wrong. In ci.yml notify also
+    # stands aside for every unlabelled run: a fork's cannot cancel itself.
+    notify = ci_layout.load(path)["jobs"]["notify"]
+    assert notify["needs"] == needs
+    assert notify["if"] == condition
+
+
 def test_ci_runs_the_default_canon_with_the_variable_unset(workflow: dict):
     # The public configuration: no TARMAR_CANON_DIR anywhere, and no canon in
     # the checkout, so reference.paths falls back to reference/default_canon.
-    job = workflow["jobs"]["test"]
-    assert job["name"] == "test (default canon)"
-    assert "TARMAR_CANON_DIR" not in job.get("env", {})
-    assert not any("TARMAR_CANON_DIR" in step.get("run", "") for step in job["steps"])
+    assert workflow["jobs"]["test"]["name"] == "test (default canon)"
+    for path in (*ci_layout.SUITE_WORKFLOW_PATHS, ci_layout.SET_UP_ACTION_PATH):
+        assert "TARMAR_CANON_DIR" not in path.read_text(), path.name
 
 
-def test_the_guides_check_runs_unconditionally(workflow: dict):
+def test_the_guides_check_runs_unconditionally():
     # build/ holds only the player-facing guides since #921, the same under
     # any canon.
     guides = next(
         step
-        for step in workflow["jobs"]["test"]["steps"]
+        for step in ci_layout.job_steps(ci_layout.LINT_JOB)
         if "build_guides.py" in step.get("run", "")
     )
     assert "if" not in guides

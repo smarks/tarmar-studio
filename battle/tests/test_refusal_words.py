@@ -164,7 +164,7 @@ class RefusalsFollowTheConfigurationTest(BaseTestCase):
         # phone cannot show (tarmar-studio #405).
         self.assertIn('aria-describedby="restart-why"', page)
         self.assertIn(
-            '<span class="battle-control-why" id="restart-why">'
+            '<span class="control-why" id="restart-why">'
             "services.no_starting_snapshot</span>",
             page,
         )

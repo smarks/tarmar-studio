@@ -630,6 +630,28 @@ class SoftDeleteTest(BaseTestCase):
             self.assertTrue(stored.is_deleted)
             self.assertIsNotNone(stored.deleted_at)
 
+    def test_soft_delete_locked_returns_exactly_the_rows_it_flipped(self):
+        """What it reports is what the UPDATE wrote: a character deleted
+        already (so out of the queryset's own conditions) is not among the
+        rows, and each row carries the fields asked for."""
+        alive = create_character(self.owner, name="Soft Delete Alive")
+        gone = create_character(self.owner, name="Soft Delete Gone")
+        services.soft_delete(gone)
+        named = Character.objects.filter(
+            pk__in=[self.character.pk, alive.pk, gone.pk], is_deleted=False
+        )
+        before = dict(Character.objects.values_list("pk", "is_deleted"))
+
+        rows = services.soft_delete_locked(named, "name")
+
+        after = dict(Character.objects.values_list("pk", "is_deleted"))
+        flipped = {pk for pk, deleted in after.items() if deleted and not before[pk]}
+        self.assertEqual({row["pk"] for row in rows}, flipped)
+        self.assertEqual(flipped, {self.character.pk, alive.pk})
+        self.assertEqual(
+            {row["name"] for row in rows}, {"Soft Delete Wren", "Soft Delete Alive"}
+        )
+
     def test_a_bulk_delete_naming_no_row_does_not_reach_it(self):
         self.login_as(self.owner)
         with patch.object(

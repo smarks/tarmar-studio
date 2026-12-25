@@ -1525,20 +1525,20 @@ def bulk_delete_characters(request):
     if not request.user.can_manage_users:
         characters = characters.filter(user=request.user)
 
-    # Capture the cross-user rows before update() flips is_deleted, so the
-    # audit trail has the same per-character detail as single delete_character
-    # (issue #162 -- single delete already logs DM deletes of other users'
-    # characters; bulk delete didn't).
-    cross_user_characters = list(
-        characters.exclude(user=request.user).values("pk", "name", "user__username")
+    # The rows are read locked and deleted by one UPDATE on those rows, and
+    # what the response counts and the audit trail names is those rows: a
+    # character another request deleted meanwhile is neither (tarmar-studio
+    # #464).
+    deleted = services.soft_delete_locked(
+        characters, "name", "user_id", "user__username"
     )
 
-    deleted_count = characters.count()
-    services.soft_delete_all(characters)
-
-    for row in cross_user_characters:
-        # The rows were read before update() flipped is_deleted, so this logs
-        # names and owners rather than Character objects.
+    for row in deleted:
+        if row["user_id"] == request.user.pk:
+            continue
+        # Cross-user deletes get the audit trail single delete_character
+        # writes (issue #162); the rows are values, so it logs names and
+        # owners rather than Character objects.
         _emit_character_audit(
             "CHARACTER_DELETE",
             actor=request.user.username,
@@ -1548,7 +1548,7 @@ def bulk_delete_characters(request):
             action="soft-deleted",
         )
 
-    return JsonResponse({"success": True, "deleted": deleted_count})
+    return JsonResponse({"success": True, "deleted": len(deleted)})
 
 
 @login_required

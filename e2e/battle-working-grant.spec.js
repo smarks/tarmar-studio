@@ -23,7 +23,9 @@
  * cast stage the grant appears on.
  */
 
-const { test, expect, TEST_USER, TEST_ADMIN, escaped } = require('./fixtures');
+const {
+    test, expect, TEST_USER, TEST_ADMIN, escaped, isRequestTo,
+} = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords } = require('./rulings');
@@ -41,8 +43,7 @@ const { trueMagicFacts, seedATrueMage, claimWithCharacter } = require('./true-ma
  */
 async function postedBy(page, button) {
     const [request] = await Promise.all([
-        page.waitForRequest((sent) => sent.method() === 'POST'
-            && new URL(sent.url()).pathname.endsWith('/working-grants/')),
+        page.waitForRequest((sent) => isRequestTo('/working-grants/', sent, 'POST')),
         button.click(),
     ]);
     await page.waitForLoadState('load');

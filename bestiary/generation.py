@@ -12,6 +12,7 @@ import random
 from django.db.models import Q
 
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
+from common.conflicts import insert_with_free_value
 from common.rolling import Draws
 
 from .models import Beast
@@ -122,6 +123,11 @@ def pick_base(
 
 
 def _unique_slug(base_slug: str) -> str:
+    """The first ``{base_slug}-variant-{n}`` no beast holds *right now*.
+
+    A read: another request may take the slug before the caller inserts it,
+    so :func:`generate_variant` retries on the unique conflict.
+    """
     suffix = 1
     while True:
         candidate = f"{base_slug}-variant-{suffix}"
@@ -164,19 +170,35 @@ def varied_fields(base: Beast, rng: Draws) -> dict[str, int | str]:
 
 
 def generate_variant(base: Beast, rng: Draws | None = None) -> Beast:
-    """Save and return a ±15% variant of ``base``, flagged as generated."""
+    """Save and return a ±15% variant of ``base``, flagged as generated.
+
+    The slug column is unique and :func:`_unique_slug` only reads, so two
+    variants of one beast generated at the same moment can pick the same
+    free slug (tarmar-studio #480). The loser's insert, made in a savepoint
+    so an enclosing transaction survives it, finds the slug taken and picks
+    again (:func:`common.conflicts.insert_with_free_value`); each refusal means
+    another beast took a slug, and the tries are bounded.
+
+    Raises:
+        IntegrityError: Every try found its slug taken.
+    """
     rng = rng or random.Random()
     variant_number = base.variants.count() + 1
-    return Beast.objects.create(
-        name=f"{base.name} (variant {variant_number})",
-        slug=_unique_slug(base.slug),
-        category=base.category,
-        description=base.description,
-        attacks=base.attacks,
-        special_abilities=base.special_abilities,
-        size_hexes=base.size_hexes,
-        source_page=base.source_page,
-        is_generated=True,
-        base_beast=base,
-        **varied_fields(base, rng),
-    )
+    fields = varied_fields(base, rng)
+
+    def insert(slug: str) -> Beast:
+        return Beast.objects.create(
+            name=f"{base.name} (variant {variant_number})",
+            slug=slug,
+            category=base.category,
+            description=base.description,
+            attacks=base.attacks,
+            special_abilities=base.special_abilities,
+            size_hexes=base.size_hexes,
+            source_page=base.source_page,
+            is_generated=True,
+            base_beast=base,
+            **fields,
+        )
+
+    return insert_with_free_value(lambda: _unique_slug(base.slug), insert)

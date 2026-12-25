@@ -7,9 +7,21 @@ const fs = require('fs');
 const path = require('path');
 const { uniqueStamp } = require('./unique-name');
 const v8toIstanbul = require('v8-to-istanbul');
+const { test } = require('@playwright/test');
 
 const COVERAGE_DIR = path.join(__dirname, '..', '.nyc_output');
 const STATIC_JS_PATTERNS = ['/static/js/', '/accounts/static/'];
+
+/**
+ * The running shard, as the start of a coverage file's name, or nothing when
+ * the run is not sharded. CI gathers every shard's files into one folder
+ * (issue #492), so each says which shard wrote it.
+ * @returns {string}
+ */
+function shardPrefix() {
+    const { shard } = test.info().config;
+    return shard ? `shard-${shard.current}-of-${shard.total}-` : '';
+}
 
 /**
  * Initialize coverage collection for a page.
@@ -81,7 +93,9 @@ async function stopCoverage(page, testName) {
     // Save coverage data
     if (Object.keys(istanbulCoverage).length > 0) {
         const safeName = testName.replace(/[^a-z0-9]/gi, '_');
-        const coverageFile = path.join(COVERAGE_DIR, `coverage-${safeName}-${uniqueStamp()}.json`);
+        const coverageFile = path.join(
+            COVERAGE_DIR, `coverage-${shardPrefix()}${safeName}-${uniqueStamp()}.json`,
+        );
         fs.writeFileSync(coverageFile, JSON.stringify(istanbulCoverage, null, 2));
     }
 }

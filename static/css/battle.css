@@ -232,12 +232,6 @@
     gap: 0.5rem;
 }
 
-/* Why a control beside it is greyed, said in words a phone shows (#405). */
-.battle-control-why {
-    font-size: 0.85rem;
-    color: var(--colour-ink-breadcrumb);
-}
-
 .battle-restart-group[data-confirming="false"] .battle-restart-confirm,
 .battle-restart-group[data-confirming="false"] .battle-restart-cancel,
 .battle-restart-group[data-confirming="true"] .battle-restart-start {

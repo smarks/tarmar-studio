@@ -15,7 +15,6 @@ from expeditions import encounters, services, views
 from expeditions.encounter_views import (
     ENCOUNTER_CHANGE_PANELS,
     FIGURES_GONE_PANELS,
-    ROLL_PANELS,
     figure_card_name,
 )
 from expeditions.encounters import MAX_ADDED_AT_ONCE, FigureCard
@@ -30,11 +29,11 @@ from expeditions.models import (
     KIND_FIGURE_RENAMED,
     KIND_FIGURE_VARIED,
     KIND_STARTED,
+    STARTING_TERRAIN,
     ExpeditionFigure,
 )
 from expeditions.views import (
     CARD_CHANGE_PANELS,
-    PANEL_COMBAT,
     PANEL_DAYS,
     PANEL_ENCOUNTERS,
     PANEL_LOG,
@@ -42,7 +41,12 @@ from expeditions.views import (
 )
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, base_of, first_catalog_beast
+from .helpers import (
+    ExpeditionTestCase,
+    base_of,
+    first_catalog_beast,
+    nobody_standing,
+)
 from .test_encounters import a_pack, no_stat_block, seed_for
 
 CARD = '<li class="expedition-figure"'
@@ -77,31 +81,36 @@ class EncountersPanelTest(PanelTestCase):
         )
         self.assertEqual(tuple(offered), TERRAINS)
 
-    def test_the_terrain_last_rolled_for_is_the_one_chosen(self):
+    def test_a_roll_for_another_terrain_leaves_the_expedition_s_chosen(self):
+        """Generate for is a one-off: after a roll for another terrain the
+        panel starts again from the expedition's own (#490)."""
+        self.assertNotEqual(TERRAINS[2], STARTING_TERRAIN)
         encounters.roll_encounter(self.expedition.pk, self.game_master, TERRAINS[2])
-        chosen = re.findall(
-            r'<option value="([^"]*)" selected',
-            found(r'<select name="terrain".*?</select>', self.content()),
-        )
-        self.assertEqual(chosen, [TERRAINS[2]])
+        content = self.content()
+        selects = re.findall(r'<select name="terrain".*?</select>', content, re.S)
+        self.assertTrue(selects)
+        for select in selects:
+            chosen = re.findall(r'<option value="([^"]*)" selected', select)
+            self.assertEqual(chosen, [STARTING_TERRAIN])
 
     def test_the_names_suggested_are_the_catalog_s_and_no_variant_s(self):
         variant = generate_variant(first_catalog_beast())
         content = self.content()
         suggested = re.findall(
-            r'<option value="([^"]*)"></option>',
+            r'<option value="([^"]*)" data-slug="([^"]*)"></option>',
             found(r'<datalist id="expedition-beast-names">.*?</datalist>', content),
         )
+        # Each with its slug, which the add takes as well as the name.
         self.assertEqual(
             suggested,
             [
-                escape(name)
-                for name in catalog_queryset()
+                (escape(name), escape(slug))
+                for name, slug in catalog_queryset()
                 .order_by("name")
-                .values_list("name", flat=True)
+                .values_list("name", "slug")
             ],
         )
-        self.assertNotIn(escape(variant.name), suggested)
+        self.assertNotIn(escape(variant.name), [name for name, _slug in suggested])
         self.assertIn('list="expedition-beast-names"', content)
 
     def test_a_random_pick_offers_the_bestiary_s_kinds_and_difficulties(self):
@@ -145,7 +154,7 @@ class EncountersPanelTest(PanelTestCase):
 
     def test_with_nothing_standing_the_monsters_panel_says_so(self):
         content = self.content()
-        self.assertIn(escape(words().monsters_panel.none), content)
+        self.assertIn(escape(nobody_standing()), content)
         self.assertNotIn(CARD, content)
 
     def test_an_ended_expedition_offers_no_way_to_meet_anything(self):
@@ -289,7 +298,7 @@ class MonstersPanelTest(PanelTestCase):
         )
         content = self.content()
         self.assertNotIn(CARD, content)
-        self.assertIn(escape(words().monsters_panel.none), content)
+        self.assertIn(escape(nobody_standing()), content)
 
     def test_each_encounter_folds_away_and_is_drawn_open(self):
         (wolf,) = self.stand()
@@ -375,12 +384,10 @@ class EncounterEndpointsTest(PanelTestCase):
             response = self.post_json(self.url("encounter_roll"), {"terrain": terrain})
         self.assertEqual(response.status_code, 200)
         answer = response.json()
-        self.assertEqual(tuple(answer["panels"]), ROLL_PANELS)
-        # The days panel too: it names the terrain the day check is for.
-        self.assertEqual(
-            set(answer["panels"]),
-            {PANEL_ENCOUNTERS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG, PANEL_DAYS},
-        )
+        # Not the days panel: the roll leaves the terrain its days are
+        # checked in (#490).
+        self.assertEqual(tuple(answer["panels"]), ENCOUNTER_CHANGE_PANELS)
+        self.assertNotIn(PANEL_DAYS, answer["panels"])
         self.assertEqual(answer["panels"][PANEL_MONSTERS].count(CARD), expected.count)
         line = self.expedition.events.get(kind=KIND_ENCOUNTER_ROLLED)
         self.assertEqual(answer["said"], line.message)
@@ -388,8 +395,12 @@ class EncounterEndpointsTest(PanelTestCase):
         for under in line.lines:
             self.assertIn(escape(under), answer["panels"][PANEL_LOG])
             self.assertIn(escape(under), answer["panels"][PANEL_MONSTERS])
-        # The terrain rolled for is the one the controls now start from.
+        # Generate for starts again from the expedition's own terrain.
         self.assertIn(
+            f'<option value="{STARTING_TERRAIN}" selected',
+            answer["panels"][PANEL_ENCOUNTERS],
+        )
+        self.assertNotIn(
             f'<option value="{terrain}" selected', answer["panels"][PANEL_ENCOUNTERS]
         )
 

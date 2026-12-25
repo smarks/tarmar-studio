@@ -39,6 +39,7 @@ from expeditions.models import (
     KIND_TERRAIN_SET,
     MAX_DAYS_IN_WILDERNESS,
     NOTES_MAX_LENGTH,
+    STARTING_TERRAIN,
     Expedition,
     ExpeditionEvent,
 )
@@ -194,7 +195,7 @@ class GatingTest(ExpeditionTestCase):
         self.expedition.refresh_from_db()
         self.assertTrue(self.expedition.is_under_way)
         self.assertFalse(self.expedition.is_deleted)
-        self.assertEqual(self.expedition.terrain, "")
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
         self.assertEqual(self.expedition.days_in_wilderness, 0)
         self.assertEqual(self.expedition.notes, "")
         self.assertEqual(self.expedition.name, "Into the Hills")
@@ -217,6 +218,8 @@ class GatingTest(ExpeditionTestCase):
             "dashboard",
             "addable_picker",
             "member_sheet",
+            # Whether "add a person" would take who is written (#493).
+            "person_check",
         }
     )
     #: Of those, the one a POST is also meant for: the form that starts an
@@ -1667,7 +1670,11 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.post_days({"days": "5"})
         stale = self.post_json(
             self.url("days"),
-            {"days": "2", views.DAYS_SEEN: 0, views.DAYS_SEEN_TERRAIN: ""},
+            {
+                "days": "2",
+                views.DAYS_SEEN: 0,
+                views.DAYS_SEEN_TERRAIN: STARTING_TERRAIN,
+            },
         )
         self.assert_stale(stale, 5)
         self.assertEqual(self.days(), 5)
@@ -1677,7 +1684,7 @@ class DaysEndpointTest(ExpeditionTestCase):
         """A count that is not the record's is a page gone stale, whatever
         was sent for it. A page that sent none at all is refused too, in
         the sentence every press that says nothing of its page gets."""
-        terrain_seen = {views.DAYS_SEEN_TERRAIN: ""}
+        terrain_seen = {views.DAYS_SEEN_TERRAIN: STARTING_TERRAIN}
         for change in ({"step": "1"}, {"days": "3"}):
             with self.subTest(seen="none sent", change=change):
                 self.assert_refused(
@@ -1719,8 +1726,9 @@ class DaysEndpointTest(ExpeditionTestCase):
     def test_a_change_from_a_terrain_set_since_in_another_tab_is_refused(self):
         """Tab A shows the first terrain; tab B sets the second; every
         change tab A asks for is refused, and no day is counted or
-        checked in a terrain tab A never showed."""
-        first, second = TERRAINS[0], TERRAINS[1]
+        checked in a terrain tab A never showed. Neither is the terrain
+        the expedition starts on, so each is a change."""
+        first, second = TERRAINS[1], TERRAINS[2]
         self.post_days({"terrain": first})
         tab_a = {views.DAYS_SEEN_TERRAIN: first}
         self.post_days({"terrain": second})
@@ -1729,7 +1737,7 @@ class DaysEndpointTest(ExpeditionTestCase):
                 {"step": "1", views.DAYS_SEEN: 0},
                 {"days": "3", views.DAYS_SEEN: 0},
                 {"terrain": first},
-                {"terrain": TERRAINS[2]},
+                {"terrain": TERRAINS[3]},
             ):
                 with self.subTest(change=change):
                     self.assert_terrain_stale(
@@ -1761,12 +1769,12 @@ class DaysEndpointTest(ExpeditionTestCase):
     def test_the_count_seen_is_read_as_the_form_sends_it_or_as_a_number(self):
         """The page's form sends the count it shows as text. Either is the
         count; neither is a page gone stale."""
-        as_the_form = {views.DAYS_SEEN: "0", views.DAYS_SEEN_TERRAIN: ""}
+        as_the_form = {views.DAYS_SEEN: "0", views.DAYS_SEEN_TERRAIN: STARTING_TERRAIN}
         self.assertEqual(
             self.post_json(self.url("days"), {"step": "1", **as_the_form}).status_code,
             200,
         )
-        as_a_number = {views.DAYS_SEEN: 1, views.DAYS_SEEN_TERRAIN: ""}
+        as_a_number = {views.DAYS_SEEN: 1, views.DAYS_SEEN_TERRAIN: STARTING_TERRAIN}
         self.assertEqual(
             self.post_json(self.url("days"), {"days": "4", **as_a_number}).status_code,
             200,

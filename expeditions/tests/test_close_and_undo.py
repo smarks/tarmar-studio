@@ -873,13 +873,13 @@ class UndoEveryKindTest(FightTestCase):
                     self.expedition.pk, self.game_master, guard.pk
                 )
             )
-        # The terrain the party is in, set on the days panel: last, so that
-        # the day counted above was checked for nothing.
+        # The terrain the party is in, set on the days panel: one it is not
+        # on already, since a new expedition starts on the plains.
         made.append(
             day_count.set_terrain(
                 self.expedition.pk,
                 self.game_master,
-                TERRAINS[0],
+                TERRAINS[1],
                 seen_terrain=self.shown_terrain(),
             )
         )

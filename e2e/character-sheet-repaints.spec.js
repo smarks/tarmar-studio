@@ -13,7 +13,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
-    untilAnswered, saveCell,
+    untilAnswered, untilAborted, saveCell,
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
@@ -352,18 +352,19 @@ session.characters.add(character)`,
     test('a failed catalog load says so, keeps the items listed, and retries (#797)', async ({ page }) => {
         const { characterId } = characters.offline;
         await loginAs(page, TEST_USER);
-        const catalog = '**/characters/equipment/catalog/';
-        await page.route(catalog, (route) => route.abort());
-        const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/equipment/catalog/'));
-        await page.goto(`/tarmar/characters/${characterId}/`);
-        await failed;
+        const catalog = '/characters/equipment/catalog/';
+        await page.route(`**${catalog}`, (route) => route.abort());
+        await untilAborted(
+            page, catalog, () => page.goto(`/tarmar/characters/${characterId}/`),
+            { method: 'GET' },
+        );
 
         const notice = page.locator('#equipment-catalog-error');
         await expect(notice).toBeVisible();
         await expect(page.locator('.equipment-row .item-name')).toContainText('backpack');
 
-        await page.unroute(catalog);
-        const loaded = page.waitForResponse(catalog);
+        await page.unroute(`**${catalog}`);
+        const loaded = page.waitForResponse(`**${catalog}`);
         await page.locator('#equipment-catalog-retry').click();
         await loaded;
         await expect(notice).toBeHidden();

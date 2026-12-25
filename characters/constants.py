@@ -20,6 +20,11 @@ import re
 # canon's ``magic-rules.json`` holds each school's name to (issue #18).
 MAX_MAGIC_SCHOOL_LENGTH = 40
 
+# What ``select_for_update(of=...)`` names to lock only the characters' own rows
+# when a visibility rule joins other tables (``CharacterQuerySet.locked``,
+# tarmar-studio #467). Django's own spelling for "the model being queried".
+LOCK_OWN_ROWS_ONLY: tuple[str, ...] = ("self",)
+
 # The "_format" marker on a character export document; the importer (and the
 # GM's /character command, issue #344) accept only documents carrying it.
 CHARACTER_EXPORT_FORMAT = "tarmar-character"

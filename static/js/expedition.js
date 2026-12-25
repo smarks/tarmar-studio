@@ -128,6 +128,365 @@ if (typeof module !== 'undefined' && module.exports) {
     return root.document.getElementById(DASHBOARD_ID);
   }
 
+  /* The days panel's controls (#490). No control is on unless pressing it is
+   * a valid choice, and one that is off says why in the line its
+   * aria-describedby names. The server draws each control so; these work the
+   * count's "Set" and "Set terrain" out again as the box is typed in or the
+   * list chosen from, from the reasons the form carries (expeditions/days.py
+   * days_controls). Kept to themselves so a change elsewhere in this file
+   * does not meet them. */
+  const DAYS_COUNT_FORM = 'form[data-expedition-days-count]';
+  const DAYS_TERRAIN_FORM = 'form[data-expedition-days-terrain]';
+  const DAYS_SWITCHED_FORMS = `${DAYS_COUNT_FORM}, ${DAYS_TERRAIN_FORM}`;
+  /** A count as the box must hold it to be set: digits and nothing else. */
+  const WHOLE_COUNT = /^[0-9]+$/;
+
+  /**
+   * The first of `reasons` that says something, so a control whose form
+   * carries no words for why it is off is still off, never on for want of a
+   * reason: failing those, the page's own line for a control off without
+   * one (data-off-without-reason on the dashboard), and a blank one only
+   * when even that is missing.
+   * @param {...(string|undefined)} reasons
+   * @returns {string}
+   */
+  function closedFor(...reasons) {
+    const page = dashboard();
+    const fallback = page ? page.dataset.offWithoutReason : '';
+    return reasons.find((reason) => reason) || fallback || ' ';
+  }
+
+  /**
+   * Why the count's "Set" is off for what its box holds, or '' while it may
+   * be pressed: a count the box takes (a whole number, no more than its
+   * most), other than the count, no higher one on an expedition with no
+   * terrain (the terrain the form shows, which the server holds the press
+   * to, is empty), and, where days added are checked, no more above the
+   * count than may each be checked at once. A box with no most, or a form
+   * missing the count or the terrain it shows, or carrying one that is not
+   * a whole number, is off: the page cannot tell.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyCountIsOff(form) {
+    const box = form.querySelector('input[name="days"]');
+    const seenDays = form.querySelector('input[name="seen_days"]');
+    const seenTerrain = form.querySelector('input[name="seen_terrain"]');
+    if (!box || !seenDays || !seenTerrain || !WHOLE_COUNT.test(box.max)
+        || !WHOLE_COUNT.test(seenDays.value)) {
+      return closedFor();
+    }
+    const typed = box.value.trim();
+    if (!WHOLE_COUNT.test(typed) || Number(typed) > Number(box.max)) {
+      return closedFor(form.dataset.whyInvalid);
+    }
+    const count = Number(typed);
+    const shown = Number(seenDays.value);
+    if (count === shown) return closedFor(form.dataset.whySame);
+    if (count > shown && !seenTerrain.value) {
+      return closedFor(form.dataset.whyNoTerrain);
+    }
+    // No data-most-added means days added here are not checked, so any
+    // count may be set at once: no such check, by design (days.py).
+    if (form.dataset.mostAdded && count - shown > Number(form.dataset.mostAdded)) {
+      return closedFor(form.dataset.whyTooMany);
+    }
+    return '';
+  }
+
+  /**
+   * Why "Set terrain" is off for what its list shows, or '' while it may be
+   * pressed: a terrain, and not the one set. A form missing its list or the
+   * terrain it shows is off: the page cannot tell.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyTerrainIsOff(form) {
+    const list = form.querySelector('select[name="terrain"]');
+    const seenTerrain = form.querySelector('input[name="seen_terrain"]');
+    if (!list || !seenTerrain) return closedFor();
+    const chosen = list.value;
+    if (!chosen) return closedFor(form.dataset.whyChoose);
+    if (chosen === seenTerrain.value) {
+      return closedFor(form.dataset.whySame);
+    }
+    return '';
+  }
+
+  /**
+   * Switch a form's button by what `reasonOf` says of it. A form the page
+   * cannot read (`reasonOf` throws) is switched off with the page's line and
+   * the fault logged, so one broken form neither switches on nor stops the
+   * rest of the page's controls being worked out.
+   * @param {HTMLFormElement} form
+   * @param {function(HTMLFormElement): string} reasonOf
+   */
+  function switchByReason(form, reasonOf) {
+    let why;
+    try {
+      why = reasonOf(form);
+    } catch (error) {
+      root.console.error(error);
+      why = closedFor();
+    }
+    switchControl(form, why);
+  }
+
+  /**
+   * Switch a form's button off with its reason beside it, or on with the
+   * reason put away. The days panel's forms and the encounters panel's adds
+   * both use it.
+   * @param {HTMLFormElement} form
+   * @param {string} why
+   */
+  function switchControl(form, why) {
+    const button = form.querySelector('button[type="submit"]');
+    if (!button) return;
+    button.disabled = Boolean(why);
+    const line = root.document.getElementById(button.getAttribute('aria-describedby'));
+    if (!line) return;
+    line.textContent = why;
+    line.hidden = !why;
+  }
+
+  /**
+   * Work out again whether one of the days panel's forms may be sent.
+   * @param {HTMLFormElement} form
+   */
+  function refreshDaysForm(form) {
+    switchByReason(form, form.matches(DAYS_COUNT_FORM) ? whyCountIsOff : whyTerrainIsOff);
+  }
+
+  /**
+   * Work out again every one of the days panel's forms inside `scope`: when
+   * the page is drawn, and when a panel is drawn again with what was typed
+   * put back in its box.
+   * @param {ParentNode} scope
+   */
+  function refreshDaysControls(scope) {
+    scope.querySelectorAll(DAYS_SWITCHED_FORMS).forEach(refreshDaysForm);
+  }
+
+  /**
+   * A box typed in or a list chosen from: its form's button follows it.
+   * @param {Event} event
+   */
+  function onDaysControlChanged(event) {
+    const target = event.target instanceof root.Element ? event.target : null;
+    const form = target ? target.closest(DAYS_SWITCHED_FORMS) : null;
+    if (form) refreshDaysForm(form);
+  }
+
+  /* The encounters panel's adds by hand (#490, #493), under the same rule:
+   * each Add is on only while its form names something the panel can add,
+   * and a count it takes. The server draws them so; these work each out again
+   * as its boxes are typed in, from what the form carries
+   * (_encounters_panel.html): the server's own refusals, the names and slugs
+   * of the bestiary's beasts, the kinds and difficulties it has a beast for,
+   * and the address of the check that asks whether a person can be built.
+   * What the page cannot read (a count box's limit missing or not a whole
+   * number, a name box it has no way to check) leaves the Add off. */
+  const ENCOUNTER_ADD_FORM = 'form[data-expedition-add]';
+  /** How long the person box waits after a key before it asks the server. */
+  const PERSON_CHECK_DELAY_MS = 250;
+  /** The server's answer for each person asked about: its refusal, or ''. */
+  const personAnswers = new Map();
+  /** The persons whose check got no answer the page could read. */
+  const personChecksFailed = new Set();
+  /** The check waiting for the typing to stop, if one is. */
+  let personCheckTimer = null;
+
+  /**
+   * A person as the server reads what is written: its runs of space made one.
+   * @param {string} written
+   * @returns {string}
+   */
+  function personAsked(written) {
+    return written.trim().split(/\s+/).join(' ');
+  }
+
+  /**
+   * Whether a name is one of the beasts the box suggests: by its name in any
+   * case, or by its slug as written, as the server takes either.
+   * @param {HTMLInputElement} named
+   * @param {string} written
+   * @returns {boolean}
+   */
+  function isKnownBeast(named, written) {
+    const asked = written.toLowerCase();
+    return Array.from(named.list.options).some((option) => (
+      option.value.toLowerCase() === asked || option.dataset.slug === written
+    ));
+  }
+
+  /**
+   * Why a person's Add is off for who is written, or '' once the server has
+   * said it can build them: off with the server's refusal, off while the
+   * answer is awaited, and off, saying a request failed, when the check got
+   * no answer.
+   * @param {HTMLFormElement} form
+   * @param {string} written
+   * @returns {string}
+   */
+  function whyPersonIsOff(form, written) {
+    const asked = personAsked(written);
+    if (personAnswers.has(asked)) return personAnswers.get(asked);
+    if (personChecksFailed.has(asked)) return closedFor(requestFailedWords());
+    return closedFor(form.dataset.whyChecking);
+  }
+
+  /**
+   * The kinds and difficulties the bestiary has a beast for, as the form
+   * carries them, or null when they cannot be read.
+   * @param {HTMLFormElement} form
+   * @returns {Array<Array<string>>|null}
+   */
+  function picksOf(form) {
+    try {
+      const picks = JSON.parse(form.dataset.randomPicks);
+      return Array.isArray(picks) ? picks : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
+   * Why "Add at random" is off for the kind and difficulty picked, or '':
+   * off for a pair no beast is, and off, saying so, when the page cannot
+   * read which pairs some beast is.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyPickIsOff(form) {
+    const picks = picksOf(form);
+    if (!picks) return closedFor(form.dataset.whyUnreadable);
+    const kind = form.elements.category ? form.elements.category.value : '';
+    const difficulty = form.elements.difficulty ? form.elements.difficulty.value : '';
+    const found = picks.some((pick) => pick[0] === kind && pick[1] === difficulty);
+    return found ? '' : closedFor(form.dataset.whyNoBeast);
+  }
+
+  /**
+   * Why an Add is off for what its boxes hold, or '' while it may be
+   * pressed: something written in its name box, where it has one; a name
+   * from the box's own list, where the form asks for one; a person the
+   * server says it can build, where the form checks; a kind and a
+   * difficulty some beast is both, where the form picks at random; and a
+   * whole count within the box's limits. A name box the page has no way to
+   * check, and a count box with either limit missing or not a whole number,
+   * are off: the page cannot tell, and a control is never on for want of a
+   * check.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyAddIsOff(form) {
+    const named = form.querySelector('input[data-expedition-add-name]');
+    if (named) {
+      const written = named.value.trim();
+      if (!written) return closedFor(form.dataset.whyEmpty);
+      if (form.dataset.listOnly !== undefined) {
+        if (!(named.list && isKnownBeast(named, written))) {
+          return closedFor((form.dataset.whyUnknown || '').replace('{name}', written));
+        }
+      } else if (form.dataset.personCheck) {
+        const why = whyPersonIsOff(form, written);
+        if (why) return why;
+      } else {
+        // A name box the page knows no way to check: off, never on.
+        return closedFor();
+      }
+    }
+    // No data-random-picks means the form picks nothing at random: no such
+    // check, by design. (data-person-check, read above, is the same for a
+    // form that adds no person.)
+    if (form.dataset.randomPicks !== undefined) {
+      const why = whyPickIsOff(form);
+      if (why) return why;
+    }
+    const box = form.querySelector('input[name="count"]');
+    if (!box || !WHOLE_COUNT.test(box.min) || !WHOLE_COUNT.test(box.max)) return closedFor();
+    const typed = box.value.trim();
+    const count = Number(typed);
+    if (!WHOLE_COUNT.test(typed) || count < Number(box.min) || count > Number(box.max)) {
+      return closedFor(form.dataset.whyCount);
+    }
+    return '';
+  }
+
+  /** Work out again the person's Add on the page as it is now drawn. */
+  function refreshPersonAdd() {
+    const page = dashboard();
+    const form = page ? page.querySelector('form[data-person-check]') : null;
+    if (form) switchByReason(form, whyAddIsOff);
+  }
+
+  /**
+   * Ask the server whether it can build a person, and keep its answer. The
+   * answer is kept for the person asked about, so one that comes back after
+   * the box has changed switches nothing but that person's Add.
+   * @param {string} address - the check's address
+   * @param {string} asked - the person, as the server reads it
+   */
+  async function checkPerson(address, asked) {
+    personChecksFailed.delete(asked);
+    try {
+      const query = new URLSearchParams({ person: asked });
+      const response = await fetch(`${address}?${query}`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error(response.statusText);
+      const answer = await response.json();
+      if (typeof answer.refusal !== 'string') throw new Error('no refusal in the answer');
+      personAnswers.set(asked, answer.refusal);
+    } catch (error) {
+      personChecksFailed.add(asked);
+    }
+    refreshPersonAdd();
+  }
+
+  /**
+   * Ask about who is written in a person's box once the typing stops, unless
+   * the server has already answered for them.
+   * @param {HTMLFormElement} form
+   */
+  function schedulePersonCheck(form) {
+    root.clearTimeout(personCheckTimer);
+    personCheckTimer = null;
+    const named = form.querySelector('input[data-expedition-add-name]');
+    const asked = named ? personAsked(named.value) : '';
+    if (!asked || personAnswers.has(asked)) return;
+    const address = form.dataset.personCheck;
+    personCheckTimer = root.setTimeout(() => {
+      personCheckTimer = null;
+      checkPerson(address, asked);
+    }, PERSON_CHECK_DELAY_MS);
+  }
+
+  /**
+   * Work out again every Add of the encounters panel inside `scope`: when
+   * the page is drawn, and when the panel is drawn again.
+   * @param {ParentNode} scope
+   */
+  function refreshEncounterAdds(scope) {
+    scope.querySelectorAll(ENCOUNTER_ADD_FORM).forEach((form) => {
+      switchByReason(form, whyAddIsOff);
+      if (form.dataset.personCheck) schedulePersonCheck(form);
+    });
+  }
+
+  /**
+   * A box of an Add typed in: its button follows it.
+   * @param {Event} event
+   */
+  function onEncounterAddChanged(event) {
+    const target = event.target instanceof root.Element ? event.target : null;
+    const form = target ? target.closest(ENCOUNTER_ADD_FORM) : null;
+    if (!form) return;
+    switchByReason(form, whyAddIsOff);
+    if (form.dataset.personCheck) schedulePersonCheck(form);
+  }
+
   /** What the page says when a request got no answer it could read. */
   function requestFailedWords() {
     const page = dashboard();
@@ -249,13 +608,16 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Where the focus was, in the terms a panel drawn again can answer: the
    * control's own key, the member whose card it was on and the members beside
-   * that one, and whether it was in the search.
-   * @returns {{key: string, member: string, neighbours: string[], inSearch: boolean}}
+   * that one, whether it was in the search, and the key of the first
+   * control of the form it was in.
+   * @returns {{key: string, member: string, neighbours: string[], inSearch: boolean, formStart: string}}
    */
   function focusBeforePaint() {
     const focused = root.document.activeElement;
     const within = focused && focused.closest ? focused : null;
     const card = within ? within.closest(CARD) : null;
+    const form = within ? within.closest('form') : null;
+    const start = form ? firstFocusable(form) : null;
     const neighbours = [];
     if (card) {
       [card.nextElementSibling, card.previousElementSibling].forEach((beside) => {
@@ -270,6 +632,7 @@ if (typeof module !== 'undefined' && module.exports) {
       neighbours,
       inSearch: Boolean(within && within.closest(PICKER)),
       panel: panel ? panel.dataset.expeditionPanel : '',
+      formStart: start && start.dataset ? start.dataset.focusKey || '' : '',
     };
   }
 
@@ -278,8 +641,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
    * added from; or, with none of those left, that panel itself. A control that came back switched off (a day more, at
-   * the most the count holds) cannot hold the focus, so the first control of its panel takes
-   * it. A focus that was nowhere in a panel that was drawn again is still
+   * the most the count holds) cannot hold the focus, so the first control of
+   * its own form takes it (an Add, its name box emptied for the next), and
+   * where that is the control itself, the first control of its panel. A focus that was nowhere in a panel that was drawn again is still
    * where it was, and is left alone.
    * @param {HTMLElement} page
    * @param {ReturnType<typeof focusBeforePaint>} before
@@ -294,6 +658,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const fromACard = before.inSearch || before.card;
     const candidates = [
       () => usable(before.key ? elementByFocusKey(page, before.key) : null),
+      () => usable(before.formStart ? elementByFocusKey(page, before.formStart) : null),
       () => (before.card && card(before.card) ? firstFocusable(card(before.card)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
       () => (fromACard && drawn ? drawn.querySelector(PICKER_SEARCH) : null),
@@ -401,6 +766,8 @@ if (typeof module !== 'undefined' && module.exports) {
       const control = elementByFocusKey(page, key);
       if (control && !control.disabled && !(sent && sent.contains(control))) control.value = value;
     });
+    refreshDaysControls(page);
+    refreshEncounterAdds(page);
     restoreFocus(page, before);
     markPicked(page);
     drawArrows(page);
@@ -960,6 +1327,12 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!page) return;
     initFields(page);
     initCombat(page);
+    refreshDaysControls(page);
+    page.addEventListener('input', onDaysControlChanged);
+    page.addEventListener('change', onDaysControlChanged);
+    refreshEncounterAdds(page);
+    page.addEventListener('input', onEncounterAddChanged);
+    page.addEventListener('change', onEncounterAddChanged);
     page.addEventListener('submit', (event) => {
       const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
       if (submitted && submitted.matches(CHOOSE_PARTY)) {
@@ -1010,6 +1383,7 @@ if (typeof module !== 'undefined' && module.exports) {
     dismissError, showOutcomes, dismissOutcome, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
     pick, pair, endDrag, drawArrows, arrowGeometry, arrowHeadPath, edgePoint,
     CHARACTER_SAVED_EVENT, PAINTED_EVENT, repaintMember,
+    whyCountIsOff, whyTerrainIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

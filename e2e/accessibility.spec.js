@@ -24,9 +24,7 @@ const { refusal } = require('./refusals');
 const AxeBuilder = require('@axe-core/playwright').default;
 const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, TEST_ADMIN,
-    TEST_WATCHER, postAsGameMaster, characterIdFromUrl, createBattleViaSetup,
-    advanceTurn,
-    linePlayers,
+    TEST_WATCHER, postAsGameMaster, characterIdFromUrl,
     untilAnswered,
     POSTS,
 } = require('./fixtures');
@@ -34,13 +32,13 @@ const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
-const { battleIdFromUrl, renameElsewhereAndAwaitPoll, seedLongFight } = require('./battle-turn');
+const { renameElsewhereAndAwaitPoll, seedDownedFight, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, EXCHANGE, PICK, OTHERS_SIDE, partyButtons, othersButtons, DAYS_PANEL,
-    STATE_FORM,
+    STATE_FORM, daysThatMeetNothing,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -177,8 +175,12 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             const refine = page.locator('.expedition-figure details.expedition-refine').first();
             if (!(await refine.evaluate((details) => details.open))) await refine.locator('summary').click();
             await expect(refine.locator('textarea')).toBeVisible();
-            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
+            // A name the bestiary lacks: Add is off with its reason beside
+            // it, and the server's own refusal of the form sent anyway
+            // shows too, so both are checked.
+            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
             await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
+            await expect(page.locator('#expedition-beast-add-why')).toBeVisible();
             const shut = await violations(page);
             expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
 
@@ -194,12 +196,20 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await loginAs(page, TEST_ADMIN);
         expeditionName = uniqueName('Axe Ended Expedition');
         const dashboard = await startExpedition(page, expeditionName);
+        // A day whose checks meet nothing, so no figure stands by chance.
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
-        // A count past the most the server holds: refused, in words, on the panel.
+        // A count past the most the server holds: Set is off for it, with
+        // its reason beside it, and the form sent anyway (as a stale or
+        // scripted page would) is refused, in words, on the panel.
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-set'), { expectStatus: 400 });
+        await expect(page.locator('#expedition-days-set')).toBeDisabled();
+        await expect(page.locator('#expedition-days-set-why')).toBeVisible();
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => (
+            page.locator('#expedition-days-set-count').evaluate((box) => box.form.requestSubmit())
+        ), { expectStatus: 400 });
         await expect(page.locator(`${DAYS_PANEL} [data-expedition-error]`)).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -748,52 +758,23 @@ test.describe('Battle roster — a downed figure and the notes on its card (issu
         return results.violations;
     }
 
-    // Who may play a line is the server's to name and fixed for the run: read
-    // here, outside the test's time budget, not by the setup inside it
-    // (issue #462).
+    // The battle and the refusal's words, made and read here, outside the
+    // test's time budget: a Django shell's boot is a second on a quiet
+    // machine and seven under load, and the setup page's walk, the turn and
+    // the shell downing the figure ran the test out of its 30 s (issues #462,
+    // #473). Each run of the test, a --repeat-each copy or a retry, starts a
+    // worker of its own and so a battle of its own.
+    let fight;
+    let nameTaken;
     test.beforeAll(() => {
-        linePlayers();
+        fight = seedDownedFight(uniqueName('E2E Down contrast'));
+        nameTaken = refusal('battle', 'services', 'name_taken');
     });
 
     test('passes color-contrast with a "renamed meanwhile" note and a refusal on it', async ({ page }, testInfo) => {
+        const { battleId, downedId, otherName } = fight;
         await loginAs(page, TEST_ADMIN);
-        // A battle awaiting the DM's move, so his page polls the state.
-        await createBattleViaSetup(page, {
-            name: uniqueName('E2E Down contrast'), fighters: 3, seed: 7, controlMode: 'manual',
-        });
-        const battleId = battleIdFromUrl(page);
-        await advanceTurn(page);
-        const awaited = (await page.locator('#turn-panel .turn-prompt strong').textContent()).trim();
-
-        // One figure the turn is not waiting on goes down, on the record.
-        const cards = page.locator('#battle-roster [data-combatant]');
-        const downedCard = cards.filter({ hasNotText: awaited }).first();
-        const downedId = await downedCard.getAttribute('data-combatant');
-        const otherName = (await page
-            .locator(`#battle-roster [data-combatant]:not([data-combatant="${downedId}"]) .combatant-name`)
-            .first().textContent()).trim();
-        // The page draws the board stored at the pause (#330), so the figure
-        // goes down there too, the same way as on the saved state.
-        readDjangoShell(`
-from battle import profiles
-from battle.models import Battle
-from battle.profiles import PAUSED_BOARD_KEY
-from battle.services import dump_state
-battle = Battle.objects.get(pk=${battleId})
-profile = profiles.for_battle(battle)
-def downed(snapshot):
-    state = profile.load(snapshot)
-    figure = next(each for each in state.combatants if each.combatant_id == ${downedId})
-    figure.conscious = False
-    return dump_state(state)
-battle.state_json = downed(battle.state_json)
-pending = battle.pending_input_json or {}
-if pending.get(PAUSED_BOARD_KEY):
-    battle.pending_input_json = {**pending, PAUSED_BOARD_KEY: downed(pending[PAUSED_BOARD_KEY])}
-battle.save()
-print('DOWN')
-`);
-        await page.reload();
+        await page.goto(`/tarmar/battles/${battleId}/`);
         const down = page.locator(`#battle-roster [data-combatant="${downedId}"]`);
         await expect(down).toHaveClass(/is-down/);
 
@@ -811,9 +792,7 @@ print('DOWN')
         // Refused: the name another figure already has.
         await page.locator('.combatant-rename-input').fill(otherName);
         await untilAnswered(page, POSTS.battleRename, () => page.keyboard.press('Enter'), { expectStatus: 400 });
-        await expect(down.locator('.roster-rename-note')).toContainText(
-            refusal('battle', 'services', 'name_taken')
-        );
+        await expect(down.locator('.roster-rename-note')).toContainText(nameTaken);
         const withRefusal = await rosterContrast(page, testInfo, 'refusal');
         expect(withRefusal, describe(withRefusal)).toEqual([]);
     });

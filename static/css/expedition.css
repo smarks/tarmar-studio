@@ -37,18 +37,19 @@
 
 /* The panels. Named areas, so a narrower layout only says where each goes:
    later panels (combat, the AI box) take their own names beside these.
-   What the table is looking at is on top: the party, and beside it what puts
-   monsters on the page; then the monsters across the whole width, since a
-   pack is many cards; then the day count (narrow) beside the notes (wide);
-   and the log and the expedition's own controls last. */
+   The party is on top. Under it, in a row (#490): the day count, what to
+   generate an encounter for beside it, and beside that the encounters
+   standing, the widest, since a pack is many cards. Then the notes, the
+   combat, and the log and the expedition's own controls last. The page
+   holds the panels in this order too (dashboard.html). */
 .expedition-grid {
     display: grid;
     gap: 1rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
     grid-template-areas:
-        "party party encounters"
-        "monsters monsters monsters"
-        "days notes notes"
+        "party party party"
+        "days encounters monsters"
+        "notes notes notes"
         "combat combat combat"
         "log log manage";
     align-items: start;
@@ -860,6 +861,14 @@ button.expedition-fighter-name[aria-pressed="true"] {
     width: 6rem;
 }
 
+/* Why a control beside it is switched off (#490; the look is base.css's
+   .control-why): on the dashboard, a line of its own under the control,
+   there for as long as the control is off. */
+.expedition-panel .control-why {
+    flex-basis: 100%;
+    margin: 0;
+}
+
 /* A box that saves itself when it is left: the name, and the notes. */
 .expedition-field {
     margin-bottom: 0.25rem;
@@ -993,17 +1002,18 @@ button.expedition-fighter-name[aria-pressed="true"] {
     border: none;
 }
 
-/* A tablet at the table: the party across the top, the day count beside the
-   notes under it, and controls a thumb can hit. */
+/* A tablet at the table: the party across the top, the day count beside
+   what to generate an encounter for under it, the encounters standing across
+   the width, and controls a thumb can hit. */
 @media (max-width: 68.6875em) {
     .expedition-grid {
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
         grid-template-rows: auto;
         grid-template-areas:
             "party party"
-            "encounters encounters"
+            "days encounters"
             "monsters monsters"
-            "days notes"
+            "notes notes"
             "combat combat"
             "log log"
             "manage manage";
@@ -1062,9 +1072,9 @@ button.expedition-fighter-name[aria-pressed="true"] {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas:
             "party"
+            "days"
             "encounters"
             "monsters"
-            "days"
             "notes"
             "combat"
             "log"

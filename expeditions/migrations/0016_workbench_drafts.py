@@ -7,7 +7,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("expeditions", "0014_initiative_for_a_turn"),
+        ("expeditions", "0015_initiative_for_a_turn"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

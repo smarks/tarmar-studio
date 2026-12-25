@@ -281,6 +281,111 @@ pulled copy failing its own `flock`). `TARMAR_DEPLOY_LOCKED` travels with the
 descriptor; if the descriptor somehow does not arrive, the pulled copy takes
 the lock afresh rather than deploying without one.
 
+### Merging a pull request: the browser suite runs once, before the merge
+
+Since issue #492 a push to a pull request runs only the fast checks and the
+unit suites (`.github/workflows/pull-request.yml`, a few minutes). The whole
+suite, browser shards included (`.github/workflows/ci.yml`), runs on a pull
+request only while it carries the `full-suite` label, and it alone reports
+`test (default canon)`, the check the ruleset on main requires. So a pull
+request cannot merge until that run has passed on its final head. The ruleset
+also wants the head up to date with main, and updating it makes a new head,
+so the order is:
+
+```bash
+gh pr view <number> --json headRefOid        # 0. note the head before updating it
+gh pr update-branch <number>                 # 1. bring the head up to date with main
+gh pr view <number> --json headRefName,headRefOid,labels  # 2. note branch, head, labels
+gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
+  --json databaseId,headSha \
+  --jq '[.[] | select(.headSha == "<head>") | .databaseId] | max // 0'
+                                             # 3. note the newest run, then start the suite:
+gh pr edit <number> --remove-label full-suite  #  if the pull request has the label now
+gh pr edit <number> --add-label full-suite
+gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
+  --json databaseId,headSha,status,conclusion \
+  --jq '.[] | select(.headSha == "<head>" and .databaseId > <newest>)'  # 4. find the run
+gh run watch <run-id> --exit-status          # 5. `test (default canon)` must pass
+gh pr merge <number> --merge                 # 6. merge
+```
+
+Step 1's update reaches the head a moment after the command returns, so
+repeat step 2 until its `headRefOid` differs from the one step 0 noted,
+unless step 1 reported the branch already up to date. Step 3 always starts a
+new run, labelled or not: removing the label starts no run, and adding it
+starts the run to watch. Step 4 lists only runs on the head from step 2
+whose `databaseId` is larger than the newest one step 3 noted (0 when there
+was none), so a run from before step 3 cannot qualify. A run that step 1's
+push started can still appear after step 3 noted the newest, and the two
+runs share one concurrency group: whichever is queued later cancels the
+other. So the run step 4 finds can be the push's run. On an unlabelled pull
+request that run cancels itself; on a labelled one it is a full suite on the
+same head, which counts if it is the one left running. Whichever run step 5
+watches, if it ends cancelled, use the remedy below. List again until a
+queued or in-progress run shows, and watch the newest. If none shows within
+a minute, go back to step 0. If main moves before step 6, go back to step 0.
+
+When GitHub holds a fork's run for approval, step 4 lists it as completed
+with the conclusion `action_required`. That is a run, not "nothing showed":
+read the diff (see below), approve the newest held run, and only then start
+the minute. A fork's token cannot cancel a run, so an unlabelled fork run
+fails within seconds instead of ending cancelled; when the run step 4 found
+fails that quickly and its `test (default canon)` log names the missing
+label, treat it as a cancelled run.
+
+Add the label when the batch is ready to merge, not before: every push to a
+labelled pull request runs the whole suite again, and so does adding any
+other label to it. A newer run on the same pull request cancels the one in
+progress, so the run watched in step 5 can end cancelled. When it does, list
+again first, newest first and without step 4's filter:
+
+```bash
+gh run list --workflow ci.yml --branch <branch> --event pull_request --limit 5 \
+  --json databaseId,headSha,status,conclusion
+```
+
+If the newest run on the head is queued or in progress, watch that one
+instead; only if the newest run on the head ended cancelled, go back to step
+0, which also covers a head that moved, a label already on and an
+update-branch that changed nothing. `gh run rerun <run-id>` also works, but
+only on a run started while the label was on: a rerun replays the event it
+started from, labels included, so an unlabelled run cancels itself again. A
+fix that must ship at once goes through the same steps on its own pull
+request; everything else can wait to share one run.
+
+On a pull request without the label, ci.yml still starts on every push (no
+trigger can ask for a label) and cancels itself at once: its `test (default
+canon)` fails, which the ruleset does not accept, while the run itself ends
+cancelled, not failed. A fork's token cannot cancel a run, so a fork's
+unlabelled run ends red instead; it sends no mail. Starting ci.yml by hand
+(`gh workflow run ci.yml --ref <branch>`) runs the suite on a branch for a
+look, but GitHub does not count a hand-started run's check for a pull
+request, so it cannot open one for merging.
+
+A pull request from a fork is labelled the same way. The label saves CI
+minutes; it is not a safeguard. A pull request's run uses that pull
+request's own `ci.yml`, so a fork can drop the label check, or anything
+else, from its copy. Reading the whole diff before it merges is the only
+defence for a fork's required check. Before labelling one, or approving its
+runs, read its whole diff, not only
+`.github/workflows/`. Every run uses the files of the commit it runs on: the
+workflows, but also the tests, `conftest.py`, the pytest and Playwright
+configuration and the npm scripts. A fork can make the suite pass while
+running nothing (a `-k` in pytest's `addopts` is enough), or add a workflow
+that reports `test (default canon)` and passes, since the ruleset accepts
+that name from any workflow; a passing run is only as good as the head it
+ran on. Never run a fork's head while the repository variable `CI_RUNNER` is
+`datahorde`: that would run a stranger's code on the deploy host's runner.
+The push to main does not take a fork's run as proof: `scripts/proven_tree.py`
+trusts only the latest `ci.yml` run on the head in this repository.
+
+After the merge, the push to main does not run the suite again when the merge
+holds the tree its pull request's run passed, which the up-to-date rule makes
+the usual case: `scripts/proven_tree.py` asks GitHub, and `test (default
+canon)` on main then passes on that proof. When the tree is not proven (a
+direct push, a newer failed run on the head, GitHub not answering, or
+anything odd), the whole suite runs. Then `./run ship`.
+
 ### The gate, and what "green" means
 
 CI runs where the repository variable `CI_RUNNER` says (issue #964): on

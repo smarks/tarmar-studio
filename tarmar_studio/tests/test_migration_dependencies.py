@@ -125,6 +125,7 @@ def test_the_sweep_holds_this_repositorys_data_migrations_only() -> None:
         "bestiary",
         "characters",
         "common",
+        "expeditions",
         "gm",
     }
 

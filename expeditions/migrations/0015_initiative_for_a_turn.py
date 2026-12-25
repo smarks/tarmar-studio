@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("expeditions", "0013_dice_held_and_the_table_they_were_thrown_against"),
+        ("expeditions", "0014_new_expeditions_start_on_the_plains"),
     ]
 
     operations = [

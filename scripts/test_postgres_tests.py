@@ -12,12 +12,11 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import ci_layout
 import gate
-import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT_PATH = REPOSITORY_ROOT / "pyproject.toml"
-WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 TEST_SOURCE_PATTERNS = ("test_*.py", "tests.py")
 SKIPPED_DIRECTORIES = {".venv", "node_modules", ".git"}
 
@@ -46,7 +45,7 @@ def test_the_everyday_run_leaves_the_postgres_tests_out() -> None:
 
 
 def test_ci_runs_the_postgres_tests_alone_on_postgres() -> None:
-    steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["test"]["steps"]
+    steps = ci_layout.job_steps(ci_layout.PYTEST_JOB)
     [step] = [
         step for step in steps if f"-m {gate.POSTGRES_MARKER}" in step.get("run", "")
     ]

@@ -226,16 +226,23 @@ def remove(session: GMSession, character: Character) -> str:
     A character that is still incomplete was only ever part of this session,
     so it is soft-deleted as well; a complete one is only detached.
 
+    Whether it is incomplete is decided on the character's row read under a
+    lock, not on ``character``, which the caller read some time ago: a roll
+    on the sheet may have recorded its last missing part since, and the
+    UPDATE cannot ask (``is_complete`` is a property over several columns).
+    The sheet's writes lock the same row, so the one waits for the other
+    (tarmar-studio #463).
+
     Returns:
         The note naming who was removed.
     """
-    entry_name = character.name
     with transaction.atomic():
         session.characters.remove(character)
         SessionCharacter.objects.filter(session=session, character=character).delete()
-        if not character.is_complete:
-            soft_delete_all(Character.objects.filter(pk=character.pk))
-    return f"removed {entry_name} from this session"
+        current = Character.objects.locked().get(pk=character.pk)
+        if not current.is_complete:
+            soft_delete_all(Character.objects.filter(pk=current.pk, is_deleted=False))
+    return f"removed {current.name} from this session"
 
 
 def ledger_headings(entries: list[RosterEntry]) -> list[tuple[str, DraftLedger]]:
