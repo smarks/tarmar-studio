@@ -110,6 +110,7 @@ from .services import (
     locked,
     refuse_unless_seen,
     turn_began,
+    turn_ended,
 )
 from .wording import words
 
@@ -538,11 +539,44 @@ def _is_action_of(line: ExpeditionEvent, ref: str) -> bool:
     sides = line.payload.get(PAYLOAD_SEATS) or [{}]
     if sides[0].get(SEAT_REF) == ref:
         return True
-    stance = (line.payload.get(PAYLOAD_SETUP) or {}).get(SETUP_STANCE)
-    if stance is None or len(sides) < 2 or sides[1].get(SEAT_REF) != ref:
+    if len(sides) < 2 or sides[1].get(SEAT_REF) != ref:
+        return False
+    return _response_takes_an_action(line.payload.get(PAYLOAD_SETUP) or {})
+
+
+def _response_takes_an_action(setup: Mapping[str, Any]) -> bool:
+    """Whether what the workbench set up for a blow (``SETUP_STANCE``: the
+    target's table state before and after) took Defend or Dodge for the
+    target as their response, which is the target's action for the turn."""
+    stance = setup.get(SETUP_STANCE)
+    if stance is None:
         return False
     _, left = stance
     return _takes_an_action(left)
+
+
+def leave_spent(expedition: Expedition, leave: ExpeditionEvent) -> bool:
+    """Whether the Game Master's leave to act again (``KIND_ACT_AGAIN``) has
+    been used: a line written after it in the same turn, and standing, was
+    its fighter's action (:func:`_is_action_of`), as :func:`_turn_so_far`
+    reads it.
+
+    Undo never offers a spent leave (``expeditions.undo.next_undo``): taking
+    it back alone would leave the fighter as having acted and say nothing.
+    The line that used it is the one to undo; an action's undo takes the
+    leave back with it, and a stance set by hand, which Undo does not take
+    back, keeps it spent.
+    """
+    ref = leave.payload.get(ACT_AGAIN_SEAT)
+    later = expedition.events.filter(
+        undone_at__isnull=True,
+        kind__in=(KIND_ACTION, KIND_STANCE),
+        **{f"{EVENT_SEQUENCE}__gt": leave.sequence},
+    )
+    ended = turn_ended(expedition, leave.sequence)
+    if ended is not None:
+        later = later.filter(**{f"{EVENT_SEQUENCE}__lt": ended})
+    return any(_is_action_of(line, ref) for line in later.iterator())
 
 
 @dataclass(frozen=True)
@@ -1671,12 +1705,7 @@ def resolve_chosen(
             expedition,
             [
                 draft.actor,
-                *(
-                    [draft.target]
-                    if SETUP_STANCE in setup
-                    and _takes_an_action(setup[SETUP_STANCE][1])
-                    else []
-                ),
+                *([draft.target] if _response_takes_an_action(setup) else []),
             ],
         )
         if used:

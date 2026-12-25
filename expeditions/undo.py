@@ -20,6 +20,9 @@ figures it asks first, since their going may delete a person's character
 (:func:`offer`). A day count's line whose checks met encounters
 (:mod:`expeditions.days`) is such a line: undoing the day takes back what it
 stood.
+A leave to act again that a standing line has used is passed over as well
+(``expeditions.workbench.leave_spent``): the line that used it is the one to
+undo.
 
 **Only what the line changed, and only where it still stands.** A value is
 put back only while the record still holds what the line left. Where
@@ -128,6 +131,7 @@ from .services import (
     take_off_roster,
 )
 from .wording import words
+from .workbench import leave_spent
 
 #: What an undo's own line keeps: which line it undid.
 PAYLOAD_UNDONE = "undone_sequence"
@@ -177,6 +181,9 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
         if event.undone_at is not None:
             continue
         if event.undoable:
+            if event.kind == KIND_ACT_AGAIN and leave_spent(expedition, event):
+                # Used by a line that stands: that line is the one to undo.
+                continue
             if _touched(event) & sealed:
                 passed_over_sealed = True
                 continue
@@ -833,10 +840,10 @@ def _take_back_leaves(expedition: Expedition, sequences: list[int]) -> list[str]
 
 
 def _undo_act_again(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
-    """Take back the Game Master's leave to act again, not yet used: it
-    changed nothing at the table, and once its line is undone the
-    fighter's next action is refused again
-    (``expeditions.workbench._turn_so_far``)."""
+    """Take back the Game Master's leave to act again, not yet used (a spent
+    one is never offered, :func:`next_undo`): it changed nothing at the
+    table, and once its line is undone the fighter's next action is refused
+    again (``expeditions.workbench._turn_so_far``)."""
 
 
 def _undo_damage_set(

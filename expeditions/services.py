@@ -1007,6 +1007,20 @@ def turn_began(expedition: Expedition) -> int:
     ) or 0
 
 
+def turn_ended(expedition: Expedition, sequence: int) -> int | None:
+    """Where the turn that holds a line ended in the log: the sequence of the
+    first turn begun or combat ended after the line, or ``None`` while that
+    turn is still the table's."""
+    return (
+        expedition.events.filter(
+            kind__in=_TURN_BOUNDARIES, **{f"{EVENT_SEQUENCE}__gt": sequence}
+        )
+        .order_by(EVENT_SEQUENCE)
+        .values_list(EVENT_SEQUENCE, flat=True)
+        .first()
+    )
+
+
 def saves_this_turn(
     expedition: Expedition,
     *,

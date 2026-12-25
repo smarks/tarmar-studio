@@ -16,12 +16,13 @@ from django.utils.html import escape
 
 from characters import services as character_services
 from characters.models import Character
-from expeditions import combat, damage_set, resolve, services, undo, workbench
+from expeditions import combat, damage_set, falls, resolve, services, undo, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie, held_dice
 from expeditions.events import record_event
 from expeditions.models import (
     KIND_ACT_AGAIN,
     KIND_ACTION,
+    KIND_INITIATIVE_ROLLED,
     KIND_STANCE,
     Pairing,
     Seat,
@@ -588,6 +589,39 @@ class ActAgainTest(ResolveTestCase):
         self.assertEqual(read.act_again_why_not, "")
         self.assertEqual(self.shown_undo(), first.sequence)
 
+    def test_a_leave_a_defend_set_by_hand_used_is_never_offered_by_undo(self):
+        """A Defend set by hand is the fighter's action, so it uses the leave;
+        the stance line is not one Undo takes back, and the leave it used is
+        not offered in its place: Undo goes on to the blow before it."""
+        first = self.bite_after_choosing()
+        leave = self.act_again()
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        self.assertTrue(self.read().actor_acted)
+        self.assertEqual(self.shown_undo(), first.sequence)
+        self.undo_last()
+        leave.refresh_from_db()
+        self.assertIsNone(leave.undone_at)
+        self.assertNotEqual(self.shown_undo(), leave.sequence)
+
+    def test_a_leave_used_by_an_action_on_a_fighter_sealed_since_is_not_offered(
+        self,
+    ):
+        """The action that used the leave is passed over, since it touched a
+        character sealed since; the leave it used is passed over with it,
+        not taken back on its own, and so is the first blow, which touched
+        him too: Undo goes on to the line before the fight."""
+        first = self.bite_after_choosing()
+        leave = self.act_again()
+        self.bite()
+        falls.mark_dead(self.expedition.pk, self.game_master, self.kael_ref, "a fall")
+        offered = self.shown_undo()
+        assert offered is not None
+        self.assertLess(offered, first.sequence)
+        leave.refresh_from_db()
+        self.assertIsNone(leave.undone_at)
+
     def test_a_page_drawn_before_the_leave_or_the_action_is_refused(self):
         self.chosen()
         before_the_blow = self.read().mark
@@ -623,6 +657,25 @@ class ActAgainTest(ResolveTestCase):
             read.act_again_why_not,
             words().workbench.act_again_not_acted.format(name=self.wolf.display_name),
         )
+
+    def test_a_leave_let_go_by_the_next_turn_is_not_spent_by_that_turn_s_action(
+        self,
+    ):
+        """An action in a later turn did not use a leave the turn before let
+        go: once that action is undone, and the turn's initiative roll, Undo
+        offers the leave."""
+        self.bite_after_choosing()
+        leave = self.act_again()
+        self.next_turn()
+        self.chosen()
+        later = self.bite()
+        self.assertFalse(workbench.leave_spent(self.expedition, leave))
+        self.assertEqual(self.shown_undo(), later.sequence)
+        self.undo_last()
+        rolled = self.expedition.events.get(kind=KIND_INITIATIVE_ROLLED)
+        self.assertEqual(self.shown_undo(), rolled.sequence)
+        self.undo_last()
+        self.assertEqual(self.shown_undo(), leave.sequence)
 
     def test_a_response_taken_by_the_leave_uses_the_target_s(self):
         """Kael's Defend against the wolf was his action. Each given leave,
