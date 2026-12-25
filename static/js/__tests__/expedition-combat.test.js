@@ -6,12 +6,15 @@
 
 const { init, onChange, onInput, paintSet } = require('../expedition-combat.js');
 
-// What expedition.js gives the page before this file: the event it fires
-// after every redraw. The tests that load neither leave jest.setup.js's
-// console guard as it is.
-const PAINTED_EVENT = 'expedition:painted';
+// A stand-in for what expedition.js gives the page before this file: the
+// event it fires after every redraw, under a name of the tests' own. Each
+// init leaves its listeners on the shared document, so with the real name
+// the earlier tests' listeners would answer the redraw test's paint and
+// hide whether its own module listens. The tests that load neither leave
+// jest.setup.js's console guard as it is.
+const STAND_IN_PAINTED = 'expedition-combat-test:painted';
 beforeEach(() => {
-    window.expedition = { PAINTED_EVENT };
+    window.expedition = { PAINTED_EVENT: STAND_IN_PAINTED };
 });
 afterEach(() => {
     delete window.expedition;
@@ -167,20 +170,23 @@ describe('the damage set by hand, after the dashboard is drawn again', () => {
         // Handed on to jest.setup.js's guard, and counted: the real
         // expedition.js loaded first means nothing is said.
         const logged = jest.spyOn(console, 'error');
-        document.body.innerHTML = `
-            <div id="expedition-dashboard">
-                <div data-expedition-panel="combat">${damageForm()}</div>
-            </div>`;
-        const expedition = require('../expedition.js');
-        const combat = require('../expedition-combat.js');
-        combat.init();
-        // Typed, and no input fired (as a redraw puts it back).
-        document.getElementById('fatigue').value = '6';
-        expedition.paint({ panels: { combat: damageForm() } });
-        expect(document.getElementById('fatigue').value).toBe('6');
-        expect(document.getElementById('button').disabled).toBe(false);
-        expect(document.getElementById('unchanged').hidden).toBe(true);
-        expect(logged).not.toHaveBeenCalled();
-        logged.mockRestore();
+        try {
+            document.body.innerHTML = `
+                <div id="expedition-dashboard">
+                    <div data-expedition-panel="combat">${damageForm()}</div>
+                </div>`;
+            const expedition = require('../expedition.js');
+            const combat = require('../expedition-combat.js');
+            combat.init();
+            // Typed, and no input fired (as a redraw puts it back).
+            document.getElementById('fatigue').value = '6';
+            expedition.paint({ panels: { combat: damageForm() } });
+            expect(document.getElementById('fatigue').value).toBe('6');
+            expect(document.getElementById('button').disabled).toBe(false);
+            expect(document.getElementById('unchanged').hidden).toBe(true);
+            expect(logged).not.toHaveBeenCalled();
+        } finally {
+            logged.mockRestore();
+        }
     });
 });
