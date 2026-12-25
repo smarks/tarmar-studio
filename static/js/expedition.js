@@ -279,7 +279,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * as its boxes are typed in, from what the form carries
    * (_encounters_panel.html): the server's own refusals, the names and slugs
    * of the bestiary's beasts, the kinds and difficulties it has a beast for,
-   * and the address of the check that asks whether a person can be built. */
+   * and the address of the check that asks whether a person can be built.
+   * What the page cannot read (a count box's limit missing or not a whole
+   * number, a name box it has no way to check) leaves the Add off. */
   const ENCOUNTER_ADD_FORM = 'form[data-expedition-add]';
   /** How long the person box waits after a key before it asks the server. */
   const PERSON_CHECK_DELAY_MS = 250;
@@ -367,8 +369,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * server says it can build, where the form checks; a kind and a
    * difficulty some beast is both, where the form picks at random; and a
    * whole count within the box's limits. A name box the page has no way to
-   * check, and a count box missing either limit, are off: the page cannot
-   * tell, and a control is never on for want of a check.
+   * check, and a count box with either limit missing or not a whole number,
+   * are off: the page cannot tell, and a control is never on for want of a
+   * check.
    * @param {HTMLFormElement} form
    * @returns {string}
    */
