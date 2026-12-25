@@ -39,7 +39,7 @@ const {
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
-    onTheRecord, WORKBENCH_STATE,
+    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -322,7 +322,7 @@ dead.save(update_fields=["is_dead"])
 
         // Resolved: the outcome written, the damage set by hand beside it,
         // and act again on.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         await expect(outcome).toHaveAttribute('data-written', 'true');
         await expect(bench.locator('#expedition-workbench-set')).toBeVisible();
         await expect(actAgain).toBeEnabled();
@@ -330,7 +330,7 @@ dead.save(update_fields=["is_dead"])
 
         // The leave given: act again off again, saying it is given, and
         // Resolve on for one more action.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
         await expect(actAgain).toBeDisabled();
         await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
         await atEveryWidth('the actor let act again');
@@ -338,7 +338,7 @@ dead.save(update_fields=["is_dead"])
         // Nobody the target: the actor's own options, and the responses off
         // with their reason in their place.
         const { nobody } = onTheRecord(dashboard);
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
         await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();
         await atEveryWidth('nobody the target');
     });
