@@ -34,10 +34,13 @@ says which port serves which canon, both from the one label each step carries
 less on one machine than on another.
 
 The note also names the tree the commit holds, the versions of Python, node,
-Postgres and pango the suites ran on (``toolchain:``), and whether the checkout
-was a fresh worktree (``worktree:``), read before the first step: a record is
-fit for ship to reuse only for the same tree, machine and toolchain, and only
-from a fresh worktree (issue #488).
+Postgres and pango the suites ran on (``toolchain:``), whether the checkout
+was a fresh worktree (``worktree:``), read before anything runs, and who
+installed its packages (``installed:``): in a fresh worktree the gate runs
+``uv sync --locked --exact`` and ``npm ci`` itself before the first step, and
+anywhere else it installs nothing. A record is fit for ship to reuse only for
+the same tree, machine and toolchain, and only from a fresh worktree the gate
+installed (issue #488).
 
 The note names the canon the first mode ran against and, when that canon is a
 git checkout of its own (the Tarmar canon, cloned from ``smarks/tarmar-canon``),
@@ -61,9 +64,7 @@ import codecs
 import hashlib
 import importlib.machinery
 import importlib.util
-import json
 import os
-import platform
 import re
 import select
 import socket
@@ -233,6 +234,7 @@ RECORD_HOST = "host"
 RECORD_TOOLCHAIN = "toolchain"
 RECORD_WORKTREE = "worktree"
 RECORD_ENVIRONMENT = "environment"
+RECORD_INSTALLED = "installed"
 RECORD_CANON = "canon"
 RECORD_CANON_DIR = "canon-dir"
 RECORD_CANON_COMMIT = "canon-commit"
@@ -250,65 +252,37 @@ UNTRACKED_FILES_SHOWN = "--untracked-files=normal"
 
 # ``worktree:`` in a record says whether the checkout held anything a record
 # cannot capture. Fresh means a linked worktree holding no .env, with
-# TARMAR_DOTENV_PATH unset, nothing ignored by git but what ``uv sync`` and
-# ``npm ci`` make, and what they made still exactly what uv.lock and
-# package-lock.json name; anything else is used. settings.py loads that .env
-# (or the file the variable names) for the browser suite's dev server, and
-# pytest loads every plugin installed, so a record from a used checkout may
-# have tested settings or packages no other machine has. Only a fresh record
-# is fit for ship to reuse (issue #488).
-#
-# ``./run``'s shebang is ``uv run``, which syncs the virtual environment with
-# the caller's whole shell before the gate starts, so before the allowlist
-# below applies: a UV_ variable there can change what it installs. The check
-# that the virtual environment still matches uv.lock, run under the
-# allowlist, is what catches anything that sync added or changed.
+# TARMAR_DOTENV_PATH unset and nothing ignored by git but what ``uv sync`` and
+# ``npm ci`` make; anything else is used. settings.py loads that .env (or the
+# file the variable names) for the browser suite's dev server, so a record from
+# a used checkout may have tested settings no other machine has. Only a fresh
+# record is fit for ship to reuse (issue #488).
 WORKTREE_FRESH = "fresh"
 WORKTREE_USED = "used"
 DOTENV_FILE_NAME = ".env"
 DOTENV_PATH_ENV = "TARMAR_DOTENV_PATH"
-# npm writes what it installed to node_modules/.package-lock.json, in
-# package-lock.json's own form. ``npm ls --all`` is no check here: it compares
-# node_modules with package.json's ranges, so it passes after package-lock.json
-# moves to another version in range, and passes with an extra package in
-# node_modules (both tried with npm 11).
-NODE_PACKAGES_FOLDER = "node_modules"
-NODE_MANIFEST_NAME = "package.json"
-NODE_LOCKFILE_NAME = "package-lock.json"
-NODE_INSTALLED_LOCKFILE_NAME = ".package-lock.json"
-NODE_LOCKFILE_PACKAGES = "packages"
-NODE_LOCKFILE_OPTIONAL = "optional"
-# The lockfile's own fields, which npm copies into its record of the install.
-NODE_LOCKFILE_HEADER = ("name", "version", "lockfileVersion", "requires")
-# The root entry's fields, which npm ci copies from package.json.
-NODE_ROOT_FIELDS = (
-    "name",
-    "version",
-    "dependencies",
-    "devDependencies",
-    "optionalDependencies",
-    "peerDependencies",
-)
-# What an entry requires; the root's devDependencies are installed too.
-NODE_REQUIRED_FIELDS = ("dependencies", "optionalDependencies", "peerDependencies")
-NODE_ROOT_ONLY_REQUIRED_FIELD = "devDependencies"
-NODE_PEER_FIELD = "peerDependencies"
-NODE_PEER_META_FIELD = "peerDependenciesMeta"
-NODE_LIBC_OS = "linux"
-# Python's names for this machine, as npm's os and cpu fields spell them.
-NODE_OS_NAMES = {"darwin": "darwin", "linux": "linux", "win32": "win32"}
-NODE_CPU_NAMES = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}
 # ``git status --porcelain --ignored`` lines a fresh worktree may show, by
 # name: what ``uv sync --locked`` and ``npm ci`` leave, and nothing else.
-FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", f"!! {NODE_PACKAGES_FOLDER}/"})
-# How ship provisions a worktree's virtual environment.
+FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
+
+# ``installed:`` in a record says who installed the packages the suites ran
+# on. In a fresh worktree the gate installs them itself, from uv.lock and
+# package-lock.json, before anything else runs, so what pytest and the
+# browser suite load is what the lockfiles name and nothing more: by-gate.
+# Reproducing what npm and uv would have installed, to check someone else's
+# install, is their rules written twice. Anywhere else, someone's own checkout
+# among them, the gate installs nothing: its node_modules and virtual
+# environment are theirs, and a record of them as found is never reused.
+#
+# ``./run``'s shebang is ``uv run``, which syncs the virtual environment with
+# the caller's whole shell before the gate starts, so before the allowlist
+# below applies: a UV_ variable there can change what it installs. The gate's
+# own ``uv sync --locked --exact``, under the allowlist, undoes anything that
+# sync added or changed.
+RECORD_INSTALLED_BY_GATE = "by-gate"
+RECORD_INSTALLED_AS_FOUND = "as-found"
 UV_SYNC_LOCKED = ("uv", "sync", "--locked")
-# Exits 0 only when the virtual environment holds exactly the distributions
-# uv.lock names for the groups UV_SYNC_LOCKED installs, nothing more; it
-# changes nothing and fetches nothing. It reads installed distributions, so a
-# loose module or .pth file in site-packages with no distribution of its own
-# is not seen.
-UV_SYNC_CHECK = (*UV_SYNC_LOCKED, "--exact", "--check", "--offline", "-q")
+NPM_CI = ("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund")
 
 # ``toolchain:`` in a record: the versions of what the suites ran on, read the
 # same way wherever a record is made or compared. Each is read with its own
@@ -955,256 +929,7 @@ def worktree_freshness(
     ).splitlines()
     if Path(git_dir).resolve() == Path(common_dir).resolve():
         reasons.append("it is a repository's main checkout, not a linked worktree")
-    reasons += installation_differences(repository_root, environment)
     return (WORKTREE_USED if reasons else WORKTREE_FRESH), reasons
-
-
-def installation_differences(
-    repository_root: Path, environment: dict[str, str]
-) -> list[str]:
-    """How the installed packages differ from the lockfiles, if they do.
-
-    Args:
-        repository_root: The checkout the suites are about to run in.
-        environment: The environment they run with.
-
-    Returns:
-        One reason for each of the virtual environment and node_modules that
-        is not exactly what its lockfile names.
-    """
-    reasons = [python_installation_difference(repository_root, environment)]
-    reasons.append(node_installation_difference(repository_root))
-    return [reason for reason in reasons if reason]
-
-
-def python_installation_difference(
-    repository_root: Path, environment: dict[str, str]
-) -> str:
-    """Why the virtual environment is not what uv.lock names, or "" when it is."""
-    try:
-        completed = subprocess.run(
-            [*UV_SYNC_CHECK, "--project", str(repository_root)],
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=TOOLCHAIN_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired) as failure:
-        return f"uv could not check its virtual environment: {type(failure).__name__}"
-    if completed.returncode != 0:
-        said = completed.stderr.strip().splitlines()
-        return (
-            "its virtual environment is not exactly what uv.lock names "
-            f"(uv sync --check exit {completed.returncode}"
-            + (f": {said[-1].strip()}" if said else "")
-            + ")"
-        )
-    return ""
-
-
-@dataclass(frozen=True)
-class NodePlatform:
-    """This machine as npm's os, cpu and libc fields name it."""
-
-    os: str
-    cpu: str
-    libc: str
-
-
-def this_node_platform() -> NodePlatform:
-    """The platform npm installs for on this machine."""
-    os_name = NODE_OS_NAMES.get(sys.platform, sys.platform)
-    machine = platform.machine().lower()
-    libc = ""
-    if os_name == NODE_LIBC_OS:
-        libc = "glibc" if platform.libc_ver()[0] == "glibc" else "musl"
-    return NodePlatform(os_name, NODE_CPU_NAMES.get(machine, machine), libc)
-
-
-def platform_allows(rules: object, value: str) -> bool:
-    """Whether an os, cpu or libc field lets ``value`` in, as npm reads one.
-
-    npm-install-checks' rule: a ``!name`` that matches shuts it out, and a
-    list holding any plain name must hold ``value``.
-    """
-    if isinstance(rules, str):
-        listed = [rules]
-    elif isinstance(rules, list):
-        listed = [str(rule) for rule in rules]
-    else:
-        # Absent, or of no shape npm reads: nothing rules this platform out,
-        # so a missing entry is not let off on its account.
-        return True
-    if listed == ["any"]:
-        return True
-    negated = [rule[1:] for rule in listed if rule.startswith("!")]
-    plain = [rule for rule in listed if not rule.startswith("!")]
-    if value in negated:
-        return False
-    return value in plain or not plain
-
-
-def runs_on(entry: dict, node_platform: NodePlatform) -> bool:
-    """Whether npm installs a lockfile entry on ``node_platform``."""
-    return (
-        platform_allows(entry.get("os"), node_platform.os)
-        and platform_allows(entry.get("cpu"), node_platform.cpu)
-        and (
-            node_platform.os != NODE_LIBC_OS
-            or platform_allows(entry.get("libc"), node_platform.libc)
-        )
-    )
-
-
-def required_names(entry: dict, *, root: bool) -> set[str]:
-    """The packages a lockfile entry needs installed: peers marked optional not."""
-    fields = (*NODE_REQUIRED_FIELDS, *((NODE_ROOT_ONLY_REQUIRED_FIELD,) * root))
-    names = {name for field_name in fields for name in entry.get(field_name) or {}}
-    optional_peers = {
-        name
-        for name, meta in (entry.get(NODE_PEER_META_FIELD) or {}).items()
-        if isinstance(meta, dict) and meta.get(NODE_LOCKFILE_OPTIONAL)
-    }
-    others = {
-        name
-        for field_name in fields
-        if field_name != NODE_PEER_FIELD
-        for name in entry.get(field_name) or {}
-    }
-    return names - (optional_peers - others)
-
-
-def resolved_location(packages: dict, dependent: str, name: str) -> str:
-    """Where Node finds ``name`` from ``dependent``: the nearest node_modules up.
-
-    Returns:
-        The lockfile key, or "" when no entry holds it.
-    """
-    base = dependent
-    while True:
-        prefix = f"{base}/" if base else ""
-        candidate = f"{prefix}{NODE_PACKAGES_FOLDER}/{name}"
-        if candidate in packages:
-            return candidate
-        if not base:
-            return ""
-        base = base[: base.rfind(f"{NODE_PACKAGES_FOLDER}/")].rstrip("/")
-
-
-def left_out_on(packages: dict, installed: dict, node_platform: NodePlatform) -> set:
-    """The entries npm rightly leaves out of node_modules on ``node_platform``.
-
-    An optional entry is left out when its os, cpu or libc rules this platform
-    out, or when everything that requires it is left out itself (what a
-    binding for another platform alone requires).
-    """
-    missing = {name for name in packages if name and name not in installed}
-    dependents: dict[str, set[str]] = {name: set() for name in missing}
-    for path, entry in packages.items():
-        for required in required_names(entry, root=not path):
-            location = resolved_location(packages, path, required)
-            if location in dependents:
-                dependents[location].add(path)
-    optional = {name for name in missing if packages[name].get(NODE_LOCKFILE_OPTIONAL)}
-    left_out = {name for name in optional if not runs_on(packages[name], node_platform)}
-    grown = True
-    while grown:
-        grown = False
-        for name in sorted(optional - left_out):
-            if dependents[name] <= left_out:
-                left_out.add(name)
-                grown = True
-    return left_out
-
-
-def read_node_lockfile(path: Path) -> tuple[dict, dict[str, dict]]:
-    """A lockfile and its packages, each entry checked to be a mapping.
-
-    Raises:
-        OSError: It cannot be read.
-        ValueError: It is not JSON, or not of a lockfile's shape.
-    """
-    lockfile = json.loads(path.read_text(encoding="utf-8"))
-    packages = (
-        lockfile.get(NODE_LOCKFILE_PACKAGES) if isinstance(lockfile, dict) else None
-    )
-    if not isinstance(packages, dict) or not all(
-        isinstance(entry, dict) for entry in packages.values()
-    ):
-        raise ValueError(f"{path.name} is not of a lockfile's shape")
-    return lockfile, packages
-
-
-def node_installation_difference(
-    repository_root: Path, node_platform: NodePlatform | None = None
-) -> str:
-    """Why node_modules is not what package-lock.json names, or "" when it is.
-
-    npm's record of what it installed must match package-lock.json entry for
-    entry, but for those ``left_out_on`` names; package-lock.json's root entry
-    must be package.json's; and the record must be newer than node_modules and
-    every package folder in it, so a folder added or changed since, by hand or
-    by another install, is caught. This is stricter than npm's own trust in
-    its record, which looks at the folders' times alone.
-
-    Args:
-        repository_root: The checkout the suites are about to run in.
-        node_platform: The platform to judge optional packages by, or None for
-            this machine's.
-    """
-    node_platform = node_platform or this_node_platform()
-    packages = repository_root / NODE_PACKAGES_FOLDER
-    installed_lockfile = packages / NODE_INSTALLED_LOCKFILE_NAME
-    lockfile_path = repository_root / NODE_LOCKFILE_NAME
-    if not installed_lockfile.is_file() or not lockfile_path.is_file():
-        return (
-            f"{NODE_PACKAGES_FOLDER} holds no {NODE_INSTALLED_LOCKFILE_NAME} "
-            f"to compare with {NODE_LOCKFILE_NAME}"
-        )
-    try:
-        installed_header, installed = read_node_lockfile(installed_lockfile)
-        locked_header, locked = read_node_lockfile(lockfile_path)
-        manifest = json.loads(
-            (repository_root / NODE_MANIFEST_NAME).read_text(encoding="utf-8")
-        )
-        if not isinstance(manifest, dict):
-            raise ValueError(f"{NODE_MANIFEST_NAME} is not an object")
-    except (OSError, ValueError) as failure:
-        return f"its npm lockfiles could not be read: {failure}"
-    root = locked.get("", {})
-    if any(root.get(name) != manifest.get(name) for name in NODE_ROOT_FIELDS):
-        return f"{NODE_LOCKFILE_NAME}'s root entry is not {NODE_MANIFEST_NAME}'s"
-    if any(
-        installed_header.get(name) != locked_header.get(name)
-        for name in NODE_LOCKFILE_HEADER
-    ):
-        return f"{NODE_PACKAGES_FOLDER} was installed from another {NODE_LOCKFILE_NAME}"
-    left_out = left_out_on(locked, installed, node_platform)
-    differing = sorted(
-        name
-        for name in (set(locked) | set(installed)) - {""}
-        if locked.get(name) != installed.get(name) and name not in left_out
-    )
-    if differing:
-        return (
-            f"{NODE_PACKAGES_FOLDER} is not what {NODE_LOCKFILE_NAME} names: "
-            f"{', '.join(differing[:3])}"
-        )
-    written = installed_lockfile.stat().st_mtime_ns
-    folders = {packages}
-    for name in installed:
-        folders |= {repository_root / name, (repository_root / name).parent}
-    changed = sorted(
-        str(folder.relative_to(repository_root))
-        for folder in folders
-        if not folder.is_dir() or folder.stat().st_mtime_ns > written
-    )
-    if changed:
-        return (
-            f"{NODE_PACKAGES_FOLDER} changed since npm recorded it: "
-            f"{', '.join(changed[:3])}"
-        )
-    return ""
 
 
 def toolchain_commands(
@@ -1367,6 +1092,7 @@ def gate_note_body(
     host: str,
     toolchain: str,
     worktree: str,
+    installed: str,
     canon_name: str,
     canon_dir: Path,
     canon_commit: str,
@@ -1383,6 +1109,7 @@ def gate_note_body(
         host: The machine that ran the suites.
         toolchain: The versions of what they ran on (``read_toolchain``).
         worktree: ``WORKTREE_FRESH`` or ``WORKTREE_USED``.
+        installed: ``RECORD_INSTALLED_BY_GATE`` or ``RECORD_INSTALLED_AS_FOUND``.
         canon_name: Which canon the first mode ran against ("tarmar" or
             "default"), as ``reference.paths`` names it.
         canon_dir: That canon's directory.
@@ -1405,6 +1132,7 @@ def gate_note_body(
             (RECORD_TOOLCHAIN, toolchain),
             (RECORD_WORKTREE, worktree),
             (RECORD_ENVIRONMENT, ENVIRONMENT_ALLOWLISTED),
+            (RECORD_INSTALLED, installed),
             (RECORD_CANON, canon_name),
             (RECORD_CANON_DIR, str(canon_dir)),
             (RECORD_CANON_COMMIT, canon_commit),
@@ -1766,6 +1494,55 @@ def echo_output(process: subprocess.Popen[bytes], output: StepOutput) -> None:
     output.finish()
 
 
+def provisioning_steps() -> list[GateStep]:
+    """What the gate installs a fresh worktree with, in order."""
+    return [
+        GateStep("install Python packages", [*UV_SYNC_LOCKED, "--exact"]),
+        GateStep("install node packages", list(NPM_CI)),
+    ]
+
+
+def provisioning_environment(step_environment: dict[str, str]) -> dict[str, str]:
+    """A step's environment without the sign-ins: installing fetches nothing
+    that needs one (uv.lock's git sources are https, npm's registry is
+    public)."""
+    signed_in = {*GIT_SIGN_IN_NAMES, *GH_SIGN_IN_NAMES}
+    return {
+        name: value for name, value in step_environment.items() if name not in signed_in
+    }
+
+
+def provision(
+    repository_root: Path, step_environment: dict[str, str], commit_sha: str
+) -> StepResult | None:
+    """Install the locked packages into a fresh worktree, before anything runs.
+
+    Args:
+        repository_root: The fresh worktree.
+        step_environment: The allowlisted environment the steps run with.
+        commit_sha: The commit being gated, for the failure report.
+
+    Returns:
+        The failed install, already reported, or None when both passed.
+    """
+    environment = provisioning_environment(step_environment)
+    steps = provisioning_steps()
+    for number, step in enumerate(steps, start=1):
+        announce(
+            f"installing {number}/{len(steps)} {step.name}: {' '.join(step.command)}"
+        )
+        result = run_step(
+            step, repository_root=repository_root, environment=environment
+        )
+        if not result.passed:
+            summary, *output_tail = failure_report(result, commit_sha)
+            announce(summary)
+            for line in output_tail:
+                print(line, flush=True)
+            return result
+    return None
+
+
 def run_step(
     step: GateStep, *, repository_root: Path, environment: dict[str, str]
 ) -> StepResult:
@@ -1992,6 +1769,18 @@ def run_gate(
         if used_because
         else f"worktree: {worktree}"
     )
+    if worktree == WORKTREE_FRESH:
+        failed = provision(repository_root, first_mode_environment, commit_sha)
+        if failed is not None:
+            return failed.returncode
+        installed = RECORD_INSTALLED_BY_GATE
+    else:
+        announce(
+            "installed: as found; the gate installs packages only in a fresh "
+            "worktree, so this checkout's node_modules and .venv are left as "
+            "they are"
+        )
+        installed = RECORD_INSTALLED_AS_FOUND
     toolchain = read_toolchain(
         repository_root=repository_root,
         environment=first_mode_environment,
@@ -2060,6 +1849,7 @@ def run_gate(
         host=this_host(),
         toolchain=toolchain,
         worktree=worktree,
+        installed=installed,
         canon_name=canon_name,
         canon_dir=canon_dir,
         canon_commit=canon_commit,

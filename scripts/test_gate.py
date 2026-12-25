@@ -11,7 +11,6 @@ directory, so they exercise the git plumbing the gate actually runs rather than
 a stand-in for it.
 """
 
-import json
 import os
 import signal
 import subprocess
@@ -49,18 +48,18 @@ def toolchain_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(gate, "read_toolchain", lambda **_choices: STUB_TOOLCHAIN)
 
 
-# The real check, kept before the fixture below stands in for it.
-REAL_INSTALLATION_DIFFERENCES = gate.installation_differences
+# The real installs, kept before the fixture below stands in for them.
+REAL_PROVISIONING_STEPS = gate.provisioning_steps
 
 
 @pytest.fixture(autouse=True)
-def installs_are_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start every test with the installed packages taken as the locked ones.
+def nothing_is_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with a fresh worktree's installs doing nothing.
 
     A test repository has no uv.lock or package-lock.json; the tests of the
-    check itself build what they need.
+    installs themselves give their own.
     """
-    monkeypatch.setattr(gate, "installation_differences", lambda *_given: [])
+    monkeypatch.setattr(gate, "provisioning_steps", lambda: [])
 
 
 @pytest.fixture(autouse=True)
@@ -269,6 +268,7 @@ def test_the_note_names_the_commit_the_port_and_every_step() -> None:
         host="quantumfoam",
         toolchain=STUB_TOOLCHAIN,
         worktree=gate.WORKTREE_FRESH,
+        installed=gate.RECORD_INSTALLED_BY_GATE,
         canon_name="tarmar",
         canon_dir=Path("/srv/canon"),
         canon_commit="fedcba9876543210fedcba9876543210fedcba98",
@@ -285,6 +285,7 @@ def test_the_note_names_the_commit_the_port_and_every_step() -> None:
         f"toolchain: {STUB_TOOLCHAIN}",
         "worktree: fresh",
         "environment: allowlisted",
+        "installed: by-gate",
         "canon: tarmar",
         "canon-dir: /srv/canon",
         "canon-commit: fedcba9876543210fedcba9876543210fedcba98",
@@ -584,324 +585,153 @@ def test_each_broken_condition_makes_the_worktree_used(
     assert any(said in reason for reason in reasons), reasons
 
 
-def test_installed_packages_are_part_of_freshness(
+def test_a_fresh_worktree_is_installed_by_the_gate_before_anything_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     worktree = make_linked_worktree(tmp_path)
+    order = tmp_path / "order"
+    # An install that leaves an ignored file the freshness check would refuse:
+    # freshness is read before the installs, as the record says.
     monkeypatch.setattr(
         gate,
-        "installation_differences",
-        lambda *_given: ["its virtual environment is not exactly what uv.lock names"],
-    )
-    assert gate.worktree_freshness(worktree, {}) == (
-        gate.WORKTREE_USED,
-        ["its virtual environment is not exactly what uv.lock names"],
-    )
-
-
-def locked_python_project(tmp_path: Path) -> tuple[Path, dict[str, str]]:
-    """A project with no dependencies, synced from its lock by the real uv.
-
-    Returns:
-        The project, and the environment to check it in.
-    """
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "pyproject.toml").write_text(
-        '[project]\nname = "probe"\nversion = "0"\n'
-        'requires-python = ">=3.11"\ndependencies = []\n',
-        encoding="utf-8",
-    )
-    environment = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
-    for command in (
-        ["uv", "lock", "--offline", "-q"],
-        ["uv", "sync", "--locked", "--offline", "-q", "--python", sys.executable],
-    ):
-        subprocess.run(command, cwd=project, env=environment, check=True)
-    return project, environment
-
-
-def test_a_virtual_environment_holding_an_unlocked_package_is_not_fresh(
-    tmp_path: Path,
-) -> None:
-    project, environment = locked_python_project(tmp_path)
-    assert gate.python_installation_difference(project, environment) == ""
-    # A package uv.lock does not name, as pip would leave one: pytest would
-    # load it if it were a plugin.
-    site_packages = subprocess.run(
-        [
-            str(project / ".venv" / "bin" / "python"),
-            "-c",
-            "import sysconfig; print(sysconfig.get_paths()['purelib'])",
+        "provisioning_steps",
+        lambda: [
+            gate.GateStep(
+                "install one", ["bash", "-c", f"echo install-one >> {order}; : > a.log"]
+            ),
+            gate.GateStep(
+                "install two", ["bash", "-c", f"echo install-two >> {order}"]
+            ),
         ],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    stray = Path(site_packages) / "stray-1.0.dist-info"
-    stray.mkdir()
-    (stray / "METADATA").write_text(
-        "Metadata-Version: 2.1\nName: stray\nVersion: 1.0\n", encoding="utf-8"
     )
-    (stray / "RECORD").write_text("", encoding="utf-8")
 
-    difference = gate.python_installation_difference(project, environment)
+    def toolchain_after_the_installs(**_choices: object) -> str:
+        with order.open("a", encoding="utf-8") as log:
+            log.write("toolchain\n")
+        return STUB_TOOLCHAIN
 
-    assert "not exactly what uv.lock names" in difference
-    # uv's own last word on it.
-    assert "The environment is outdated" in difference
-    assert [
-        reason
-        for reason in REAL_INSTALLATION_DIFFERENCES(project, environment)
-        if "uv.lock" in reason
-    ] == [difference]
+    monkeypatch.setattr(gate, "read_toolchain", toolchain_after_the_installs)
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(gate.GateStep("suite", ["bash", "-c", f"echo suite >> {order}"])),
+    )
+
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    # The toolchain is read from what the gate installed.
+    assert order.read_text().splitlines() == [
+        "install-one",
+        "install-two",
+        "toolchain",
+        "suite",
+    ]
+    record = note_on(worktree, gate.head_commit_sha(worktree))
+    assert record is not None
+    fields = gate.parse_gate_record(record)
+    assert fields[gate.RECORD_WORKTREE] == gate.WORKTREE_FRESH
+    assert fields[gate.RECORD_INSTALLED] == gate.RECORD_INSTALLED_BY_GATE
 
 
-def test_a_virtual_environment_uv_cannot_check_is_not_fresh(
-    tmp_path: Path,
+def test_the_installs_see_the_allowlist_without_the_sign_ins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project, _ = locked_python_project(tmp_path)
+    worktree = make_linked_worktree(tmp_path)
+    saw = tmp_path / "saw"
+    for name, value in {
+        "PYTEST_ADDOPTS": "-k nothing",
+        "UV_INDEX_URL": "https://elsewhere/simple",
+        "SSH_AUTH_SOCK": "/agent.sock",
+        "GH_TOKEN": "gh-token",
+        "HOME": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [
+            gate.GateStep(
+                "reads its environment",
+                [
+                    "bash",
+                    "-c",
+                    'echo "[${PYTEST_ADDOPTS-}][${UV_INDEX_URL-}]'
+                    f'[${{SSH_AUTH_SOCK-}}][${{GH_TOKEN-}}][$HOME]" > {saw}',
+                ],
+            )
+        ],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
 
-    difference = gate.python_installation_difference(
-        project, {"PATH": str(tmp_path / "no-tools")}
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
     )
 
-    assert difference == (
-        "uv could not check its virtual environment: FileNotFoundError"
-    )
+    assert status == 0
+    assert saw.read_text() == f"[][][][][{tmp_path}]\n"
 
 
-# The platform the npm tests judge optional packages by, whatever runs them.
-DARWIN_ARM64 = gate.NodePlatform("darwin", "arm64", "")
-NODE_MANIFEST = {
-    "name": "probe",
-    "version": "1.0.0",
-    "devDependencies": {"ms": "^2.1.0", "@scope/binding": "^1.0.0"},
-}
-# What npm ci installs on DARWIN_ARM64: ms, a binding and its darwin-arm64
-# build. The linux-musl build is ruled out by its platform, the wasm build by
-# its cpu, and the helper only the wasm build requires goes with it.
-INSTALLED_NODE_PACKAGES = {
-    "node_modules/ms": {"version": "2.1.3", "integrity": "sha512-a"},
-    "node_modules/@scope/binding": {
-        "version": "1.0.0",
-        "optionalDependencies": {
-            "@scope/binding-darwin-arm64": "1.0.0",
-            "@scope/binding-linux-musl": "1.0.0",
-            "@scope/binding-wasm": "1.0.0",
-        },
-    },
-    "node_modules/@scope/binding-darwin-arm64": {
-        "version": "1.0.0",
-        "optional": True,
-        "os": ["darwin"],
-        "cpu": ["arm64"],
-    },
-}
-LEFT_OUT_NODE_PACKAGES = {
-    "node_modules/@scope/binding-linux-musl": {
-        "version": "1.0.0",
-        "optional": True,
-        "os": ["linux"],
-        "libc": ["musl"],
-    },
-    "node_modules/@scope/binding-wasm": {
-        "version": "1.0.0",
-        "optional": True,
-        "cpu": ["wasm32"],
-        "dependencies": {"helper": "^1.0.0"},
-    },
-    "node_modules/helper": {"version": "1.0.0", "optional": True},
-}
-NODE_LOCKFILE_HEADER = {"name": "probe", "version": "1.0.0", "lockfileVersion": 3}
-
-
-def installed_node_packages(tmp_path: Path) -> Path:
-    """A checkout whose node_modules is what npm ci leaves on DARWIN_ARM64."""
-    checkout = tmp_path / "node-checkout"
-    root_entry = {name: NODE_MANIFEST[name] for name in NODE_MANIFEST}
-    locked = {"": root_entry, **INSTALLED_NODE_PACKAGES, **LEFT_OUT_NODE_PACKAGES}
-    write_json(checkout / "package.json", NODE_MANIFEST)
-    write_json(
-        checkout / "package-lock.json", {**NODE_LOCKFILE_HEADER, "packages": locked}
-    )
-    write_json(
-        checkout / "node_modules" / ".package-lock.json",
-        {**NODE_LOCKFILE_HEADER, "packages": INSTALLED_NODE_PACKAGES},
-    )
-    folders = [checkout / name for name in INSTALLED_NODE_PACKAGES]
-    for folder in folders:
-        folder.mkdir(parents=True, exist_ok=True)
-    # npm writes its record last.
-    for folder in [*folders, *{folder.parent for folder in folders}]:
-        os.utime(folder, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(
-        checkout / "node_modules" / ".package-lock.json",
-        ns=(2_000_000_000, 2_000_000_000),
-    )
-    return checkout
-
-
-def write_json(path: Path, value: object) -> None:
-    """Write ``value`` to ``path`` as JSON, making its folder."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value), encoding="utf-8")
-
-
-def edit_json(path: Path, edit: Callable[[dict], object]) -> None:
-    """Apply ``edit`` to the JSON object in ``path``, keeping its time."""
-    times = path.stat()
-    value = json.loads(path.read_text(encoding="utf-8"))
-    edit(value)
-    path.write_text(json.dumps(value), encoding="utf-8")
-    os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
-
-
-def test_node_modules_as_npm_ci_leaves_them_are_fresh(tmp_path: Path) -> None:
-    checkout = installed_node_packages(tmp_path)
-    assert gate.node_installation_difference(checkout, DARWIN_ARM64) == ""
-
-
-@pytest.mark.parametrize(
-    ("broken", "said"),
-    [
-        ("lock moved", "not what package-lock.json names: node_modules/ms"),
-        (
-            "this platform's optional build missing",
-            "not what package-lock.json names: "
-            "node_modules/@scope/binding-darwin-arm64",
-        ),
-        (
-            "an optional package an installed one requires missing",
-            "not what package-lock.json names: node_modules/helper",
-        ),
-        ("package added", "changed since npm recorded it: node_modules"),
-        (
-            "package removed",
-            "changed since npm recorded it: node_modules, node_modules/ms",
-        ),
-        ("never installed", "holds no .package-lock.json"),
-        ("manifest moved", "package-lock.json's root entry is not package.json's"),
-        ("another lockfile", "installed from another package-lock.json"),
-    ],
-)
-def test_node_modules_that_differ_from_the_lockfile_are_not_fresh(
-    tmp_path: Path, broken: str, said: str
+def test_a_failed_install_fails_the_gate_before_any_suite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checkout = installed_node_packages(tmp_path)
-    lockfile = checkout / "package-lock.json"
-    record = checkout / "node_modules" / ".package-lock.json"
-    if broken == "lock moved":
-        # A pull that moves a package to another version, in range or not.
-        edit_json(
-            lockfile,
-            lambda locked: locked["packages"]["node_modules/ms"].update(
-                version="2.1.4"
-            ),
-        )
-    elif broken == "this platform's optional build missing":
-        edit_json(
-            record,
-            lambda installed: installed["packages"].pop(
-                "node_modules/@scope/binding-darwin-arm64"
-            ),
-        )
-    elif broken == "an optional package an installed one requires missing":
-        edit_json(
-            lockfile,
-            lambda locked: locked["packages"]["node_modules/ms"].update(
-                dependencies={"helper": "^1.0.0"}
-            ),
-        )
-        edit_json(
-            record,
-            lambda installed: installed["packages"]["node_modules/ms"].update(
-                dependencies={"helper": "^1.0.0"}
-            ),
-        )
-    elif broken == "package added":
-        (checkout / "node_modules" / "intruder").mkdir()
-    elif broken == "package removed":
-        (checkout / "node_modules" / "ms").rmdir()
-    elif broken == "never installed":
-        record.unlink()
-    elif broken == "manifest moved":
-        edit_json(
-            checkout / "package.json",
-            lambda manifest: manifest["devDependencies"].update(ms="^2.2.0"),
-        )
-    else:
-        edit_json(record, lambda installed: installed.update(lockfileVersion=2))
+    worktree = make_linked_worktree(tmp_path)
+    suite_ran = tmp_path / "suite-ran"
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install", ["bash", "-c", "echo no network; exit 3"])],
+    )
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(gate.GateStep("suite", ["bash", "-c", f": > {suite_ran}"])),
+    )
 
-    difference = gate.node_installation_difference(checkout, DARWIN_ARM64)
+    status = gate.run_gate(
+        repository_root=worktree, e2e_port="8399", push=False, deploy=False
+    )
 
-    assert said in difference, difference
+    assert status == 3
+    assert not suite_ran.exists()
+    assert note_on(worktree, gate.head_commit_sha(worktree)) is None
+    assert "no network" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    "contents",
-    [
-        "not json {",
-        "[]",
-        '{"packages": []}',
-        '{"packages": null}',
-        '{"packages": {"node_modules/ms": "2.1.3"}}',
-    ],
-    ids=["not JSON", "a list", "packages a list", "packages null", "entry a string"],
-)
-@pytest.mark.parametrize(
-    "which", ["package-lock.json", "node_modules/.package-lock.json"]
-)
-def test_lockfiles_of_another_shape_are_not_fresh(
-    tmp_path: Path, contents: str, which: str
+def test_a_checkout_that_is_not_fresh_is_gated_as_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checkout = installed_node_packages(tmp_path)
-    (checkout / which).write_text(contents, encoding="utf-8")
+    # Someone's own checkout: the gate installs nothing over their packages.
+    checkout, _ = make_repository_with_remote(tmp_path)
+    installed = tmp_path / "installed"
+    monkeypatch.setattr(
+        gate,
+        "provisioning_steps",
+        lambda: [gate.GateStep("install", ["bash", "-c", f": > {installed}"])],
+    )
+    monkeypatch.setattr(gate, "gate_steps", steps_stub())
 
-    difference = gate.node_installation_difference(checkout, DARWIN_ARM64)
+    status = gate.run_gate(
+        repository_root=checkout, e2e_port="8399", push=False, deploy=False
+    )
 
-    assert difference.startswith("its npm lockfiles could not be read"), difference
-
-
-def test_a_lockfile_that_cannot_be_opened_is_not_fresh(tmp_path: Path) -> None:
-    checkout = installed_node_packages(tmp_path)
-    lockfile = checkout / "package-lock.json"
-    lockfile.chmod(0)
-    try:
-        difference = gate.node_installation_difference(checkout, DARWIN_ARM64)
-    finally:
-        lockfile.chmod(0o644)
-
-    assert difference.startswith("its npm lockfiles could not be read"), difference
-    assert "Permission denied" in difference
-
-
-@pytest.mark.parametrize(
-    ("rules", "value", "allowed"),
-    [
-        (None, "darwin", True),
-        (["darwin"], "darwin", True),
-        (["linux", "win32"], "darwin", False),
-        (["!win32"], "darwin", True),
-        (["!darwin"], "darwin", False),
-        ("darwin", "darwin", True),
-        (["any"], "darwin", True),
-        ({"darwin": True}, "darwin", True),
-    ],
-)
-def test_platform_fields_are_read_as_npm_reads_them(
-    rules: object, value: str, allowed: bool
-) -> None:
-    assert gate.platform_allows(rules, value) is allowed
+    assert status == 0
+    assert not installed.exists()
+    record = note_on(checkout, gate.head_commit_sha(checkout))
+    assert record is not None
+    fields = gate.parse_gate_record(record)
+    assert fields[gate.RECORD_WORKTREE] == gate.WORKTREE_USED
+    assert fields[gate.RECORD_INSTALLED] == gate.RECORD_INSTALLED_AS_FOUND
+    assert "installed: as found" in capsys.readouterr().out
 
 
-def test_this_machine_is_named_as_npm_names_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(gate.sys, "platform", "linux")
-    monkeypatch.setattr(gate.platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(gate.platform, "libc_ver", lambda: ("glibc", "2.39"))
-    assert gate.this_node_platform() == gate.NodePlatform("linux", "x64", "glibc")
+def test_the_gate_installs_exactly_what_the_lockfiles_name() -> None:
+    assert [step.command for step in REAL_PROVISIONING_STEPS()] == [
+        ["uv", "sync", "--locked", "--exact"],
+        ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
+    ]
 
 
 def test_freshness_is_read_before_the_first_step(

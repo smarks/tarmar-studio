@@ -23,13 +23,14 @@ It deploys the head of `main` completely. In order, it:
 2. fetches `main` of this repository and of `smarks/tarmar-canon`;
 3. checks each head out as a temporary, detached worktree, so no checkout
    anyone is working in is touched;
-4. installs the app's dependencies there (`uv sync --locked`, `npm ci`);
-5. runs `./run gate` against the canon's head: ruff, pyright, the migration
-   and guide checks, then pytest, Jest and Playwright twice (Tarmar canon and
-   default canon). On green the gate records the commit in `refs/notes/gate`
-   and starts the Deploy workflow for it;
-6. follows that Deploy run to its end and reads its log for what it did;
-7. stops anything still running from inside the temporary directory (the
+4. runs `./run gate` against the canon's head: the gate first installs the
+   app's dependencies itself (`uv sync --locked --exact`, `npm ci`), then runs
+   ruff, pyright, the migration and guide checks, then pytest, Jest and
+   Playwright twice (Tarmar canon and default canon). On green the gate
+   records the commit in `refs/notes/gate` and starts the Deploy workflow for
+   it;
+5. follows that Deploy run to its end and reads its log for what it did;
+6. stops anything still running from inside the temporary directory (the
    dev server Playwright starts runs in a process group of its own, so
    stopping the gate does not reach it; a process holding a terminal other
    than ship's, such as a shell someone opened there, is reported and left
@@ -56,17 +57,17 @@ runs and its pass is recorded, and production is not touched.
 `./run ship --rehearse --ref <commit>` gates that commit the same way instead
 of `main`'s head, with the canon at its head; the commit must be on one of
 `origin`'s branches, so a fork's head is pushed to a branch here first. It is
-the gate a pull request's head gets before it merges. Provisioning sees only
-the caller's variables `scripts/gate.py` names in `CALLER_ENVIRONMENT_NAMES`,
-and every gate step, however the gate is started, only those in
-`GATE_ENVIRONMENT_NAMES`, so a `PYTEST_ADDOPTS`, `DATABASE_URL` or
-`TARMAR_DOTENV_PATH` in the shell cannot change what the suites test; ship
-gives the ssh agent only to the gate, and gh's tokens only to a gate that
-starts Deploy.
+the gate a pull request's head gets before it merges. Ship hands the gate
+only the caller's variables `scripts/gate.py` names in
+`CALLER_ENVIRONMENT_NAMES`, and every gate step, however the gate is started,
+sees only those in `GATE_ENVIRONMENT_NAMES`, so a `PYTEST_ADDOPTS`,
+`DATABASE_URL` or `TARMAR_DOTENV_PATH` in the shell cannot change what the
+suites test; ship gives the ssh agent only to the gate, and gh's tokens only
+to a gate that starts Deploy, and the gate's installs get neither.
 
 A ship takes about half an hour. Measured 2026-10-11 on the Mac Studio: the
 gate's eleven steps took 7.5 minutes (each Playwright pass about 2.5), with
-provisioning on top; a Deploy then runs 15 to 20 minutes on datahorde.
+the installs on top; a Deploy then runs 15 to 20 minutes on datahorde.
 
 What it needs on the Mac: `gh` logged in to an account that can run the
 repository's workflows; ssh access to GitHub (the gate pushes its record to

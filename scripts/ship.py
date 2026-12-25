@@ -13,12 +13,12 @@ TARMAR_CANON_DIR, and watching the run the gate started. This does all of it:
 2. fetches main here and in the canon checkout;
 3. makes a detached worktree of each at their heads, in a temporary
    directory, so no checkout anyone is working in is touched;
-4. provisions the app worktree (uv sync, npm ci);
-5. runs ``./run gate`` there against the canon worktree, which records the
-   pass and starts Deploy;
-6. follows that Deploy run to the end, then reads its log for what it did:
+4. runs ``./run gate`` in the app worktree against the canon worktree; the
+   gate installs the locked packages there itself (a fresh worktree), runs
+   the suites, records the pass and starts Deploy;
+5. follows that Deploy run to the end, then reads its log for what it did:
    deployed, already up to date, or stood down because main moved on;
-7. stops anything still running from inside the temporary directory (the
+6. stops anything still running from inside the temporary directory (the
    dev server Playwright starts is outside the gate's process group), then
    removes both worktrees and the directory, whatever happened, including
    Ctrl-C or a closed terminal.
@@ -40,12 +40,12 @@ pass is recorded, and production is not touched. ``--rehearse --ref COMMIT``
 gates that commit instead of main's head, the same way; it must be on one of
 origin's branches. It is the gate a pull request's head gets before it merges.
 
-Provisioning and the gate run with only the caller's variables named in
-``gate.CALLER_ENVIRONMENT_NAMES``, so nothing else in the caller's shell can
-change what the suites test (issue #488); the gate holds its steps to the same
-list however it is started. Sign-ins go only where they are used: the ssh
-agent to the gate, for pushing its record, and gh's tokens to a gate that
-starts Deploy.
+The gate runs with only the caller's variables named in
+``gate.CALLER_ENVIRONMENT_NAMES`` (issue #488), so nothing else in the
+caller's shell can change what the suites test; the gate holds its steps, and
+its installs, to the same list however it is started. Sign-ins go only where
+they are used: the ssh agent to the gate, for pushing its record, and gh's
+tokens to a gate that starts Deploy; the gate's installs get neither.
 """
 
 import contextlib
@@ -260,10 +260,10 @@ def those_set(caller: dict[str, str], names: Iterable[str]) -> dict[str, str]:
     return {name: caller[name] for name in names if name in caller}
 
 
-def provisioning_environment(
+def workspace_environment(
     caller: dict[str, str], *, scratch: Path, bytecode_cache: Path
 ) -> dict[str, str]:
-    """The environment ``uv sync`` and ``npm ci`` run with: no sign-ins.
+    """The allowed caller variables and the workspace's folders: no sign-ins.
 
     Args:
         caller: Ship's own environment.
@@ -316,6 +316,7 @@ def reuse_refusal(
         (gate.RECORD_CANON_COMMIT, target.canon_commit),
         (gate.RECORD_WORKTREE, gate.WORKTREE_FRESH),
         (gate.RECORD_ENVIRONMENT, gate.ENVIRONMENT_ALLOWLISTED),
+        (gate.RECORD_INSTALLED, gate.RECORD_INSTALLED_BY_GATE),
         (gate.RECORD_HOST, target.host),
         (gate.RECORD_TOOLCHAIN, target.toolchain),
         (gate.RECORD_STEPS, target.steps),
@@ -533,13 +534,11 @@ def gate_environment(
         deploy: Whether the gate will start Deploy, which gh's tokens are for.
 
     Returns:
-        The provisioning environment, the git sign-in, gh's tokens when
+        The workspace environment, the git sign-in, gh's tokens when
         ``deploy`` is True, and the canon and trace folders.
     """
     return {
-        **provisioning_environment(
-            caller, scratch=scratch, bytecode_cache=bytecode_cache
-        ),
+        **workspace_environment(caller, scratch=scratch, bytecode_cache=bytecode_cache),
         **those_set(caller, gate.GIT_SIGN_IN_NAMES),
         **(those_set(caller, gate.GH_SIGN_IN_NAMES) if deploy else {}),
         CANON_DIR_ENV: str(canon),
@@ -608,23 +607,6 @@ def remove_stale_worktrees(repository: Path) -> None:
             announce(f"left running by an earlier ship: {failure}")
         remove_worktree(repository, path)
         shutil.rmtree(workspace, ignore_errors=True)
-
-
-def run_step(command: Sequence[str], *, cwd: Path, environment: dict[str, str]) -> None:
-    """Run one provisioning step, its output shown as it goes.
-
-    Raises:
-        ShipError: the step failed or its program is not installed.
-    """
-    announce(" ".join(command))
-    try:
-        completed = subprocess.run(list(command), cwd=cwd, env=environment, check=False)
-    except FileNotFoundError as failure:
-        raise ShipError(f"{command[0]} is not installed") from failure
-    if completed.returncode != 0:
-        raise ShipError(
-            f"{' '.join(command)} failed (exit {shell_status(completed.returncode)})"
-        )
 
 
 def find_deploy_run(commit_sha: str, app: Path) -> str:
@@ -1434,7 +1416,7 @@ def ship(
         scratch = workspace / "tmp"
         scratch.mkdir()
         bytecode_cache = workspace / BYTECODE_CACHE_FOLDER
-        provisioning = provisioning_environment(
+        workspace_variables = workspace_environment(
             dict(os.environ), scratch=scratch, bytecode_cache=bytecode_cache
         )
         # main's head may already hold a tree a fresh gate passed, on itself
@@ -1444,7 +1426,7 @@ def ship(
                 repository_root,
                 commit_sha,
                 canon_sha,
-                gate.build_step_environment(base=provisioning),
+                gate.build_step_environment(base=workspace_variables),
             )
             if deploy and ref is None and not regate
             else None
@@ -1459,12 +1441,6 @@ def ship(
         else:
             add_worktree(repository_root, app, commit_sha)
             add_worktree(canon_checkout, canon, canon_sha)
-            run_step(list(gate.UV_SYNC_LOCKED), cwd=app, environment=provisioning)
-            run_step(
-                ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
-                cwd=app,
-                environment=provisioning,
-            )
             run_id = run_gate(
                 app,
                 gate_environment(

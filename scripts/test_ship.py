@@ -89,12 +89,8 @@ def stand_in(
     gate_raises: BaseException | None = None,
     deploy_outcome: str = ship.DEPLOYED,
 ) -> dict[str, Any]:
-    """Replace gh, provisioning, the gate and the Deploy follow-up."""
-    seen: dict[str, Any] = {"steps": [], "step_environments": []}
-
-    def record_step(command, *, cwd, environment):
-        seen["steps"].append(tuple(command))
-        seen["step_environments"].append(dict(environment))
+    """Replace gh, the gate and the Deploy follow-up."""
+    seen: dict[str, Any] = {}
 
     def record_gate(app: Path, environment: dict[str, str], *, deploy: bool) -> str:
         canon_dir = Path(environment[ship.CANON_DIR_ENV])
@@ -128,7 +124,6 @@ def stand_in(
         return real_run_quietly(command, **options)
 
     monkeypatch.setattr(ship, "run_quietly", gh_is_logged_in)
-    monkeypatch.setattr(ship, "run_step", record_step)
     monkeypatch.setattr(ship, "run_gate", record_gate)
     monkeypatch.setattr(ship, "follow_deploy", record_follow)
     # No pull request merged anything, unless a test says one did, and this
@@ -160,10 +155,6 @@ def test_ship_gates_origins_heads_after_fetching_them(
     assert seen["canon"] == git(canon_origin, "rev-parse", "main")
     assert seen["gated"] != git(app, "rev-parse", "HEAD")
     assert seen["followed"] == "4242"
-    assert seen["steps"][0][:2] == ("uv", "sync") and seen["steps"][1][:2] == (
-        "npm",
-        "ci",
-    )
     # The suites' temporary files go in the workspace, not the system's (#987).
     assert seen["tmpdir"].startswith(str(workspaces))
     assert seen["virtual_env"] is False
@@ -175,7 +166,7 @@ SSH_AGENT = {"SSH_AUTH_SOCK": "/agent.sock"}
 
 
 @pytest.mark.parametrize("deploy", [True, False])
-def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
+def test_only_the_allowed_variables_reach_the_gate(
     repositories, monkeypatch: pytest.MonkeyPatch, deploy: bool
 ) -> None:
     app, canon, workspaces, *_ = repositories
@@ -208,26 +199,19 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
     )
 
     assert status == ship.EXIT_LIVE
-    # uv sync and npm ci alike: every allowed caller variable, the workspace's
-    # TMPDIR and bytecode folder, and nothing else.
-    uv_sync, npm_ci = seen["step_environments"]
-    assert uv_sync == npm_ci
-    provisioning = uv_sync
-    tmpdir = provisioning["TMPDIR"]
-    bytecode_cache = provisioning[gate.BYTECODE_CACHE_ENV]
-    assert provisioning == {
-        **{name: os.environ[name] for name in gate.CALLER_ENVIRONMENT_NAMES},
-        "TMPDIR": tmpdir,
-        gate.BYTECODE_CACHE_ENV: bytecode_cache,
-    }
+    gate_environment = seen["environment"]
+    tmpdir = gate_environment["TMPDIR"]
+    bytecode_cache = gate_environment[gate.BYTECODE_CACHE_ENV]
     assert tmpdir.startswith(str(workspaces))
     workspace = Path(tmpdir).parent
     assert Path(bytecode_cache) == workspace / ship.BYTECODE_CACHE_FOLDER
-    gate_environment = seen["environment"]
-    # The gate gets provisioning's environment, the ssh agent for its notes
-    # push, gh's tokens only when it starts Deploy, and the two folders.
+    # Every allowed caller variable, the workspace's TMPDIR and bytecode
+    # folder, the ssh agent for its notes push, gh's tokens only when it
+    # starts Deploy, and the two folders; nothing else.
     assert gate_environment == {
-        **provisioning,
+        **{name: os.environ[name] for name in gate.CALLER_ENVIRONMENT_NAMES},
+        "TMPDIR": tmpdir,
+        gate.BYTECODE_CACHE_ENV: bytecode_cache,
         **SSH_AGENT,
         **(SIGN_INS if deploy else {}),
         ship.CANON_DIR_ENV: gate_environment[ship.CANON_DIR_ENV],
@@ -249,7 +233,6 @@ GATE_IMPORTS = (
 # has no lockfiles, and test_gate.py tests that check.
 FRESHNESS_AS_THE_GATE_READS_IT = (
     "import sys; sys.path.insert(0, 'scripts'); import gate; "
-    "gate.installation_differences = lambda *_given: []; "
     "print(gate.worktree_freshness(gate.REPOSITORY_ROOT, "
     "gate.build_step_environment())[0])"
 )
@@ -390,7 +373,6 @@ def test_a_commit_on_no_origin_branch_is_never_gated(
 
     assert status == ship.EXIT_NOT_DEPLOYED
     assert "gated" not in seen
-    assert seen["steps"] == []
     assert_nothing_left(app, canon, workspaces)
 
 
@@ -610,27 +592,10 @@ def test_run_gate_stops_the_ship_when_nothing_was_started(
         ship.run_gate(tmp_path, dict(os.environ), deploy=True)
 
 
-def test_run_step_reports_a_failing_or_missing_program(tmp_path: Path) -> None:
-    with pytest.raises(ship.ShipError, match="exit 3"):
-        ship.run_step(
-            ["bash", "-c", "exit 3"], cwd=tmp_path, environment=dict(os.environ)
-        )
-    with pytest.raises(ship.ShipError, match="not installed"):
-        ship.run_step(
-            ["no-such-program-anywhere"], cwd=tmp_path, environment=dict(os.environ)
-        )
-
-
-def test_a_signal_ended_step_or_gate_is_reported_as_a_shell_reports_it(
+def test_a_signal_ended_gate_is_reported_as_a_shell_reports_it(
     tmp_path: Path,
 ) -> None:
     # 128 + SIGKILL, the number the run exits with, not subprocess's -9 (#287).
-    with pytest.raises(ship.ShipError, match=r"\(exit 137\)"):
-        ship.run_step(
-            ["bash", "-c", "kill -KILL $$"],
-            cwd=tmp_path,
-            environment=dict(os.environ),
-        )
     write_script(tmp_path, "run", "kill -KILL $$")
     with pytest.raises(ship.ShipError, match=r"the gate failed \(exit 137\)"):
         ship.run_gate(tmp_path, dict(os.environ), deploy=True)
@@ -2059,6 +2024,7 @@ def reusable_fields(**changes: str) -> dict[str, str]:
         gate.RECORD_TOOLCHAIN: TARGET.toolchain,
         gate.RECORD_WORKTREE: gate.WORKTREE_FRESH,
         gate.RECORD_ENVIRONMENT: gate.ENVIRONMENT_ALLOWLISTED,
+        gate.RECORD_INSTALLED: gate.RECORD_INSTALLED_BY_GATE,
         gate.RECORD_CANON: gate.TARMAR_CANON_NAME,
         gate.RECORD_CANON_COMMIT: TARGET.canon_commit,
         gate.RECORD_STEPS: TARGET.steps,
@@ -2081,6 +2047,7 @@ def test_a_record_that_keeps_every_rule_may_be_reused() -> None:
         {"canon_commit": "6" * 40},
         {"worktree": gate.WORKTREE_USED},
         {"environment": "inherited"},
+        {"installed": gate.RECORD_INSTALLED_AS_FOUND},
         {"host": "elsewhere"},
         {"toolchain": "python 3.14.1, node v26.0.0, postgres 16.9, pango 1.58.2"},
         {"steps": "ruff, pyright"},
@@ -2095,7 +2062,13 @@ def test_each_rule_on_its_own_stops_a_reuse(changes: dict[str, str]) -> None:
 
 
 @pytest.mark.parametrize(
-    "missing", [gate.RECORD_TREE, gate.RECORD_WORKTREE, gate.RECORD_ENVIRONMENT]
+    "missing",
+    [
+        gate.RECORD_TREE,
+        gate.RECORD_WORKTREE,
+        gate.RECORD_ENVIRONMENT,
+        gate.RECORD_INSTALLED,
+    ],
 )
 def test_a_record_made_before_these_fields_is_never_reused(missing: str) -> None:
     fields = reusable_fields()
@@ -2224,7 +2197,6 @@ def test_a_merge_reuses_its_pull_requests_record_without_gating(
 
     assert status == ship.EXIT_LIVE
     assert "gated" not in seen
-    assert seen["steps"] == []
     assert started == [merge]
     assert seen["followed"] == "555"
     derived = origin_record(app_origin, merge)

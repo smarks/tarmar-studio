@@ -420,30 +420,36 @@ the head of the pull request merged as it (asked of GitHub the way
 `scripts/proven_tree.py` asks; `main`'s previous commit is never one). A
 record there stands for `main`'s head only when it passed, its tree is the
 head's, it ran the Tarmar canon at the canon's head, it is at most 24 hours
-old, its `steps:` are the gate's own steps now, and it says three more things.
-`worktree: fresh`: a linked worktree with no `.env`, nothing ignored but
-`.venv` and `node_modules`, as ship's are, and those two holding exactly what
-`uv.lock` and `package-lock.json` name. `uv sync --locked --exact --check`
-must pass; it reads installed distributions, so a loose module or `.pth` file
-in site-packages with no distribution of its own is not seen. npm's own record
-of what it installed must match `package-lock.json` entry for entry and be
-newer than every package folder; an optional package may be missing only when
-its os, cpu or libc rules this machine out, or when everything requiring it is
-missing for that reason. `environment: allowlisted`: its steps saw only the
-allowlisted variables of the caller's shell. The gate holds every step to the
-one list in `scripts/gate.py`, whoever starts it, so a record written before
-the list was is never reused; `./run`'s own `uv run` syncs the virtual
-environment before that list applies, and the `uv.lock` check is what catches
-anything it changed. And it was made on this machine with the same
-`toolchain:`, no version unread, its Python the same interpreter a fresh `uv
-sync --locked` picks. A record on the pull request's head is copied onto the
-merge with `commit:` changed and `reused-from:` and `reused:` added, its
-`recorded:` time kept, and pushed; then Deploy starts as the gate would start
-it. Anything else, a failed fetch of the records included, runs the full gate.
-`./run ship --regate` runs the full gate anyway, and its record replaces a
-copied one. So the gate a pull request's head gets before it merges, `./run
-ship --rehearse --ref <commit>`, is usually the only one: the deploy after the
-merge then takes a minute or two plus the Deploy run.
+old, its `steps:` are the gate's own steps now, and it says four more things.
+`worktree: fresh`: a linked worktree with no `.env`, `TARMAR_DOTENV_PATH`
+unset, and nothing ignored but `.venv` and `node_modules`, as ship's are.
+`installed: by-gate`: the gate installed the packages itself, as described
+below, so what the suites loaded is what `uv.lock` and `package-lock.json`
+name. `environment: allowlisted`: its steps saw only the allowlisted variables
+of the caller's shell; the gate holds every step to the one list in
+`scripts/gate.py`, whoever starts it. And it was made on this machine with the
+same `toolchain:`, no version unread, its Python the same interpreter a fresh
+`uv sync --locked` picks. A record written before any of these fields was is
+never reused. A record on the pull request's head is copied onto the merge
+with `commit:` changed and `reused-from:` and `reused:` added, its `recorded:`
+time kept, and pushed; then Deploy starts as the gate would start it. Anything
+else, a failed fetch of the records included, runs the full gate. `./run ship
+--regate` runs the full gate anyway, and its record replaces a copied one. So
+the gate a pull request's head gets before it merges, `./run ship --rehearse
+--ref <commit>`, is usually the only one: the deploy after the merge then
+takes a minute or two plus the Deploy run.
+
+**The gate installs a fresh worktree's packages itself.** In a worktree that
+reads fresh, before anything else runs, it runs `uv sync --locked --exact` and
+then `npm ci`, under the allowlist and without the sign-ins, and a failed
+install fails the gate. `./run`'s own `uv run` syncs the virtual environment
+with the caller's whole shell before the gate starts; the gate's `uv sync
+--exact` undoes anything that sync added. With uv's and npm's caches warm the
+two take about two seconds on the Mac Studio (measured 2026-12-25); with them
+cold they download, so they need the network. Anywhere that does not read
+fresh, a person's own checkout or a worktree whose `node_modules` is a link,
+the gate installs nothing, so it never replaces packages someone is using, and
+the record says `installed: as-found`, which is never reused.
 
 **The gate starts the deploy.** When the recorded commit is still the head of
 `main` on GitHub and the first pass ran the Tarmar canon, `./run gate` starts
