@@ -159,6 +159,48 @@ POSTGRES_SOCKET_DIRECTORY = re.compile(r"/[^,\s]*")
 # The schemes dj-database-url reads as Postgres.
 POSTGRES_URL_SCHEMES = frozenset({"postgres", "postgresql", "pgsql"})
 
+# The only variables of the caller's that the gate's steps see, each when it
+# is set, whoever starts the gate, ./run ship or a hand (issue #488). Anything
+# else in the caller's shell could change what the suites test without the
+# record saying so: PYTEST_ADDOPTS with a -k, DATABASE_URL, RULES_DIR,
+# TARMAR_DOTENV_PATH, CI. A record says so in ``environment: allowlisted``.
+# The shell's basics, where gh keeps its settings, and the gate's own
+# Postgres; ``./run`` adds the Homebrew library path. uv's cache and
+# Playwright's browsers live under HOME.
+CALLER_ENVIRONMENT_NAMES = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "TERM",
+    "GH_HOST",
+    "GH_CONFIG_DIR",
+    GATE_POSTGRES_URL_ENV,
+)
+# Sign-ins. The gate pushes its record to origin with git over ssh, which may
+# need the ssh agent; gh's tokens start Deploy, and without them gh signs in
+# from its own settings. Ship gives neither to provisioning, nor gh's tokens
+# to a rehearsal.
+GIT_SIGN_IN_NAMES = ("SSH_AUTH_SOCK",)
+GH_SIGN_IN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
+# Where Playwright keeps a failed test's trace (playwright.config.js).
+E2E_OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
+# Where Python keeps compiled bytecode. Ship points it outside the app
+# worktree: the gate's own imports, and its loading of ./run, would otherwise
+# leave __pycache__ folders there before it reads whether the worktree is
+# fresh; caching itself stays on for the suites and the dev servers.
+BYTECODE_CACHE_ENV = "PYTHONPYCACHEPREFIX"
+GATE_ENVIRONMENT_NAMES = (
+    *CALLER_ENVIRONMENT_NAMES,
+    *GIT_SIGN_IN_NAMES,
+    *GH_SIGN_IN_NAMES,
+    CANON_DIR_ENV,
+    "TMPDIR",
+    E2E_OUTPUT_DIR_ENV,
+    BYTECODE_CACHE_ENV,
+)
+ENVIRONMENT_ALLOWLISTED = "allowlisted"
+
 # The variables by which libpq picks a server other than the URL's; the
 # Postgres step runs without them, so only the URL the gate checked decides
 # (#436 review: PGHOSTADDR sent a /tmp socket URL to TCP).
@@ -188,6 +230,7 @@ RECORD_RECORDED = "recorded"
 RECORD_HOST = "host"
 RECORD_TOOLCHAIN = "toolchain"
 RECORD_WORKTREE = "worktree"
+RECORD_ENVIRONMENT = "environment"
 RECORD_CANON = "canon"
 RECORD_CANON_DIR = "canon-dir"
 RECORD_CANON_COMMIT = "canon-commit"
@@ -220,11 +263,12 @@ FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
 
 # ``toolchain:`` in a record: the versions of what the suites ran on, read the
 # same way wherever a record is made or compared. Each is read with its own
-# command, the Python and pango ones through ``uv run`` in the checkout, the
-# interpreter the suites run on, pango as weasyprint loads it. A version that
-# cannot be read is written as TOOLCHAIN_UNKNOWN, and a record holding it is
-# never reused.
+# command: Python as a fresh ``uv sync --locked`` picks it, and only when the
+# checkout's ``uv run`` runs that one; pango through ``uv run`` as weasyprint
+# loads it. A version that cannot be read is written as TOOLCHAIN_UNKNOWN, and
+# a record holding it is never reused.
 TOOLCHAIN_UNKNOWN = "unknown"
+PYTHON_LABEL = "python"
 TOOLCHAIN_TIMEOUT_SECONDS = 60
 PYTHON_VERSION_CODE = "import platform; print(platform.python_version())"
 PANGO_VERSION_CODE = (
@@ -701,6 +745,9 @@ def build_step_environment(
     whether they are started by ``./run gate`` or by this file directly. The
     wrapper has no ``.py`` suffix, hence the explicit loader.
 
+    Only the caller's variables named in ``GATE_ENVIRONMENT_NAMES`` are
+    kept, so nothing else in the caller's shell reaches a step (issue #488).
+
     ``TARMAR_CANON_DIR`` is set to ``canon_dir`` when one is given. Otherwise
     the caller's own value, if any, is left alone, so a canon that lives
     outside the checkout can be gated.
@@ -709,18 +756,21 @@ def build_step_environment(
         debug: Passed through to the wrapper's ``build_env``.
         canon_dir: The canon directory the steps should run against, or None
             to leave ``TARMAR_CANON_DIR`` as the caller has it.
-        base: The environment to build on, or None for this process's.
+        base: The environment to build on, or None for this process's. Only
+            its ``GATE_ENVIRONMENT_NAMES`` are kept.
 
     Returns:
         The environment to hand each step.
     """
+    caller = os.environ if base is None else base
+    allowed = {name: caller[name] for name in GATE_ENVIRONMENT_NAMES if name in caller}
     loader = importlib.machinery.SourceFileLoader("tarmar_run_wrapper", str(RUN_SCRIPT))
     specification = importlib.util.spec_from_loader(loader.name, loader)
     if specification is None:
         raise GateError(f"could not load {RUN_SCRIPT}")
     wrapper = importlib.util.module_from_spec(specification)
     loader.exec_module(wrapper)
-    environment: dict[str, str] = wrapper.build_env(debug=debug, base=base)
+    environment: dict[str, str] = wrapper.build_env(debug=debug, base=allowed)
     if canon_dir is not None:
         environment[CANON_DIR_ENV] = str(canon_dir)
     return environment
@@ -804,6 +854,11 @@ def canon_uncommitted_changes(canon_dir: Path) -> list[str]:
     return uncommitted_changes(root)
 
 
+def this_host() -> str:
+    """The machine's name, as a record's ``host:`` gives it."""
+    return socket.gethostname()
+
+
 def tree_sha(repository_root: Path, commit_sha: str) -> str:
     """The tree ``commit_sha`` holds."""
     return git_output(repository_root, "rev-parse", f"{commit_sha}^{{tree}}")
@@ -859,18 +914,67 @@ def toolchain_commands(
         postgres_url: The Postgres the gate's Postgres step runs on.
 
     Returns:
-        (label, command) pairs, in the order the line lists them.
+        (label, command) pairs, in the order the line lists them after
+        Python, which ``python_version`` reads.
     """
-    python = ["uv", "run", "--no-sync", "--project", str(repository_root), "python"]
     server_url = urlsplit(postgres_url)._replace(
         path=f"/{POSTGRES_MAINTENANCE_DATABASE}"
     )
     return [
-        ("python", [*python, "-c", PYTHON_VERSION_CODE]),
         ("node", ["node", "--version"]),
         ("postgres", ["psql", server_url.geturl(), "-XAtqc", POSTGRES_VERSION_QUERY]),
-        ("pango", [*python, "-c", PANGO_VERSION_CODE]),
+        ("pango", [*checkout_python(repository_root), "-c", PANGO_VERSION_CODE]),
     ]
+
+
+def checkout_python(repository_root: Path) -> list[str]:
+    """The command that runs the interpreter the suites run on, ``uv run``'s."""
+    return ["uv", "run", "--no-sync", "--project", str(repository_root), "python"]
+
+
+def python_version(repository_root: Path, environment: dict[str, str]) -> str:
+    """The suites' Python, when it is the one a fresh ``uv sync --locked`` picks.
+
+    Ship's worktree gets a fresh virtual environment, so a record made there
+    names the interpreter uv picks for the project. A checkout's older
+    environment may hold another, and then neither a record made in it nor a
+    comparison read from it would say what a fresh worktree runs.
+
+    Args:
+        repository_root: The checkout whose interpreter runs the suites.
+        environment: The environment to ask uv in.
+
+    Returns:
+        The version, or ``TOOLCHAIN_UNKNOWN`` when either cannot be read or
+        they differ.
+    """
+    picked = tool_version(
+        PYTHON_LABEL,
+        [
+            "uv",
+            "python",
+            "find",
+            "--system",
+            "--show-version",
+            "--project",
+            str(repository_root),
+        ],
+        environment,
+    )
+    running = tool_version(
+        PYTHON_LABEL,
+        [*checkout_python(repository_root), "-c", PYTHON_VERSION_CODE],
+        environment,
+    )
+    if TOOLCHAIN_UNKNOWN in (picked, running):
+        return TOOLCHAIN_UNKNOWN
+    if picked != running:
+        announce(
+            f"toolchain: the checkout runs {PYTHON_LABEL} {running}, but a fresh "
+            f"uv sync would pick {picked}"
+        )
+        return TOOLCHAIN_UNKNOWN
+    return running
 
 
 def tool_version(
@@ -935,10 +1039,12 @@ def read_toolchain(
         for name, value in environment.items()
         if name not in POSTGRES_SERVER_VARIABLES
     }
-    return ", ".join(
-        f"{label} {tool_version(label, command, tool_environment)}"
+    parts = [(PYTHON_LABEL, python_version(repository_root, tool_environment))]
+    parts += [
+        (label, tool_version(label, command, tool_environment))
         for label, command in toolchain_commands(repository_root, postgres_url)
-    )
+    ]
+    return ", ".join(f"{label} {version}" for label, version in parts)
 
 
 def parse_gate_record(record: str) -> dict[str, str]:
@@ -996,6 +1102,7 @@ def gate_note_body(
             (RECORD_HOST, host),
             (RECORD_TOOLCHAIN, toolchain),
             (RECORD_WORKTREE, worktree),
+            (RECORD_ENVIRONMENT, ENVIRONMENT_ALLOWLISTED),
             (RECORD_CANON, canon_name),
             (RECORD_CANON_DIR, str(canon_dir)),
             (RECORD_CANON_COMMIT, canon_commit),
@@ -1648,7 +1755,7 @@ def run_gate(
         commit_sha=commit_sha,
         tree=tree_sha(repository_root, commit_sha),
         recorded_at=datetime.now(UTC),
-        host=socket.gethostname(),
+        host=this_host(),
         toolchain=toolchain,
         worktree=worktree,
         canon_name=canon_name,

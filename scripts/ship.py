@@ -41,8 +41,9 @@ gates that commit instead of main's head, the same way; it must be on one of
 origin's branches. It is the gate a pull request's head gets before it merges.
 
 Provisioning and the gate run with only the caller's variables named in
-``ENVIRONMENT_NAMES``, so nothing else in the caller's shell can change what
-the suites test (issue #488). Sign-ins go only where they are used: the ssh
+``gate.CALLER_ENVIRONMENT_NAMES``, so nothing else in the caller's shell can
+change what the suites test (issue #488); the gate holds its steps to the same
+list however it is started. Sign-ins go only where they are used: the ssh
 agent to the gate, for pushing its record, and gh's tokens to a gate that
 starts Deploy.
 """
@@ -55,7 +56,6 @@ import os
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -71,7 +71,7 @@ import proven_tree
 from exit_status import CTRL_C_STATUS, shell_status
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-CANON_DIR_ENV = "TARMAR_CANON_DIR"
+CANON_DIR_ENV = gate.CANON_DIR_ENV
 # Where the canon checkout lives on the Mac unless TARMAR_CANON_DIR says.
 DEFAULT_CANON_CHECKOUT = Path.home() / "dev" / "tarmar-canon"
 BRANCH = gate.DEPLOY_BRANCH
@@ -82,42 +82,14 @@ LOCK_NAME = ".ship.lock"
 # Where Playwright keeps a failed test's trace (playwright.config.js). The
 # gate's worktree goes when the ship ends, and a trace inside it went too
 # (issue #376), so a ship keeps them in the checkout it was started from, in a
-# folder of its own: Playwright empties test-results before every run there.
-E2E_OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
+# folder of its own (named by gate.E2E_OUTPUT_DIR_ENV): Playwright empties
+# test-results before every run there.
 KEPT_E2E_OUTPUT = Path("test-results-ship")
 # Short, so the sockets Chromium makes under TMPDIR stay within macOS's
 # 104-character limit on socket paths.
 DEFAULT_TEMPORARY_PARENT = Path("/tmp")
-# The only variables of the caller's that reach provisioning and the gate,
-# each when it is set (issue #488). Anything else in the caller's shell could
-# change what the suites test without the record saying so: PYTEST_ADDOPTS
-# with a -k, DATABASE_URL, TARMAR_DOTENV_PATH, CI. The shell's basics, where
-# gh keeps its settings, and the gate's own Postgres; ``./run`` adds the
-# Homebrew library path. uv's cache and Playwright's browsers live under HOME.
-ENVIRONMENT_NAMES = (
-    "PATH",
-    "HOME",
-    "USER",
-    "LANG",
-    "TERM",
-    "GH_HOST",
-    "GH_CONFIG_DIR",
-    gate.GATE_POSTGRES_URL_ENV,
-)
-# Sign-ins, which only the gate gets, and only for what it does with them.
-# The gate pushes its record to origin with git over ssh, which may need the
-# ssh agent; provisioning fetches nothing that needs a sign-in (uv.lock's git
-# sources are https, npm's registry is public).
-GIT_SIGN_IN_NAMES = ("SSH_AUTH_SOCK",)
-# gh's tokens, for the gate starting Deploy; a rehearsal starts none, so its
-# gate does not get them. Without them gh signs in from its own settings.
-GH_SIGN_IN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
-# Set by ship, beside TMPDIR: Python keeps its compiled bytecode in a folder
-# of the workspace, outside the app worktree. The gate's own imports, and its
-# loading of ./run, would otherwise leave __pycache__ folders in the worktree
-# before it reads whether the worktree is fresh; caching itself stays on for
-# the suites and the dev servers.
-BYTECODE_CACHE_ENV = "PYTHONPYCACHEPREFIX"
+# Where a ship keeps Python's compiled bytecode, in its workspace and outside
+# the app worktree (gate.BYTECODE_CACHE_ENV).
 BYTECODE_CACHE_FOLDER = "bytecode"
 USAGE = (
     "usage: ./run ship [--regate | --rehearse [--ref COMMIT]]  "
@@ -301,13 +273,13 @@ def provisioning_environment(
             workspace and outside the app worktree.
 
     Returns:
-        The names in ``ENVIRONMENT_NAMES`` that ``caller`` sets, TMPDIR and
-        ``BYTECODE_CACHE_ENV``.
+        The names in ``gate.CALLER_ENVIRONMENT_NAMES`` that ``caller`` sets, TMPDIR and
+        ``gate.BYTECODE_CACHE_ENV``.
     """
     return {
-        **those_set(caller, ENVIRONMENT_NAMES),
+        **those_set(caller, gate.CALLER_ENVIRONMENT_NAMES),
         "TMPDIR": str(scratch),
-        BYTECODE_CACHE_ENV: str(bytecode_cache),
+        gate.BYTECODE_CACHE_ENV: str(bytecode_cache),
     }
 
 
@@ -343,6 +315,7 @@ def reuse_refusal(
         (gate.RECORD_CANON, gate.TARMAR_CANON_NAME),
         (gate.RECORD_CANON_COMMIT, target.canon_commit),
         (gate.RECORD_WORKTREE, gate.WORKTREE_FRESH),
+        (gate.RECORD_ENVIRONMENT, gate.ENVIRONMENT_ALLOWLISTED),
         (gate.RECORD_HOST, target.host),
         (gate.RECORD_TOOLCHAIN, target.toolchain),
         (gate.RECORD_STEPS, target.steps),
@@ -477,7 +450,7 @@ def find_reusable_record(
     target = ReuseTarget(
         tree=git(repository, "rev-parse", f"{commit_sha}^{{tree}}"),
         canon_commit=canon_sha,
-        host=socket.gethostname(),
+        host=gate.this_host(),
         toolchain=toolchain,
         steps=gate.format_step_names([step.name for step in steps]),
     )
@@ -567,10 +540,10 @@ def gate_environment(
         **provisioning_environment(
             caller, scratch=scratch, bytecode_cache=bytecode_cache
         ),
-        **those_set(caller, GIT_SIGN_IN_NAMES),
-        **(those_set(caller, GH_SIGN_IN_NAMES) if deploy else {}),
+        **those_set(caller, gate.GIT_SIGN_IN_NAMES),
+        **(those_set(caller, gate.GH_SIGN_IN_NAMES) if deploy else {}),
         CANON_DIR_ENV: str(canon),
-        E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
+        gate.E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
     }
 
 

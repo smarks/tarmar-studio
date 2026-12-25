@@ -269,6 +269,7 @@ def test_the_note_names_the_commit_the_port_and_every_step() -> None:
         "host: quantumfoam",
         f"toolchain: {STUB_TOOLCHAIN}",
         "worktree: fresh",
+        "environment: allowlisted",
         "canon: tarmar",
         "canon-dir: /srv/canon",
         "canon-commit: fedcba9876543210fedcba9876543210fedcba98",
@@ -425,6 +426,42 @@ def test_a_dirty_tree_is_refused_before_a_single_step_runs(
     assert ran == []
     assert "tracked.txt" in capsys.readouterr().out
     assert note_on(checkout, gate.head_commit_sha(checkout)) is None
+
+
+def test_no_step_sees_a_variable_outside_the_allowlist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A gate started by hand holds its steps to the list ship does.
+    checkout, _ = make_repository_with_remote(tmp_path)
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k nothing")
+    monkeypatch.setenv("DATABASE_URL", "postgres://elsewhere/db")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    saw = tmp_path / "saw"
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(
+            gate.GateStep(
+                "reads its environment",
+                [
+                    "bash",
+                    "-c",
+                    f'echo "[${{PYTEST_ADDOPTS-}}][${{DATABASE_URL-}}][$HOME]" > {saw}',
+                ],
+            )
+        ),
+    )
+
+    status = gate.run_gate(
+        repository_root=checkout, e2e_port="8399", push=False, deploy=False
+    )
+
+    assert status == 0
+    assert saw.read_text() == f"[][][{tmp_path}]\n"
+    record = note_on(checkout, gate.head_commit_sha(checkout))
+    assert record is not None
+    fields = gate.parse_gate_record(record)
+    assert fields[gate.RECORD_ENVIRONMENT] == gate.ENVIRONMENT_ALLOWLISTED
 
 
 def test_an_untracked_file_is_refused_whatever_the_checkout_shows(
@@ -601,14 +638,35 @@ def test_the_toolchain_names_each_version_in_order(tmp_path: Path) -> None:
 
     assert toolchain == STUB_TOOLCHAIN
     uv_run = f"uv run --no-sync --project {checkout} python -c"
-    # Python and pango through the interpreter the suites run on; the
-    # server's own database, with libpq's own choice of server left out.
+    # Python as a fresh uv sync picks it and as the suites run it, pango
+    # through that interpreter; the server's own database, with libpq's own
+    # choice of server left out.
     assert saw.read_text().splitlines() == [
+        f"uv python find --system --show-version --project {checkout}",
         f"{uv_run} {gate.PYTHON_VERSION_CODE}",
         f"psql postgres://%2Ftmp/{gate.POSTGRES_MAINTENANCE_DATABASE} -XAtqc "
         f"{gate.POSTGRES_VERSION_QUERY} PGHOST=",
         f"{uv_run} {gate.PANGO_VERSION_CODE}",
     ]
+
+
+def test_a_python_other_than_the_one_uv_would_pick_is_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout, bin_dir, _ = stand_in_tools(tmp_path)
+    (bin_dir / "uv").write_text(
+        '#!/bin/bash\ncase "$*" in *find*) echo 3.14.7;; *) echo 3.14.0;; esac\n',
+        encoding="utf-8",
+    )
+
+    toolchain = REAL_READ_TOOLCHAIN(
+        repository_root=checkout,
+        environment={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
+    )
+
+    assert toolchain.startswith(f"python {gate.TOOLCHAIN_UNKNOWN}, node v26.0.0")
+    assert "uv sync would pick 3.14.7" in capsys.readouterr().out
 
 
 def test_a_version_that_cannot_be_read_is_unknown(

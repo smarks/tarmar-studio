@@ -56,11 +56,13 @@ runs and its pass is recorded, and production is not touched.
 `./run ship --rehearse --ref <commit>` gates that commit the same way instead
 of `main`'s head, with the canon at its head; the commit must be on one of
 `origin`'s branches, so a fork's head is pushed to a branch here first. It is
-the gate a pull request's head gets before it merges. Provisioning and the
-gate see only the caller's variables `scripts/ship.py` names in
-`ENVIRONMENT_NAMES`, so a `PYTEST_ADDOPTS`, `DATABASE_URL` or
-`TARMAR_DOTENV_PATH` in the shell cannot change what the suites test; the ssh
-agent reaches only the gate, and gh's tokens only a gate that starts Deploy.
+the gate a pull request's head gets before it merges. Provisioning sees only
+the caller's variables `scripts/gate.py` names in `CALLER_ENVIRONMENT_NAMES`,
+and every gate step, however the gate is started, only those in
+`GATE_ENVIRONMENT_NAMES`, so a `PYTEST_ADDOPTS`, `DATABASE_URL` or
+`TARMAR_DOTENV_PATH` in the shell cannot change what the suites test; ship
+gives the ssh agent only to the gate, and gh's tokens only to a gate that
+starts Deploy.
 
 A ship takes about half an hour. Measured 2026-10-11 on the Mac Studio: the
 gate's eleven steps took 7.5 minutes (each Playwright pass about 2.5), with

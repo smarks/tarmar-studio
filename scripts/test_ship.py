@@ -13,7 +13,6 @@ import json
 import os
 import shlex
 import signal
-import socket
 import subprocess
 import sys
 import termios
@@ -104,11 +103,11 @@ def stand_in(
             gated=git(app, "rev-parse", "HEAD"),
             canon=git(canon_dir, "rev-parse", "HEAD"),
             tmpdir=environment["TMPDIR"],
-            e2e_output=environment[ship.E2E_OUTPUT_DIR_ENV],
+            e2e_output=environment[gate.E2E_OUTPUT_DIR_ENV],
             virtual_env="VIRTUAL_ENV" in environment,
             deploy=deploy,
         )
-        kept = Path(environment[ship.E2E_OUTPUT_DIR_ENV])
+        kept = Path(environment[gate.E2E_OUTPUT_DIR_ENV])
         kept.mkdir(parents=True, exist_ok=True)
         (kept / "trace.zip").write_text("what the browser did")
         if gate_raises is not None:
@@ -187,7 +186,7 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
         "DATABASE_URL": "postgres://elsewhere/db",
         gate.DOTENV_PATH_ENV: "/somewhere/.env",
         "CI": "true",
-        ship.BYTECODE_CACHE_ENV: "/somewhere/cache",
+        gate.BYTECODE_CACHE_ENV: "/somewhere/cache",
         **SIGN_INS,
         **SSH_AGENT,
         # Every allowed name set, so each one's presence is checked.
@@ -215,11 +214,11 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
     assert uv_sync == npm_ci
     provisioning = uv_sync
     tmpdir = provisioning["TMPDIR"]
-    bytecode_cache = provisioning[ship.BYTECODE_CACHE_ENV]
+    bytecode_cache = provisioning[gate.BYTECODE_CACHE_ENV]
     assert provisioning == {
-        **{name: os.environ[name] for name in ship.ENVIRONMENT_NAMES},
+        **{name: os.environ[name] for name in gate.CALLER_ENVIRONMENT_NAMES},
         "TMPDIR": tmpdir,
-        ship.BYTECODE_CACHE_ENV: bytecode_cache,
+        gate.BYTECODE_CACHE_ENV: bytecode_cache,
     }
     assert tmpdir.startswith(str(workspaces))
     workspace = Path(tmpdir).parent
@@ -232,7 +231,7 @@ def test_only_the_allowed_variables_reach_provisioning_and_the_gate(
         **SSH_AGENT,
         **(SIGN_INS if deploy else {}),
         ship.CANON_DIR_ENV: gate_environment[ship.CANON_DIR_ENV],
-        ship.E2E_OUTPUT_DIR_ENV: gate_environment[ship.E2E_OUTPUT_DIR_ENV],
+        gate.E2E_OUTPUT_DIR_ENV: gate_environment[gate.E2E_OUTPUT_DIR_ENV],
     }
 
 
@@ -282,7 +281,7 @@ def test_the_gate_reads_a_ships_worktree_as_fresh(
         deploy=False,
     )
     if bytecode_written:
-        del environment[ship.BYTECODE_CACHE_ENV]
+        del environment[gate.BYTECODE_CACHE_ENV]
 
     completed = subprocess.run(
         [sys.executable, "-c", FRESHNESS_AS_THE_GATE_READS_IT],
@@ -2056,6 +2055,7 @@ def reusable_fields(**changes: str) -> dict[str, str]:
         gate.RECORD_HOST: TARGET.host,
         gate.RECORD_TOOLCHAIN: TARGET.toolchain,
         gate.RECORD_WORKTREE: gate.WORKTREE_FRESH,
+        gate.RECORD_ENVIRONMENT: gate.ENVIRONMENT_ALLOWLISTED,
         gate.RECORD_CANON: gate.TARMAR_CANON_NAME,
         gate.RECORD_CANON_COMMIT: TARGET.canon_commit,
         gate.RECORD_STEPS: TARGET.steps,
@@ -2077,6 +2077,7 @@ def test_a_record_that_keeps_every_rule_may_be_reused() -> None:
         {"canon": gate.DEFAULT_CANON_NAME},
         {"canon_commit": "6" * 40},
         {"worktree": gate.WORKTREE_USED},
+        {"environment": "inherited"},
         {"host": "elsewhere"},
         {"toolchain": "python 3.14.1, node v26.0.0, postgres 16.9, pango 1.58.2"},
         {"steps": "ruff, pyright"},
@@ -2090,7 +2091,9 @@ def test_each_rule_on_its_own_stops_a_reuse(changes: dict[str, str]) -> None:
     assert ship.reuse_refusal(CANDIDATE, reusable_fields(**changes), TARGET, NOW)
 
 
-@pytest.mark.parametrize("missing", [gate.RECORD_TREE, gate.RECORD_WORKTREE])
+@pytest.mark.parametrize(
+    "missing", [gate.RECORD_TREE, gate.RECORD_WORKTREE, gate.RECORD_ENVIRONMENT]
+)
 def test_a_record_made_before_these_fields_is_never_reused(missing: str) -> None:
     fields = reusable_fields()
     del fields[missing]
@@ -2156,12 +2159,14 @@ def record_a_pass(
     """Push a reusable gate record for ``commit_sha`` from ``app``, as the gate does."""
     git(app, "fetch", "--quiet", "origin")
     fields = reusable_fields(
-        commit=commit_sha,
-        tree=git(app, "rev-parse", f"{commit_sha}^{{tree}}"),
-        recorded=gate.format_record_time(datetime.now(UTC) - timedelta(hours=1)),
-        host=socket.gethostname(),
-        canon_commit=git(canon_origin, "rev-parse", "main"),
-        **changes,
+        **{
+            "commit": commit_sha,
+            "tree": git(app, "rev-parse", f"{commit_sha}^{{tree}}"),
+            "recorded": gate.format_record_time(datetime.now(UTC) - timedelta(hours=1)),
+            "host": gate.this_host(),
+            "canon_commit": git(canon_origin, "rev-parse", "main"),
+            **changes,
+        }
     )
     body = gate.format_gate_record(list(fields.items()))
     gate.write_gate_note(app, commit_sha, body)
@@ -2298,10 +2303,21 @@ def test_a_squash_merge_reuses_its_head_after_the_branch_is_gone(
 
 
 @pytest.mark.parametrize(
-    "why", ["notes fetch fails", "toolchain unread", "regate", "rehearse"]
+    ("why", "said"),
+    [
+        ("notes fetch fails", "no gate records could be fetched from origin"),
+        ("toolchain unread", "this machine's toolchain could not all be read"),
+        ("regate", ""),
+        ("rehearse", ""),
+    ],
 )
 def test_ship_gates_when_it_may_not_reuse(
-    repositories, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, why: str
+    repositories,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    why: str,
+    said: str,
 ) -> None:
     app, canon, workspaces, _, canon_origin = repositories
     merge, head = merge_a_pull_request(tmp_path)
@@ -2324,7 +2340,84 @@ def test_ship_gates_when_it_may_not_reuse(
 
     assert status == ship.EXIT_LIVE
     assert seen["gated"] == merge
+    out = capsys.readouterr().out
+    assert said in out
+    assert "reusing" not in out.replace("not reusing", "")
     assert_nothing_left(app, canon, workspaces)
+
+
+def test_a_record_naming_the_merges_tree_on_a_head_that_lacks_it_is_refused(
+    repositories,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Main moved before the merge, so the merge holds a tree its pull
+    # request's head never did. A record on the head whose tree line names the
+    # merge's tree is not taken: the head's own tree is read.
+    app, canon, workspaces, _, canon_origin = repositories
+    elsewhere = tmp_path / "app-elsewhere"
+    git(elsewhere, "checkout", "--quiet", "-b", "488-behind-main")
+    commit(elsewhere, "the pull request's change")
+    head = git(elsewhere, "rev-parse", "HEAD")
+    git(elsewhere, "push", "--quiet", "origin", "488-behind-main")
+    git(elsewhere, "checkout", "--quiet", "main")
+    (elsewhere / "meanwhile.txt").write_text("merged meanwhile\n", encoding="utf-8")
+    git(elsewhere, "add", "meanwhile.txt")
+    git(elsewhere, "commit", "--quiet", "-m", "merged meanwhile")
+    git(elsewhere, "merge", "--quiet", "--no-ff", "-m", "Merge #7", head)
+    git(elsewhere, "push", "--quiet", "origin", "main")
+    merge = git(elsewhere, "rev-parse", "HEAD")
+    git(app, "fetch", "--quiet", "origin")
+    merge_tree = git(app, "rev-parse", f"{merge}^{{tree}}")
+    assert git(app, "rev-parse", f"{head}^{{tree}}") != merge_tree
+    record_a_pass(app, canon_origin, head, tree=merge_tree)
+    seen = stand_in(monkeypatch)
+    github_names_the_pull_request(monkeypatch, merge, head)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == merge
+    assert f"not reusing {head}'s record: its tree is not {merge}'s" in (
+        capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [{"number": 7, "merge_commit_sha": "MERGE"}],
+        [{"number": 7, "merge_commit_sha": "MERGE", "head": None}],
+        {"message": "Not Found"},
+    ],
+    ids=["no head", "head is null", "not a list"],
+)
+def test_a_reply_from_github_of_another_shape_leaves_mains_head_alone(
+    repositories,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reply: Any,
+) -> None:
+    app, canon, workspaces, _, canon_origin = repositories
+    merge, head = merge_a_pull_request(tmp_path)
+    record_a_pass(app, canon_origin, head)
+    seen = stand_in(monkeypatch)
+    answer = json.loads(json.dumps(reply).replace("MERGE", merge))
+    monkeypatch.setattr(ship, "gh_api", lambda repository: lambda path: answer)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert seen["gated"] == merge
+    assert f"could not ask GitHub which pull request {merge} merged" in (
+        capsys.readouterr().out
+    )
 
 
 def test_deploy_sh_accepts_a_derived_record(
