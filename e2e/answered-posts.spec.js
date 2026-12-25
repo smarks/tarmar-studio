@@ -53,7 +53,7 @@ const ANSWERED = /untilAnswered\(/;
 const EXCUSED = /\/\/ no answer awaited: \S/;
 // A request the spec aborts, and what waits for the browser to fail it.
 const ABORTS = /\.abort\(/;
-const ABORT_AWAITED = /untilAborted\(|['"]requestfailed['"]/;
+const ABORT_AWAITED = /untilAborted\(/;
 const ABORT_EXCUSED = /\/\/ no abort awaited: \S/;
 // The helpers themselves, and this file, which names the patterns.
 const HELPER_FILES = ['answered.js', path.basename(__filename)];
