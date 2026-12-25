@@ -16,7 +16,7 @@ const { PHONE_SCREEN } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, COMBAT, WORKBENCH, WORKBENCH_STATE, partyCards, othersCards, fighterRef,
-    chooseOnTheWorkbench, stateOnTheWorkbench,
+    chooseOnTheWorkbench, stateOnTheWorkbench, untilPainted,
 } = require('./expedition');
 
 const PANEL = '#expedition-edit-panel';
@@ -256,7 +256,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
         await expect(changed).toBeVisible();
 
         // Started over, the dice and the word go together.
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => (
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => (
             bench.locator('#expedition-workbench-start-over').click()
         ));
         await expect(changed).toHaveCount(0);

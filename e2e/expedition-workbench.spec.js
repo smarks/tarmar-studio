@@ -39,6 +39,7 @@ const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
+    untilPainted, chooseAndPaint,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -95,21 +96,21 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // The actor: the first fighter who can act in the Actions order.
         const actorRef = await bench.locator(`${ACTOR} option:not([disabled])`).nth(1).getAttribute('value');
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator(ACTOR).selectOption(actorRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(actorRef));
         await expect(bench.locator(ACTOR)).toHaveValue(actorRef);
         await expect(bench.locator('#expedition-workbench-actor-box .expedition-workbench-stats')).toBeVisible();
         await expect(bench.locator(TARGET)).toBeEnabled();
 
         // The target: the other fighter.
         const targetRef = await bench.locator(`${TARGET} option:not([disabled])`).nth(1).getAttribute('value');
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator(TARGET).selectOption(targetRef));
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(targetRef));
         await expect(bench.locator('#expedition-workbench-target-box .expedition-workbench-stats')).toBeVisible();
         await expect(bench.locator('#expedition-workbench-responses')).toHaveAttribute('disabled', '');
 
         // An option aimed at the target: the responses open, with the line.
         const aimed = bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first();
         const letter = await aimed.getAttribute('value');
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => aimed.check());
+        await chooseAndPaint(page, () => aimed.check());
         await expect(bench.locator('#expedition-workbench-responses')).not.toHaveAttribute('disabled');
         let record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actor: actorRef, target: targetRef, letter });
@@ -117,7 +118,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // A response: the line is the server's for it.
         const none = bench.locator('#expedition-workbench-responses input[value="none"]');
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => none.check());
+        await chooseAndPaint(page, () => none.check());
         record = onTheRecord(dashboard);
         expect(record.response).toBe('none');
         await expect(bench.locator('#expedition-workbench-responses input[value="none"]')).toBeChecked();
@@ -137,23 +138,22 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench dice');
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         const actorRef = await bench.locator(`${ACTOR} option:not([disabled])`).nth(1).getAttribute('value');
-        await choose(() => bench.locator(ACTOR).selectOption(actorRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(actorRef));
         const targetRef = await bench.locator(`${TARGET} option:not([disabled])`).nth(1).getAttribute('value');
-        await choose(() => bench.locator(TARGET).selectOption(targetRef));
-        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(targetRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
         // Roll dice waits for the response, and says why where it stands.
         await expect(bench.locator('#expedition-workbench-roll')).toBeDisabled();
         await expect(bench.locator('#expedition-workbench-dice-why-not')).toBeVisible();
-        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
         await expect(bench.locator('#expedition-workbench-roll')).toBeEnabled();
 
         // A die thrown at the table: the face the line says hits.
         const face = await bench.locator('#expedition-workbench-line').getAttribute('data-face');
         const box = bench.locator('#expedition-workbench-state');
         await box.locator('input[name="total"]').fill(face);
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click());
         await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
         await expect(bench.locator('.expedition-workbench-choices')).toHaveAttribute('disabled', '');
         // Next actor would be refused while the dice are held: disabled,
@@ -167,7 +167,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ pairings: 1, held: [[Number(face)]] });
 
         // Start over: the dice go, and so does what was set up for them.
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
         await expect(bench.locator('#expedition-workbench-held')).toHaveCount(0);
         await expect(bench.locator('.expedition-workbench-choices')).not.toHaveAttribute('disabled');
         await expect(bench.locator('#expedition-workbench-next-actor')).toBeEnabled();
@@ -175,7 +175,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ seats: 0, pairings: 0, held: [], setAside: 0 });
 
         // Roll dice: every die owed, held with its faces.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
         await expect(bench.locator('#expedition-workbench-held-dice')).toBeVisible();
         record = onTheRecord(dashboard);
         // The one pairing's dice, and the faces of each.
@@ -185,7 +185,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
             expect(faces.reduce((sum, die) => sum + die, 0)).toBe(held[index]);
         });
         // Let go, the rolled dice are said in the log, not thrown away unseen.
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ pairings: 0, setAside: 1 });
     });
@@ -195,16 +195,15 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench resolve');
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         // The beast against the member, who Defends.
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(TARGET).selectOption(memberRef));
-        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
         const defend = bench.locator('#expedition-workbench-responses input[value="defending"]');
         await expect(defend).toBeEnabled();
-        await choose(() => defend.check());
+        await chooseAndPaint(page, () => defend.check());
         // Resolve can be pressed with no die held: the site would roll them.
         await expect(bench.locator('#expedition-workbench-resolve')).toBeEnabled();
 
@@ -218,7 +217,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record.bench.owedMost).toBeLessThan(record.memberFatigue);
 
         // Every die held: what they would do is shown, nothing written.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
         const outcome = bench.locator('#expedition-workbench-outcome');
         await expect(outcome).toHaveAttribute('data-written', 'false');
         const lines = await outcome.locator('li').allInnerTexts();
@@ -227,7 +226,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ actions: 0, pairings: 1, memberDefends: true });
 
         // Resolve writes what was shown, and the stance and the engagement stand.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         await expect(outcome).toHaveAttribute('data-written', 'true');
         await expect(outcome.locator('li')).toHaveText(lines);
         record = onTheRecord(dashboard);
@@ -250,13 +249,12 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench one press');
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(TARGET).selectOption(memberRef));
-        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
-        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
         const resolve = bench.locator('#expedition-workbench-resolve');
 
         // A hit thrown at the table: the damage is still owed, and Resolve
@@ -264,17 +262,17 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const face = await bench.locator('#expedition-workbench-line').getAttribute('data-face');
         const box = bench.locator('#expedition-workbench-state');
         await box.locator('input[name="total"]').fill(face);
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click());
         await expect(resolve).toBeDisabled();
         await expect(resolve).toHaveAttribute('aria-describedby', 'expedition-workbench-resolve-why-not');
         let record = onTheRecord(dashboard);
         expect(record.resolveWhyNot).not.toBe('');
         await expect(bench.locator('#expedition-workbench-resolve-why-not')).toHaveText(record.resolveWhyNot);
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
 
         // No die held: one press rolls every die and writes the line.
         await expect(resolve).toBeEnabled();
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
         await expect(bench.locator('#expedition-workbench-outcome')).toHaveAttribute('data-written', 'true');
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1, pairings: 1, held: [[]] });
@@ -297,13 +295,12 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench act again');
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(TARGET).selectOption(memberRef));
-        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
-        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
         const resolve = bench.locator('#expedition-workbench-resolve');
         const actAgain = bench.locator('#expedition-workbench-act-again');
         const why = bench.locator('#expedition-workbench-act-again-why-not');
@@ -319,14 +316,14 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // Acted, by a blow typed so that it leaves the member standing and
         // chosen: Resolve is off and act again is on.
         await typeAHit(page, bench);
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
         await expect(resolve).toBeDisabled();
         await expect(actAgain).toBeEnabled();
         await expect(why).toHaveCount(0);
 
         // Pressed: the log says so, Resolve is on for one more action, and
         // act again is off, saying the leave is already given.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1, leaves: 1, resolveWhyNot: '' });
         await expect(resolve).toBeEnabled();
@@ -334,7 +331,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(why).toHaveText(record.actAgainWhyNot);
 
         // The second action uses it: Resolve is off again.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 2, leaves: 1 });
         expect(record.resolveWhyNot).not.toBe('');
@@ -355,28 +352,27 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench own action');
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         // The beast's blow at the member, typed so that it leaves the member
         // standing to act, and resolved: the two are engaged, so the member
         // is offered Defend.
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(TARGET).selectOption(memberRef));
-        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
-        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
         await typeAHit(page, bench);
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         let record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1, pairings: 1, memberDefends: false });
 
         // The member, Nobody the target, and Defend: no response to choose,
         // no die to roll or type, and Resolve offered.
-        await choose(() => bench.locator(ACTOR).selectOption(memberRef));
-        await choose(() => bench.locator(TARGET).selectOption(record.nobody));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(record.nobody));
         const defend = bench.locator(`#expedition-workbench-options input[name="letter"][value="${record.defendLetter}"]`);
         await expect(defend).toBeEnabled();
-        await choose(() => defend.check());
+        await chooseAndPaint(page, () => defend.check());
         await expect(bench.locator('#expedition-workbench-responses')).toHaveAttribute('disabled', '');
         await expect(bench.locator('#expedition-workbench-roll')).toBeDisabled();
         await expect(bench.locator('#expedition-workbench-state')).toHaveCount(0);
@@ -386,7 +382,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // Resolve: one part, the member's, no rolls and no pairing; the
         // stance stands on the record and on the member's box, and the
         // outcome is the line written.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({
             actions: 2, pairings: 1, memberDefends: true, newestPairing: null, newestSides: 1, newestRolls: 0,
@@ -410,13 +406,12 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench damage');
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(TARGET).selectOption(memberRef));
-        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
-        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
         let record = onTheRecord(dashboard);
         const unhurt = record.memberFatigue;
         const fatigueBox = page.locator(`[data-expedition-card="member-${record.memberId}"] input[name="fatigue"]`);
@@ -425,7 +420,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // The site rolls every die; whatever the bite did, felling the
         // member included, the control beside the outcome offers to set it,
         // the loss now in its boxes.
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         record = onTheRecord(dashboard);
         const rules = record.setting;
         expect(rules.whyNot).toBe('');
@@ -451,7 +446,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(unchanged).toBeVisible();
         await control.locator('input[name="fatigue"]').fill(String(set));
         await control.locator('input[name="body"]').fill('0');
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ settings: 1, actions: 1, memberFatigue: unhurt - set });
         expect(record.setting).toMatchObject({ fatigue: set, body: 0, whyNot: '' });
@@ -471,19 +466,18 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench felled');
         expeditionNames.push(name);
         const { dashboard, member, bench } = await aTable(page, name);
-        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
         // The member on their last Fatigue.
         await setFatigue(page, member, 1);
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
-        await choose(() => bench.locator(TARGET).selectOption(memberRef));
-        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
-        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
 
         // A hit with the most its damage dice show, typed, fells them.
         await typeAHit(page, bench, 'max');
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         let record = onTheRecord(dashboard);
         expect(record.memberFatigue).toBeLessThan(1);
         expect(record).toMatchObject({ actions: 1, actor: beastRef, target: '' });
@@ -508,7 +502,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // is the target again, as the draft still names them.
         await control.locator('input[name="fatigue"]').fill('0');
         await control.locator('input[name="body"]').fill('0');
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
+        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({
             settings: 1, actions: 1, memberFatigue: 1, actor: beastRef, target: memberRef, unchosenWhyNot: '',

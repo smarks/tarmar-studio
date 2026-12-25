@@ -113,19 +113,63 @@ const othersCards = (page) => page.locator(`${COMBAT} ${OTHERS_SIDE} ${FIGHTER_C
  */
 const fighterRef = (card) => card.getAttribute('data-fighter');
 
-/** The workbench's responses as an answer draws them shut (_workbench.html). */
-const RESPONSES_SHUT = /id="expedition-workbench-responses"[^>]*\sdisabled[\s>]/;
+/**
+ * A form static/js/expedition.js has posted and not yet heard back on: it
+ * marks the form as it posts, and clears the mark in the same synchronous run
+ * that paints the answer (or shows the refusal), with no wait between. While
+ * the mark stands, the page drops another submit of that form.
+ */
+const PENDING_FORM = '[data-expedition-pending]';
 
 /**
- * The first option a drawn workbench leaves open to choose.
- * @param {string} markup - the combat panel as an answer drew it
- * @returns {string|null} the option's letter, or null if none is open
+ * Wait until no form on the dashboard is waiting for its answer: every action
+ * form posted through submitAction has been painted, or its refusal shown.
+ *
+ * Only those forms carry the mark. A self-saving field's save (autosave.js)
+ * and a card's repaint (repaintMember) post without it, so this does not wait
+ * for them; nor for a pending form that a paint has since replaced, which is
+ * no longer on the page to be found.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<void>}
  */
-function firstOpenOption(markup) {
-    for (const [input] of markup.matchAll(/<input[^>]*name="letter"[^>]*>/g)) {
-        if (!/\sdisabled[\s>]/.test(input)) return input.match(/value="([^"]*)"/)[1];
-    }
-    return null;
+async function untilNothingPending(page) {
+    await page.waitForFunction((selector) => !document.querySelector(selector), PENDING_FORM);
+}
+
+/**
+ * Do something on the dashboard that posts, and come back once the page has
+ * painted the server's answer (issue #512): the answer lands before
+ * static/js/expedition.js draws it, so a read straight after untilAnswered
+ * can see the panel as it stood before.
+ *
+ * It waits first for any earlier post to be painted, so the action works on
+ * the page that post drew and is not dropped as a second submit of a form
+ * still waiting; then, after the answer, for no form to be waiting. As the
+ * mark is cleared in the same run as the paint, that means painted, and it
+ * holds for a refusal too, drawn with the record it carries or written beside
+ * the form.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} post - one of EXPEDITION_POSTS
+ * @param {() => Promise<unknown>} action - what posts, e.g. a click
+ * @param {object} [options] - as untilAnswered takes them
+ * @returns {Promise<import('@playwright/test').Response>} the server's answer
+ */
+async function untilPainted(page, post, action, options = {}) {
+    await untilNothingPending(page);
+    const answer = await untilAnswered(page, post, action, options);
+    await untilNothingPending(page);
+    return answer;
+}
+
+/**
+ * Make one choice on the combat workbench (the actor, the target, the arc,
+ * an option, a response) and come back once the page has painted it.
+ * @param {import('@playwright/test').Page} page
+ * @param {() => Promise<unknown>} action - what chooses, e.g. a selectOption
+ * @returns {Promise<import('@playwright/test').Response>} the server's answer
+ */
+function chooseAndPaint(page, action) {
+    return untilPainted(page, EXPEDITION_POSTS.workbenchChoose, action);
 }
 
 /**
@@ -144,34 +188,27 @@ async function chooseOnTheWorkbench(page, {
     actor, target, range = undefined, letter = undefined, response = 'none',
 }) {
     const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
-    // An answer lands before the page paints it, so the workbench is read as
-    // the last answer drew it, not as the page still shows it: the response
-    // offered once an attack is priced is drawn with that answer.
-    let drawn = null;
-    const drawnBy = async (answer) => { drawn = (await answer.json()).panels.combat; };
-    const choose = async (act) => drawnBy(await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act));
+    // What the workbench shows is read before each choice, so a post the
+    // spec made before this is painted first.
+    await untilNothingPending(page);
     for (const [select, ref] of [['#expedition-workbench-actor', actor], ['#expedition-workbench-target', target]]) {
         if (await bench.locator(select).inputValue() !== ref) {
-            await choose(() => bench.locator(select).selectOption(ref));
+            await chooseAndPaint(page, () => bench.locator(select).selectOption(ref));
         }
     }
     if (range !== undefined && await bench.locator('input[name="range"]').inputValue() !== range) {
-        await drawnBy(await setOnTheWorkbench(page, 'range', range));
+        await setOnTheWorkbench(page, 'range', range);
     }
     if (letter === null) return bench;
     const options = '#expedition-workbench-options input[name="letter"]';
-    const chosenLetter = letter ?? (drawn === null ? null : firstOpenOption(drawn));
-    const option = bench.locator(chosenLetter ? `${options}[value="${chosenLetter}"]` : `${options}:not([disabled])`).first();
-    if (drawn !== null) await expect(option).toBeEnabled();
-    if (!await option.isChecked()) await choose(() => option.check());
+    const option = bench.locator(letter ? `${options}[value="${letter}"]` : `${options}:not([disabled])`).first();
+    await expect(option).toBeEnabled();
+    if (!await option.isChecked()) await chooseAndPaint(page, () => option.check());
     const responses = bench.locator('#expedition-workbench-responses');
     const chosen = responses.locator(`input[value="${response}"]`);
-    const offered = drawn === null
-        ? await responses.getAttribute('disabled') === null
-        : !RESPONSES_SHUT.test(drawn);
-    if (!offered) return bench;
-    await expect(responses).toBeEnabled();
-    if (!await chosen.isChecked()) await choose(() => chosen.check());
+    if (await responses.getAttribute('disabled') === null && !await chosen.isChecked()) {
+        await chooseAndPaint(page, () => chosen.check());
+    }
     return bench;
 }
 
@@ -196,12 +233,10 @@ async function chooseThePricedAttack(page, dashboard, choices) {
  * @param {import('@playwright/test').Page} page
  * @param {'range'|'modifier'} name
  * @param {string} value
- * @returns {Promise<import('@playwright/test').Response>} the server's answer
  */
 async function setOnTheWorkbench(page, name, value) {
     const box = page.locator(`${COMBAT} ${WORKBENCH} input[name="${name}"]`);
-    await box.fill(value);
-    return untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => box.blur());
+    await chooseAndPaint(page, () => box.fill(value).then(() => box.blur()));
 }
 
 /**
@@ -212,8 +247,10 @@ async function setOnTheWorkbench(page, name, value) {
  */
 async function stateOnTheWorkbench(page, total, options = {}) {
     const box = page.locator(`${COMBAT} ${WORKBENCH_STATE}`);
-    await box.locator('input[name="total"]').fill(String(total));
-    await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click(), options);
+    await untilPainted(page, EXPEDITION_POSTS.workbenchState, async () => {
+        await box.locator('input[name="total"]').fill(String(total));
+        await box.locator('button[type="submit"]').click();
+    }, options);
 }
 
 /** The button that says yes in the page's confirm panel. */
@@ -261,10 +298,10 @@ async function setFatigue(page, characterName, fatigue, options = {}) {
     const row = memberRow(page, characterName);
     const pools = row.locator('details.expedition-control').first();
     if (!await pools.evaluate((details) => details.open)) await pools.locator('summary').click();
-    await row.locator('input[name="fatigue"]').fill(String(fatigue));
-    await untilAnswered(page, EXPEDITION_POSTS.pools, () => (
-        row.locator('form[action$="/pools/"] button[type="submit"]').click()
-    ), options);
+    await untilPainted(page, EXPEDITION_POSTS.pools, async () => {
+        await row.locator('input[name="fatigue"]').fill(String(fatigue));
+        await row.locator('form[action$="/pools/"] button[type="submit"]').click();
+    }, options);
 }
 
 /**
@@ -302,9 +339,11 @@ function memberRow(page, characterName) {
  * @param {string} characterName
  */
 async function addMember(page, characterName) {
-    await searchPicker(page, '#expedition-character-filter', characterName);
     const shelfRow = page.locator('.party-addable-row', { hasText: characterName });
-    await untilAnswered(page, EXPEDITION_POSTS.add, () => shelfRow.locator('button').click());
+    await untilPainted(page, EXPEDITION_POSTS.add, async () => {
+        await searchPicker(page, '#expedition-character-filter', characterName);
+        await shelfRow.locator('button').click();
+    });
     await expect(memberRow(page, characterName)).toBeVisible();
 }
 
@@ -374,13 +413,13 @@ function figureCards(page) {
  */
 async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-beast-by-name');
-    await form.locator('input[name="beast"]').fill(beastName);
-    await form.locator('input[name="count"]').fill(String(count));
-    await untilAnswered(page, EXPEDITION_POSTS.beastsAdd, () => (
-        sentAnyway
+    await untilPainted(page, EXPEDITION_POSTS.beastsAdd, async () => {
+        await form.locator('input[name="beast"]').fill(beastName);
+        await form.locator('input[name="count"]').fill(String(count));
+        await (sentAnyway
             ? form.evaluate((sent) => sent.requestSubmit())
-            : form.locator('button[type="submit"]').click()
-    ), options);
+            : form.locator('button[type="submit"]').click());
+    }, options);
 }
 
 /**
@@ -397,13 +436,13 @@ async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, .
  */
 async function addPeople(page, calling, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-people-by-hand');
-    await form.locator('input[name="person"]').fill(calling);
-    await form.locator('input[name="count"]').fill(String(count));
-    await untilAnswered(page, EXPEDITION_POSTS.peopleAdd, () => (
-        sentAnyway
+    await untilPainted(page, EXPEDITION_POSTS.peopleAdd, async () => {
+        await form.locator('input[name="person"]').fill(calling);
+        await form.locator('input[name="count"]').fill(String(count));
+        await (sentAnyway
             ? form.evaluate((sent) => sent.requestSubmit())
-            : form.locator('button[type="submit"]').click()
-    ), options);
+            : form.locator('button[type="submit"]').click());
+    }, options);
 }
 
 /**
@@ -780,6 +819,8 @@ module.exports = {
     chooseThePricedAttack,
     setOnTheWorkbench,
     stateOnTheWorkbench,
+    untilPainted,
+    chooseAndPaint,
     OTHERS_SIDE,
     expeditionIdOf,
     MONSTERS_PANEL,
