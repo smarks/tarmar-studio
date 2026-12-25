@@ -65,7 +65,7 @@ dashboard.html), drawn once.
     <h3 id="expedition-at-random-heading">{{ encounters_words.random_heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:beasts_add_random' expedition.pk %}" class="expedition-control-form" id="expedition-beast-at-random" data-expedition-action
-          data-expedition-add data-why-count="{{ why_count }}" data-random-picks="{{ random_picks }}" data-why-no-beast="{{ refusal_words.no_beast_matches }}">
+          data-expedition-add data-why-count="{{ why_count }}" data-random-picks="{{ random_picks }}" data-why-no-beast="{{ refusal_words.no_beast_matches }}" data-why-unreadable="{{ encounters_words.picks_unreadable }}">
         <label>{{ encounters_words.kind_label }}
             <select name="category" data-focus-key="random-kind" autocomplete="off">
                 <option value="">{{ encounters_words.any_kind }}</option>

@@ -215,9 +215,9 @@ class Expedition(models.Model):
     notes = models.TextField(
         blank=True, default="", db_default="", max_length=NOTES_MAX_LENGTH
     )
-    # The terrain the party is in: set on the days panel, or by rolling an
-    # encounter for one, so the next roll starts there and the days added
-    # are checked in it. One of encounters.generation.TERRAINS; a new
+    # The terrain the party is in: set on the days panel only, and the one
+    # the days added are checked in and the encounters panel's "Generate
+    # for" starts from (generating for another terrain leaves it, #490). One of encounters.generation.TERRAINS; a new
     # expedition starts on STARTING_TERRAIN. Blank only on a row written
     # some other way, and then no day may be added until one is set: a row
     # the release before #490 writes during a blue/green deploy, since that

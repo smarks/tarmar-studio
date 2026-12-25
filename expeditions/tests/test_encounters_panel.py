@@ -124,6 +124,10 @@ class EncountersPanelTest(ControlsReading):
         self.assertEqual(
             attribute(random, "data-why-no-beast"), refusals.no_beast_matches
         )
+        self.assertEqual(
+            attribute(random, "data-why-unreadable"),
+            words().encounters_panel.picks_unreadable,
+        )
 
     def test_add_at_random_carries_the_picks_the_server_finds_a_beast_among(self):
         carried = json.loads(

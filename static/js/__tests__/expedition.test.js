@@ -2078,6 +2078,7 @@ describe('the encounters panel switches each Add off unless it names something t
     const NO_ONE = 'configured: say who';
     const CHECKING = 'configured: checking who that is';
     const NO_BEAST = 'configured: no beast of that kind and difficulty';
+    const UNREADABLE = 'configured: this page could not read the picks';
     const ADD_URL_BEAST = '/tarmar/gm/expeditions/4/encounters/add/';
     const ADD_URL_RANDOM = '/tarmar/gm/expeditions/4/encounters/add-random/';
     const ADD_URL_PERSON = '/tarmar/gm/expeditions/4/people/add/';
@@ -2104,7 +2105,8 @@ describe('the encounters panel switches each Add off unless it names something t
                 <p id="beast-add-why">${EMPTY}</p>
             </form>
             <form action="${ADD_URL_RANDOM}" data-expedition-action data-expedition-add data-why-count="${COUNT}"
-                  data-random-picks='${JSON.stringify(PICKS)}' data-why-no-beast="${NO_BEAST}">
+                  data-random-picks='${JSON.stringify(PICKS)}' data-why-no-beast="${NO_BEAST}"
+                  data-why-unreadable="${UNREADABLE}">
                 <select name="category" data-focus-key="random-kind">
                     <option value="">Any</option><option value="mammals">Mammals</option><option value="reptiles">Reptiles</option>
                 </select>
@@ -2213,12 +2215,37 @@ describe('the encounters panel switches each Add off unless it names something t
         expectAdd('random-add', '');
     });
 
-    test('at random, a form whose picks cannot be read is off rather than on', () => {
+    test('at random, a form whose picks cannot be read is off, saying so, not that no beast matches', () => {
+        loadAdds();
+        const random = byKey('random-add').closest('form');
+        ['not json', '{"mammals": "easy"}', 'null'].forEach((unreadable) => {
+            random.dataset.randomPicks = unreadable;
+            expedition.refreshEncounterAdds(document);
+            expectAdd('random-add', UNREADABLE);
+        });
+    });
+
+    test('an Add whose form carries no words for why it is off is still off', async () => {
+        jest.useFakeTimers();
         loadAdds();
         const random = byKey('random-add').closest('form');
         random.dataset.randomPicks = 'not json';
+        delete random.dataset.whyUnreadable;
         expedition.refreshEncounterAdds(document);
-        expectAdd('random-add', NO_BEAST);
+        expect(byKey('random-add').disabled).toBe(true);
+        random.dataset.randomPicks = JSON.stringify(PICKS);
+        delete random.dataset.whyNoBeast;
+        choose('random-kind', 'mammals');
+        choose('random-difficulty', 'hard');
+        expect(byKey('random-add').disabled).toBe(true);
+
+        // Waiting for the person check with no words for it: off.
+        answering(() => recorded({}));
+        delete byKey('person-add').closest('form').dataset.whyChecking;
+        type('person-calling', 'guard');
+        expect(byKey('person-add').disabled).toBe(true);
+        await untilChecked();
+        expectAdd('person-add', '');
     });
 
     test('a person\'s Add waits for the server, then follows its answer for who is written', async () => {

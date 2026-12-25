@@ -262,6 +262,17 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * The first of `reasons` that says something, so a control a form carries
+   * no words for is still off, never on for want of a reason; a blank one
+   * when none does.
+   * @param {...(string|undefined)} reasons
+   * @returns {string}
+   */
+  function closedFor(...reasons) {
+    return reasons.find((reason) => reason) || ' ';
+  }
+
+  /**
    * Why a person's Add is off for who is written, or '' once the server has
    * said it can build them: off with the server's refusal, off while the
    * answer is awaited, and off, saying a request failed, when the check got
@@ -273,28 +284,39 @@ if (typeof module !== 'undefined' && module.exports) {
   function whyPersonIsOff(form, written) {
     const asked = personAsked(written);
     if (personAnswers.has(asked)) return personAnswers.get(asked);
-    if (personChecksFailed.has(asked)) return requestFailedWords();
-    return form.dataset.whyChecking || '';
+    if (personChecksFailed.has(asked)) return closedFor(requestFailedWords());
+    return closedFor(form.dataset.whyChecking);
   }
 
   /**
-   * Whether the picked kind and difficulty are among those the bestiary has
-   * a beast for, as the form carries them; a form that carries none asks
-   * nothing of them.
+   * The kinds and difficulties the bestiary has a beast for, as the form
+   * carries them, or null when they cannot be read.
    * @param {HTMLFormElement} form
-   * @returns {boolean}
+   * @returns {Array<Array<string>>|null}
    */
-  function isPickWithABeast(form) {
-    let picks;
+  function picksOf(form) {
     try {
-      picks = JSON.parse(form.dataset.randomPicks);
+      const picks = JSON.parse(form.dataset.randomPicks);
+      return Array.isArray(picks) ? picks : null;
     } catch (error) {
-      return false;
+      return null;
     }
+  }
+
+  /**
+   * Why "Add at random" is off for the kind and difficulty picked, or '':
+   * off for a pair no beast is, and off, saying so, when the page cannot
+   * read which pairs some beast is.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyPickIsOff(form) {
+    const picks = picksOf(form);
+    if (!picks) return closedFor(form.dataset.whyUnreadable);
     const kind = form.elements.category ? form.elements.category.value : '';
     const difficulty = form.elements.difficulty ? form.elements.difficulty.value : '';
-    return Array.isArray(picks)
-      && picks.some((pick) => pick[0] === kind && pick[1] === difficulty);
+    const found = picks.some((pick) => pick[0] === kind && pick[1] === difficulty);
+    return found ? '' : closedFor(form.dataset.whyNoBeast);
   }
 
   /**
@@ -320,8 +342,9 @@ if (typeof module !== 'undefined' && module.exports) {
         if (why) return why;
       }
     }
-    if (form.dataset.randomPicks !== undefined && !isPickWithABeast(form)) {
-      return form.dataset.whyNoBeast || '';
+    if (form.dataset.randomPicks !== undefined) {
+      const why = whyPickIsOff(form);
+      if (why) return why;
     }
     const box = form.querySelector('input[name="count"]');
     const typed = box.value.trim();

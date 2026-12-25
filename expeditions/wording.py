@@ -238,6 +238,7 @@ class EncountersPanelWords:
     person_label: str = sentence()
     person_button: str = sentence()
     person_checking: str = sentence()
+    picks_unreadable: str = sentence()
     ended: str = sentence()
 
 

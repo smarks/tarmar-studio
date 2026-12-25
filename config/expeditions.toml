@@ -343,12 +343,16 @@ person_button = "Add"
 # Beside a person's Add, which stays off while the server is asked whether
 # it can build who is written in the box (#493).
 person_checking = "Checking who that is…"
+# Beside "Add at random" when the page cannot read which kinds and
+# difficulties the bestiary has a beast for: Add stays off until the page is
+# loaded again.
+picks_unreadable = "This page could not read which beasts it may pick. Reload it to try again."
 # In the panel once the expedition has ended.
 ended = "The expedition has ended: it meets nothing more."
 
 [monsters_panel]
 heading = "Monsters and people"
-none = "Nobody standing. Roll an encounter, or add a beast or a person."
+none = "Nobody standing. Generate an encounter, or add a beast or a person."
 # The heading of one encounter. {entry}: the table row's name, or the
 # beast's. {count}: how many appeared.
 encounter_title = "{entry} × {count}"
