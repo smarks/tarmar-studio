@@ -655,7 +655,11 @@ print("COMBAT_RECORD " + json.dumps({
         "target_number": bench.exchange.target_number,
         "bonus": bench.exchange.bonus,
         "options": [option.letter for option in bench.options],
-        "outcome": list(bench.outcome.lines) if bench.outcome else [],
+        # The outcome as the workbench draws it: the summary, and the lines under it.
+        "outcome": {
+            "heading": bench.outcome.entry.heading,
+            "details": [detail.text for detail in bench.outcome.entry.details],
+        } if bench.outcome else None,
         "acted": bench.actor_acted,
         # The most the die still owed can come to, the roll's own addition
         # with it, or null with none owed.

@@ -65,6 +65,7 @@ from .services import (
     save_for_character,
     saves_this_turn,
 )
+from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 from .wording import words
 
 
@@ -164,9 +165,9 @@ def _monster_s_save(
         # The roll alone: the engine's line for what came of it says what the
         # line above it says (tarmar-studio #521).
         lines=[
-            event["message"]
+            event[ENGINE_MESSAGE]
             for event in told
-            if event["event_type"] == BattleEvent.ROLL
+            if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
         ],
         name=name,
         note=said.save_made if survived else said.save_failed,

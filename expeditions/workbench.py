@@ -268,9 +268,9 @@ class Outcome:
     armour) and what it takes from each figure.
 
     Attributes:
-        lines: The engine's lines, as the log keeps them.
-        entry: The same drawn as the log draws its line: one summary, the
-            rest under it (:mod:`expeditions.log_entries`, #521).
+        entry: The engine's lines drawn as the log draws the action's line:
+            one summary, the rest under it (:mod:`expeditions.log_entries`,
+            #521).
         losses: For each figure the action hurts, what it takes, in words;
             or one line saying nobody is hurt.
         written: Whether the action has been resolved and its line written;
@@ -279,7 +279,6 @@ class Outcome:
             (:mod:`expeditions.damage_set`); else ``None``.
     """
 
-    lines: tuple[str, ...]
     entry: LogEntry
     losses: tuple[str, ...]
     written: bool
@@ -1143,10 +1142,12 @@ def _outcome_held(pairing: Pairing, letter: str) -> Outcome:
     """
     dice = HeldDice(held_dice(pairing.stated, pairing.held_faces))
     played = play_held(pairing, letter, dice)
-    lines = tuple(engine_lines(played.told, dice))
     return Outcome(
-        lines=lines,
-        entry=played_entry(played.told, lines, stated=any(dice.stated_rolls)),
+        entry=played_entry(
+            played.told,
+            engine_lines(played.told, dice),
+            stated=any(dice.stated_rolls),
+        ),
         losses=_losses(played.losses, words().workbench.outcome_would_take),
         written=False,
     )
@@ -1180,15 +1181,11 @@ def _outcome_written(
     if target == NOBODY:
         if refs != [actor] or line.payload.get(PAYLOAD_PAIRING) is not None:
             return None
-        return Outcome(
-            lines=tuple(line.lines), entry=entry_of(line), losses=(), written=True
-        )
+        return Outcome(entry=entry_of(line), losses=(), written=True)
     if refs != [actor, target]:
         return None
-    standing = damage_set.standing_on(expedition, line)
     return Outcome(
-        lines=tuple(standing.lines),
-        entry=entry_of(standing),
+        entry=entry_of(damage_set.standing_on(expedition, line)),
         losses=_losses(
             [
                 (cards[ref].name, fatigue, body)

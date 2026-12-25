@@ -38,6 +38,7 @@ from common.rolling import Roller, RollRecord
 
 from .models import Expedition, Seat
 from .seating import NotSeated, fall_of, seat_name, seat_ref, seated
+from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 from .wording import words
 
 #: The keys of ``Expedition.initiative``: the turn it was rolled for, and
@@ -225,9 +226,9 @@ def _ordered(
     # line gives (tarmar-studio #521).
     thrown_now = iter(kept_by_id[identity] is None for identity in ids)
     lines = [
-        event["message"]
+        event[ENGINE_MESSAGE]
         for event in told
-        if event["event_type"] == BattleEvent.ROLL and next(thrown_now)
+        if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL and next(thrown_now)
     ]
     return Rolled(
         kept={ROLLED_FOR: turn, ORDER: [entry(figure) for figure in order]},

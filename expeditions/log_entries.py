@@ -35,7 +35,7 @@ from battle.models import BattleEvent
 
 from .models import KIND_ACTION, KIND_DAMAGE_SET, ExpeditionEvent
 from .resolve import PAYLOAD_ENGINE, ROLL_STATED, ROLLS
-from .table import ENGINE_PAYLOAD
+from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD
 from .wording import words
 
 #: The engine's summary of what a figure did is its event of the kind
@@ -90,7 +90,7 @@ def _plain(told: Mapping[str, Any]) -> str | None:
     ``None`` when what it keeps is not what the engine writes (a message
     that is not text, numbers that are not whole numbers), and the line is
     then drawn as it was stored."""
-    message = told.get("message")
+    message = told.get(ENGINE_MESSAGE)
     numbers = told.get(ENGINE_PAYLOAD) or {}
     if not isinstance(message, str) or not isinstance(numbers, Mapping):
         return None
@@ -125,14 +125,14 @@ def _blow(told: object, lines: Sequence[str], *, stated: bool) -> _Blow | None:
     places = [
         place
         for place, event in enumerate(told)
-        if event.get("event_type") == BattleEvent.ACTION
+        if event.get(ENGINE_EVENT_TYPE) == BattleEvent.ACTION
     ]
     if not places and len(told) == 1:
         places = [0]
     # A summary is never a roll, so the line kept for it is the engine's own
     # word for word; one that is not means the lines are not the engine's.
     if not places or any(
-        lines[place] != told[place].get("message") for place in places
+        lines[place] != told[place].get(ENGINE_MESSAGE) for place in places
     ):
         return None
     summaries = [_plain(told[place]) for place in places]
@@ -200,3 +200,11 @@ def entry_of(event: ExpeditionEvent) -> LogEntry:
         heading=event.message,
         details=(Detail(blow.summary, under=blow.played), *_flat(blow.after)),
     )
+
+
+def heading_of(event: ExpeditionEvent) -> str:
+    """How a line is named wherever it is quoted (Undo, the line an undo
+    writes, a confirmation, the page's live status): by the heading the log
+    draws it with, so no kind of line is named one way there and another in
+    the log."""
+    return entry_of(event).heading

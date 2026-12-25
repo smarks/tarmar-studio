@@ -90,7 +90,7 @@ from .services import (
     STARTED_FATIGUE,
     ExpeditionRefusal,
 )
-from .table import ENGINE_PAYLOAD, play
+from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD, play
 from .wording import words
 
 #: What an action's event keeps, beside the dice (``rolls``).
@@ -122,7 +122,12 @@ ROLL_STATED = "stated"
 #: The engine's own events for the action, each as the engine wrote it: what
 #: kind it is, who acted, its numbers and its line.
 PAYLOAD_ENGINE = "engine"
-ENGINE_EVENT_KEPT: tuple[str, ...] = ("event_type", "actor", ENGINE_PAYLOAD, "message")
+ENGINE_EVENT_KEPT: tuple[str, ...] = (
+    ENGINE_EVENT_TYPE,
+    "actor",
+    ENGINE_PAYLOAD,
+    ENGINE_MESSAGE,
+)
 
 
 @dataclass
@@ -372,7 +377,9 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
     for event in told:
         line = event["message"]
         rolled = (
-            event[ENGINE_PAYLOAD] if event["event_type"] == BattleEvent.ROLL else None
+            event[ENGINE_PAYLOAD]
+            if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
+            else None
         )
         kept = next(
             (

@@ -35,6 +35,7 @@ from battle.models import BattleEvent
 from expeditions.log_entries import entry_of
 from expeditions.models import Expedition
 from expeditions.resolve import PAYLOAD_ENGINE, PAYLOAD_OPTION
+from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 
 line = Expedition.objects.get(pk=${expeditionIdOf(dashboard)}).events.filter(kind="action").latest("sequence")
 entry = entry_of(line)
@@ -44,8 +45,8 @@ print("LOG_ENTRY " + json.dumps({
     "heading": entry.heading,
     "details": [detail.text for detail in entry.details],
     "option": line.payload[PAYLOAD_OPTION],
-    "summaries": [told["message"] for told in line.payload[PAYLOAD_ENGINE] if told["event_type"] == BattleEvent.ACTION],
-    "rolls": [message for told, message in zip(line.payload[PAYLOAD_ENGINE], line.lines) if told["event_type"] == BattleEvent.ROLL],
+    "summaries": [told[ENGINE_MESSAGE] for told in line.payload[PAYLOAD_ENGINE] if told[ENGINE_EVENT_TYPE] == BattleEvent.ACTION],
+    "rolls": [message for told, message in zip(line.payload[PAYLOAD_ENGINE], line.lines) if told[ENGINE_EVENT_TYPE] == BattleEvent.ROLL],
 }))
 `, 'LOG_ENTRY');
 }

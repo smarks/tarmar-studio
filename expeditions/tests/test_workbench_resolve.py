@@ -19,6 +19,7 @@ from characters.models import Character
 from expeditions import combat, damage_set, falls, resolve, services, undo, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie, held_dice
 from expeditions.events import record_event
+from expeditions.log_entries import entry_of
 from expeditions.models import (
     KIND_ACT_AGAIN,
     KIND_ACTION,
@@ -74,15 +75,15 @@ class TheOutcomeBeforeResolveTest(ResolveTestCase):
         before = read.outcome
         assert before is not None
         self.assertFalse(before.written)
-        self.assertTrue(before.lines)
+        self.assertTrue(before.entry.details)
         self.assertEqual(read.resolve_why_not, "")
         self.assertEqual(self.kinds(), kinds)
         event = self.resolve_now()
-        self.assertEqual(tuple(event.lines), before.lines)
+        self.assertEqual(entry_of(event), before.entry)
         after = self.read().outcome
         assert after is not None
         self.assertTrue(after.written)
-        self.assertEqual(after.lines, before.lines)
+        self.assertEqual(after.entry, before.entry)
         # The same figures hurt by the same amounts, each said once as what
         # it would take and then as what it took.
         self.assertEqual(len(before.losses), len(after.losses))
@@ -1064,7 +1065,7 @@ class OwnActionTest(ResolveTestCase):
         self.assertEqual(
             (outcome.written, outcome.losses, outcome.setting), (True, (), None)
         )
-        self.assertEqual(outcome.lines, tuple(event.lines))
+        self.assertEqual(outcome.entry, entry_of(event))
 
 
 class ResolvePanelTest(HeldDicePanelTestCase):

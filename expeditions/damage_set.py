@@ -156,7 +156,7 @@ from .services import (
     refuse_unless_seen,
     turn_began,
 )
-from .table import ENGINE_PAYLOAD, Table, TableRunner, play
+from .table import ENGINE_EVENT_TYPE, ENGINE_PAYLOAD, Table, TableRunner, play
 from .wording import words
 
 #: What a setting's line keeps, beside the seats, the dice and the engine's
@@ -436,7 +436,7 @@ def _aimed(action: ExpeditionEvent) -> bool:
 def _shared(action: ExpeditionEvent) -> bool:
     """Whether the engine shared the action's damage among several figures."""
     return any(
-        event["event_type"] == BattleEvent.DAMAGE
+        event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
         and SHARE_DIVISOR in (event.get(ENGINE_PAYLOAD) or {})
         for event in action.payload.get(PAYLOAD_ENGINE) or []
     )

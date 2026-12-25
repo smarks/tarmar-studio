@@ -62,7 +62,7 @@ from .combat import (
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_ENCOUNTER
 from .events import record_event
-from .log_entries import entry_of
+from .log_entries import heading_of
 from .models import (
     EVENT_SEQUENCE,
     KIND_ACT_AGAIN,
@@ -276,7 +276,7 @@ def _question(expedition: Expedition, event: ExpeditionEvent | None) -> str:
         if standing.filter(character__isnull=False).exists()
         else said.undo_stood_confirm
     )
-    return question.format(line=event.message, count=standing.count())
+    return question.format(line=heading_of(event), count=standing.count())
 
 
 def _last_stands(expedition: Expedition, offered: ExpeditionEvent | None) -> str:
@@ -300,9 +300,9 @@ def _last_stands(expedition: Expedition, offered: ExpeditionEvent | None) -> str
         return ""
     said = words().log
     if offered is None:
-        return said.undo_last_stands.format(last=entry_of(newest).heading)
+        return said.undo_last_stands.format(last=heading_of(newest))
     return said.undo_last_stands_instead.format(
-        last=entry_of(newest).heading, line=entry_of(offered).heading
+        last=heading_of(newest), line=heading_of(offered)
     )
 
 
@@ -311,7 +311,7 @@ def _created_question(event: ExpeditionEvent) -> str:
     party: it names the line and the character, as the line does, and what
     goes with it. Reads no record: the line holds the name."""
     return words().create_character.undo_confirm.format(
-        line=event.message, name=event.payload[PAYLOAD_NAME]
+        line=heading_of(event), name=event.payload[PAYLOAD_NAME]
     )
 
 
@@ -419,7 +419,7 @@ def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> li
         _undo_generated(expedition, actor, line)
         line.undone_at = timezone.now()
         line.save(update_fields=["undone_at"])
-        lines.append(words().day_encounters.undone_with.format(line=line.message))
+        lines.append(words().day_encounters.undone_with.format(line=heading_of(line)))
     expedition.days_in_wilderness = event.payload[PAYLOAD_BEFORE]
     expedition.save(update_fields=["days_in_wilderness", "updated_at"])
     return lines
@@ -931,7 +931,7 @@ def undo(expedition_id: int, actor: Any, sequence: object) -> ExpeditionEvent:
             refuse_unless_seen(
                 sequence,
                 event.sequence,
-                words().refusals.undo_moved_on.format(line=entry_of(event).heading),
+                words().refusals.undo_moved_on.format(line=heading_of(event)),
                 UNDO_PANELS,
             )
             trying = event.pk
@@ -944,7 +944,7 @@ def undo(expedition_id: int, actor: Any, sequence: object) -> ExpeditionEvent:
                 actor=actor,
                 payload={PAYLOAD_UNDONE: event.sequence},
                 lines=lines,
-                line=entry_of(event).heading,
+                line=heading_of(event),
             )
     except SetAside:
         # The refusal has rolled back whatever the undo began; this one

@@ -43,6 +43,7 @@ from expeditions.services import (
     MovedOn,
     SaveSeen,
 )
+from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
@@ -62,7 +63,11 @@ FAILED = [(6,)]
 
 def rolled_lines(told: list[dict]) -> list[str]:
     """The engine's lines for its rolls, of all it told."""
-    return [line["message"] for line in told if line["event_type"] == BattleEvent.ROLL]
+    return [
+        line[ENGINE_MESSAGE]
+        for line in told
+        if line[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
+    ]
 
 
 class FallTestCase(ResolveTestCase):

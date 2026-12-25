@@ -12,6 +12,7 @@ import copy
 
 from django.utils.html import escape
 
+from battle.models import BattleEvent
 from expeditions import initiative, undo
 from expeditions.combat import SETUP_STANCE
 from expeditions.events import record_event
@@ -33,7 +34,7 @@ from expeditions.resolve import (
 )
 from expeditions.seating import DEFENDING
 from expeditions.services import ExpeditionRefusal, locked
-from expeditions.table import ENGINE_PAYLOAD
+from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD
 from expeditions.wording import words
 
 from .helpers import set_facts
@@ -116,7 +117,7 @@ OLDER_PAYLOAD = {
     ],
     "engine": [
         {
-            "event_type": "roll",
+            ENGINE_EVENT_TYPE: BattleEvent.ROLL,
             "actor": "Headless Man",
             "payload": {
                 "purpose": "attack",
@@ -129,10 +130,10 @@ OLDER_PAYLOAD = {
                 "roll_under": False,
                 "outcome": "miss",
             },
-            "message": OLDER_ROLL,
+            ENGINE_MESSAGE: OLDER_ROLL,
         },
         {
-            "event_type": "action",
+            ENGINE_EVENT_TYPE: BattleEvent.ACTION,
             "actor": "Headless Man",
             "payload": {
                 "target": 2,
@@ -145,7 +146,7 @@ OLDER_PAYLOAD = {
                 "to_hit_bonus": 0,
                 "target_number": 18,
             },
-            "message": OLDER_SUMMARY,
+            ENGINE_MESSAGE: OLDER_SUMMARY,
         },
     ],
 }
@@ -154,9 +155,9 @@ OLDER_PAYLOAD = {
 def summary_message(event: ExpeditionEvent) -> str:
     """The engine's one summary line the action kept, as it kept it."""
     (summary,) = [
-        told["message"]
+        told[ENGINE_MESSAGE]
         for told in event.payload[PAYLOAD_ENGINE]
-        if told["event_type"] == "action"
+        if told[ENGINE_EVENT_TYPE] == BattleEvent.ACTION
     ]
     return summary
 
@@ -262,7 +263,7 @@ class AnOlderLineTest(ResolveTestCase):
         """Several engine events and none of them the summary: which line
         sums the action up is not known, so none is taken for it."""
         payload = copy.deepcopy(OLDER_PAYLOAD)
-        payload[PAYLOAD_ENGINE][1]["event_type"] = "status"
+        payload[PAYLOAD_ENGINE][1][ENGINE_EVENT_TYPE] = BattleEvent.STATUS
         event = self.older(payload)
         self.assertEqual(entry_of(event), self.as_written(event))
 
@@ -285,7 +286,7 @@ class AnOlderLineTest(ResolveTestCase):
     def test_a_payload_that_does_not_say_draws_it_as_written(self):
         told = OLDER_PAYLOAD[PAYLOAD_ENGINE]
         reworded = copy.deepcopy(told)
-        reworded[1]["message"] = "not the line kept"
+        reworded[1][ENGINE_MESSAGE] = "not the line kept"
         for engine in (None, [], told * 2, reworded, ["not an event", told[1]]):
             with self.subTest(engine=engine):
                 event = self.older({**OLDER_PAYLOAD, PAYLOAD_ENGINE: engine})
@@ -384,9 +385,9 @@ class AShotAndAThrowTest(ShotsTestCase):
         entry = entry_of(event)
         self.assertEqual(entry.heading, f"{SHOT_HIT}; then {SHOT_MISS}")
         shots = {
-            told["message"]
+            told[ENGINE_MESSAGE]
             for told in event.payload[PAYLOAD_ENGINE]
-            if told["event_type"] == "action"
+            if told[ENGINE_EVENT_TYPE] == BattleEvent.ACTION
         }
         self.assertEqual(len(shots), 2)
         self.assertEqual(
@@ -463,8 +464,8 @@ class ASettingTest(DamageSetTestCase):
             self.assertIn(f"<li>{escape(detail.text)}", under)
 
     def test_played_without_a_summary_its_lines_are_under_no_heading(self):
-        told = [{"event_type": "roll", "message": "a roll"}]
-        told.append({"event_type": "status", "message": "a status"})
+        told = [{ENGINE_EVENT_TYPE: BattleEvent.ROLL, ENGINE_MESSAGE: "a roll"}]
+        told.append({ENGINE_EVENT_TYPE: BattleEvent.STATUS, ENGINE_MESSAGE: "a status"})
         self.assertEqual(
             played_entry(told, ["a roll", "a status"], stated=False),
             LogEntry(heading="", details=(Detail("a roll"), Detail("a status"))),

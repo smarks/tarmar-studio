@@ -31,6 +31,7 @@ from expeditions.combat import (
 )
 from expeditions.dice import HeldDice, HeldDie, KeptRoll, MatchedDice
 from expeditions.encounters import PAYLOAD_ENCOUNTER
+from expeditions.log_entries import Detail, entry_of
 from expeditions.models import (
     KIND_ACTION,
     KIND_DAMAGE_SET,
@@ -48,7 +49,7 @@ from expeditions.models import (
 from expeditions.resolve import FATIGUE_LOST, PAYLOAD_ENGINE, PAYLOAD_SEATS, ROLLS, SEAT
 from expeditions.seating import PRONE, SEAT_ID, TURN_TABLE_STATES, save_due, seated
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, MovedOn
-from expeditions.table import ENGINE_PAYLOAD, TableRunner
+from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_PAYLOAD, TableRunner
 from expeditions.wording import words
 
 from .test_encounter_views import found
@@ -211,7 +212,8 @@ class SetTheLossTest(DamageSetTestCase):
                 fatigue=rules[FATIGUE_LOST] + 2,
                 body=1,
             ),
-            outcome.lines,
+            # Under the blow played again, which is under the setting (#521).
+            outcome.entry.details[0].under,
         )
 
     def test_a_drop_the_rules_made_is_taken_away(self):
@@ -310,7 +312,7 @@ class SetTheLossTest(DamageSetTestCase):
                 damage_lines = [
                     event["message"]
                     for event in line.payload[PAYLOAD_ENGINE]
-                    if event["event_type"] == BattleEvent.DAMAGE
+                    if event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
                 ]
                 # Its own sentence, and no armour's word from the rules.
                 self.assertEqual(
@@ -324,7 +326,7 @@ class SetTheLossTest(DamageSetTestCase):
                 rules_line = next(
                     event["message"]
                     for event in action.payload[PAYLOAD_ENGINE]
-                    if event["event_type"] == BattleEvent.DAMAGE
+                    if event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
                 )
                 self.assertNotIn(rules_line, line.lines)
                 self.undo_last()
@@ -382,7 +384,7 @@ class AFelledFighterKeepsTheOutcomeTest(DamageSetTestCase):
         assert outcome is not None and outcome.setting is not None
         self.assertTrue(outcome.written)
         standing = damage_set.standing_on(self.expedition, action)
-        self.assertEqual(outcome.lines, tuple(standing.lines))
+        self.assertEqual(outcome.entry, entry_of(standing))
         self.assertEqual(outcome.setting, self.setting(action))
 
     def test_a_felling_blow_keeps_its_outcome_and_an_enabled_setting(self):
@@ -604,7 +606,7 @@ class RefusedTest(DamageSetTestCase):
         hit = next(
             index
             for index, event in enumerate(engine)
-            if event["event_type"] == BattleEvent.DAMAGE
+            if event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
         )
         engine[hit] = {
             **engine[hit],
@@ -1000,7 +1002,7 @@ class DiceTheSettingAsksForTest(DamageSetTestCase):
         self.expedition.refresh_from_db()
         outcome = workbench.reading(self.expedition, self.game_master).outcome
         assert outcome is not None
-        self.assertIn(said, outcome.lines)
+        self.assertIn(Detail(said), outcome.entry.details)
 
 
 class TouchesTest(DamageSetTestCase):

@@ -72,7 +72,7 @@ from .encounters import (
 )
 from .events import newest_events
 from .forms import ExpeditionForm
-from .log_entries import entry_of
+from .log_entries import heading_of
 from .models import (
     FIGURE_NAME_MAX_LENGTH,
     MAX_DAYS_IN_WILDERNESS,
@@ -537,7 +537,7 @@ def panels_answer(
     """The answer to a change: the panels it touched, drawn again from the records.
 
     ``said`` is the log line the change wrote, by the heading the log draws
-    it with (:func:`expeditions.log_entries.entry_of`), which the page reads
+    it with (:func:`expeditions.log_entries.heading_of`), which the page reads
     out in its live status so a screen reader hears what happened.
 
     Args:
@@ -546,7 +546,7 @@ def panels_answer(
         event: The log line the change wrote.
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
-    return said_answer(request, pk, entry_of(event).heading, names)
+    return said_answer(request, pk, heading_of(event), names)
 
 
 def member_card_name(character_id: int) -> str:
@@ -616,7 +616,7 @@ def member_card_answer(
             return None
         return member_card_name(character_id), MEMBER_CARD_TEMPLATE, {"row": row}
 
-    return card_answer(request, pk, event.message, member_card)
+    return card_answer(request, pk, heading_of(event), member_card)
 
 
 def _member_row(
@@ -908,7 +908,7 @@ def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
     )
     answer: dict[str, Any] = {"success": True, "value": saved.value}
     if saved.event is not None:
-        answer["said"] = saved.event.message
+        answer["said"] = heading_of(saved.event)
         answer["panels"] = _panels(request, pk, (PANEL_LOG,))
     return JsonResponse(answer)
 
