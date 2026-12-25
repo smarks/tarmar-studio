@@ -256,18 +256,25 @@ function figureCards(page) {
 
 /**
  * Add a catalog beast by name through the encounters panel's own form.
+ *
+ * A name the box's list lacks leaves Add switched off (#490), so a spec that
+ * wants the server's own refusal of one says sentAnyway: the form is sent
+ * past its switched-off button, as a stale or scripted page would send it.
  * @param {import('@playwright/test').Page} page - on the dashboard
- * @param {string} beastName - a name the bestiary has
+ * @param {string} beastName - a name the bestiary has, unless sentAnyway
  * @param {number} [count]
- * @param {{expectStatus?: number}} [options] - the status a refusal under
- *     test answers with
+ * @param {{expectStatus?: number, sentAnyway?: boolean}} [options] - the
+ *     status a refusal under test answers with, and whether to send the
+ *     form with its Add switched off
  */
-async function addBeastNamed(page, beastName, count = 1, options = {}) {
+async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-beast-by-name');
     await form.locator('input[name="beast"]').fill(beastName);
     await form.locator('input[name="count"]').fill(String(count));
     await untilAnswered(page, EXPEDITION_POSTS.beastsAdd, () => (
-        form.locator('button[type="submit"]').click()
+        sentAnyway
+            ? form.evaluate((sent) => sent.requestSubmit())
+            : form.locator('button[type="submit"]').click()
     ), options);
 }
 

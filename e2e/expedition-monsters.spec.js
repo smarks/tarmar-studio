@@ -432,7 +432,9 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'beasts_added');
 
         // A name the bestiary lacks: refused beside that form, and it stays.
-        await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
+        // Add is switched off for it (the encounters spec drives that), so
+        // the form is sent past it, as a stale or scripted page would.
+        await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
         const byName = page.locator('.expedition-by-hand').first();
         await expect(byName.locator('[data-expedition-error]')).toBeVisible();
         await expect(page.locator('.expedition-by-hand').nth(1).locator('[data-expedition-error]')).toBeHidden();

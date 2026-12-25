@@ -175,8 +175,12 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             const refine = page.locator('.expedition-figure details.expedition-refine').first();
             if (!(await refine.evaluate((details) => details.open))) await refine.locator('summary').click();
             await expect(refine.locator('textarea')).toBeVisible();
-            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400 });
+            // A name the bestiary lacks: Add is off with its reason beside
+            // it, and the server's own refusal of the form sent anyway
+            // shows too, so both are checked.
+            await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
             await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
+            await expect(page.locator('#expedition-beast-add-why')).toBeVisible();
             const shut = await violations(page);
             expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
 

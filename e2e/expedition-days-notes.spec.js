@@ -862,11 +862,12 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
             });
         }
 
-        // On the tablet the count sits beside the notes; on the phone above them.
+        // On the tablet the count sits beside what to generate an encounter
+        // for (#490); on the phone above it.
         const beside = async () => {
             const days = await page.locator('.expedition-days').boundingBox();
-            const notes = await page.locator('.expedition-notes').boundingBox();
-            return days.x + days.width <= notes.x;
+            const encounters = await page.locator('.expedition-encounters').boundingBox();
+            return days.x + days.width <= encounters.x;
         };
         expect(await beside()).toBe(true);
         await page.setViewportSize(PHONE_SCREEN);

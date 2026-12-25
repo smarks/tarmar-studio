@@ -223,6 +223,7 @@ class EncountersPanelWords:
 
     heading: str = sentence()
     terrain_label: str = sentence()
+    generate_label: str = sentence()
     roll_button: str = sentence()
     by_hand_heading: str = sentence()
     beast_label: str = sentence()

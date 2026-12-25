@@ -382,7 +382,7 @@ def roll_encounter_on(
 ) -> ExpeditionEvent:
     """:func:`roll_encounter` on an expedition its caller has locked.
 
-    The one way an encounter is rolled: "Roll encounter" calls it, and so
+    The one way an encounter is rolled: "Generate encounter" calls it, and so
     does a day added whose check met one (:mod:`expeditions.days`). The
     encounter is dated by the day count the expedition holds.
 

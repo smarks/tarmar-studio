@@ -588,7 +588,7 @@ class CheckedDays(ChecksPage, ExpeditionTestCase):
 @with_fixed_wording
 class DayCheckTest(CheckedDays):
     """A day added rolls its two checks, each encounter met is stood as
-    "Roll encounter" stands one, and each is followed up."""
+    "Generate encounter" stands one, and each is followed up."""
 
     def test_a_day_that_meets_nothing_rolls_two_checks_and_says_so(self):
         seed = seed_showing(1, nothing_met)

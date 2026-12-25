@@ -221,6 +221,62 @@ if (typeof module !== 'undefined' && module.exports) {
     if (form) refreshDaysForm(form);
   }
 
+  /* The encounters panel's adds by hand (#490, #493), under the same rule:
+   * each Add is on only while its form names something the panel can add,
+   * and a count it takes. The server draws them so; these work each out again
+   * as its boxes are typed in, from the reasons the form carries
+   * (_encounters_panel.html). The server still refuses what the page cannot
+   * know: a kind and a difficulty no beast is both, or a person written in
+   * words it knows no one by. */
+  const ENCOUNTER_ADD_FORM = 'form[data-expedition-add]';
+
+  /**
+   * Why an Add is off for what its boxes hold, or '' while it may be
+   * pressed: something written in its name box, where it has one; a name
+   * from the box's own list, where the form asks for one (the server takes
+   * a beast's name in any case); and a whole count within the box's limits.
+   * @param {HTMLFormElement} form
+   * @returns {string}
+   */
+  function whyAddIsOff(form) {
+    const named = form.querySelector('input[data-expedition-add-name]');
+    if (named) {
+      const written = named.value.trim();
+      if (!written) return form.dataset.whyEmpty || '';
+      if (form.dataset.whyUnknown && named.list) {
+        const asked = written.toLowerCase();
+        const known = Array.from(named.list.options).some((option) => option.value.toLowerCase() === asked);
+        if (!known) return form.dataset.whyUnknown.replace('{name}', written);
+      }
+    }
+    const box = form.querySelector('input[name="count"]');
+    const typed = box.value.trim();
+    const count = Number(typed);
+    if (!WHOLE_COUNT.test(typed) || count < Number(box.min) || count > Number(box.max)) {
+      return form.dataset.whyCount || '';
+    }
+    return '';
+  }
+
+  /**
+   * Work out again every Add of the encounters panel inside `scope`: when
+   * the page is drawn, and when the panel is drawn again.
+   * @param {ParentNode} scope
+   */
+  function refreshEncounterAdds(scope) {
+    scope.querySelectorAll(ENCOUNTER_ADD_FORM).forEach((form) => switchControl(form, whyAddIsOff(form)));
+  }
+
+  /**
+   * A box of an Add typed in: its button follows it.
+   * @param {Event} event
+   */
+  function onEncounterAddChanged(event) {
+    const target = event.target instanceof root.Element ? event.target : null;
+    const form = target ? target.closest(ENCOUNTER_ADD_FORM) : null;
+    if (form) switchControl(form, whyAddIsOff(form));
+  }
+
   /** What the page says when a request got no answer it could read. */
   function requestFailedWords() {
     const page = dashboard();
@@ -501,6 +557,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (control && !control.disabled && !(sent && sent.contains(control))) control.value = value;
     });
     refreshDaysControls(page);
+    refreshEncounterAdds(page);
     restoreFocus(page, before);
     markPicked(page);
     drawArrows(page);
@@ -1062,6 +1119,9 @@ if (typeof module !== 'undefined' && module.exports) {
     refreshDaysControls(page);
     page.addEventListener('input', onDaysControlChanged);
     page.addEventListener('change', onDaysControlChanged);
+    refreshEncounterAdds(page);
+    page.addEventListener('input', onEncounterAddChanged);
+    page.addEventListener('change', onEncounterAddChanged);
     page.addEventListener('submit', (event) => {
       const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
       if (submitted && submitted.matches(CHOOSE_PARTY)) {
@@ -1112,7 +1172,7 @@ if (typeof module !== 'undefined' && module.exports) {
     dismissError, showOutcomes, dismissOutcome, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
     pick, pair, endDrag, drawArrows, arrowGeometry, arrowHeadPath, edgePoint,
     CHARACTER_SAVED_EVENT, repaintMember,
-    whyCountIsOff, whyTerrainIsOff, refreshDaysControls,
+    whyCountIsOff, whyTerrainIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

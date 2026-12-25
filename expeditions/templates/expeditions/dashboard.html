@@ -66,6 +66,14 @@
             </div>
         </section>
 
+        {# The days, what to generate an encounter for beside them, and beside that what stands (#490). #}
+        <section class="expedition-panel expedition-days" aria-labelledby="expedition-days-heading">
+            <h2 id="expedition-days-heading">{{ days_words.heading }}</h2>
+            <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_days_panel.html" %}
+            </div>
+        </section>
+
         <section class="expedition-panel expedition-encounters" aria-labelledby="expedition-encounters-heading">
             <h2 id="expedition-encounters-heading">{{ encounters_words.heading }}</h2>
             <div data-expedition-panel="encounters" data-expedition-error-scope tabindex="-1">
@@ -89,13 +97,6 @@
             <h2 id="expedition-monsters-heading">{{ monsters_words.heading }}</h2>
             <div data-expedition-panel="monsters" data-expedition-error-scope tabindex="-1">
                 {% include "expeditions/_monsters_panel.html" %}
-            </div>
-        </section>
-
-        <section class="expedition-panel expedition-days" aria-labelledby="expedition-days-heading">
-            <h2 id="expedition-days-heading">{{ days_words.heading }}</h2>
-            <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">
-                {% include "expeditions/_days_panel.html" %}
             </div>
         </section>
 

@@ -322,8 +322,12 @@ create_character = "Create a character"
 
 [encounters_panel]
 heading = "Encounters"
+# The days panel's label for the terrain the party is in.
 terrain_label = "Terrain"
-roll_button = "Roll encounter"
+# Beside the days panel (#490): an encounter generated from the wilderness
+# tables for the terrain chosen, which starts at the expedition's own.
+generate_label = "Generate for"
+roll_button = "Generate encounter"
 by_hand_heading = "Add a beast by name"
 beast_label = "Beast"
 count_label = "How many"
@@ -654,8 +658,8 @@ terrain_choose = "Choose a terrain to set it"
 
 # The day checks: each day added to the count is checked for an encounter by
 # day and in the evening, and after an encounter there is a follow-up check.
-# Each encounter met is rolled on the wilderness tables as "Roll encounter"
-# rolls one. The dice and odds are the loaded world's, on its Game Master
+# Each encounter met is rolled on the wilderness tables as "Generate
+# encounter" rolls one. The dice and odds are the loaded world's, on its Game Master
 # tools page of encounter checks; these are only the words that say them.
 [day_encounters]
 # A request to step the count by anything but one day more.

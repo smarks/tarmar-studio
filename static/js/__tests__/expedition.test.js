@@ -2071,6 +2071,112 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
     });
 });
 
+describe('the encounters panel switches each Add off unless it names something to add (#490, #493)', () => {
+    const EMPTY = 'configured: name the beast';
+    const UNKNOWN = 'configured: no beast named {name}';
+    const COUNT = 'configured: add from 1 to 30';
+    const NO_ONE = 'configured: say who';
+    const ADD_URL_BEAST = '/tarmar/gm/expeditions/4/encounters/add/';
+    const ADD_URL_PERSON = '/tarmar/gm/expeditions/4/people/add/';
+    const KNOWN = ['Cave Bear', 'Wolf'];
+
+    /** The panel's two adds by name, as the server draws them: each off,
+     *  saying why, until something is written in its name box. */
+    function addsPanel() {
+        return `${refusal()}
+            <datalist id="beast-names">${KNOWN.map((name) => `<option value="${name}"></option>`).join('')}</datalist>
+            <form action="${ADD_URL_BEAST}" data-expedition-action data-expedition-add
+                  data-why-empty="${EMPTY}" data-why-unknown="${UNKNOWN}" data-why-count="${COUNT}">
+                <input type="text" name="beast" list="beast-names" data-focus-key="beast-name" data-expedition-add-name>
+                <input type="number" name="count" value="1" min="1" max="30" data-focus-key="beast-count">
+                <button type="submit" data-focus-key="beast-add" aria-describedby="beast-add-why" disabled>Add</button>
+                <p id="beast-add-why">${EMPTY}</p>
+            </form>
+            <form action="${ADD_URL_PERSON}" data-expedition-action data-expedition-add
+                  data-why-empty="${NO_ONE}" data-why-count="${COUNT}">
+                <input type="text" name="person" data-focus-key="person-calling" data-expedition-add-name>
+                <input type="number" name="count" value="1" min="1" max="30" data-focus-key="person-count">
+                <button type="submit" data-focus-key="person-add" aria-describedby="person-add-why" disabled>Add</button>
+                <p id="person-add-why">${NO_ONE}</p>
+            </form>`;
+    }
+
+    function loadAdds() {
+        loadPage();
+        document.querySelector('[data-expedition-panel="encounters"]').innerHTML = addsPanel();
+        expedition.refreshEncounterAdds(document);
+    }
+
+    function type(key, value) {
+        byKey(key).value = value;
+        byKey(key).dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function expectAdd(button, reason) {
+        const line = document.getElementById(byKey(button).getAttribute('aria-describedby'));
+        expect(byKey(button).disabled).toBe(Boolean(reason));
+        expect(line.hidden).toBe(!reason);
+        expect(line.textContent).toBe(reason);
+    }
+
+    test('as drawn, an Add with nothing written is off and says why', () => {
+        loadAdds();
+        expectAdd('beast-add', EMPTY);
+        expectAdd('person-add', NO_ONE);
+    });
+
+    test('a beast\'s Add is on only for a name from its list, in any case, and says the name it lacks', () => {
+        loadAdds();
+        type('beast-name', '   ');
+        expectAdd('beast-add', EMPTY);
+        type('beast-name', 'Dragon of the Deep');
+        expectAdd('beast-add', 'configured: no beast named Dragon of the Deep');
+        type('beast-name', '  cave bear ');
+        expectAdd('beast-add', '');
+    });
+
+    test('a person\'s Add is on for anything written, since only the server knows who it can build', () => {
+        loadAdds();
+        type('person-calling', 'a scarred bandit');
+        expectAdd('person-add', '');
+    });
+
+    test('an Add is off for a count its box does not take', () => {
+        loadAdds();
+        type('beast-name', 'Wolf');
+        ['', '0', '31', '2.5', '-1', 'x'].forEach((typed) => {
+            type('beast-count', typed);
+            expectAdd('beast-add', COUNT);
+        });
+        type('beast-count', '30');
+        expectAdd('beast-add', '');
+    });
+
+    test('an Add sent, its name box drawn empty again, is off and the focus is in its name box', async () => {
+        loadAdds();
+        type('beast-name', 'Wolf');
+        byKey('beast-add').focus();
+        global.fetch.mockReturnValue(recorded({ encounters: addsPanel() }, 'Wolf added'));
+        byKey('beast-add').closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        await flush();
+        expectAdd('beast-add', EMPTY);
+        expect(document.activeElement).toBe(byKey('beast-name'));
+    });
+
+    test('a name typed and not sent is put back when the panel is drawn again, and its Add follows it', async () => {
+        loadAdds();
+        type('person-calling', 'guard');
+        global.fetch.mockReturnValue(recorded({ encounters: addsPanel() }, 'Wolf added'));
+        type('beast-name', 'Wolf');
+        byKey('beast-add').closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        await flush();
+        expect(byKey('person-calling').value).toBe('guard');
+        expectAdd('person-add', '');
+    });
+});
+
 describe('a page that is not the dashboard', () => {
     test('loads without a fault and does nothing', () => {
         document.body.innerHTML = '<main><form data-expedition-action action="/x/"></form></main>';
