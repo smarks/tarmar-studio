@@ -17,9 +17,10 @@ from characters import services as character_services
 from characters.models import Character
 from expeditions import combat, resolve, undo, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie
-from expeditions.models import KIND_ACTION, Pairing, Seat, Workbench
+from expeditions.events import record_event
+from expeditions.models import KIND_ACTION, KIND_STANCE, Pairing, Seat, Workbench
 from expeditions.resolve import PAYLOAD_SETUP, ROLL_STATED, ROLLS
-from expeditions.seating import DEFENDING, DODGING, seated
+from expeditions.seating import DEFENDING, DODGING, PRONE, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
@@ -425,6 +426,54 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
                 self.assertEqual(read.order_note, "")
                 self.choose(actor=self.wolf_ref)
                 self.assertEqual(self.read().actor_acted, "")
+
+    def test_a_stance_taken_by_hand_over_a_response_s_defend_is_no_action(self):
+        """A Prone taken by hand while the response's Defend is held records
+        the Defend in its table state; it did not take it, so undoing the
+        blow gives the action back."""
+        self.kael_strikes_the_wolf(DEFENDING)
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, PRONE, True
+        )
+        self.undo_last()
+        self.choose(actor=self.wolf_ref)
+        self.assertEqual(self.read().actor_acted, "")
+
+    def test_a_stance_line_from_before_its_change_was_written_is_read_back(self):
+        """A stance line written before it said which stance it changed is
+        read against the seat's previous line this turn; with none, by the
+        Defend or Dodge it holds."""
+        wolf = combat.pair(
+            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
+        ).target
+
+        def older_line(table_state):
+            record_event(
+                self.expedition,
+                KIND_STANCE,
+                actor=self.game_master,
+                payload={
+                    combat.STANCE_SEAT: self.wolf_ref,
+                    combat.STANCE_TABLE_STATE: table_state,
+                },
+                name=wolf.figure.display_name,
+                stance="",
+            )
+
+        def acted() -> bool:
+            self.choose(actor=self.wolf_ref)
+            return bool(self.read().actor_acted)
+
+        older_line({PRONE: True})
+        self.assertFalse(acted())
+        # Against the previous line: Dodge taken here.
+        older_line({PRONE: True, DODGING: True})
+        self.assertTrue(acted())
+        self.next_turn()
+        self.assertFalse(acted())
+        # No previous line this turn: the Defend it holds.
+        older_line({DEFENDING: True})
+        self.assertTrue(acted())
 
     def test_a_response_that_lets_a_stance_go_is_no_action(self):
         """A response of none, given to a wolf whose seat holds a Defend

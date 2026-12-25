@@ -955,9 +955,13 @@ def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
     )
 
 
-#: A stance line's payload: whose seat, and what it keeps after the change.
+#: A stance line's payload: whose seat, and what it keeps after the change;
+#: and the change itself, the stance and whether it was taken (lines written
+#: before 2026-12-24 hold the first two alone).
 STANCE_SEAT = "seat"
 STANCE_TABLE_STATE = "table_state"
+STANCE_CHANGED = "stance"
+STANCE_TAKEN = "taken"
 
 
 def _stance_words(stance: str, taken: bool) -> str:
@@ -1034,7 +1038,12 @@ def set_stance(
             expedition,
             KIND_STANCE,
             actor=actor,
-            payload={STANCE_SEAT: seat_ref(seat), STANCE_TABLE_STATE: seat.table_state},
+            payload={
+                STANCE_SEAT: seat_ref(seat),
+                STANCE_TABLE_STATE: seat.table_state,
+                STANCE_CHANGED: stance,
+                STANCE_TAKEN: taken,
+            },
             name=name,
             stance=_stance_words(str(stance), taken),
         )

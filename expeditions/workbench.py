@@ -51,8 +51,10 @@ from .combat import (
     SETUP_REVERSE_RANGE,
     SETUP_SEATS,
     SETUP_STANCE,
+    STANCE_CHANGED,
     STANCE_SEAT,
     STANCE_TABLE_STATE,
+    STANCE_TAKEN,
     Exchange,
     FighterCard,
     card_of,
@@ -446,42 +448,75 @@ def _takes_an_action(table_state: Mapping[str, Any]) -> bool:
     return any(table_state.get(stance) for stance in ACTION_STANCES)
 
 
+def _stance_line_takes_an_action(
+    payload: Mapping[str, Any], before: Mapping[str, Any] | None
+) -> bool:
+    """Whether a stance line took Defend or Dodge itself
+    (:data:`ACTION_STANCES`), not merely recorded one held already (a line
+    keeps the figure's whole table state after its change, so a Prone taken
+    while a response's Defend is held records the Defend too).
+
+    A line says which stance it changed and whether it was taken. One
+    written before it did is read against ``before``, the table state the
+    seat's previous stance line this turn recorded: it took a stance the
+    previous did not hold. With no previous line this turn, it is read as
+    it always was: it holds Defend or Dodge.
+    """
+    if STANCE_CHANGED in payload:
+        return (
+            payload[STANCE_CHANGED] in ACTION_STANCES
+            and payload.get(STANCE_TAKEN) is True
+        )
+    after = payload.get(STANCE_TABLE_STATE) or {}
+    if before is None:
+        return _takes_an_action(after)
+    return any(
+        after.get(stance) and not before.get(stance) for stance in ACTION_STANCES
+    )
+
+
 def _action_this_turn(expedition: Expedition, ref: str) -> int | None:
     """The log line that is a fighter's action this turn, by its sequence:
     the newest line since the turn began, not undone, that is an action
-    they took, or that set Defend or Dodge on them, by hand (a stance line)
-    or as the combat workbench's response (which writes no stance line of
-    its own: the action's line carries it, in what the workbench set up).
-    ``None`` when they have not acted.
+    they took, or that took Defend or Dodge for them, by hand (a stance
+    line, :func:`_stance_line_takes_an_action`) or as the combat
+    workbench's response (which writes no stance line of its own: the
+    action's line carries it, in what the workbench set up). ``None`` when
+    they have not acted.
 
     A figure takes one action a turn: the rules' turn sequence has each
     execute its chosen action in the Actions phase (the engine's
     ``spec/combat/turn-sequence.md``, phase 5). A Defend or Dodge held at
     any point of the turn is that action: letting it go by hand later does
-    not un-take it; only an undo of the line that set it does. A second
+    not un-take it; only an undo of the line that took it does. A second
     action is the Game Master's override (slice 5), not a player's.
     """
-    this_turn = expedition.events.filter(
+    lines = expedition.events.filter(
         undone_at__isnull=True,
+        kind__in=(KIND_ACTION, KIND_STANCE),
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
-    ).order_by(f"-{EVENT_SEQUENCE}")
-    for line in this_turn.filter(kind__in=(KIND_ACTION, KIND_STANCE)):
+    ).order_by(EVENT_SEQUENCE)
+    taken_at: int | None = None
+    before: Mapping[str, Any] | None = None
+    for line in lines:
         if line.kind == KIND_STANCE:
-            if line.payload.get(STANCE_SEAT) == ref and _takes_an_action(
-                line.payload.get(STANCE_TABLE_STATE) or {}
-            ):
-                return line.sequence
+            if line.payload.get(STANCE_SEAT) != ref:
+                continue
+            if _stance_line_takes_an_action(line.payload, before):
+                taken_at = line.sequence
+            before = line.payload.get(STANCE_TABLE_STATE) or {}
             continue
         sides = line.payload.get(PAYLOAD_SEATS) or [{}]
         if sides[0].get(SEAT_REF) == ref:
-            return line.sequence
+            taken_at = line.sequence
+            continue
         stance = (line.payload.get(PAYLOAD_SETUP) or {}).get(SETUP_STANCE)
         if stance is None or len(sides) < 2 or sides[1].get(SEAT_REF) != ref:
             continue
         _, left = stance
         if _takes_an_action(left):
-            return line.sequence
-    return None
+            taken_at = line.sequence
+    return taken_at
 
 
 def _has_acted(expedition: Expedition, ref: str) -> bool:

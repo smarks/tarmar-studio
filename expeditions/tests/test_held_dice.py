@@ -405,6 +405,20 @@ class HandingBackTest(HeldDiceTestCase):
             ],
         )
 
+    def test_a_prone_taken_over_held_dice_s_defend_is_no_action_once_let_go(self):
+        """Dice held with Kael's Defend as the response, then Prone taken by
+        hand: its line records the Defend held, which it did not take. Start
+        over lets the Defend go, and Kael has not acted."""
+        self.chosen(DEFENDING)
+        self.state(self.hit())
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.kael_ref, PRONE, True
+        )
+        self.assertTrue(self.start_over())
+        self.assertEqual(self.kael_stance(), (False, False))
+        self.choose(actor=self.kael_ref)
+        self.assertEqual(self.read().actor_acted, "")
+
     def test_only_what_the_commit_set_is_compared_and_handed_back(self):
         """The stance the commit took (Defend) is handed back though the
         rest of Kael's table state has changed since; the rest stays."""

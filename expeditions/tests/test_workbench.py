@@ -16,7 +16,7 @@ from tarmar_engine.combat_math import action_order_key
 from characters.models import Character
 from expeditions import combat, initiative, resolve, workbench
 from expeditions.combat import figure_ref, member_ref, read_exchange
-from expeditions.models import KIND_STANCE, Pairing, Seat, Workbench
+from expeditions.models import Pairing, Seat, Workbench
 from expeditions.seating import DEFENDING, DODGING, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
@@ -494,6 +494,7 @@ class ResponsesTest(WorkbenchTestCase):
         said = words().workbench
         Character.objects.filter(pk=self.kael.pk).update(dexterity=18)
         self.chose_the_attack()
+        offered_before = self.shown_undo()
         combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
@@ -509,13 +510,10 @@ class ResponsesTest(WorkbenchTestCase):
             self.read().order_note,
             said.target_has_acted.format(name=self.wolf.display_name),
         )
-        # A stance line is not one Undo takes back, so the action stands
-        # until the turn ends.
-        offered = self.shown_undo()
-        self.assertNotEqual(
-            self.expedition.events.get(sequence=offered).kind if offered else None,
-            KIND_STANCE,
-        )
+        # A stance line is not one Undo takes back: Undo offers what it
+        # offered before either was written, so the action stands until the
+        # turn ends.
+        self.assertEqual(self.shown_undo(), offered_before)
         self.next_turn()
         self.assertEqual(
             self.read().order_note,
