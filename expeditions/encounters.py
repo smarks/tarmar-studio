@@ -32,6 +32,7 @@ from battle.views import COMBATANT_NAME_PATTERN
 from bestiary.generation import (
     DIFFICULTY_BANDS,
     catalog_queryset,
+    in_band,
     pick_base,
     varied_fields,
 )
@@ -94,7 +95,9 @@ from .services import (
 )
 from .wording import words
 
-#: The most figures one "add by hand" stands on the dashboard at once.
+#: The fewest and the most figures one "add by hand" stands on the
+#: dashboard at once.
+MIN_ADDED_AT_ONCE = 1
 MAX_ADDED_AT_ONCE = 30
 
 #: The kinds of beast a random pick may be asked for, by the bestiary's key.
@@ -108,13 +111,6 @@ PAYLOAD_ROLLS = "rolls"
 PAYLOAD_CHARACTER_RETIRED = "character_deleted"
 #: The generated characters clearing an encounter deleted, by primary key.
 PAYLOAD_CHARACTERS_RETIRED = "characters_deleted"
-#: The expedition's terrain before an encounter was rolled, and the terrain
-#: it was rolled for, which the roll made the expedition's: Undo puts the
-#: first back while the record still holds the second (each day's checks
-#: are rolled for the terrain, so a roll's undo leaves no terrain the party
-#: was never in).
-PAYLOAD_TERRAIN_BEFORE = "terrain_before"
-PAYLOAD_TERRAIN_AFTER = "terrain_after"
 #: The damage columns a pool set's payload holds before and after.
 FATIGUE_DAMAGE = "fatigue_damage"
 BODY_DAMAGE = "body_damage"
@@ -358,7 +354,8 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
     on the same roller: its strength, its leader and each other head, each a
     figure. Any other row (a creature of the campaign's own, a band the
     tables lack) is recorded with its count and its note and adds no figure.
-    The terrain becomes the expedition's, so the next roll starts there.
+    The terrain is a one-off choice: the expedition stays in its own, the
+    one its days are checked in, which only the days panel sets (#490).
 
     Args:
         expedition_id: The expedition's primary key.
@@ -425,9 +422,6 @@ def roll_encounter_on(
         figures = _stand(expedition, encounter, beast, rolled.count or 1)
     elif composition is not None:
         figures = _stand_group(expedition, encounter, composition, actor, roller)
-    terrain_before = expedition.terrain
-    expedition.terrain = terrain
-    expedition.save(update_fields=["terrain", "updated_at"])
     return record_event(
         expedition,
         KIND_ENCOUNTER_ROLLED,
@@ -436,8 +430,6 @@ def roll_encounter_on(
             PAYLOAD_ENCOUNTER: encounter.pk,
             PAYLOAD_FIGURES: [figure.pk for figure in figures],
             PAYLOAD_ROLLS: roll_payload(rolls),
-            PAYLOAD_TERRAIN_BEFORE: terrain_before,
-            PAYLOAD_TERRAIN_AFTER: terrain,
         },
         lines=chain,
         terrain=terrain,
@@ -470,9 +462,10 @@ def _check_count(count: int) -> None:
     """Hold how many are added at once to its range.
 
     Raises:
-        ExpeditionRefusal: Below 1 or above :data:`MAX_ADDED_AT_ONCE`.
+        ExpeditionRefusal: Below :data:`MIN_ADDED_AT_ONCE` or above
+            :data:`MAX_ADDED_AT_ONCE`.
     """
-    if not 1 <= count <= MAX_ADDED_AT_ONCE:
+    if not MIN_ADDED_AT_ONCE <= count <= MAX_ADDED_AT_ONCE:
         raise ExpeditionRefusal(
             words().refusals.count_out_of_range.format(maximum=MAX_ADDED_AT_ONCE)
         )
@@ -592,6 +585,30 @@ def add_random_beasts(
             chain=[_random_pick_line(category, difficulty)],
             draws=draws,
         )
+
+
+def random_picks_with_a_beast() -> list[tuple[str, str]]:
+    """Each kind and difficulty "add at random" finds a beast among.
+
+    Read with the filters :func:`bestiary.generation.pick_base` picks with
+    (:func:`~bestiary.generation.catalog_queryset` and
+    :func:`~bestiary.generation.in_band`), so the page switches Add off for
+    just the pairs :func:`add_random_beasts` would refuse with
+    ``refusals.no_beast_matches``. One query for each difficulty band and
+    one for any.
+
+    Returns:
+        ``(category, difficulty)`` pairs, sorted, each blank for any.
+    """
+    catalog = catalog_queryset()
+    picks: set[tuple[str, str]] = set()
+    for difficulty in ("", *DIFFICULTY_BANDS):
+        among = in_band(catalog, difficulty) if difficulty else catalog
+        kinds = set(among.order_by().values_list("category", flat=True).distinct())
+        if kinds:
+            picks.add(("", difficulty))
+        picks.update((kind, difficulty) for kind in kinds & CATEGORIES)
+    return sorted(picks)
 
 
 def _random_pick_line(category: str, difficulty: str) -> str:

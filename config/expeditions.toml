@@ -322,8 +322,6 @@ create_character = "Create a character"
 
 [encounters_panel]
 heading = "Encounters"
-# The days panel's label for the terrain the party is in.
-terrain_label = "Terrain"
 # Beside the days panel (#490): an encounter generated from the wilderness
 # tables for the terrain chosen, which starts at the expedition's own.
 generate_label = "Generate for"
@@ -342,6 +340,9 @@ random_button = "Add at random"
 person_heading = "Add a person"
 person_label = "Who"
 person_button = "Add"
+# Beside a person's Add, which stays off while the server is asked whether
+# it can build who is written in the box (#493).
+person_checking = "Checking who that is…"
 # In the panel once the expedition has ended.
 ended = "The expedition has ended: it meets nothing more."
 
@@ -637,8 +638,9 @@ changed_since = "The count is {days} now, not the count this page showed, so it 
 # it: the days would be checked, or the terrain set, from one the page never
 # showed. The panel drawn again shows the terrain as it is.
 terrain_changed_since = "The terrain has changed since this page showed it, so nothing was changed"
-# The terrain the party is in, which the days added are checked in. Its
-# label is the encounters panel's terrain_label.
+# The terrain the party is in, which the days added are checked in: its
+# list's label and the button that sets it.
+terrain_label = "Terrain"
 terrain_button = "Set terrain"
 # Said, not refused, when the terrain is set to what it is. {terrain}: it.
 terrain_already = "The terrain is already {terrain}"
@@ -683,8 +685,8 @@ no_table = "Days added roll no encounter check: the world has no table of encoun
 no_table_here = "Days added roll no encounter check for the {terrain}: the table of encounter checks has none for it"
 # Refused while the expedition has no terrain, for "+1 day" or a count set
 # higher, and said under the count meanwhile: no day is added until a
-# terrain is set here, or by rolling an encounter for one. A count set lower
-# is still taken.
+# terrain is set here (generating an encounter for a terrain leaves the
+# expedition's as it was). A count set lower is still taken.
 no_terrain = "No day can be added until a terrain is set"
 # What each check is called in the log lines below.
 check_by_day = "daytime"

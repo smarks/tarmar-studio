@@ -224,17 +224,86 @@ if (typeof module !== 'undefined' && module.exports) {
   /* The encounters panel's adds by hand (#490, #493), under the same rule:
    * each Add is on only while its form names something the panel can add,
    * and a count it takes. The server draws them so; these work each out again
-   * as its boxes are typed in, from the reasons the form carries
-   * (_encounters_panel.html). The server still refuses what the page cannot
-   * know: a kind and a difficulty no beast is both, or a person written in
-   * words it knows no one by. */
+   * as its boxes are typed in, from what the form carries
+   * (_encounters_panel.html): the server's own refusals, the names and slugs
+   * of the bestiary's beasts, the kinds and difficulties it has a beast for,
+   * and the address of the check that asks whether a person can be built. */
   const ENCOUNTER_ADD_FORM = 'form[data-expedition-add]';
+  /** How long the person box waits after a key before it asks the server. */
+  const PERSON_CHECK_DELAY_MS = 250;
+  /** The server's answer for each person asked about: its refusal, or ''. */
+  const personAnswers = new Map();
+  /** The persons whose check got no answer the page could read. */
+  const personChecksFailed = new Set();
+  /** The check waiting for the typing to stop, if one is. */
+  let personCheckTimer = null;
+
+  /**
+   * A person as the server reads what is written: its runs of space made one.
+   * @param {string} written
+   * @returns {string}
+   */
+  function personAsked(written) {
+    return written.trim().split(/\s+/).join(' ');
+  }
+
+  /**
+   * Whether a name is one of the beasts the box suggests: by its name in any
+   * case, or by its slug as written, as the server takes either.
+   * @param {HTMLInputElement} named
+   * @param {string} written
+   * @returns {boolean}
+   */
+  function isKnownBeast(named, written) {
+    const asked = written.toLowerCase();
+    return Array.from(named.list.options).some((option) => (
+      option.value.toLowerCase() === asked || option.dataset.slug === written
+    ));
+  }
+
+  /**
+   * Why a person's Add is off for who is written, or '' once the server has
+   * said it can build them: off with the server's refusal, off while the
+   * answer is awaited, and off, saying a request failed, when the check got
+   * no answer.
+   * @param {HTMLFormElement} form
+   * @param {string} written
+   * @returns {string}
+   */
+  function whyPersonIsOff(form, written) {
+    const asked = personAsked(written);
+    if (personAnswers.has(asked)) return personAnswers.get(asked);
+    if (personChecksFailed.has(asked)) return requestFailedWords();
+    return form.dataset.whyChecking || '';
+  }
+
+  /**
+   * Whether the picked kind and difficulty are among those the bestiary has
+   * a beast for, as the form carries them; a form that carries none asks
+   * nothing of them.
+   * @param {HTMLFormElement} form
+   * @returns {boolean}
+   */
+  function isPickWithABeast(form) {
+    let picks;
+    try {
+      picks = JSON.parse(form.dataset.randomPicks);
+    } catch (error) {
+      return false;
+    }
+    const kind = form.elements.category ? form.elements.category.value : '';
+    const difficulty = form.elements.difficulty ? form.elements.difficulty.value : '';
+    return Array.isArray(picks)
+      && picks.some((pick) => pick[0] === kind && pick[1] === difficulty);
+  }
 
   /**
    * Why an Add is off for what its boxes hold, or '' while it may be
    * pressed: something written in its name box, where it has one; a name
-   * from the box's own list, where the form asks for one (the server takes
-   * a beast's name in any case); and a whole count within the box's limits.
+   * from the box's own list, where the form asks for one; a person the
+   * server says it can build, where the form checks; a kind and a
+   * difficulty some beast is both, where the form picks at random; and a
+   * whole count within the box's limits.
    * @param {HTMLFormElement} form
    * @returns {string}
    */
@@ -243,11 +312,16 @@ if (typeof module !== 'undefined' && module.exports) {
     if (named) {
       const written = named.value.trim();
       if (!written) return form.dataset.whyEmpty || '';
-      if (form.dataset.whyUnknown && named.list) {
-        const asked = written.toLowerCase();
-        const known = Array.from(named.list.options).some((option) => option.value.toLowerCase() === asked);
-        if (!known) return form.dataset.whyUnknown.replace('{name}', written);
+      if (form.dataset.whyUnknown && named.list && !isKnownBeast(named, written)) {
+        return form.dataset.whyUnknown.replace('{name}', written);
       }
+      if (form.dataset.personCheck) {
+        const why = whyPersonIsOff(form, written);
+        if (why) return why;
+      }
+    }
+    if (form.dataset.randomPicks !== undefined && !isPickWithABeast(form)) {
+      return form.dataset.whyNoBeast || '';
     }
     const box = form.querySelector('input[name="count"]');
     const typed = box.value.trim();
@@ -258,13 +332,66 @@ if (typeof module !== 'undefined' && module.exports) {
     return '';
   }
 
+  /** Work out again the person's Add on the page as it is now drawn. */
+  function refreshPersonAdd() {
+    const page = dashboard();
+    const form = page ? page.querySelector('form[data-person-check]') : null;
+    if (form) switchControl(form, whyAddIsOff(form));
+  }
+
+  /**
+   * Ask the server whether it can build a person, and keep its answer. The
+   * answer is kept for the person asked about, so one that comes back after
+   * the box has changed switches nothing but that person's Add.
+   * @param {string} address - the check's address
+   * @param {string} asked - the person, as the server reads it
+   */
+  async function checkPerson(address, asked) {
+    personChecksFailed.delete(asked);
+    try {
+      const query = new URLSearchParams({ person: asked });
+      const response = await fetch(`${address}?${query}`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error(response.statusText);
+      const answer = await response.json();
+      if (typeof answer.refusal !== 'string') throw new Error('no refusal in the answer');
+      personAnswers.set(asked, answer.refusal);
+    } catch (error) {
+      personChecksFailed.add(asked);
+    }
+    refreshPersonAdd();
+  }
+
+  /**
+   * Ask about who is written in a person's box once the typing stops, unless
+   * the server has already answered for them.
+   * @param {HTMLFormElement} form
+   */
+  function schedulePersonCheck(form) {
+    root.clearTimeout(personCheckTimer);
+    personCheckTimer = null;
+    const named = form.querySelector('input[data-expedition-add-name]');
+    const asked = named ? personAsked(named.value) : '';
+    if (!asked || personAnswers.has(asked)) return;
+    const address = form.dataset.personCheck;
+    personCheckTimer = root.setTimeout(() => {
+      personCheckTimer = null;
+      checkPerson(address, asked);
+    }, PERSON_CHECK_DELAY_MS);
+  }
+
   /**
    * Work out again every Add of the encounters panel inside `scope`: when
    * the page is drawn, and when the panel is drawn again.
    * @param {ParentNode} scope
    */
   function refreshEncounterAdds(scope) {
-    scope.querySelectorAll(ENCOUNTER_ADD_FORM).forEach((form) => switchControl(form, whyAddIsOff(form)));
+    scope.querySelectorAll(ENCOUNTER_ADD_FORM).forEach((form) => {
+      switchControl(form, whyAddIsOff(form));
+      if (form.dataset.personCheck) schedulePersonCheck(form);
+    });
   }
 
   /**
@@ -274,7 +401,9 @@ if (typeof module !== 'undefined' && module.exports) {
   function onEncounterAddChanged(event) {
     const target = event.target instanceof root.Element ? event.target : null;
     const form = target ? target.closest(ENCOUNTER_ADD_FORM) : null;
-    if (form) switchControl(form, whyAddIsOff(form));
+    if (!form) return;
+    switchControl(form, whyAddIsOff(form));
+    if (form.dataset.personCheck) schedulePersonCheck(form);
   }
 
   /** What the page says when a request got no answer it could read. */

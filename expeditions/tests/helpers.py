@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from html import unescape
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 from django.test import override_settings
@@ -224,6 +226,61 @@ class ExpeditionTestCase(BaseTestCase):
         """The kinds in an expedition's log, oldest first."""
         target = expedition or self.expedition
         return list(target.events.values_list("kind", flat=True))
+
+
+class ControlsReading(ExpeditionTestCase):
+    """Reads a panel's controls off the dashboard, as the Game Master: each
+    control's opening tag and the line beside it that says why it is off
+    (``control-why``, #490), by the ids in :attr:`WHY`."""
+
+    #: Each control's id, and the id of the line that says why it is off.
+    WHY: ClassVar[dict[str, str]] = {}
+
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+
+    def drawn_page(self) -> str:
+        """The dashboard as the Game Master is shown it."""
+        return self.client.get(self.url("dashboard")).content.decode()
+
+    def button(self, page: str, control: str) -> str:
+        """The control's opening tag."""
+        found = re.search(rf'<button[^>]*id="{control}"[^>]*>', page)
+        assert found is not None, control
+        return found.group(0)
+
+    def why(self, page: str, control: str) -> tuple[bool, str]:
+        """Whether the control's reason is hidden, and what it says."""
+        found = re.search(
+            rf'<p class="control-why" id="{self.WHY[control]}"([^>]*)>(.*?)</p>',
+            page,
+            re.S,
+        )
+        assert found is not None, control
+        return "hidden" in found.group(1), unescape(found.group(2)).strip()
+
+    def form(self, page: str, form_id: str) -> str:
+        """A form's opening tag, as drawn."""
+        found = re.search(rf'<form[^>]*id="{form_id}"[^>]*>', page, re.S)
+        assert found is not None, form_id
+        return found.group(0)
+
+    def assert_on(self, page: str, control: str) -> None:
+        """The control may be pressed, and its reason is put away."""
+        self.assertNotIn(" disabled", self.button(page, control))
+        self.assertIn(
+            f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
+        )
+        self.assertEqual(self.why(page, control), (True, ""))
+
+    def assert_off(self, page: str, control: str, why: str) -> None:
+        """The control is off, saying ``why`` beside it."""
+        self.assertIn(" disabled", self.button(page, control))
+        self.assertIn(
+            f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
+        )
+        self.assertEqual(self.why(page, control), (False, why))
 
 
 def set_facts(expedition_id: int, actor: Any, pairing_id: int, **facts: object):

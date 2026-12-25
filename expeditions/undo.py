@@ -48,7 +48,6 @@ from characters import services as character_services
 from characters.models import Character
 
 from .days import PAYLOAD_STOOD
-from .encounters import PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
 from .events import record_event
 from .models import (
     EVENT_SEQUENCE,
@@ -419,26 +418,6 @@ def _undo_terrain(expedition: Expedition, actor: Any, event: ExpeditionEvent) ->
     expedition.save(update_fields=["terrain", "updated_at"])
 
 
-def _undo_encounter_rolled(
-    expedition: Expedition, actor: Any, event: ExpeditionEvent
-) -> None:
-    """Take back an encounter rolled, and put back the terrain it made the
-    expedition's, while the record still holds the terrain it was rolled
-    for (:func:`_terrain_put_back`). A line written before rolls kept the
-    terrain puts none back."""
-    payload = event.payload
-    terrain_put_back = PAYLOAD_TERRAIN_BEFORE in payload
-    if terrain_put_back and expedition.terrain != payload[PAYLOAD_TERRAIN_AFTER]:
-        raise _changed_since()
-    _undo_generated(expedition, actor, event)
-    if not terrain_put_back:
-        return
-    before = _terrain_put_back(payload[PAYLOAD_TERRAIN_BEFORE])
-    if expedition.terrain != before:
-        expedition.terrain = before
-        expedition.save(update_fields=["terrain", "updated_at"])
-
-
 def _undo_generated(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
     """Take back an encounter the line stood: its figures leave the page as
     figures removed do, each person's generated character retired by the
@@ -755,8 +734,11 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_POOLS: _nothing_to_say(_undo_pools),
     KIND_DAYS: _undo_days,
     KIND_TERRAIN_SET: _nothing_to_say(_undo_terrain),
+    # A roll leaves the expedition's terrain as it was (#490), so its undo,
+    # like any other line's that stood figures, takes back only what it
+    # stood. A line written while a roll still moved the terrain puts none
+    # back either: only the days panel sets it.
     **dict.fromkeys(STOOD_FIGURES, _nothing_to_say(_undo_generated)),
-    KIND_ENCOUNTER_ROLLED: _nothing_to_say(_undo_encounter_rolled),
     KIND_FIGURE_POOLS: _nothing_to_say(_undo_figure_pools),
     KIND_FIGURE_VARIED: _nothing_to_say(_undo_figure_field("stats")),
     KIND_FIGURE_REFINED: _nothing_to_say(_undo_figure_field("stats")),

@@ -280,18 +280,24 @@ async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, .
 
 /**
  * Add people by hand through the encounters panel's own form.
+ *
+ * Someone the server says it cannot build leaves Add switched off (#493), so
+ * a spec that wants the add's own refusal says sentAnyway, as for a beast.
  * @param {import('@playwright/test').Page} page - on the dashboard
  * @param {string} calling - who: an archetype's name or a calling
  * @param {number} [count]
- * @param {{expectStatus?: number}} [options] - the status a refusal under
- *     test answers with
+ * @param {{expectStatus?: number, sentAnyway?: boolean}} [options] - the
+ *     status a refusal under test answers with, and whether to send the
+ *     form with its Add switched off
  */
-async function addPeople(page, calling, count = 1, options = {}) {
+async function addPeople(page, calling, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-people-by-hand');
     await form.locator('input[name="person"]').fill(calling);
     await form.locator('input[name="count"]').fill(String(count));
     await untilAnswered(page, EXPEDITION_POSTS.peopleAdd, () => (
-        form.locator('button[type="submit"]').click()
+        sentAnyway
+            ? form.evaluate((sent) => sent.requestSubmit())
+            : form.locator('button[type="submit"]').click()
     ), options);
 }
 

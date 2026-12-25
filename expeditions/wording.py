@@ -222,7 +222,6 @@ class EncountersPanelWords:
     """The encounters panel: the roll, and beasts added by hand."""
 
     heading: str = sentence()
-    terrain_label: str = sentence()
     generate_label: str = sentence()
     roll_button: str = sentence()
     by_hand_heading: str = sentence()
@@ -238,6 +237,7 @@ class EncountersPanelWords:
     person_heading: str = sentence()
     person_label: str = sentence()
     person_button: str = sentence()
+    person_checking: str = sentence()
     ended: str = sentence()
 
 
@@ -417,6 +417,7 @@ class DaysPanelWords:
     already: str = sentence("days")
     changed_since: str = sentence("days")
     terrain_changed_since: str = sentence()
+    terrain_label: str = sentence()
     terrain_button: str = sentence()
     terrain_already: str = sentence("terrain")
     more_at_most: str = sentence("maximum")

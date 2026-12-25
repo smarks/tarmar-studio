@@ -9,15 +9,13 @@ each, and that the panel draws it so.
 
 from __future__ import annotations
 
-import re
-from html import unescape
-
+from common.rolling import pinned_dice
 from encounters.generation import TERRAINS
 from expeditions import days as day_count
 from expeditions.models import MAX_DAYS_IN_WILDERNESS, STARTING_TERRAIN, Expedition
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, with_fixed_wording
+from .helpers import ControlsReading, with_fixed_wording
 from .test_day_encounters import TERRAIN, ChecksPage
 
 #: Each control's id on the panel, and the id of the line that says why it
@@ -32,41 +30,10 @@ WHY = {
 }
 
 
-class PanelReading(ExpeditionTestCase):
+class PanelReading(ControlsReading):
     """Reads the days panel's controls off the dashboard, as the Game Master."""
 
-    def setUp(self):
-        super().setUp()
-        self.login_as(self.game_master)
-
-    def panel(self) -> str:
-        return self.client.get(self.url("dashboard")).content.decode()
-
-    def button(self, panel: str, control: str) -> str:
-        """The control's opening tag."""
-        found = re.search(rf'<button[^>]*id="{control}"[^>]*>', panel)
-        assert found is not None, control
-        return found.group(0)
-
-    def why(self, panel: str, control: str) -> tuple[bool, str]:
-        """Whether the control's reason is hidden, and what it says."""
-        found = re.search(
-            rf'<p class="control-why" id="{WHY[control]}"([^>]*)>(.*?)</p>',
-            panel,
-            re.S,
-        )
-        assert found is not None, control
-        return "hidden" in found.group(1), unescape(found.group(2)).strip()
-
-    def assert_on(self, panel: str, control: str) -> None:
-        self.assertNotIn(" disabled", self.button(panel, control))
-        self.assertIn(f'aria-describedby="{WHY[control]}"', self.button(panel, control))
-        self.assertEqual(self.why(panel, control), (True, ""))
-
-    def assert_off(self, panel: str, control: str, why: str) -> None:
-        self.assertIn(" disabled", self.button(panel, control))
-        self.assertIn(f'aria-describedby="{WHY[control]}"', self.button(panel, control))
-        self.assertEqual(self.why(panel, control), (False, why))
+    WHY = WHY
 
 
 @with_fixed_wording
@@ -76,7 +43,7 @@ class DaysControlsTest(PanelReading):
         controls = day_count.days_controls(self.expedition)
         self.assertEqual(controls.more, "")
         self.assertEqual(controls.count_no_terrain, "")
-        panel = self.panel()
+        panel = self.drawn_page()
         self.assert_on(panel, MORE)
         # The box holds the count and the list the terrain: nothing to set.
         self.assert_off(panel, SET, said.set_same.format(days=0))
@@ -102,7 +69,7 @@ class DaysControlsTest(PanelReading):
     def test_with_no_terrain_no_day_may_be_added_and_the_panel_says_why(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain="")
         no_terrain = words().day_encounters.no_terrain
-        panel = self.panel()
+        panel = self.drawn_page()
         self.assert_off(panel, MORE, no_terrain)
         self.assert_off(panel, TERRAIN_SET, words().days_panel.terrain_choose)
         # A count set higher says so too, as the box is typed in.
@@ -117,7 +84,7 @@ class DaysControlsTest(PanelReading):
             days_in_wilderness=MAX_DAYS_IN_WILDERNESS
         )
         self.assert_off(
-            self.panel(),
+            self.drawn_page(),
             MORE,
             words().days_panel.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS),
         )
@@ -138,7 +105,7 @@ class DaysControlsTest(PanelReading):
         Expedition.objects.filter(pk=self.expedition.pk).update(
             ended_at="2026-12-24T00:00:00Z"
         )
-        panel = self.panel()
+        panel = self.drawn_page()
         for control in (MORE, SET, TERRAIN_SET):
             self.assertNotIn(f'id="{control}"', panel)
             self.assertNotIn(f'id="{WHY[control]}"', panel)
@@ -159,14 +126,14 @@ class TooManyAtOnceTest(ChecksPage, PanelReading):
         controls = day_count.days_controls(self.expedition)
         self.assertEqual(controls.count_too_many, too_many)
         self.assertEqual(controls.most_added, day_count.MAX_DAYS_CHECKED_AT_ONCE)
-        panel = self.panel()
+        panel = self.drawn_page()
         self.assertIn(f'data-most-added="{day_count.MAX_DAYS_CHECKED_AT_ONCE}"', panel)
         self.assertIn(f'data-why-too-many="{too_many}"', panel)
 
     def test_the_count_the_form_allows_is_the_count_the_server_takes(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAIN)
         most = day_count.MAX_DAYS_CHECKED_AT_ONCE
-        with self.assertRaises(day_count.ExpeditionRefusal):
+        with self.assertRaises(day_count.ExpeditionRefusal) as refused:
             day_count.set_days(
                 self.expedition.pk,
                 self.game_master,
@@ -174,3 +141,19 @@ class TooManyAtOnceTest(ChecksPage, PanelReading):
                 seen_days=0,
                 seen_terrain=TERRAIN,
             )
+        self.assertEqual(
+            str(refused.exception),
+            words().day_encounters.too_many.format(maximum=most),
+        )
+        self.assertEqual(self.shown_days(), 0)
+        # Exactly the most is taken, each day checked: the form's limit is
+        # the server's, not one short of it.
+        with pinned_dice(1):
+            day_count.set_days(
+                self.expedition.pk,
+                self.game_master,
+                most,
+                seen_days=0,
+                seen_terrain=TERRAIN,
+            )
+        self.assertEqual(self.shown_days(), most)

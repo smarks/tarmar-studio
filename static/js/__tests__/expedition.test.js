@@ -2076,15 +2076,26 @@ describe('the encounters panel switches each Add off unless it names something t
     const UNKNOWN = 'configured: no beast named {name}';
     const COUNT = 'configured: add from 1 to 30';
     const NO_ONE = 'configured: say who';
+    const CHECKING = 'configured: checking who that is';
+    const NO_BEAST = 'configured: no beast of that kind and difficulty';
     const ADD_URL_BEAST = '/tarmar/gm/expeditions/4/encounters/add/';
+    const ADD_URL_RANDOM = '/tarmar/gm/expeditions/4/encounters/add-random/';
     const ADD_URL_PERSON = '/tarmar/gm/expeditions/4/people/add/';
-    const KNOWN = ['Cave Bear', 'Wolf'];
+    const CHECK_URL = '/tarmar/gm/expeditions/4/encounters/person-check/';
+    /** How long the person box waits after a key (expedition.js). */
+    const CHECK_DELAY_MS = 250;
+    const KNOWN = [['Cave Bear', 'cave-bear'], ['Wolf', 'wolf']];
+    /** The kinds and difficulties with a beast, as the server sends them:
+     *  no hard mammal. */
+    const PICKS = [['', ''], ['', 'easy'], ['', 'hard'], ['mammals', ''], ['mammals', 'easy'],
+        ['reptiles', ''], ['reptiles', 'hard']];
 
-    /** The panel's two adds by name, as the server draws them: each off,
+    /** The panel's three adds, as the server draws them: each by name off,
      *  saying why, until something is written in its name box. */
     function addsPanel() {
+        const options = KNOWN.map(([name, slug]) => `<option value="${name}" data-slug="${slug}"></option>`);
         return `${refusal()}
-            <datalist id="beast-names">${KNOWN.map((name) => `<option value="${name}"></option>`).join('')}</datalist>
+            <datalist id="beast-names">${options.join('')}</datalist>
             <form action="${ADD_URL_BEAST}" data-expedition-action data-expedition-add
                   data-why-empty="${EMPTY}" data-why-unknown="${UNKNOWN}" data-why-count="${COUNT}">
                 <input type="text" name="beast" list="beast-names" data-focus-key="beast-name" data-expedition-add-name>
@@ -2092,13 +2103,45 @@ describe('the encounters panel switches each Add off unless it names something t
                 <button type="submit" data-focus-key="beast-add" aria-describedby="beast-add-why" disabled>Add</button>
                 <p id="beast-add-why">${EMPTY}</p>
             </form>
+            <form action="${ADD_URL_RANDOM}" data-expedition-action data-expedition-add data-why-count="${COUNT}"
+                  data-random-picks='${JSON.stringify(PICKS)}' data-why-no-beast="${NO_BEAST}">
+                <select name="category" data-focus-key="random-kind">
+                    <option value="">Any</option><option value="mammals">Mammals</option><option value="reptiles">Reptiles</option>
+                </select>
+                <select name="difficulty" data-focus-key="random-difficulty">
+                    <option value="">Any</option><option value="easy">Easy</option><option value="hard">Hard</option>
+                </select>
+                <input type="number" name="count" value="1" min="1" max="30" data-focus-key="random-count">
+                <button type="submit" data-focus-key="random-add" aria-describedby="random-add-why">Add at random</button>
+                <p id="random-add-why" hidden></p>
+            </form>
             <form action="${ADD_URL_PERSON}" data-expedition-action data-expedition-add
-                  data-why-empty="${NO_ONE}" data-why-count="${COUNT}">
+                  data-why-empty="${NO_ONE}" data-why-count="${COUNT}"
+                  data-person-check="${CHECK_URL}" data-why-checking="${CHECKING}">
                 <input type="text" name="person" data-focus-key="person-calling" data-expedition-add-name>
                 <input type="number" name="count" value="1" min="1" max="30" data-focus-key="person-count">
                 <button type="submit" data-focus-key="person-add" aria-describedby="person-add-why" disabled>Add</button>
                 <p id="person-add-why">${NO_ONE}</p>
             </form>`;
+    }
+
+    /** The server's person check: it knows guards and bandits, by any
+     *  spacing it reads as one, and no one else. */
+    function personCheckAnswer(url) {
+        const asked = new URL(url, 'http://test').searchParams.get('person');
+        const known = ['guard', 'a scarred bandit'].includes(asked);
+        return jsonResponse({ refusal: known ? '' : `configured: no one called ${asked}` });
+    }
+
+    /** Fetch answers the person check, and any other request with `other`. */
+    function answering(other) {
+        global.fetch.mockImplementation((url) => (
+            String(url).startsWith(CHECK_URL) ? personCheckAnswer(url) : other()
+        ));
+    }
+
+    function personChecks() {
+        return global.fetch.mock.calls.filter(([url]) => String(url).startsWith(CHECK_URL));
     }
 
     function loadAdds() {
@@ -2112,6 +2155,11 @@ describe('the encounters panel switches each Add off unless it names something t
         byKey(key).dispatchEvent(new Event('input', { bubbles: true }));
     }
 
+    function choose(key, value) {
+        byKey(key).value = value;
+        byKey(key).dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
     function expectAdd(button, reason) {
         const line = document.getElementById(byKey(button).getAttribute('aria-describedby'));
         expect(byKey(button).disabled).toBe(Boolean(reason));
@@ -2119,13 +2167,24 @@ describe('the encounters panel switches each Add off unless it names something t
         expect(line.textContent).toBe(reason);
     }
 
+    /** Let the typing stop, and the check it sends be answered. */
+    async function untilChecked() {
+        await jest.advanceTimersByTimeAsync(CHECK_DELAY_MS);
+        await jest.advanceTimersByTimeAsync(0);
+    }
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
     test('as drawn, an Add with nothing written is off and says why', () => {
         loadAdds();
         expectAdd('beast-add', EMPTY);
         expectAdd('person-add', NO_ONE);
+        expectAdd('random-add', '');
     });
 
-    test('a beast\'s Add is on only for a name from its list, in any case, and says the name it lacks', () => {
+    test('a beast\'s Add is on only for a name from its list, in any case, or its slug, and says the name it lacks', () => {
         loadAdds();
         type('beast-name', '   ');
         expectAdd('beast-add', EMPTY);
@@ -2133,11 +2192,107 @@ describe('the encounters panel switches each Add off unless it names something t
         expectAdd('beast-add', 'configured: no beast named Dragon of the Deep');
         type('beast-name', '  cave bear ');
         expectAdd('beast-add', '');
+        // The slug as the server takes it, and only as written.
+        type('beast-name', 'cave-bear');
+        expectAdd('beast-add', '');
+        type('beast-name', 'Cave-Bear');
+        expectAdd('beast-add', 'configured: no beast named Cave-Bear');
     });
 
-    test('a person\'s Add is on for anything written, since only the server knows who it can build', () => {
+    test('at random, Add is off for a kind and a difficulty no beast is both, saying the server\'s words', () => {
         loadAdds();
+        choose('random-kind', 'mammals');
+        expectAdd('random-add', '');
+        choose('random-difficulty', 'hard');
+        expectAdd('random-add', NO_BEAST);
+        choose('random-kind', 'reptiles');
+        expectAdd('random-add', '');
+        choose('random-difficulty', 'easy');
+        expectAdd('random-add', NO_BEAST);
+        choose('random-kind', '');
+        expectAdd('random-add', '');
+    });
+
+    test('at random, a form whose picks cannot be read is off rather than on', () => {
+        loadAdds();
+        const random = byKey('random-add').closest('form');
+        random.dataset.randomPicks = 'not json';
+        expedition.refreshEncounterAdds(document);
+        expectAdd('random-add', NO_BEAST);
+    });
+
+    test('a person\'s Add waits for the server, then follows its answer for who is written', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        answering(() => recorded({}));
+        type('person-calling', 'a  scarred   bandit');
+        expectAdd('person-add', CHECKING);
+        await untilChecked();
+        // Asked once, as the server reads it: its runs of space made one.
+        expect(personChecks()).toHaveLength(1);
+        const [url, options] = personChecks()[0];
+        expect(url).toBe(`${CHECK_URL}?person=a+scarred+bandit`);
+        expect(options.credentials).toBe('same-origin');
+        expectAdd('person-add', '');
+
+        type('person-calling', 'xyzzy');
+        expectAdd('person-add', CHECKING);
+        await untilChecked();
+        expectAdd('person-add', 'configured: no one called xyzzy');
+
+        // Someone the server answered for already is not asked about again.
         type('person-calling', 'a scarred bandit');
+        expectAdd('person-add', '');
+        await untilChecked();
+        expect(personChecks()).toHaveLength(2);
+    });
+
+    test('a person\'s box asks once the typing stops, not at every key', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        answering(() => recorded({}));
+        ['g', 'gu', 'gua', 'guar', 'guard'].forEach((typed) => type('person-calling', typed));
+        await untilChecked();
+        expect(personChecks().map(([url]) => url)).toEqual([`${CHECK_URL}?person=guard`]);
+        expectAdd('person-add', '');
+    });
+
+    test('an answer for who was written before switches nothing for who is written now', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        let answerGuard;
+        global.fetch.mockImplementation((url) => {
+            if (String(url).includes('person=guard')) {
+                return new Promise((resolve) => { answerGuard = resolve; });
+            }
+            return personCheckAnswer(url);
+        });
+        type('person-calling', 'guard');
+        await jest.advanceTimersByTimeAsync(CHECK_DELAY_MS);
+        type('person-calling', 'xyzzy');
+        await untilChecked();
+        expectAdd('person-add', 'configured: no one called xyzzy');
+        answerGuard(await personCheckAnswer(`${CHECK_URL}?person=guard`));
+        await jest.advanceTimersByTimeAsync(0);
+        expectAdd('person-add', 'configured: no one called xyzzy');
+    });
+
+    test('a check that gets no answer leaves Add off, saying the request failed, and the next key asks again', async () => {
+        jest.useFakeTimers();
+        loadAdds();
+        global.fetch.mockReturnValue(jsonResponse({}, { ok: false, status: 500, statusText: 'Server Error' }));
+        type('person-calling', 'guard');
+        await untilChecked();
+        expectAdd('person-add', REQUEST_FAILED);
+        // An answer it cannot read is no answer either.
+        global.fetch.mockReturnValue(jsonResponse({ said: 'something else' }));
+        type('person-calling', 'guard ');
+        expectAdd('person-add', REQUEST_FAILED);
+        await untilChecked();
+        expectAdd('person-add', REQUEST_FAILED);
+        answering(() => recorded({}));
+        type('person-calling', ' guard');
+        await untilChecked();
         expectAdd('person-add', '');
     });
 
@@ -2164,16 +2319,21 @@ describe('the encounters panel switches each Add off unless it names something t
         expect(document.activeElement).toBe(byKey('beast-name'));
     });
 
-    test('a name typed and not sent is put back when the panel is drawn again, and its Add follows it', async () => {
+    test('a person typed and not sent is put back when the panel is drawn again, and its Add follows the answer kept', async () => {
+        jest.useFakeTimers();
         loadAdds();
+        answering(() => recorded({ encounters: addsPanel() }, 'Wolf added'));
         type('person-calling', 'guard');
-        global.fetch.mockReturnValue(recorded({ encounters: addsPanel() }, 'Wolf added'));
+        await untilChecked();
+        expectAdd('person-add', '');
         type('beast-name', 'Wolf');
         byKey('beast-add').closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await flush();
-        await flush();
+        await jest.advanceTimersByTimeAsync(0);
+        await jest.advanceTimersByTimeAsync(0);
         expect(byKey('person-calling').value).toBe('guard');
         expectAdd('person-add', '');
+        await untilChecked();
+        expect(personChecks()).toHaveLength(1);
     });
 });
 

@@ -9,7 +9,13 @@ panels for a change to what stands on the page, and the log with each.
 
 from __future__ import annotations
 
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBase,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET
 
@@ -22,7 +28,6 @@ from .models import Expedition
 from .services import ExpeditionRefusal
 from .views import (
     PANEL_COMBAT,
-    PANEL_DAYS,
     PANEL_ENCOUNTERS,
     PANEL_LOG,
     PANEL_MONSTERS,
@@ -42,10 +47,6 @@ ENCOUNTER_CHANGE_PANELS = (
     PANEL_COMBAT,
     PANEL_LOG,
 )
-#: A roll sets the expedition's terrain, which the days panel names in what
-#: it says of the day check (``expeditions.days.check_note``): it is drawn
-#: again too.
-ROLL_PANELS = (*ENCOUNTER_CHANGE_PANELS, PANEL_DAYS)
 #: What a change that takes figures off the page draws again: a figure
 #: removed, an encounter cleared.
 FIGURES_GONE_PANELS = (PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
@@ -66,6 +67,9 @@ COUNT = "count"
 NAME = "name"
 FATIGUE = "fatigue"
 BODY = "body"
+#: What the person check answers: the refusal "add a person" would give for
+#: what is written, or "" when it would take it.
+REFUSAL = "refusal"
 
 
 def figure_card_name(figure_id: int) -> str:
@@ -129,7 +133,7 @@ def encounter_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
     if error:
         return error
     event = encounters.roll_encounter(pk, request.user, _text(data, TERRAIN))
-    return panels_answer(request, pk, event, ROLL_PANELS)
+    return panels_answer(request, pk, event, ENCOUNTER_CHANGE_PANELS)
 
 
 @game_master_endpoint
@@ -175,6 +179,24 @@ def people_add(request: HttpRequest, pk: int) -> HttpResponseBase:
         pk, request.user, calling=_text(data, PERSON), count=_count(data.get(COUNT))
     )
     return panels_answer(request, pk, event, ENCOUNTER_CHANGE_PANELS)
+
+
+@require_GET
+@game_master_page
+def person_check(request: HttpRequest, pk: int) -> JsonResponse:
+    """Whether "add a person" would take who is written (``person``): the
+    refusal :func:`expeditions.encounters.person_asked_for` gives, or none.
+
+    Reads only, for the box to switch its Add as the Game Master types
+    (#493): only the server knows every calling it can build a person as.
+    The add itself still holds what it is sent to the same rule.
+    """
+    get_object_or_404(Expedition, pk=pk, is_deleted=False)
+    try:
+        encounters.person_asked_for(request.GET.get(PERSON, ""))
+    except ExpeditionRefusal as refusal:
+        return JsonResponse({REFUSAL: str(refusal)})
+    return JsonResponse({REFUSAL: ""})
 
 
 @game_master_endpoint

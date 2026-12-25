@@ -292,11 +292,14 @@ class RollTest(ExpeditionTestCase):
         self.assertEqual(set(call.kwargs), {"roller"})
         self.assertIsNone(call.kwargs["roller"]._seeded_source)
 
-    def test_the_terrain_rolled_for_becomes_the_expedition_s(self):
+    def test_the_terrain_rolled_for_is_a_one_off(self):
+        """The expedition stays in the terrain its days are checked in;
+        only the days panel sets it (#490)."""
         self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
         self.roll(TERRAINS[3], 1)
         self.expedition.refresh_from_db()
-        self.assertEqual(self.expedition.terrain, TERRAINS[3])
+        self.assertEqual(self.expedition.terrain, STARTING_TERRAIN)
+        self.assertNotEqual(TERRAINS[3], STARTING_TERRAIN)
 
     def test_the_encounter_is_dated_by_the_day_count(self):
         day_count.set_days(self.expedition.pk, self.game_master, 6, **self.shown())

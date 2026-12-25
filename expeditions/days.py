@@ -204,6 +204,9 @@ def days_controls(expedition: Expedition) -> DaysControls:
     said = words().days_panel
     no_terrain = words().day_encounters.no_terrain
     checks, _why_not = how_days_are_checked(expedition)
+    # Where days added are checked, no more may be set at once than may each
+    # be checked; where they are not, any count may.
+    most_added = MAX_DAYS_CHECKED_AT_ONCE if checks is not None else None
     days = expedition.days_in_wilderness
     if days >= MAX_DAYS_IN_WILDERNESS:
         more = said.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS)
@@ -217,11 +220,11 @@ def days_controls(expedition: Expedition) -> DaysControls:
         count_invalid=said.set_invalid.format(maximum=MAX_DAYS_IN_WILDERNESS),
         count_no_terrain="" if expedition.terrain else no_terrain,
         count_too_many=(
-            words().day_encounters.too_many.format(maximum=MAX_DAYS_CHECKED_AT_ONCE)
-            if checks is not None
+            words().day_encounters.too_many.format(maximum=most_added)
+            if most_added is not None
             else ""
         ),
-        most_added=MAX_DAYS_CHECKED_AT_ONCE if checks is not None else None,
+        most_added=most_added,
         terrain_same=(
             said.terrain_same.format(terrain=expedition.terrain)
             if expedition.terrain

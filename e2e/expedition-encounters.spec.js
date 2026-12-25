@@ -24,6 +24,9 @@ const {
 const GENERATE = '#expedition-encounter-roll';
 const GENERATE_FOR = '#expedition-terrain';
 const DAYS_TERRAIN = '#expedition-days-terrain';
+/** A figure card's disclosures, by their own hooks. */
+const RENAME_CONTROL = 'details[data-expedition-details^="figure-rename-"]';
+const POOLS_CONTROL = 'details[data-expedition-details^="figure-pools-"]';
 const ENCOUNTER = '.expedition-encounter';
 const ROLL_ADDRESS = '**/encounters/roll/';
 const BY_NAME = '#expedition-beast-by-name';
@@ -43,18 +46,22 @@ const WHAT_TAG = 'ENCOUNTERS_PANEL_WHAT';
 /**
  * What the specs need from the server, read once for the worker: the
  * panel's words and the refusals each Add says beside it, the terrains, a
- * catalog beast, and dice that generate a pack of a beast for a terrain the
- * expedition does not start on.
+ * catalog beast, dice that generate a pack of a beast for a terrain the
+ * expedition does not start on, a kind and a difficulty the pick finds no
+ * beast for, and someone the site cannot build, with its refusal.
  * @returns {{words: object, terrains: string[], starting: string,
  *     beast: string, pack: {terrain: string, seed: number, entry: string,
- *     count: number, beast: string}}}
+ *     count: number, beast: string}, gap: {kind: string, difficulty: string},
+ *     nobody: {written: string, refusal: string}}}
  */
 function what() {
     return readDjangoJsonOnce(`
 import json
-from bestiary.generation import catalog_queryset
+from bestiary.generation import DIFFICULTY_BANDS, catalog_queryset, pick_base
+from bestiary.models import CATEGORY_CHOICES, Beast
 from encounters.generation import TERRAINS, generate_encounter
-from expeditions.encounters import MAX_ADDED_AT_ONCE
+from expeditions.encounters import MAX_ADDED_AT_ONCE, person_asked_for
+from expeditions.services import ExpeditionRefusal
 from expeditions.models import STARTING_TERRAIN
 from expeditions.wording import words
 
@@ -69,6 +76,30 @@ def a_pack(terrain):
             return {"terrain": terrain, "seed": seed, "entry": rolled.entry.name, "count": rolled.count, "beast": beast.name}
     raise SystemExit("no pack for " + terrain)
 
+def no_beast(kind, difficulty):
+    try:
+        pick_base(category=kind, difficulty=difficulty)
+    except Beast.DoesNotExist:
+        return True
+    return False
+
+def refusal_for(person):
+    try:
+        person_asked_for(person)
+    except ExpeditionRefusal as refusal:
+        return str(refusal)
+    raise SystemExit("the site builds " + person)
+
+# A kind and a difficulty the bestiary has no beast for, asked of the pick
+# itself: elementals at easy where that is one.
+gaps = [
+    (kind, difficulty)
+    for kind, _label in CATEGORY_CHOICES
+    for difficulty in DIFFICULTY_BANDS
+    if no_beast(kind, difficulty)
+]
+gap = ("elementals", "easy") if ("elementals", "easy") in gaps else gaps[0]
+nobody = "Xyzzy Plugh"
 terrain = next(each for each in TERRAINS if each != STARTING_TERRAIN)
 print("${WHAT_TAG} " + json.dumps({
     "words": {
@@ -78,7 +109,12 @@ print("${WHAT_TAG} " + json.dumps({
         "unknown_beast": refusals.unknown_beast,
         "count_out_of_range": refusals.count_out_of_range.format(maximum=MAX_ADDED_AT_ONCE),
         "person_required": refusals.person_required,
+        "no_beast_matches": refusals.no_beast_matches,
+        "person_checking": panel.person_checking,
+        "request_failed": words().dashboard.request_failed,
     },
+    "gap": {"kind": gap[0], "difficulty": gap[1]},
+    "nobody": {"written": nobody, "refusal": refusal_for(nobody)},
     "max_added": MAX_ADDED_AT_ONCE,
     "terrains": list(TERRAINS),
     "starting": STARTING_TERRAIN,
@@ -159,22 +195,26 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         const cards = figureCards(page);
         await expect(cards).toHaveCount(pack.count);
         await expect(cards.first().locator('.expedition-figure-name')).toHaveText(pack.beast);
-        // The days panel shows the terrain the record holds, whichever it is.
+        // Generating for a terrain is a one-off: the days are still checked
+        // in the terrain the expedition started in, on the page and on the
+        // record.
+        expect(pack.terrain).not.toBe(starting);
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(starting);
         let record = onTheRecord(dashboard);
-        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(record.terrain);
+        expect(record.terrain).toBe(starting);
 
         // Edit what stood, on the cards beside the panel: one renamed, one
         // wounded. The cards are the monsters panel's own.
         const first = cards.first();
         const newName = 'Old One-Eye';
-        await first.locator('details.expedition-control').nth(1).locator('summary').click();
+        await first.locator(RENAME_CONTROL).locator('summary').click();
         await first.locator('input[name="name"]').fill(newName);
         await untilAnswered(page, EXPEDITION_POSTS.figureRename, () => (
             first.locator('form[action$="/rename/"] button[type="submit"]').click()
         ));
         await expect(first.locator('.expedition-figure-name')).toHaveText(newName);
         const second = cards.nth(1);
-        await second.locator('details.expedition-control').first().locator('summary').click();
+        await second.locator(POOLS_CONTROL).locator('summary').click();
         await second.locator('input[name="fatigue"]').fill('1');
         await untilAnswered(page, EXPEDITION_POSTS.figurePools, () => (
             second.locator('form[action$="/pools/"] button[type="submit"]').click()
@@ -187,7 +227,9 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
     });
 
     test('each Add is off, saying why beside it, until its form names something to add', async ({ page }) => {
-        const { words, beast, max_added: maxAdded } = what();
+        const {
+            words, beast, max_added: maxAdded, gap, nobody,
+        } = what();
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Adds Switched'));
         const byName = page.locator(BY_NAME);
@@ -232,11 +274,36 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         await expect(page.locator(RANDOM_ADD)).toBeDisabled();
         await expect(page.locator(RANDOM_WHY)).toHaveText(words.count_out_of_range);
 
-        // A person: on once someone is written (only the server knows who it
-        // can build, so it still refuses words it knows no one by).
-        await page.locator(PEOPLE).locator('input[name="person"]').fill('guard');
+        await page.locator(AT_RANDOM).locator('input[name="count"]').fill('1');
+        await expect(page.locator(RANDOM_ADD)).toBeEnabled();
+        // A kind and a difficulty no beast is both: off, in the server's words.
+        await page.locator(AT_RANDOM).locator('select[name="category"]').selectOption(gap.kind);
+        await page.locator(AT_RANDOM).locator('select[name="difficulty"]').selectOption(gap.difficulty);
+        await expect(page.locator(RANDOM_ADD)).toBeDisabled();
+        await expect(page.locator(RANDOM_WHY)).toHaveText(words.no_beast_matches);
+        await page.locator(AT_RANDOM).locator('select[name="category"]').selectOption('');
+        await page.locator(AT_RANDOM).locator('select[name="difficulty"]').selectOption('');
+        await expect(page.locator(RANDOM_ADD)).toBeEnabled();
+
+        // A person: the server is asked whether it can build who is written,
+        // and Add follows its answer, in its words.
+        const who = page.locator(PEOPLE).locator('input[name="person"]');
+        await who.fill(nobody.written);
+        await expect(page.locator(PERSON_ADD)).toBeDisabled();
+        await expect(page.locator(PERSON_WHY)).toHaveText(nobody.refusal);
+        await who.fill('guard');
         await expect(page.locator(PERSON_ADD)).toBeEnabled();
         await expect(page.locator(PERSON_WHY)).toBeHidden();
+        // A check that gets no answer leaves Add off, saying so; the next
+        // key asks again.
+        const isCheck = (url) => url.pathname.endsWith('/encounters/person-check/');
+        await page.route(isCheck, (route) => route.abort());
+        await who.fill('bandit');
+        await expect(page.locator(PERSON_ADD)).toBeDisabled();
+        await expect(page.locator(PERSON_WHY)).toHaveText(words.request_failed);
+        await page.unroute(isCheck);
+        await who.fill('bandit ');
+        await expect(page.locator(PERSON_ADD)).toBeEnabled();
 
         expect(onTheRecord(dashboard).kinds).toEqual(['started', 'beasts_added']);
     });

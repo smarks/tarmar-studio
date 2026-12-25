@@ -4,7 +4,8 @@ dashboard. It sits beside the days panel, and the monsters panel beside it
 shows what it stands, each figure's card with its own controls (#490).
 Nothing here is typed in as a number or made up: "Generate encounter"
 rolls the site's wilderness tables for the terrain chosen (the expedition's
-own until another is chosen), a beast added by
+own until another is chosen, a one-off that leaves the expedition's terrain
+as it was), a beast added by
 hand is the bestiary's own, by name or picked at random among a kind and a
 difficulty, and a person added by hand is a character the site's generator
 rolls for the calling named. Each is a POST that writes a log line; the
@@ -15,9 +16,15 @@ No control is on unless pressing it is a valid choice (#490, #493). The
 generate button always is. Each Add is drawn off, with its reason in the line
 its aria-describedby names, while its form names nothing to add, and
 static/js/expedition.js (whyAddIsOff) works it out again as its boxes are
-typed in, from the reasons the form carries: the server's own refusals.
+typed in, from the reasons the form carries: the server's own refusals. The
+at-random form carries the kinds and difficulties the bestiary has a beast
+for (random_picks, read with the filters the pick itself uses), and the
+person's form the address of a check that asks the server whether it can
+build who is written (encounter_views.person_check), so Add waits for its
+answer.
 
-Takes expedition, can_change, terrains, categories, difficulties, max_added,
+Takes expedition, can_change, terrains, categories, difficulties, min_added,
+max_added, random_picks,
 person_max_length, encounters_words, refusal_words and words (the
 dashboard's, for the refusal's button). What the "by name" box and the "who" box suggest are the
 page's own lists (#expedition-beast-names and #expedition-person-callings, in
@@ -47,7 +54,7 @@ dashboard.html), drawn once.
             <input type="text" name="beast" id="expedition-beast-name" list="expedition-beast-names" required autocomplete="off" data-focus-key="beast-name" data-expedition-add-name>
         </label>
         <label>{{ encounters_words.count_label }}
-            <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="beast-count">
+            <input type="number" name="count" value="1" min="{{ min_added }}" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="beast-count">
         </label>
         <button type="submit" class="button secondary" id="expedition-beast-add" data-focus-key="beast-add" aria-describedby="expedition-beast-add-why" disabled>{{ encounters_words.add_button }}</button>
         <p class="control-why" id="expedition-beast-add-why">{{ refusal_words.beast_name_required }}</p>
@@ -58,7 +65,7 @@ dashboard.html), drawn once.
     <h3 id="expedition-at-random-heading">{{ encounters_words.random_heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:beasts_add_random' expedition.pk %}" class="expedition-control-form" id="expedition-beast-at-random" data-expedition-action
-          data-expedition-add data-why-count="{{ why_count }}">
+          data-expedition-add data-why-count="{{ why_count }}" data-random-picks="{{ random_picks }}" data-why-no-beast="{{ refusal_words.no_beast_matches }}">
         <label>{{ encounters_words.kind_label }}
             <select name="category" data-focus-key="random-kind" autocomplete="off">
                 <option value="">{{ encounters_words.any_kind }}</option>
@@ -76,7 +83,7 @@ dashboard.html), drawn once.
             </select>
         </label>
         <label>{{ encounters_words.count_label }}
-            <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="random-count">
+            <input type="number" name="count" value="1" min="{{ min_added }}" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="random-count">
         </label>
         <button type="submit" class="button secondary" id="expedition-random-add" data-focus-key="random-add" aria-describedby="expedition-random-add-why">{{ encounters_words.random_button }}</button>
         <p class="control-why" id="expedition-random-add-why" hidden></p>
@@ -87,12 +94,13 @@ dashboard.html), drawn once.
     <h3 id="expedition-person-heading">{{ encounters_words.person_heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:people_add' expedition.pk %}" class="expedition-control-form" id="expedition-people-by-hand" data-expedition-action
-          data-expedition-add data-why-empty="{{ refusal_words.person_required }}" data-why-count="{{ why_count }}">
+          data-expedition-add data-why-empty="{{ refusal_words.person_required }}" data-why-count="{{ why_count }}"
+          data-person-check="{% url 'expeditions:person_check' expedition.pk %}" data-why-checking="{{ encounters_words.person_checking }}">
         <label>{{ encounters_words.person_label }}
             <input type="text" name="person" id="expedition-person-calling" list="expedition-person-callings" maxlength="{{ person_max_length }}" required autocomplete="off" data-focus-key="person-calling" data-expedition-add-name>
         </label>
         <label>{{ encounters_words.count_label }}
-            <input type="number" name="count" value="1" min="1" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="person-count">
+            <input type="number" name="count" value="1" min="{{ min_added }}" max="{{ max_added }}" required inputmode="numeric" autocomplete="off" data-focus-key="person-count">
         </label>
         <button type="submit" class="button secondary" id="expedition-person-add" data-focus-key="person-add" aria-describedby="expedition-person-add-why" disabled>{{ encounters_words.person_button }}</button>
         <p class="control-why" id="expedition-person-add-why">{{ refusal_words.person_required }}</p>

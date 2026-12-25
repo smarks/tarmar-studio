@@ -1,8 +1,9 @@
 {% comment %}
 The days panel's contents (issue #427): the count of days in the wilderness
 and the controls that change it: a day more, or the count set outright; and
-the terrain the party is in, which the days added are checked in and the next
-encounter is rolled for. A day added or a terrain set by mistake is taken
+the terrain the party is in, which the days added are checked in and the
+encounters panel's "Generate for" starts from. Only this panel sets it: an
+encounter generated for another terrain leaves it as it was. A day added or a terrain set by mistake is taken
 back by Undo. A step or a count carries the count the panel showed, and all
 three carry the terrain it showed, so one sent twice or from a stale tab is
 refused and the panel drawn again. Each day
@@ -10,8 +11,7 @@ added rolls the encounter check (expeditions/days.py), and the line under the co
 day is checked. Each change is a POST that writes a log line, and the panel is
 drawn again from the record in the answer. Rendered for the dashboard and
 again in the answer to every change. Takes expedition, can_change, max_days,
-day_step, day_check, days_controls, days_words, encounters_words (the
-terrain's label), terrains and words (the dashboard's, for the refusal's
+day_step, day_check, days_controls, days_words, terrains and words (the dashboard's, for the refusal's
 button).
 
 No control is on unless pressing it is a valid choice (#490), and one that is
@@ -48,7 +48,7 @@ the list chosen from (days_controls, expeditions/days.py).
 </form>
 <form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-terrain" data-expedition-action data-expedition-days-terrain data-why-same="{{ controls.terrain_same }}" data-why-choose="{{ controls.terrain_choose }}">
     <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
-    <label>{{ encounters_words.terrain_label }}
+    <label>{{ days_words.terrain_label }}
         <select name="terrain" id="expedition-days-terrain" data-focus-key="days-terrain" autocomplete="off" required>
             {% if not expedition.terrain %}<option value="" selected></option>{% endif %}
             {% for terrain in terrains %}

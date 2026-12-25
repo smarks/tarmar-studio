@@ -15,6 +15,7 @@ what the server drew from the records.
 from __future__ import annotations
 
 import functools
+import json
 import re
 from collections.abc import Callable
 from http import HTTPStatus
@@ -63,7 +64,12 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 from . import days as day_count
 from . import person_tables, services
 from .combat import arc_choices, combat_table, note_sheet_changed
-from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
+from .encounters import (
+    MAX_ADDED_AT_ONCE,
+    MIN_ADDED_AT_ONCE,
+    encounter_groups,
+    random_picks_with_a_beast,
+)
 from .events import newest_events
 from .forms import ExpeditionForm
 from .models import (
@@ -353,7 +359,11 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "terrains": TERRAINS,
         "categories": CATEGORY_CHOICES,
         "difficulties": list(DIFFICULTY_BANDS),
+        "min_added": MIN_ADDED_AT_ONCE,
         "max_added": MAX_ADDED_AT_ONCE,
+        # The kinds and difficulties "add at random" finds a beast among:
+        # read when the encounters panel is drawn, and only then.
+        "random_picks": random_picks_json,
         "person_max_length": FOE_NAME_MAX_LENGTH,
         "figure_name_max_length": FIGURE_NAME_MAX_LENGTH,
         "refine": refine_form(),
@@ -386,6 +396,13 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
     return context
 
 
+def random_picks_json() -> str:
+    """The pairs "add at random" finds a beast among
+    (:func:`expeditions.encounters.random_picks_with_a_beast`), as JSON for
+    the at-random form to carry to ``expedition.js``."""
+    return json.dumps(random_picks_with_a_beast())
+
+
 class ExpeditionDashboardView(BreadcrumbMixin, ExpeditionAccessMixin, DetailView):
     """The dashboard: one expedition's party and its log."""
 
@@ -415,8 +432,10 @@ class ExpeditionDashboardView(BreadcrumbMixin, ExpeditionAccessMixin, DetailView
             # What the "by name" box suggests as a name is typed: the
             # catalog's own beasts, never a generated variant. The page's
             # alone: no answer to a change sends the catalog again.
+            # Each with its slug, which the add takes too, so the page's
+            # check of the box takes what the server does.
             context["beast_names"] = list(
-                catalog_queryset().order_by("name").values_list("name", flat=True)
+                catalog_queryset().order_by("name").values_list("name", "slug")
             )
             # And what the "add a person" box suggests: what the site builds
             # a person as, then every calling it knows one by.

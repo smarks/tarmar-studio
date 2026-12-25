@@ -82,7 +82,7 @@
             {% if beast_names %}
             {# What the "by name" box suggests as a name is typed. Outside the panel, so a change does not send the whole catalog again. #}
             <datalist id="expedition-beast-names">
-                {% for name in beast_names %}<option value="{{ name }}"></option>{% endfor %}
+                {% for name, slug in beast_names %}<option value="{{ name }}" data-slug="{{ slug }}"></option>{% endfor %}
             </datalist>
             {% endif %}
             {% if person_callings %}

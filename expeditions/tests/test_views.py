@@ -218,6 +218,8 @@ class GatingTest(ExpeditionTestCase):
             "dashboard",
             "addable_picker",
             "member_sheet",
+            # Whether "add a person" would take who is written (#493).
+            "person_check",
         }
     )
     #: Of those, the one a POST is also meant for: the form that starts an
