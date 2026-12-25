@@ -13,6 +13,7 @@ from typing import Any
 
 import ci_layout
 import proven_tree
+import pytest
 
 # PyYAML reads the bare key `on` as True.
 TRIGGERS = True
@@ -137,4 +138,14 @@ def test_a_pull_request_runs_the_suite_only_with_the_label(tmp_path: Path) -> No
 
 def test_the_merge_steps_name_the_label() -> None:
     deploy = (ci_layout.REPOSITORY_ROOT / "DEPLOY.md").read_text()
+    assert f"--remove-label {ci_layout.FULL_SUITE_LABEL}" in deploy
     assert f"--add-label {ci_layout.FULL_SUITE_LABEL}" in deploy
+
+
+@pytest.mark.parametrize(
+    "document", ["DEPLOY.md", "docs/architecture.md", "docs/project-structure.md"]
+)
+def test_the_documents_name_the_label_ci_uses(document: str) -> None:
+    # Each names the label in its prose; renaming it fails here until they follow.
+    text = (ci_layout.REPOSITORY_ROOT / document).read_text()
+    assert f"`{ci_layout.FULL_SUITE_LABEL}`" in text
