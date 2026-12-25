@@ -592,6 +592,12 @@ print("COMBAT_RECORD " + json.dumps({
         "options": [option.letter for option in bench.options],
         "outcome": list(bench.outcome.lines) if bench.outcome else [],
         "acted": bench.actor_acted,
+        # The most the die still owed can come to, the roll's own addition
+        # with it, or null with none owed.
+        "owedMost": (
+            bench.exchange.owed.maximum + bench.exchange.owed.modifier
+            if bench.exchange.owed else None
+        ),
     } if bench and bench.exchange and bench.priced else None,
     "benchWhyNot": bench.dice_why_not if bench else "",
     "pricedLetter": bench.exchange.priced_letter if bench and bench.exchange else "",
@@ -617,6 +623,9 @@ print("COMBAT_RECORD " + json.dumps({
     "resolveWhyNot": bench.resolve_why_not if bench else "",
     "nextActorWhyNot": bench.next_actor_why_not if bench else "",
     "actAgainWhyNot": bench.act_again_why_not if bench else "",
+    # Why the actor or target the draft names reads as not chosen: felled
+    # since, or dead.
+    "unchosenWhyNot": bench.unchosen_why_not if bench else "",
     "defendLetter": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
     "defendingWord": words().combat_panel.defending,
     "seats": expedition.seats.count(),

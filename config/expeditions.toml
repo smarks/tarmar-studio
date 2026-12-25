@@ -994,6 +994,11 @@ act_again_not_acted = "{name} has not taken their action this turn, so there is 
 act_again_open = "{name} may already act again this turn, by the {game_master}'s leave."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
+# In place of those two when the actor or the target chosen can no longer
+# act, or be struck: felled since they were chosen, or dead. {reason}: why,
+# in the combat panel's words. One who stands again is chosen again.
+actor_unchosen = "{reason}. Choose another actor."
+target_unchosen = "{reason}. Choose another target."
 choose_option_first = "Choose one of the actor's options first."
 actor_box_heading = "Actor"
 target_box_heading = "Target"

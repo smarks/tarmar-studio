@@ -351,11 +351,16 @@ class WorkbenchReading:
         resolve_why_not: Why Resolve cannot be pressed now; ``""`` when it
             can: every die is held, or none is and the site rolls them all.
         outcome: With every die held, what they would do; else, the action
-            last resolved for the pair (or the actor's own, with Nobody the
-            target) this turn, while it stands; else ``None``.
+            last resolved for the draft's pair (or the actor's own, with
+            Nobody the target) this turn, while it stands, kept though it
+            felled either fighter; else ``None``.
         own_refusal: With Nobody the target, why the actor's own action
             cannot be taken here: their fight is on a live board
             (:func:`expeditions.resolve.live_fight_refusal`); else ``""``.
+        unchosen_why_not: Why the actor or the target the draft names reads
+            as not chosen, in words: they can no longer act, or be struck
+            (felled since, or dead); else ``""``. The draft keeps naming
+            them, so one who stands again reads as chosen again.
     """
 
     mark: str
@@ -385,6 +390,7 @@ class WorkbenchReading:
     resolve_why_not: str = ""
     outcome: Outcome | None = None
     own_refusal: str = ""
+    unchosen_why_not: str = ""
 
     @property
     def actor(self) -> str:
@@ -726,11 +732,11 @@ def _choices_why_not(read: WorkbenchReading) -> str:
         # the table moved under them, whatever the choices read as now.
         return exchange.stated_note
     if not read.actor:
-        return said.choose_actor_first
+        return read.unchosen_why_not or said.choose_actor_first
     if read.actor_acted:
         return read.actor_acted
     if not read.target:
-        return said.choose_target_first
+        return read.unchosen_why_not or said.choose_target_first
     if not read.letter:
         return said.choose_option_first
     if read.target == NOBODY:
@@ -770,6 +776,14 @@ def _read(
     chosen though either has fallen since, locked, until the dice are let
     go.
 
+    The action last resolved for the draft's own pair is read before either
+    fighter is let go of (:func:`_outcome_written`), so a blow that felled
+    its target, or left its actor unable to act, keeps its outcome and the
+    control that sets its damage by hand: that is the control's main reason.
+    The control is the damage setting's own (:func:`expeditions.damage_set
+    .setting`): enabled while the felled fighter is unconscious, disabled
+    with its reason once either is dead.
+
     Args:
         expedition: The expedition.
         game_master: Whose draft.
@@ -788,9 +802,17 @@ def _read(
     # choices to, and the way to let the dice go.
     held_for = _held_pairing(draft, by_ref)
     held = "" if held_for is None else _held_words(draft, cards)
+    outcome = (
+        _outcome_written(expedition, cards, draft.actor, draft.target)
+        if held_for is None
+        and draft.actor in by_ref
+        and (draft.target == NOBODY or draft.target in by_ref)
+        else None
+    )
     actor = draft.actor if draft.actor in by_ref else ""
-    if actor and held_for is None and _why_not_act(cards[actor]):
-        actor = ""
+    unchosen = ""
+    if actor and held_for is None and (cannot := _why_not_act(cards[actor])):
+        actor, unchosen = "", said.actor_unchosen.format(reason=cannot)
     actors = tuple(
         Choice(
             ref=ref,
@@ -823,16 +845,18 @@ def _read(
         modifier=draft.modifier,
         pairings=_pairings(expedition, draft, by_ref, cards, held),
         held=held,
+        outcome=outcome,
+        unchosen_why_not=unchosen,
     )
     if not actor:
-        return replace(base, target_why_not=said.choose_actor_first)
+        return replace(base, target_why_not=unchosen or said.choose_actor_first)
     target = draft.target
-    if (
-        held_for is None
-        and target != NOBODY
-        and (target not in by_ref or target == actor or _why_not_struck(cards[target]))
-    ):
-        target = ""
+    if held_for is None and target != NOBODY:
+        if target in by_ref and target != actor:
+            if cannot := _why_not_struck(cards[target]):
+                target, unchosen = "", said.target_unchosen.format(reason=cannot)
+        else:
+            target = ""
     targets = tuple(
         Choice(
             ref=seat_ref(seat),
@@ -844,9 +868,11 @@ def _read(
         if seat_ref(seat) != actor
     ) + (Choice(ref=NOBODY, words=said.nobody, chosen=target == NOBODY),)
     actor_box = _box(cards[actor], order)
-    base = replace(base, targets=targets, actor_box=actor_box)
+    base = replace(
+        base, targets=targets, actor_box=actor_box, unchosen_why_not=unchosen
+    )
     if not target:
-        return replace(base, options_why_not=said.choose_target_first)
+        return replace(base, options_why_not=unchosen or said.choose_target_first)
     if target == NOBODY:
         options = _alone_options(by_ref[actor], cards[actor])
         return replace(
@@ -854,7 +880,6 @@ def _read(
             options=_chosen(options, draft.letter),
             responses_why_not=said.responses_nobody,
             own_refusal=live_fight_refusal(by_ref[actor]),
-            outcome=_outcome_written(expedition, cards, actor, NOBODY),
         )
     return _read_pair(
         expedition, draft, by_ref, cards, order, acting, base, target, held_for
@@ -990,7 +1015,6 @@ def _read_pair(
         reverse = reverse_of(pairing)
         base = replace(
             base,
-            outcome=_outcome_written(expedition, cards, actor, target),
             # A range that differs from the one the dice there were thrown
             # against may still be put back to it; one that matches may not
             # move (expeditions.combat.reverse_refusal).

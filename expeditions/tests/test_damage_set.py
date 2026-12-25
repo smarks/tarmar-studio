@@ -358,6 +358,122 @@ class SetTheLossTest(DamageSetTestCase):
         self.assertEqual(Seat.objects.get(member=self.kael).started_pools, opened)
 
 
+class AFelledFighterKeepsTheOutcomeTest(DamageSetTestCase):
+    """A blow that fells its target, or leaves its actor unable to act,
+    keeps its written outcome and the control that sets its damage: that is
+    the control's main reason. The draft keeps naming the fallen, so one
+    who stands again reads as chosen again."""
+
+    def felled(self) -> ExpeditionEvent:
+        """The wolf's bite on Kael, two Fatigue left to him: it fells him."""
+        self.hurt_kael(self.kael_max_fatigue() - BITE + 2, 0)
+        action = self.bitten()
+        self.assertFalse(self.kael_seated().conscious)
+        return action
+
+    def kael_max_fatigue(self) -> int:
+        return seated(Seat(expedition=self.expedition, member=self.kael), 1).max_fatigue
+
+    def assert_kept(self, read: workbench.WorkbenchReading, action: ExpeditionEvent):
+        """The outcome written for the blow, as its damage now stands, and
+        its control as the damage setting reads it."""
+        outcome = read.outcome
+        assert outcome is not None and outcome.setting is not None
+        self.assertTrue(outcome.written)
+        standing = damage_set.standing_on(self.expedition, action)
+        self.assertEqual(outcome.lines, tuple(standing.lines))
+        self.assertEqual(outcome.setting, self.setting(action))
+
+    def test_a_felling_blow_keeps_its_outcome_and_an_enabled_setting(self):
+        action = self.felled()
+        read = self.read()
+        self.assert_kept(read, action)
+        assert read.outcome is not None and read.outcome.setting is not None
+        self.assertEqual(read.outcome.setting.why_not, "")
+        self.assertEqual(read.outcome.setting.fatigue, BITE)
+        # Kael reads as not chosen, and what waits on a target says why.
+        down = words().combat_panel.target_is_down.format(name="Kael")
+        unchosen = words().workbench.target_unchosen.format(reason=down)
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, ""))
+        self.assertEqual(read.unchosen_why_not, unchosen)
+        self.assertEqual(read.options, ())
+        self.assertEqual(read.options_why_not, unchosen)
+        kael = next(choice for choice in read.targets if choice.ref == self.kael_ref)
+        self.assertEqual(kael.why_not, down)
+        # The dice and Resolve stay off: the wolf has acted.
+        self.assertNotEqual(read.dice_why_not, "")
+        self.assertEqual(read.resolve_why_not, read.dice_why_not)
+        # The draft still names him.
+        self.assertEqual(self.draft().target, self.kael_ref)
+
+    def test_setting_it_lower_brings_the_target_back_up_and_chosen(self):
+        action = self.felled()
+        letter = self.draft().letter
+        self.set(action, 1, 0)
+        self.assertTrue(self.kael_seated().conscious)
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
+        self.assertEqual(read.letter, letter)
+        self.assertEqual(read.unchosen_why_not, "")
+        self.assert_kept(read, action)
+        assert read.outcome is not None and read.outcome.setting is not None
+        self.assertEqual(
+            (read.outcome.setting.fatigue, read.outcome.setting.why_not), (1, "")
+        )
+
+    def test_an_actor_who_can_no_longer_act_keeps_the_outcome(self):
+        """The wolf felled by hand after its bite: the bite's outcome stays,
+        its control off with the reason the setting gives, until the line
+        that felled the wolf is undone."""
+        action = self.bitten()
+        encounters.set_figure_pools(
+            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=0
+        )
+        read = self.read()
+        self.assert_kept(read, action)
+        assert read.outcome is not None and read.outcome.setting is not None
+        self.assertEqual(
+            read.outcome.setting.why_not,
+            words().refusals.damage_set_later.format(
+                attacker=self.wolf.display_name, target="Kael"
+            ),
+        )
+        unchosen = words().workbench.actor_unchosen.format(
+            reason=words().combat_panel.is_down.format(name=self.wolf.display_name)
+        )
+        self.assertEqual((read.actor, read.target), ("", ""))
+        self.assertEqual(read.unchosen_why_not, unchosen)
+        self.assertEqual(read.target_why_not, unchosen)
+        self.assertEqual(read.dice_why_not, unchosen)
+        self.assertEqual(read.resolve_why_not, unchosen)
+        self.undo_last()
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
+        assert read.outcome is not None and read.outcome.setting is not None
+        self.assertEqual(read.outcome.setting.why_not, "")
+
+    def test_a_target_dead_since_shows_the_control_off_with_its_reason(self):
+        """Dead, not unconscious: a death stands, so the setting refuses,
+        and the control is drawn off with that reason in place, never
+        enabled and then refused."""
+        action = self.felled()
+        falls.mark_dead(self.expedition.pk, self.game_master, self.kael_ref, "a fall")
+        read = self.read()
+        self.assert_kept(read, action)
+        assert read.outcome is not None and read.outcome.setting is not None
+        self.assertEqual(
+            read.outcome.setting.why_not,
+            words().refusals.damage_set_dead.format(name="Kael"),
+        )
+        self.assertEqual(
+            read.unchosen_why_not,
+            words().workbench.target_unchosen.format(
+                reason=words().combat_panel.is_dead.format(name="Kael")
+            ),
+        )
+        self.refused_alike(action, read.outcome.setting.why_not)
+
+
 class SecondSettingTest(DamageSetTestCase):
     def test_a_second_setting_corrects_the_blow_and_each_undo_steps_back(self):
         before = self.kael_pools()

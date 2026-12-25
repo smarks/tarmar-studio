@@ -610,6 +610,8 @@ class WorkbenchWords:
     act_again_open: str = sentence("name", required=("name",))
     choose_actor_first: str = sentence()
     choose_target_first: str = sentence()
+    actor_unchosen: str = sentence("reason", required=("reason",))
+    target_unchosen: str = sentence("reason", required=("reason",))
     choose_option_first: str = sentence()
     actor_box_heading: str = sentence()
     target_box_heading: str = sentence()
