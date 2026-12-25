@@ -22,6 +22,7 @@ from .constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
     CHARACTER_NAME_PATTERN,
     CORE_ATTRIBUTE_FIELDS,
+    LOCK_OWN_ROWS_ONLY,
     MAX_CHARACTER_NAME_LENGTH,
     MAX_DEATH_CAUSE_LENGTH,
     MAX_MAGIC_SCHOOL_LENGTH,
@@ -683,7 +684,7 @@ class CharacterQuerySet(models.QuerySet):
         and ordering by key gives every caller the same order to take locks in.
         SQLite does nothing for ``SELECT ... FOR UPDATE``.
         """
-        return self.select_for_update(of=("self",)).order_by("pk")
+        return self.select_for_update(of=LOCK_OWN_ROWS_ONLY).order_by("pk")
 
     def playable(self):
         """Characters the rules can use: all six attributes and the Fatigue roll.
