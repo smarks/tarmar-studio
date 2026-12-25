@@ -48,7 +48,7 @@ from characters import services as character_services
 from characters.models import Character
 
 from . import initiative
-from .combat import hand_back_setup
+from .combat import hand_back_setup, left_as_is_said
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_TERRAIN_AFTER, PAYLOAD_TERRAIN_BEFORE
 from .events import record_event
@@ -752,12 +752,15 @@ def _undo_action(
     if setup:
         target = sides[1]
         back = hand_back_setup(event.payload[PAIRING], target[SEAT], setup)
-        if back.stance_kept and target[SEAT] not in left_as_is:
-            lines.append(said.undo_left_table.format(name=names[1]))
-        if back.pairing_kept:
-            lines.append(
-                said.undo_pairing_left.format(attacker=names[0], target=names[1])
+        lines.extend(
+            left_as_is_said(
+                names[0],
+                names[1],
+                # Said once, if the blow's own seat was said to be left.
+                stance_kept=back.stance_kept and target[SEAT] not in left_as_is,
+                pairing_kept=back.pairing_kept,
             )
+        )
     return lines
 
 

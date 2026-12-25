@@ -9,14 +9,17 @@ workbench holds is written the same way.
 """
 
 import re
+from unittest import mock
 
 from django.utils.html import escape
 
+from characters import services as character_services
+from characters.models import Character
 from expeditions import combat, resolve, undo, workbench
-from expeditions.dice import HeldDice, HeldDie
-from expeditions.models import KIND_ACTION, Pairing, Seat
+from expeditions.dice import DieOwed, HeldDice, HeldDie
+from expeditions.models import KIND_ACTION, Pairing, Seat, Workbench
 from expeditions.resolve import PAYLOAD_SETUP, ROLL_STATED, ROLLS
-from expeditions.seating import DEFENDING
+from expeditions.seating import DEFENDING, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
@@ -179,6 +182,235 @@ class ResolveTest(ResolveTestCase):
         )
 
 
+class OneReadingOfALetterTest(ResolveTestCase):
+    """What a letter means is read once (combat.option_meant): the row's
+    line, the workbench's choices and outcome and the resolving agree."""
+
+    def kael_at_the_wolf_saved(self) -> Pairing:
+        made = combat.pair(
+            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
+        )
+        return Pairing.objects.get(pk=made.pk)
+
+    def played_at_the_table(self, read: workbench.WorkbenchReading) -> list[str]:
+        """The options aimed at the target that the dashboard does not
+        resolve: HTH ATTACK and ATTEMPT HTH, for Kael engaged with the
+        wolf."""
+        assert read.exchange is not None
+        aimed = [
+            option.letter
+            for option in read.exchange.options
+            if option.aimed and not option.on_dashboard
+        ]
+        self.assertTrue(aimed)
+        return aimed
+
+    def test_whether_an_option_is_offered_does_not_depend_on_which_is_chosen(self):
+        pairing = self.kael_at_the_wolf_saved()
+        offered = {
+            option.letter: option.on_dashboard
+            for option in combat.read_exchange(pairing).options
+        }
+        attacker = seated(pairing.attacker, combat.ATTACKER_ID)
+        target = seated(pairing.target, combat.TARGET_ID)
+        menu = combat.menu_for(combat.lay_pairing(pairing, attacker, target), attacker)
+        refused = words().refusals.not_on_the_menu.format(
+            attacker="Kael", target=self.wolf.display_name
+        )
+        for letter, on_dashboard in offered.items():
+            with self.subTest(letter=letter):
+                read = combat.read_exchange(pairing, letter=letter)
+                self.assertEqual(
+                    {option.letter: option.on_dashboard for option in read.options},
+                    offered,
+                )
+                meant = combat.option_meant(pairing, menu, letter)
+                self.assertEqual(meant is not None, on_dashboard)
+                try:
+                    combat.play_held(pairing, letter, HeldDice([]))
+                    played = True
+                except DieOwed:
+                    played = True
+                except ExpeditionRefusal as refusal:
+                    self.assertEqual(str(refusal), refused)
+                    played = False
+                self.assertEqual(played, on_dashboard)
+                if on_dashboard:
+                    self.assertIs(resolve._option_for(pairing, menu, letter), meant)
+                else:
+                    with self.assertRaises(ExpeditionRefusal) as resolving:
+                        resolve._option_for(pairing, menu, letter)
+                    self.assertEqual(str(resolving.exception), refused)
+
+    def test_an_aimed_option_played_at_the_table_is_refused_before_any_die(self):
+        """Chosen through choose(), an aimed option the resolving refuses
+        is refused there, in the words beside it; and a draft that holds
+        one anyway resolves nothing and commits nothing."""
+        read = self.kael_at_the_wolf()
+        at_the_table = words().workbench.played_at_the_table
+        for letter in self.played_at_the_table(read):
+            with self.subTest(letter=letter):
+                with self.assertRaises(ExpeditionRefusal) as refused:
+                    self.choose(
+                        actor=self.kael_ref, target=self.wolf_ref, letter=letter
+                    )
+                self.assertEqual(str(refused.exception), at_the_table)
+                shown = next(o for o in self.read().options if o.letter == letter)
+                self.assertEqual(shown.why_not, at_the_table)
+                self.assertFalse(shown.chosen)
+                # A draft holding it all the same, as one chosen while the
+                # table offered it would.
+                draft = self.draft()
+                draft.letter, draft.response = letter, workbench.RESPONSE_NONE
+                draft.save()
+                kinds = self.kinds()
+                read = self.read()
+                self.assertEqual(read.letter, "")
+                self.assertEqual(
+                    read.resolve_why_not, words().workbench.choose_option_first
+                )
+                with self.assertRaises(ExpeditionRefusal) as resolving:
+                    self.resolve_now(Named((10,), (DAMAGE_FACE,)))
+                self.assertEqual(str(resolving.exception), read.resolve_why_not)
+                self.assertEqual(self.kinds(), kinds)
+                self.assertFalse(Pairing.objects.exists())
+                self.assertFalse(Seat.objects.exists())
+
+
+class OneActionATurnTest(ResolveTestCase):
+    """A figure takes one action a turn: once the actor's line is written,
+    Resolve and the dice are off, pointing to Next actor."""
+
+    def acted_words(self) -> str:
+        said = words().workbench
+        return said.actor_has_acted.format(
+            name=self.wolf.display_name, next_actor=said.next_actor_button
+        )
+
+    def test_a_page_drawn_before_the_blow_is_refused(self):
+        """A second tab's page, drawn before Resolve, would write a second
+        blow: its mark holds the actor's action this turn, and is refused."""
+        self.chosen()
+        stale = self.shown()
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        for press in (
+            lambda: workbench.resolve_chosen(
+                self.expedition.pk,
+                self.game_master,
+                *stale,
+                roller=Named((self.hit(),), (DAMAGE_FACE,)),
+            ),
+            lambda: workbench.roll_dice(
+                self.expedition.pk,
+                self.game_master,
+                *stale,
+                roller=Named((self.hit(),), (DAMAGE_FACE,)),
+            ),
+        ):
+            with self.subTest(press=press), self.assertRaises(MovedOn):
+                press()
+        self.assertEqual(self.kinds().count(KIND_ACTION), 1)
+
+    def test_the_page_drawn_after_says_the_actor_has_acted(self):
+        self.chosen()
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        read = self.read()
+        self.assertEqual(read.resolve_why_not, self.acted_words())
+        self.assertEqual(read.dice_why_not, self.acted_words())
+        self.assertEqual(read.next_actor_why_not, "")
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        self.assertEqual(str(refused.exception), self.acted_words())
+        self.assertEqual(self.kinds().count(KIND_ACTION), 1)
+        # Undone, the blow was never taken: the actor may act again.
+        self.undo_last()
+        self.assertEqual(self.read().resolve_why_not, "")
+
+    def test_the_last_who_can_act_is_pointed_to_next_turn(self):
+        """With nobody after the actor able to act, Next actor is off; the
+        reason points to Next turn instead. Kael acts after the wolf and
+        before Mira, who is dead."""
+        Character.objects.filter(pk=self.mira.pk).update(
+            is_alive=False, death_cause="a fall"
+        )
+        self.assertEqual(
+            [actor.ref for actor in self.read().actors][-2:],
+            [self.kael_ref, self.mira_ref],
+        )
+        read = self.kael_at_the_wolf()
+        letter = self.the_attack(read).letter
+        self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
+        read = self.choose(
+            actor=self.kael_ref,
+            target=self.wolf_ref,
+            letter=letter,
+            response=workbench.RESPONSE_NONE,
+        )
+        assert read.actor_box is not None
+        name = read.actor_box.card.name
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        read = self.read()
+        self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
+        self.assertEqual(
+            read.resolve_why_not,
+            words().workbench.actor_has_acted_last.format(
+                name=name, next_turn=words().combat_panel.next_turn_button
+            ),
+        )
+
+
+class TheResolvingsRefusalsMirroredTest(ResolveTestCase):
+    def test_a_character_on_a_live_board_waits_as_the_resolving_refuses(self):
+        self.chosen()
+        refused = words().refusals.in_a_live_fight.format(name="Kael")
+        with mock.patch.object(
+            character_services, "seated_in_a_live_fight", return_value=True
+        ):
+            read = self.read()
+            self.assertEqual(read.resolve_why_not, refused)
+            self.assertEqual(read.dice_why_not, refused)
+            with self.assertRaises(ExpeditionRefusal) as resolving:
+                self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        self.assertEqual(str(resolving.exception), refused)
+        self.assertFalse(Pairing.objects.exists())
+
+    def test_a_roll_the_commit_changes_is_refused_and_the_commit_undone(self):
+        """The roll asked for is read again after the commit; one the commit
+        changed (forced here: the pairing moved to a range, where the bite is
+        a charge and asks for no die) is refused, and the commit, its seats,
+        its facts and the stance are rolled back with it."""
+        made = combat.pair(
+            self.expedition.pk, self.game_master, self.mira_ref, self.wolf_ref
+        )
+        letter = self.chosen(DEFENDING)
+        self.choose(
+            actor=self.wolf_ref,
+            target=self.kael_ref,
+            letter=letter,
+            response=DEFENDING,
+            modifier="2",
+        )
+        real_commit = workbench._commit
+
+        def commit_then_move(*given):
+            pairing, setup = real_commit(*given)
+            self.assertIn(combat.SETUP_LEFT, setup)
+            pairing.range_hexes = 3
+            pairing.save(update_fields=["range_hexes"])
+            return pairing, setup
+
+        kinds = self.kinds()
+        with (
+            mock.patch.object(workbench, "_commit", commit_then_move),
+            self.assertRaises(MovedOn),
+        ):
+            self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        self.assertEqual(self.kinds(), kinds)
+        self.assertEqual(list(Pairing.objects.values_list("pk", flat=True)), [made.pk])
+        self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+        self.assertEqual(self.read().modifier, 2)
+
+
 class UndoHandsBackTheSetupTest(ResolveTestCase):
     def test_undo_takes_the_blow_the_stance_and_the_engagement_back(self):
         self.chosen(DEFENDING)
@@ -311,6 +543,61 @@ class ResolvePanelTest(HeldDicePanelTestCase):
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertIn('id="expedition-workbench-outcome" data-written="true"', bench)
         self.assertIn(escape(words().workbench.outcome_written_heading), bench)
+        # The actor has acted: Resolve is off, and says to move on.
+        said = words().workbench
+        acted = said.actor_has_acted.format(
+            name=self.wolf.display_name, next_actor=said.next_actor_button
+        )
+        self.assertRegex(
+            bench,
+            r'id="expedition-workbench-resolve"[^>]* disabled '
+            r'aria-describedby="expedition-workbench-dice-why-not"',
+        )
+        self.assertIn(escape(acted), bench)
+        self.assertNotRegex(
+            bench, r'id="expedition-workbench-next-actor"[^>]* disabled'
+        )
+
+    def test_an_aimed_option_played_at_the_table_shows_disabled_with_its_reason(self):
+        bench = self.bench()
+        answer = self.post(
+            "workbench_choose", {**self.form(bench), "actor": self.kael_ref}
+        )
+        bench = self.bench(answer.json()["panels"]["combat"])
+        answer = self.post(
+            "workbench_choose", {**self.form(bench), "target": self.wolf_ref}
+        )
+        bench = self.bench(answer.json()["panels"]["combat"])
+        read = workbench.reading(self.expedition, self.game_master)
+        assert read.exchange is not None
+        aimed = [
+            option.letter
+            for option in read.exchange.options
+            if option.aimed and not option.on_dashboard
+        ]
+        self.assertTrue(aimed)
+        at_the_table = escape(words().workbench.played_at_the_table)
+        for letter in aimed:
+            with self.subTest(letter=letter):
+                self.assertRegex(
+                    bench,
+                    rf'<input type="radio" name="letter" value="{letter}"[^>]* '
+                    rf'disabled aria-describedby="expedition-workbench-option-'
+                    rf'{letter}-why-not">',
+                )
+                self.assertIn(
+                    f'id="expedition-workbench-option-{letter}-why-not">'
+                    f"{at_the_table}<",
+                    bench,
+                )
+                answer = self.post(
+                    "workbench_choose", {**self.form(bench), "letter": letter}
+                )
+                self.assertEqual(answer.status_code, 400)
+                draft = Workbench.objects.get(
+                    expedition=self.expedition, game_master=self.game_master
+                )
+                self.assertEqual(draft.letter, "")
 
     def test_before_the_choices_resolve_is_disabled_with_the_dice_s_reason(self):
         bench = self.bench()

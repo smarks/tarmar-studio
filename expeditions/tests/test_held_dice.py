@@ -16,8 +16,14 @@ from django.utils.html import escape
 from characters.models import Character
 from expeditions import combat, resolve, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie, Owed, StatedDice, held_dice
-from expeditions.models import KIND_DICE_SET_ASIDE, KIND_TURN, Pairing, Seat
-from expeditions.seating import DEFENDING, DODGING, seated
+from expeditions.models import (
+    KIND_DICE_LET_GO,
+    KIND_DICE_SET_ASIDE,
+    KIND_TURN,
+    Pairing,
+    Seat,
+)
+from expeditions.seating import DEFENDING, DODGING, PRONE, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.table import play
 from expeditions.wording import words
@@ -347,14 +353,69 @@ class HandingBackTest(HeldDiceTestCase):
         self.assertTrue(Seat.objects.filter(figure=self.wolf).exists())
         self.assertFalse(Seat.objects.filter(member=self.kael).exists())
 
-    def test_a_stance_changed_since_is_left_as_it_is(self):
-        self.chosen(DEFENDING)
-        self.state(self.hit())
+    def left_table(self) -> str:
+        return words().log.undo_left_table.format(name="Kael")
+
+    def dodge(self) -> None:
         combat.set_stance(
             self.expedition.pk, self.game_master, self.kael_ref, DODGING, True
         )
+
+    def test_a_stance_changed_since_is_left_as_it_is_and_said(self):
+        """Dice typed in, let go: a line of their own says what was left,
+        as Undo says it."""
+        self.chosen(DEFENDING)
+        self.state(self.hit())
+        self.dodge()
         self.assertTrue(self.start_over())
         self.assertEqual(self.kael_stance(), (False, True))
+        line = self.expedition.events.get(kind=KIND_DICE_LET_GO)
+        self.assertEqual(
+            line.message,
+            words().log.dice_let_go.format(
+                attacker=self.wolf.display_name, target="Kael"
+            ),
+        )
+        self.assertEqual(line.lines, [self.left_table()])
+
+    def test_rolled_dice_set_aside_say_what_was_left_under_their_line(self):
+        self.chosen(DEFENDING)
+        self.roll(Named((self.hit(),), (3,)))
+        self.dodge()
+        self.assertTrue(self.start_over())
+        self.assertFalse(self.expedition.events.filter(kind=KIND_DICE_LET_GO))
+        line = self.expedition.events.get(kind=KIND_DICE_SET_ASIDE)
+        self.assertEqual(line.lines, [self.left_table()])
+
+    def test_a_pairing_changed_since_is_left_and_said(self):
+        """No service changes a pairing's facts while it holds dice; one
+        changed all the same is left at the table, and said."""
+        self.chosen()
+        self.state(self.hit())
+        Pairing.objects.filter(pk=self.pairing().pk).update(modifier=5)
+        self.assertTrue(self.start_over())
+        self.assertEqual(self.pairing().modifier, 5)
+        line = self.expedition.events.get(kind=KIND_DICE_LET_GO)
+        self.assertEqual(
+            line.lines,
+            [
+                words().log.undo_pairing_left.format(
+                    attacker=self.wolf.display_name, target="Kael"
+                )
+            ],
+        )
+
+    def test_only_what_the_commit_set_is_compared_and_handed_back(self):
+        """The stance the commit took (Defend) is handed back though the
+        rest of Kael's table state has changed since; the rest stays."""
+        self.chosen(DEFENDING)
+        self.state(self.hit())
+        seat = Seat.objects.get(member=self.kael)
+        seat.table_state = {**seat.table_state, PRONE: True}
+        seat.save(update_fields=["table_state"])
+        self.assertTrue(self.start_over())
+        self.assertEqual(Seat.objects.get(pk=seat.pk).table_state, {PRONE: True})
+        self.assertFalse(self.expedition.events.filter(kind=KIND_DICE_LET_GO))
 
     def test_a_pairing_there_before_keeps_itself_and_gets_its_facts_back(self):
         made = combat.pair(
@@ -392,12 +453,23 @@ class HandingBackTest(HeldDiceTestCase):
         self.assertEqual(line.kind, KIND_TURN)
         self.assertFalse(Pairing.objects.exists())
         self.assertIn(
-            words().log.dice_let_go_at_turn.format(
+            words().log.dice_let_go.format(
                 attacker=self.wolf.display_name, target="Kael"
             ),
             line.lines,
         )
         self.assertEqual(self.read().held, "")
+
+    def test_next_turn_says_what_it_left_under_the_dice_let_go(self):
+        self.chosen(DEFENDING)
+        self.state(self.hit())
+        self.dodge()
+        line = self.next_turn()
+        let_go = words().log.dice_let_go.format(
+            attacker=self.wolf.display_name, target="Kael"
+        )
+        index = line.lines.index(let_go)
+        self.assertEqual(line.lines[index + 1], self.left_table())
 
 
 class TheOldPanelTest(HeldDiceTestCase):

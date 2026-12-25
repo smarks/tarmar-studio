@@ -820,10 +820,13 @@ undone = "Undone: {line}"
 # Under an undo's line, for each figure a blow was handed back to: the pools
 # as they now stand.
 undo_pools_now = "{name} now has Fatigue {fatigue} and Body {body}"
-# And for one whose stance or weapon has changed since the line being undone.
+# And for one whose stance or weapon has changed since the line being undone;
+# and under the line of dice let go (by Start over or the turn moving on),
+# for a target whose stance has changed since the dice were held.
 undo_left_table = "{name}'s stance or weapon has changed since, and is left as it is"
-# For a pairing the combat workbench set up for the blow being undone,
-# which holds other facts or dice since, and is left at the table.
+# For a pairing the combat workbench set up for a blow, which holds other
+# facts or dice since, and is left at the table: under an undo of the blow,
+# or under the line of the dice let go.
 undo_pairing_left = "{attacker} against {target} has changed since, and is left as it is"
 # Above the log. The button, what it would undo, and why it cannot.
 undo_button = "Undo"
@@ -867,9 +870,11 @@ action_against = " at {target}"
 # total, joined by dice_set_aside_joiner.
 dice_set_aside = "Dice rolled for {attacker}'s blow at {target} set aside unused: {totals}"
 dice_set_aside_joiner = ", "
-# Under the turn's line: dice still held for a blow when the turn moved on,
-# let go with what was set up to hold them.
-dice_let_go_at_turn = "Dice held for {attacker}'s blow at {target} were let go"
+# Dice held for a blow, let go with what was set up to hold them: a line of
+# its own when Start over lets go of dice typed in and something set up is
+# left as it is; and under the turn's line, for dice still held when the
+# turn moved on.
+dice_let_go = "Dice held for {attacker}'s blow at {target} were let go"
 # Ends the line when the dice were thrown at the table and typed in, not
 # rolled here; else nothing.
 action_stated = ", dice stated at the table"
@@ -951,6 +956,12 @@ initiative = "initiative {total}"
 initiative_not_rolled = "initiative not rolled"
 next_actor_button = "Next actor"
 next_actor_none = "Nobody after this actor in the Actions order can act."
+# Beside the dice and Resolve once the actor has taken their action for the
+# turn (one a turn). {next_actor}: next_actor_button. The second when nobody
+# after them in the Actions order can act; {next_turn}: the combat panel's
+# next_turn_button.
+actor_has_acted = "{name} has taken their action this turn: {next_actor} moves on to the next fighter."
+actor_has_acted_last = "{name} has taken their action this turn, and nobody after them in the Actions order can act: {next_turn} begins the next turn."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 choose_option_first = "Choose one of the actor's options first."

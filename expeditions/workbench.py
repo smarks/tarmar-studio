@@ -90,9 +90,10 @@ from .resolve import (
     PAYLOAD_SEATS,
     SEAT_REF,
     engine_lines,
+    live_fight_refusal,
+    pairing_of,
+    resolve_action,
 )
-from .resolve import _pairing as pairing_of
-from .resolve import _resolve as resolve_action
 from .seating import DEFENDING, DODGING, seat_ref
 from .services import ExpeditionRefusal, locked, refuse_unless_seen, turn_began
 from .table import lay_alone
@@ -136,11 +137,15 @@ def draft_of(expedition: Expedition, game_master: Any) -> Workbench:
     ).first() or Workbench(expedition=expedition, game_master=game_master)
 
 
-def draft_mark(draft: Workbench) -> str:
-    """The draft as a page shows it, which every choice sends back: a choice
-    from a page drawn before another tab changed the draft is refused, so
-    two tabs never write over each other's choices unseen."""
-    written = json.dumps([getattr(draft, field) for field in DRAFT_FIELDS])
+def page_mark(expedition: Expedition, draft: Workbench) -> str:
+    """The draft as a page shows it, with the action its actor has taken
+    this turn (:func:`_action_this_turn`), which every choice sends back: a
+    choice from a page drawn before another tab changed the draft is
+    refused, so two tabs never write over each other's choices unseen; and
+    so is a Resolve from a page drawn before the actor acted, which would
+    write a second action unseen."""
+    acted = _action_this_turn(expedition, draft.actor) if draft.actor else None
+    written = json.dumps([*(getattr(draft, field) for field in DRAFT_FIELDS), acted])
     return hashlib.sha256(written.encode()).hexdigest()
 
 
@@ -252,8 +257,11 @@ class WorkbenchReading:
     """The workbench as it stands, for one Game Master.
 
     Attributes:
-        mark: The draft as this reading shows it (:func:`draft_mark`).
+        mark: The draft as this reading shows it (:func:`page_mark`).
         actors: Select actor's entries, in the turn's Actions order.
+        actor_acted: Why the actor chosen can take no action now, in words:
+            they have taken their action for the turn; ``""`` while they
+            have not.
         next_actor: Who Next actor moves to, or ``""``.
         next_actor_why_not: Why Next actor cannot be pressed; ``""`` when
             it can.
@@ -289,6 +297,7 @@ class WorkbenchReading:
 
     mark: str
     actors: tuple[Choice, ...] = ()
+    actor_acted: str = ""
     next_actor: str = ""
     next_actor_why_not: str = ""
     targets: tuple[Choice, ...] = ()
@@ -427,27 +436,38 @@ def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
     )
 
 
-def _has_acted(expedition: Expedition, ref: str) -> bool:
-    """Whether a fighter has acted this turn, by the log since the turn
-    began: an action they took that has not been undone, or Defend or Dodge
-    taken by hand and not let go since (each is the figure's action for the
-    turn)."""
+def _action_this_turn(expedition: Expedition, ref: str) -> int | None:
+    """The log line that is a fighter's action this turn, by its sequence:
+    the newest action they took since the turn began that has not been
+    undone, else the newest Defend or Dodge taken by hand and not let go
+    since (each is the figure's action for the turn); ``None`` when they
+    have not acted.
+
+    A figure takes one action a turn: the rules' turn sequence has each
+    execute its chosen action in the Actions phase (the engine's
+    ``spec/combat/turn-sequence.md``, phase 5).
+    """
     this_turn = expedition.events.filter(
         undone_at__isnull=True,
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
     )
-    if any(
-        (action.payload.get(PAYLOAD_SEATS) or [{}])[0].get(SEAT_REF) == ref
-        for action in this_turn.filter(kind=KIND_ACTION)
-    ):
-        return True
+    for action in this_turn.filter(kind=KIND_ACTION).order_by(f"-{EVENT_SEQUENCE}"):
+        if (action.payload.get(PAYLOAD_SEATS) or [{}])[0].get(SEAT_REF) == ref:
+            return action.sequence
     stances = [
-        line.payload
+        line
         for line in this_turn.filter(kind=KIND_STANCE).order_by(EVENT_SEQUENCE)
         if line.payload.get(STANCE_SEAT) == ref
     ]
-    held = (stances[-1].get(STANCE_TABLE_STATE) or {}) if stances else {}
-    return bool(held.get(DEFENDING) or held.get(DODGING))
+    if not stances:
+        return None
+    held = stances[-1].payload.get(STANCE_TABLE_STATE) or {}
+    return stances[-1].sequence if held.get(DEFENDING) or held.get(DODGING) else None
+
+
+def _has_acted(expedition: Expedition, ref: str) -> bool:
+    """Whether a fighter has acted this turn (:func:`_action_this_turn`)."""
+    return _action_this_turn(expedition, ref) is not None
 
 
 def reading(
@@ -524,12 +544,18 @@ def _choices_why_not(read: WorkbenchReading) -> str:
         return exchange.stated_note
     if not read.actor:
         return said.choose_actor_first
+    if read.actor_acted:
+        return read.actor_acted
     if not read.target:
         return said.choose_target_first
     if not read.letter:
         return said.choose_option_first
     if not read.priced or exchange is None:
         return said.responses_nobody
+    for seat in (exchange.pairing.attacker, exchange.pairing.target):
+        # The resolving's own refusal (expeditions.resolve._seat_both).
+        if refused := live_fight_refusal(seat):
+            return refused
     if exchange.stated_note:
         return exchange.stated_note
     if not read.response and not read.held:
@@ -564,7 +590,7 @@ def _read(
     """
     draft = draft_of(expedition, game_master) if draft is None else draft
     said = words().workbench
-    mark = draft_mark(draft)
+    mark = page_mark(expedition, draft)
     seats = seats_at_the_table(expedition)
     cards = {seat_ref(seat): card_of(expedition, seat) for seat in seats}
     by_ref = {seat_ref(seat): seat for seat in seats}
@@ -594,6 +620,11 @@ def _read(
     base = WorkbenchReading(
         mark=mark,
         actors=actors,
+        actor_acted=(
+            _acted_words(cards[actor].name, next_actor)
+            if actor and _has_acted(expedition, actor)
+            else ""
+        ),
         next_actor=next_actor,
         next_actor_why_not=held or ("" if next_actor else said.next_actor_none),
         arc=draft.arc,
@@ -633,6 +664,18 @@ def _read(
         )
     return _read_pair(
         expedition, draft, by_ref, cards, order, acting, base, target, held_for
+    )
+
+
+def _acted_words(name: str, next_actor: str) -> str:
+    """Why an actor who has taken their action this turn can take no other:
+    pointing to Next actor, or to Next turn when nobody after them can act
+    (:attr:`WorkbenchReading.actor_acted`)."""
+    said = words().workbench
+    if next_actor:
+        return said.actor_has_acted.format(name=name, next_actor=said.next_actor_button)
+    return said.actor_has_acted_last.format(
+        name=name, next_turn=words().combat_panel.next_turn_button
     )
 
 
@@ -785,7 +828,15 @@ def _losses(losses: Sequence[tuple[str, int, int]], sentence: str) -> tuple[str,
 
 def _outcome_held(pairing: Pairing, letter: str) -> Outcome:
     """What every die held for a pair would do, played on scratch figures:
-    nothing is written."""
+    nothing is written.
+
+    Called only while the pair's row reads every die in and the dice as
+    fitting the table (``Exchange.complete``, no ``stated_note``). So the
+    table is the one the dice were held against (its mark unchanged), the
+    menu is the one they were held for, which offered the letter, and the
+    dice run to the attack's end: :func:`play_held` raises neither
+    ``DieOwed`` nor its refusal here.
+    """
     dice = HeldDice(held_dice(pairing.stated, pairing.held_faces))
     played = play_held(pairing, letter, dice)
     return Outcome(
@@ -894,7 +945,7 @@ def choose(
     Args:
         expedition_id: The expedition's primary key.
         actor: The Game Master choosing, whose draft it is.
-        seen: The draft as the page showed it (:func:`draft_mark`).
+        seen: The draft as the page showed it (:func:`page_mark`).
         given: The form's fields.
 
     Returns:
@@ -912,7 +963,10 @@ def choose(
         clear_departed(expedition, actor)
         draft = draft_of(expedition, actor)
         refuse_unless_seen(
-            seen, draft_mark(draft), refusals.workbench_moved_on, ARRANGED_PANELS
+            seen,
+            page_mark(expedition, draft),
+            refusals.workbench_moved_on,
+            ARRANGED_PANELS,
         )
         seats = seats_at_the_table(expedition)
         by_ref = {seat_ref(seat): seat for seat in seats}
@@ -987,7 +1041,9 @@ def _take_the_rest(draft: Workbench, given: Mapping[str, object]) -> str:
 
 def _check_offered(read: WorkbenchReading, draft: Workbench, chosen: str) -> None:
     """Hold an option or a response just chosen to what the workbench, read
-    with it, offers.
+    with it, offers. Whether an option is offered does not depend on which
+    is chosen (:func:`expeditions.combat.resolved_here`), so reading with
+    the choice made cannot offer it for having made it.
 
     Raises:
         ExpeditionRefusal: It is not offered, or is offered disabled; the
@@ -1029,7 +1085,7 @@ def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading
         draft = draft_of(expedition, actor)
         refuse_unless_seen(
             seen,
-            draft_mark(draft),
+            page_mark(expedition, draft),
             words().refusals.workbench_moved_on,
             ARRANGED_PANELS,
         )
@@ -1086,7 +1142,7 @@ def state_held_die(
     Args:
         expedition_id: The expedition's primary key.
         actor: The Game Master, whose draft it is.
-        seen: The draft as the page showed it (:func:`draft_mark`).
+        seen: The draft as the page showed it (:func:`page_mark`).
         total: What the dice showed, the dice alone.
         held: How many dice the page showed as held.
         asked: The roll the page asked for
@@ -1129,7 +1185,7 @@ def roll_dice(
     Args:
         expedition_id: The expedition's primary key.
         actor: The Game Master, whose draft it is.
-        seen: The draft as the page showed it (:func:`draft_mark`).
+        seen: The draft as the page showed it (:func:`page_mark`).
         held: How many dice the page showed as held.
         asked: The roll the page asked for.
         roller: What throws the dice; the site's own when not given.
@@ -1166,7 +1222,10 @@ def _hold(
         clear_departed(expedition, actor)
         draft = draft_of(expedition, actor)
         refuse_unless_seen(
-            seen, draft_mark(draft), refusals.workbench_moved_on, ARRANGED_PANELS
+            seen,
+            page_mark(expedition, draft),
+            refusals.workbench_moved_on,
+            ARRANGED_PANELS,
         )
         read = reading(expedition, actor, draft)
         if read.dice_why_not:
@@ -1253,7 +1312,7 @@ def resolve_chosen(
     Args:
         expedition_id: The expedition's primary key.
         actor: The Game Master, whose draft it is.
-        seen: The draft as the page showed it (:func:`draft_mark`).
+        seen: The draft as the page showed it (:func:`page_mark`).
         held: How many dice the page showed as held.
         asked: The roll the page asked for, ``""`` when every die is in.
         roller: What throws the dice; the site's own when not given.
@@ -1266,14 +1325,17 @@ def resolve_chosen(
             or another roll asked for; Resolve cannot be pressed now, in
             the words the page shows (:func:`_resolve_why_not`); or the
             dice held no longer fit the figures, or any refusal of
-            :func:`expeditions.resolve._resolve`.
+            :func:`expeditions.resolve.resolve_action`.
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         draft = draft_of(expedition, actor)
         refuse_unless_seen(
-            seen, draft_mark(draft), refusals.workbench_moved_on, ACTION_PANELS
+            seen,
+            page_mark(expedition, draft),
+            refusals.workbench_moved_on,
+            ACTION_PANELS,
         )
         read = reading(expedition, actor, draft)
         if read.resolve_why_not:

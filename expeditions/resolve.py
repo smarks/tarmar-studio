@@ -54,13 +54,12 @@ from common.rolling import Roller, roll_payload
 
 from .combat import (
     ATTACKER_ID,
-    SHOTS,
     TARGET_ID,
     came_from,
     clear_departed,
     lay_pairing,
-    may_act,
     menu_for,
+    option_meant,
     paired_attack,
     position_of,
     read_exchange,
@@ -141,6 +140,17 @@ def _character_of(seat: Seat) -> Character | None:
     return seat.figure.character if seat.figure is not None else seat.member
 
 
+def live_fight_refusal(seat: Seat) -> str:
+    """Why a seat's fighter cannot take part in an action here, in words:
+    a character on a live board, whose own turns write the same wounds;
+    ``""`` for anyone else. The one test, for the resolving
+    (:func:`_seat_both`) and for what the combat workbench offers."""
+    character = _character_of(seat)
+    if character is not None and character_services.seated_in_a_live_fight(character):
+        return words().refusals.in_a_live_fight.format(name=seat_name(seat))
+    return ""
+
+
 def _seat_both(pairing: Pairing) -> tuple[_Side, _Side]:
     """Seat a pairing's attacker and target for an action.
 
@@ -156,11 +166,8 @@ def _seat_both(pairing: Pairing) -> tuple[_Side, _Side]:
         (pairing.target, TARGET_ID),
     ):
         name = seat_name(seat)
-        character = _character_of(seat)
-        if character is not None and character_services.seated_in_a_live_fight(
-            character
-        ):
-            raise ExpeditionRefusal(refusals.in_a_live_fight.format(name=name))
+        if refused := live_fight_refusal(seat):
+            raise ExpeditionRefusal(refused)
         try:
             figure = seated(seat, combatant_id)
         except NotSeated:
@@ -277,7 +284,8 @@ def _settle(
 
 
 def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
-    """The option of the menu just built that an action asks for.
+    """The option of the menu just built that an action asks for, as
+    :func:`expeditions.combat.option_meant` reads the letter.
 
     Args:
         pairing: The pairing.
@@ -291,33 +299,24 @@ def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
             the menu holds no option of that letter that the dashboard
             resolves.
     """
+    # An empty letter names no option: only None asks for the paired attack.
+    option = None if letter == "" else option_meant(pairing, menu, letter or "")
+    if option is not None:
+        return option
     refusals = words().refusals
     names = {
         "attacker": seat_name(pairing.attacker),
         "target": seat_name(pairing.target),
     }
-    attack = paired_attack(pairing, menu)
-    if (
-        attack is not None
-        and attack.name not in SHOTS
-        and pairing.range_hexes is not None
-    ):
+    if letter is not None:
+        raise ExpeditionRefusal(refusals.not_on_the_menu.format(**names))
+    if paired_attack(pairing, menu) is not None:
         # A blow from a range is a charge, whose move is made at the table.
-        # A shot from there is resolved here.
-        if letter is None:
-            raise ExpeditionRefusal(refusals.charge_at_the_table)
-        attack = None
-    if letter is None:
-        if attack is None:
-            raise ExpeditionRefusal(refusals.no_attack_to_resolve.format(**names))
-        return attack
-    for option in menu:
-        if option.letter == letter and (option is attack or may_act(option)):
-            return option
-    raise ExpeditionRefusal(refusals.not_on_the_menu.format(**names))
+        raise ExpeditionRefusal(refusals.charge_at_the_table)
+    raise ExpeditionRefusal(refusals.no_attack_to_resolve.format(**names))
 
 
-def _pairing(expedition: Expedition, pairing_id: int) -> Pairing:
+def pairing_of(expedition: Expedition, pairing_id: int) -> Pairing:
     """A pairing of the expedition, with both its fighters."""
     return expedition.pairings.select_related(
         "attacker__member",
@@ -376,7 +375,7 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
     return lines
 
 
-def _resolve(
+def resolve_action(
     expedition: Expedition,
     actor: Any,
     pairing: Pairing,
@@ -484,17 +483,17 @@ def act(
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
         ExpeditionRefusal: Dice stated at the table are held for the
-            pairing; or any refusal of :func:`_resolve`.
+            pairing; or any refusal of :func:`resolve_action`.
     """
     refusals = words().refusals
     if letter is not None and not isinstance(letter, str):
         raise ExpeditionRefusal(refusals.unknown_option)
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
-        pairing = _pairing(expedition, pairing_id)
+        pairing = pairing_of(expedition, pairing_id)
         if pairing.stated:
             raise ExpeditionRefusal(refusals.dice_held)
-        return _resolve(
+        return resolve_action(
             expedition, actor, pairing, letter, KeptRolls(roller or Roller())
         )
 
@@ -547,14 +546,14 @@ def state_die(
             dice than the page that asked was showing, or asks for another
             roll than that page asked for; the dice held no
             longer fit the figures as they now stand; or any refusal of
-            :func:`_resolve`.
+            :func:`resolve_action`.
     """
     refusals = words().refusals
     if isinstance(total, bool) or not isinstance(total, int):
         raise ExpeditionRefusal(refusals.stated_not_a_number)
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
-        pairing = _pairing(expedition, pairing_id)
+        pairing = pairing_of(expedition, pairing_id)
         # Another tab may have resolved the blow: every panel an action
         # touches is drawn again.
         refuse_unless_seen(
@@ -581,7 +580,7 @@ def state_die(
             # row reads and prices too, and the line carries what it set up
             # to hold them, for the undo; a row's own are for the paired
             # attack, and set up nothing.
-            event = _resolve(
+            event = resolve_action(
                 expedition,
                 actor,
                 pairing,

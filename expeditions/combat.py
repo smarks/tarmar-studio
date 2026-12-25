@@ -64,6 +64,7 @@ from .models import (
     ARCS,
     INITIATIVE_KINDS,
     KIND_COMBAT_ENDED,
+    KIND_DICE_LET_GO,
     KIND_DICE_SET_ASIDE,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
@@ -606,6 +607,31 @@ SETUP_SEATS = "seats"
 SETUP_LEFT = "left"
 
 
+def left_as_is_said(
+    attacker: str, target: str, *, stance_kept: bool, pairing_kept: bool
+) -> list[str]:
+    """What the log says, under the line that let it be, of what the combat
+    workbench set up for a blow and was left as it is, not handed back: the
+    target's stance, the pairing. Undo says it so, and so do Start over and
+    the turn moving on.
+
+    Args:
+        attacker: Whose blow it was.
+        target: At whom.
+        stance_kept: The target's stance has changed since.
+        pairing_kept: The pairing has changed since.
+    """
+    said = words().log
+    return [
+        *([said.undo_left_table.format(name=target)] if stance_kept else []),
+        *(
+            [said.undo_pairing_left.format(attacker=attacker, target=target)]
+            if pairing_kept
+            else []
+        ),
+    ]
+
+
 @dataclass(frozen=True)
 class LetGo:
     """Dice held for a pairing's blow, let go, and what was handed back.
@@ -616,12 +642,28 @@ class LetGo:
         rolled: The totals of the dice the site rolled for it, in order.
         stance_kept: The target's stance was left as it is, not handed
             back, because it has changed since the dice were held.
+        pairing_kept: The pairing was left as it is, not handed back,
+            because it has changed since the dice were held.
     """
 
     attacker: str
     target: str
     rolled: tuple[int, ...]
     stance_kept: bool
+    pairing_kept: bool
+
+    @property
+    def left_unsaid(self) -> list[str]:
+        """What was left as it is (:func:`left_as_is_said`), when no line
+        of the dice set aside has said it already; else nothing."""
+        if self.rolled:
+            return []
+        return left_as_is_said(
+            self.attacker,
+            self.target,
+            stance_kept=self.stance_kept,
+            pairing_kept=self.pairing_kept,
+        )
 
 
 @dataclass(frozen=True)
@@ -653,8 +695,9 @@ def hand_back_setup(
     the workbench left; called with the expedition's row locked, once the
     dice are let go or the blow they were for is undone.
 
-    The target's stance is put back only while their table state is what
-    the workbench left. The pairing, while it holds no dice and the facts
+    The target's stance is put back only while what the workbench changed of
+    their table state (Defend, Dodge) is as it left it; the rest of the
+    table state is left as it stands. The pairing, while it holds no dice and the facts
     the workbench left on it, is deleted if the workbench made it, and is
     otherwise given back the facts it had; the pairing the other way round
     gets its range back while it holds no dice and still stands at the
@@ -671,9 +714,20 @@ def hand_back_setup(
     stance_kept = False
     if SETUP_STANCE in setup:
         before, left = setup[SETUP_STANCE]
+        changed = {
+            field for field in {*before, *left} if before.get(field) != left.get(field)
+        }
         seat = Seat.objects.filter(pk=target_seat_id).first()
-        if seat is not None and seat.table_state == left:
-            seat.table_state = before
+        if seat is not None and all(
+            seat.table_state.get(field) == left.get(field) for field in changed
+        ):
+            kept = dict(seat.table_state)
+            for field in changed:
+                if field in before:
+                    kept[field] = before[field]
+                else:
+                    kept.pop(field, None)
+            seat.table_state = kept
             seat.save(update_fields=["table_state"])
         elif seat is not None:
             stance_kept = True
@@ -716,7 +770,9 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
     """Let go of the dice held for a pairing's blow, and hand back what the
     combat workbench changed to hold the first of them
     (:func:`hand_back_setup`). Dice the site rolled are said in a line of
-    their own, so that no roll is thrown away unseen; dice typed in are not.
+    their own, so that no roll is thrown away unseen, with what was left as
+    it is under it; dice typed in are not, and what was left as it is is
+    the caller's to say (:attr:`LetGo.left_unsaid`).
 
     Args:
         expedition: The expedition, its row locked by the caller.
@@ -740,11 +796,17 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
             KIND_DICE_SET_ASIDE,
             actor=actor,
             payload={"attacker": attacker, "target": target, "rolled": list(rolled)},
+            lines=left_as_is_said(
+                attacker,
+                target,
+                stance_kept=back.stance_kept,
+                pairing_kept=back.pairing_kept,
+            ),
             attacker=attacker,
             target=target,
             totals=words().log.dice_set_aside_joiner.join(map(str, rolled)),
         )
-    return LetGo(attacker, target, rolled, back.stance_kept)
+    return LetGo(attacker, target, rolled, back.stance_kept, back.pairing_kept)
 
 
 def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) -> bool:
@@ -752,7 +814,9 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) ->
     the combat workbench changed to hold them (:func:`let_go_of_dice`).
 
     Nothing of a half-entered action was ever written, so there is nothing
-    else to put back; the pairing's facts may be changed again.
+    else to put back; the pairing's facts may be changed again. What was
+    left as it is, having changed since, is said as Undo says it: under the
+    line of the dice set aside, or in a line of the dice let go.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -784,7 +848,17 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) ->
             words().refusals.start_over_moved_on,
             ARRANGED_PANELS,
         )
-        let_go_of_dice(expedition, actor, pairing)
+        let_go = let_go_of_dice(expedition, actor, pairing)
+        if left := let_go.left_unsaid:
+            record_event(
+                expedition,
+                KIND_DICE_LET_GO,
+                actor=actor,
+                payload={"attacker": let_go.attacker, "target": let_go.target},
+                lines=left,
+                attacker=let_go.attacker,
+                target=let_go.target,
+            )
         return True
 
 
@@ -832,14 +906,7 @@ def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> Played:
     target = seated(pairing.target, TARGET_ID)
     laid = lay_pairing(pairing, attacker, target)
     menu = menu_for(laid, attacker)
-    attack = next(
-        (
-            option
-            for option in menu
-            if option.letter == letter and option.target_id == TARGET_ID
-        ),
-        None if letter else paired_attack(pairing, menu),
-    )
+    attack = option_meant(pairing, menu, letter)
     if attack is None:
         raise ExpeditionRefusal(
             words().refusals.not_on_the_menu.format(
@@ -1390,10 +1457,14 @@ def next_turn(
             actor=actor,
             payload={"turn": expedition.turn, TURN_TABLE_STATES: changed},
             lines=[
-                words().log.dice_let_go_at_turn.format(
-                    attacker=held.attacker, target=held.target
-                )
+                line
                 for held in let_go
+                for line in (
+                    words().log.dice_let_go.format(
+                        attacker=held.attacker, target=held.target
+                    ),
+                    *held.left_unsaid,
+                )
             ],
             turn=expedition.turn,
         )
@@ -2102,6 +2173,49 @@ def may_act(option: Any) -> bool:
     return option.name in ON_THE_DASHBOARD and option.target_id in (None, TARGET_ID)
 
 
+def resolved_here(pairing: Pairing, menu: list[Any], option: Any) -> bool:
+    """Whether the dashboard resolves an option of a pairing's menu: the
+    paired attack, unless it is a blow from a range (a charge, whose move is
+    made at the table; a shot from there is resolved here), or any option
+    :func:`may_act` takes.
+
+    Which option is chosen does not enter into it: the row's line, the
+    workbench's choices, its outcome and the resolving all ask this of the
+    same menu, so that none of them offers what another refuses.
+    """
+    if option is paired_attack(pairing, menu):
+        return pairing.range_hexes is None or option.name in SHOTS
+    return may_act(option)
+
+
+def option_meant(pairing: Pairing, menu: list[Any], letter: str) -> Any | None:
+    """The option of a pairing's menu that a letter means, when the
+    dashboard resolves it (:func:`resolved_here`): the paired attack for
+    ``""``, else the first option of that letter. ``None`` when the menu
+    holds no such option the dashboard resolves.
+
+    The one reading of a letter, for the row's line
+    (:func:`read_exchange`), the workbench's outcome and dice
+    (:func:`play_held`) and the resolving
+    (:func:`expeditions.resolve.resolve_action`).
+    """
+    if not letter:
+        attack = paired_attack(pairing, menu)
+        return (
+            attack
+            if attack is not None and resolved_here(pairing, menu, attack)
+            else None
+        )
+    return next(
+        (
+            option
+            for option in menu
+            if option.letter == letter and resolved_here(pairing, menu, option)
+        ),
+        None,
+    )
+
+
 def _distance_note(pairing: Pairing, attacker: str, target: str) -> str:
     """What a row says when its reverse pairing states another distance
     (:attr:`Exchange.distance_note`)."""
@@ -2208,14 +2322,15 @@ def read_exchange(
             option.name for option in player_menu(TARMAR_PROFILE, laid.state, target)
         )
     attack = paired_attack(pairing, menu)
-    chosen = next((option for option in menu if option.letter == letter), None)
-    if letter and chosen is not None and chosen.target_id == TARGET_ID:
+    # Only an option the dashboard resolves is priced in place of the
+    # paired attack; whether each is offered does not depend on which.
+    chosen = option_meant(pairing, menu, letter) if letter else None
+    if chosen is not None and chosen.target_id == TARGET_ID:
         attack = chosen
     position = position_of(attacker, target)
     line = why_not = breakdown = ""
     target_number = bonus = face = None
     forecast = getattr(attack, "forecast", None)
-    is_shot = getattr(attack, "name", "") in SHOTS
     if attack is None or forecast is None:
         why_not = (said.no_shot if from_range else said.no_blow).format(**names)
     else:
@@ -2243,7 +2358,7 @@ def read_exchange(
     at_the_table = pairing.attacker.member_id is not None
     # A blow from a range is the engine's charge, whose move is made at the
     # table; a shot from there is resolved here.
-    is_charge = from_range and not is_shot
+    is_charge = attack is not None and not resolved_here(pairing, menu, attack)
     table_note = said.charge_note if line and is_charge else ""
     options = tuple(
         OptionReading(
@@ -2256,8 +2371,7 @@ def read_exchange(
             # (a blow from the rear is its CHARGE ATTACK), unless it is a
             # blow from a range, where the charge is moved at the table. A
             # shot is resolved here from any range.
-            on_dashboard=option.name in ON_THE_DASHBOARD
-            or (option is attack and not is_charge),
+            on_dashboard=resolved_here(pairing, menu, option),
             # Anyone's option that rolls nothing is taken with a button; a
             # member's too, since a weapon a fumble took must be picked up.
             can_act=option is not attack and may_act(option),

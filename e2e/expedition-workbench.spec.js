@@ -5,8 +5,11 @@
  * response chosen, each control sending itself as it changes, and each
  * control that cannot be used yet disabled with its reason beside it.
  *
- * Resolve writes the action, its outcome shown first; Undo takes back the
- * blow and what was set up for it: the target's stance and the engagement.
+ * Resolve writes the action, its outcome shown first, or with no die held
+ * rolls every die and writes it in one press; it waits while a die is still
+ * owed of those being thrown at the table, and once the actor has acted it
+ * is off until Next actor. Undo takes back the blow and what was set up for
+ * it: the target's stance and the engagement.
  *
  * A group of choices is disabled by its fieldset, which Playwright's
  * toBeDisabled does not read, so the attribute is held to instead.
@@ -60,6 +63,8 @@ print("WORKBENCH " + json.dumps({
     "actions": expedition.events.filter(kind="action", undone_at__isnull=True).count(),
     "memberDefends": bool(member_seat and member_seat.table_state.get(DEFENDING)),
     "defendingWord": words().combat_panel.defending,
+    "resolveWhyNot": read.resolve_why_not if read else "",
+    "nextActorWhyNot": read.next_actor_why_not if read else "",
 }))
 `, 'WORKBENCH');
 }
@@ -236,5 +241,52 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(page.locator(COMBAT).locator('.expedition-exchange')).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-target-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-outcome')).toHaveCount(0);
+    });
+
+    test('Resolve waits for a die still owed, resolves in one press, and is then off until Next actor', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench one press');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(TARGET).selectOption(memberRef));
+        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        const resolve = bench.locator('#expedition-workbench-resolve');
+
+        // A hit thrown at the table: the damage is still owed, and Resolve
+        // waits for it, saying so beside itself.
+        const face = await bench.locator('#expedition-workbench-line').getAttribute('data-face');
+        const box = bench.locator('#expedition-workbench-state');
+        await box.locator('input[name="total"]').fill(face);
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => box.locator('button[type="submit"]').click());
+        await expect(resolve).toBeDisabled();
+        await expect(resolve).toHaveAttribute('aria-describedby', 'expedition-workbench-resolve-why-not');
+        let record = onTheRecord(dashboard);
+        expect(record.resolveWhyNot).not.toBe('');
+        await expect(bench.locator('#expedition-workbench-resolve-why-not')).toHaveText(record.resolveWhyNot);
+        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+
+        // No die held: one press rolls every die and writes the line.
+        await expect(resolve).toBeEnabled();
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await expect(bench.locator('#expedition-workbench-outcome')).toHaveAttribute('data-written', 'true');
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 1, pairings: 1, held: [] });
+
+        // The actor has taken their action: Resolve and the dice are off,
+        // the reason beside them as the server reads it (pointing to Next
+        // actor, or to Next turn when nobody after can act), and Next actor
+        // as the server reads it.
+        expect(record.resolveWhyNot).not.toBe('');
+        await expect(resolve).toBeDisabled();
+        await expect(resolve).toHaveAttribute('aria-describedby', 'expedition-workbench-dice-why-not');
+        await expect(bench.locator('#expedition-workbench-dice-why-not')).toHaveText(record.resolveWhyNot);
+        await expect(bench.locator('#expedition-workbench-roll')).toBeDisabled();
+        const nextActor = bench.locator('#expedition-workbench-next-actor');
+        await (record.nextActorWhyNot ? expect(nextActor).toBeDisabled() : expect(nextActor).toBeEnabled());
     });
 });

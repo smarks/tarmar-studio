@@ -75,6 +75,10 @@ INITIATIVE_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET)
 #: Dice the site rolled for a blow on the combat workbench, set aside unused
 #: by Start over: said, so that no roll is thrown away unseen.
 KIND_DICE_SET_ASIDE = "dice_set_aside"
+#: Dice typed in for a blow on the combat workbench, let go by Start over
+#: while something set up to hold them is left as it is: said, as Undo says
+#: it (expeditions.combat.let_go_of_dice).
+KIND_DICE_LET_GO = "dice_let_go"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -111,6 +115,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
     KIND_DICE_SET_ASIDE,
+    KIND_DICE_LET_GO,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in

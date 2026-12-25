@@ -279,7 +279,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
         # is looking. save_for_character, close_fight, close_fights,
-        # clear_departed and let_go_of_dice are parts
+        # clear_departed, let_go_of_dice and resolve_action are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
         # it was; so are take_off_roster and roll_encounter_on, which
@@ -293,6 +293,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "close_fights",
             "clear_departed",
             "let_go_of_dice",
+            "resolve_action",
             "save_for_character",
             "take_off_roster",
             "roll_encounter_on",

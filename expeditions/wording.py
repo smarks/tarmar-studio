@@ -558,7 +558,7 @@ class LogWords:
     action_against: str = sentence("target")
     dice_set_aside: str = sentence("attacker", "target", "totals")
     dice_set_aside_joiner: str = sentence()
-    dice_let_go_at_turn: str = sentence("attacker", "target")
+    dice_let_go: str = sentence("attacker", "target")
 
 
 @dataclass(frozen=True)
@@ -595,6 +595,8 @@ class WorkbenchWords:
     initiative_not_rolled: str = sentence()
     next_actor_button: str = sentence()
     next_actor_none: str = sentence()
+    actor_has_acted: str = sentence("name", "next_actor", required=("name",))
+    actor_has_acted_last: str = sentence("name", "next_turn", required=("name",))
     choose_actor_first: str = sentence()
     choose_target_first: str = sentence()
     choose_option_first: str = sentence()
