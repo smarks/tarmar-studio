@@ -63,6 +63,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import platform
 import re
 import select
 import socket
@@ -266,23 +267,48 @@ WORKTREE_FRESH = "fresh"
 WORKTREE_USED = "used"
 DOTENV_FILE_NAME = ".env"
 DOTENV_PATH_ENV = "TARMAR_DOTENV_PATH"
-# ``git status --porcelain --ignored`` lines a fresh worktree may show, by
-# name: what ``uv sync --locked`` and ``npm ci`` leave, and nothing else.
-FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", "!! node_modules/"})
-# Exits 0 only when the virtual environment holds exactly what uv.lock names
-# for the groups ``uv sync --locked`` installs, nothing more; it changes
-# nothing and fetches nothing.
-UV_SYNC_CHECK = ("uv", "sync", "--locked", "--exact", "--check", "--offline", "-q")
 # npm writes what it installed to node_modules/.package-lock.json, in
 # package-lock.json's own form. ``npm ls --all`` is no check here: it compares
 # node_modules with package.json's ranges, so it passes after package-lock.json
 # moves to another version in range, and passes with an extra package in
 # node_modules (both tried with npm 11).
 NODE_PACKAGES_FOLDER = "node_modules"
+NODE_MANIFEST_NAME = "package.json"
 NODE_LOCKFILE_NAME = "package-lock.json"
 NODE_INSTALLED_LOCKFILE_NAME = ".package-lock.json"
 NODE_LOCKFILE_PACKAGES = "packages"
 NODE_LOCKFILE_OPTIONAL = "optional"
+# The lockfile's own fields, which npm copies into its record of the install.
+NODE_LOCKFILE_HEADER = ("name", "version", "lockfileVersion", "requires")
+# The root entry's fields, which npm ci copies from package.json.
+NODE_ROOT_FIELDS = (
+    "name",
+    "version",
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+)
+# What an entry requires; the root's devDependencies are installed too.
+NODE_REQUIRED_FIELDS = ("dependencies", "optionalDependencies", "peerDependencies")
+NODE_ROOT_ONLY_REQUIRED_FIELD = "devDependencies"
+NODE_PEER_FIELD = "peerDependencies"
+NODE_PEER_META_FIELD = "peerDependenciesMeta"
+NODE_LIBC_OS = "linux"
+# Python's names for this machine, as npm's os and cpu fields spell them.
+NODE_OS_NAMES = {"darwin": "darwin", "linux": "linux", "win32": "win32"}
+NODE_CPU_NAMES = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}
+# ``git status --porcelain --ignored`` lines a fresh worktree may show, by
+# name: what ``uv sync --locked`` and ``npm ci`` leave, and nothing else.
+FRESH_WORKTREE_IGNORED = frozenset({"!! .venv/", f"!! {NODE_PACKAGES_FOLDER}/"})
+# How ship provisions a worktree's virtual environment.
+UV_SYNC_LOCKED = ("uv", "sync", "--locked")
+# Exits 0 only when the virtual environment holds exactly the distributions
+# uv.lock names for the groups UV_SYNC_LOCKED installs, nothing more; it
+# changes nothing and fetches nothing. It reads installed distributions, so a
+# loose module or .pth file in site-packages with no distribution of its own
+# is not seen.
+UV_SYNC_CHECK = (*UV_SYNC_LOCKED, "--exact", "--check", "--offline", "-q")
 
 # ``toolchain:`` in a record: the versions of what the suites ran on, read the
 # same way wherever a record is made or compared. Each is read with its own
@@ -966,46 +992,198 @@ def python_installation_difference(
     except (OSError, subprocess.TimeoutExpired) as failure:
         return f"uv could not check its virtual environment: {type(failure).__name__}"
     if completed.returncode != 0:
+        said = completed.stderr.strip().splitlines()
         return (
             "its virtual environment is not exactly what uv.lock names "
-            f"(uv sync --check exit {completed.returncode})"
+            f"(uv sync --check exit {completed.returncode}"
+            + (f": {said[-1].strip()}" if said else "")
+            + ")"
         )
     return ""
 
 
-def node_installation_difference(repository_root: Path) -> str:
+@dataclass(frozen=True)
+class NodePlatform:
+    """This machine as npm's os, cpu and libc fields name it."""
+
+    os: str
+    cpu: str
+    libc: str
+
+
+def this_node_platform() -> NodePlatform:
+    """The platform npm installs for on this machine."""
+    os_name = NODE_OS_NAMES.get(sys.platform, sys.platform)
+    machine = platform.machine().lower()
+    libc = ""
+    if os_name == NODE_LIBC_OS:
+        libc = "glibc" if platform.libc_ver()[0] == "glibc" else "musl"
+    return NodePlatform(os_name, NODE_CPU_NAMES.get(machine, machine), libc)
+
+
+def platform_allows(rules: object, value: str) -> bool:
+    """Whether an os, cpu or libc field lets ``value`` in, as npm reads one.
+
+    npm-install-checks' rule: a ``!name`` that matches shuts it out, and a
+    list holding any plain name must hold ``value``.
+    """
+    if isinstance(rules, str):
+        listed = [rules]
+    elif isinstance(rules, list):
+        listed = [str(rule) for rule in rules]
+    else:
+        # Absent, or of no shape npm reads: nothing rules this platform out,
+        # so a missing entry is not let off on its account.
+        return True
+    if listed == ["any"]:
+        return True
+    negated = [rule[1:] for rule in listed if rule.startswith("!")]
+    plain = [rule for rule in listed if not rule.startswith("!")]
+    if value in negated:
+        return False
+    return value in plain or not plain
+
+
+def runs_on(entry: dict, node_platform: NodePlatform) -> bool:
+    """Whether npm installs a lockfile entry on ``node_platform``."""
+    return (
+        platform_allows(entry.get("os"), node_platform.os)
+        and platform_allows(entry.get("cpu"), node_platform.cpu)
+        and (
+            node_platform.os != NODE_LIBC_OS
+            or platform_allows(entry.get("libc"), node_platform.libc)
+        )
+    )
+
+
+def required_names(entry: dict, *, root: bool) -> set[str]:
+    """The packages a lockfile entry needs installed: peers marked optional not."""
+    fields = (*NODE_REQUIRED_FIELDS, *((NODE_ROOT_ONLY_REQUIRED_FIELD,) * root))
+    names = {name for field_name in fields for name in entry.get(field_name) or {}}
+    optional_peers = {
+        name
+        for name, meta in (entry.get(NODE_PEER_META_FIELD) or {}).items()
+        if isinstance(meta, dict) and meta.get(NODE_LOCKFILE_OPTIONAL)
+    }
+    others = {
+        name
+        for field_name in fields
+        if field_name != NODE_PEER_FIELD
+        for name in entry.get(field_name) or {}
+    }
+    return names - (optional_peers - others)
+
+
+def resolved_location(packages: dict, dependent: str, name: str) -> str:
+    """Where Node finds ``name`` from ``dependent``: the nearest node_modules up.
+
+    Returns:
+        The lockfile key, or "" when no entry holds it.
+    """
+    base = dependent
+    while True:
+        prefix = f"{base}/" if base else ""
+        candidate = f"{prefix}{NODE_PACKAGES_FOLDER}/{name}"
+        if candidate in packages:
+            return candidate
+        if not base:
+            return ""
+        base = base[: base.rfind(f"{NODE_PACKAGES_FOLDER}/")].rstrip("/")
+
+
+def left_out_on(packages: dict, installed: dict, node_platform: NodePlatform) -> set:
+    """The entries npm rightly leaves out of node_modules on ``node_platform``.
+
+    An optional entry is left out when its os, cpu or libc rules this platform
+    out, or when everything that requires it is left out itself (what a
+    binding for another platform alone requires).
+    """
+    missing = {name for name in packages if name and name not in installed}
+    dependents: dict[str, set[str]] = {name: set() for name in missing}
+    for path, entry in packages.items():
+        for required in required_names(entry, root=not path):
+            location = resolved_location(packages, path, required)
+            if location in dependents:
+                dependents[location].add(path)
+    optional = {name for name in missing if packages[name].get(NODE_LOCKFILE_OPTIONAL)}
+    left_out = {name for name in optional if not runs_on(packages[name], node_platform)}
+    grown = True
+    while grown:
+        grown = False
+        for name in sorted(optional - left_out):
+            if dependents[name] <= left_out:
+                left_out.add(name)
+                grown = True
+    return left_out
+
+
+def read_node_lockfile(path: Path) -> tuple[dict, dict[str, dict]]:
+    """A lockfile and its packages, each entry checked to be a mapping.
+
+    Raises:
+        OSError: It cannot be read.
+        ValueError: It is not JSON, or not of a lockfile's shape.
+    """
+    lockfile = json.loads(path.read_text(encoding="utf-8"))
+    packages = (
+        lockfile.get(NODE_LOCKFILE_PACKAGES) if isinstance(lockfile, dict) else None
+    )
+    if not isinstance(packages, dict) or not all(
+        isinstance(entry, dict) for entry in packages.values()
+    ):
+        raise ValueError(f"{path.name} is not of a lockfile's shape")
+    return lockfile, packages
+
+
+def node_installation_difference(
+    repository_root: Path, node_platform: NodePlatform | None = None
+) -> str:
     """Why node_modules is not what package-lock.json names, or "" when it is.
 
     npm's record of what it installed must match package-lock.json entry for
-    entry, but for the optional packages npm leaves out on this platform, and
-    must be newer than node_modules and every package folder in it, the test
-    npm itself applies before trusting that record: a folder added or changed
-    since, by hand or by another install, is newer.
+    entry, but for those ``left_out_on`` names; package-lock.json's root entry
+    must be package.json's; and the record must be newer than node_modules and
+    every package folder in it, so a folder added or changed since, by hand or
+    by another install, is caught. This is stricter than npm's own trust in
+    its record, which looks at the folders' times alone.
+
+    Args:
+        repository_root: The checkout the suites are about to run in.
+        node_platform: The platform to judge optional packages by, or None for
+            this machine's.
     """
+    node_platform = node_platform or this_node_platform()
     packages = repository_root / NODE_PACKAGES_FOLDER
     installed_lockfile = packages / NODE_INSTALLED_LOCKFILE_NAME
-    lockfile = repository_root / NODE_LOCKFILE_NAME
-    if not installed_lockfile.is_file() or not lockfile.is_file():
+    lockfile_path = repository_root / NODE_LOCKFILE_NAME
+    if not installed_lockfile.is_file() or not lockfile_path.is_file():
         return (
             f"{NODE_PACKAGES_FOLDER} holds no {NODE_INSTALLED_LOCKFILE_NAME} "
             f"to compare with {NODE_LOCKFILE_NAME}"
         )
     try:
-        installed = json.loads(installed_lockfile.read_text(encoding="utf-8"))[
-            NODE_LOCKFILE_PACKAGES
-        ]
-        locked = json.loads(lockfile.read_text(encoding="utf-8"))[
-            NODE_LOCKFILE_PACKAGES
-        ]
-    except (ValueError, KeyError, TypeError) as failure:
-        return f"its npm lockfiles could not be read: {type(failure).__name__}"
-    # The root project's own entry ("") is package-lock.json's alone.
-    locked = {name: entry for name, entry in locked.items() if name}
+        installed_header, installed = read_node_lockfile(installed_lockfile)
+        locked_header, locked = read_node_lockfile(lockfile_path)
+        manifest = json.loads(
+            (repository_root / NODE_MANIFEST_NAME).read_text(encoding="utf-8")
+        )
+        if not isinstance(manifest, dict):
+            raise ValueError(f"{NODE_MANIFEST_NAME} is not an object")
+    except (OSError, ValueError) as failure:
+        return f"its npm lockfiles could not be read: {failure}"
+    root = locked.get("", {})
+    if any(root.get(name) != manifest.get(name) for name in NODE_ROOT_FIELDS):
+        return f"{NODE_LOCKFILE_NAME}'s root entry is not {NODE_MANIFEST_NAME}'s"
+    if any(
+        installed_header.get(name) != locked_header.get(name)
+        for name in NODE_LOCKFILE_HEADER
+    ):
+        return f"{NODE_PACKAGES_FOLDER} was installed from another {NODE_LOCKFILE_NAME}"
+    left_out = left_out_on(locked, installed, node_platform)
     differing = sorted(
         name
-        for name in set(locked) | set(installed)
-        if locked.get(name) != installed.get(name)
-        and not (name not in installed and locked[name].get(NODE_LOCKFILE_OPTIONAL))
+        for name in (set(locked) | set(installed)) - {""}
+        if locked.get(name) != installed.get(name) and name not in left_out
     )
     if differing:
         return (

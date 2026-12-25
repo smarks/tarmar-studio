@@ -648,6 +648,8 @@ def test_a_virtual_environment_holding_an_unlocked_package_is_not_fresh(
     difference = gate.python_installation_difference(project, environment)
 
     assert "not exactly what uv.lock names" in difference
+    # uv's own last word on it.
+    assert "The environment is outdated" in difference
     assert [
         reason
         for reason in REAL_INSTALLATION_DIFFERENCES(project, environment)
@@ -655,66 +657,251 @@ def test_a_virtual_environment_holding_an_unlocked_package_is_not_fresh(
     ] == [difference]
 
 
-def installed_node_packages(tmp_path: Path) -> Path:
-    """A checkout whose node_modules is what its package-lock.json names.
+def test_a_virtual_environment_uv_cannot_check_is_not_fresh(
+    tmp_path: Path,
+) -> None:
+    project, _ = locked_python_project(tmp_path)
 
-    One package installed, and one optional package for another platform that
-    npm left out, as npm ci leaves them.
-    """
-    checkout = tmp_path / "node-checkout"
-    left_out = "node_modules/@scope/binding-linux-musl"
-    installed = {"node_modules/ms": {"version": "2.1.3", "integrity": "sha512-a"}}
-    locked = {
-        "": {"name": "probe"},
-        **installed,
-        left_out: {"version": "1.0.0", "optional": True, "os": ["linux"]},
-    }
-    (checkout / "node_modules" / "ms").mkdir(parents=True)
-    (checkout / "package-lock.json").write_text(
-        json.dumps({"packages": locked}), encoding="utf-8"
+    difference = gate.python_installation_difference(
+        project, {"PATH": str(tmp_path / "no-tools")}
     )
-    installed_lockfile = checkout / "node_modules" / ".package-lock.json"
-    installed_lockfile.write_text(json.dumps({"packages": installed}), encoding="utf-8")
+
+    assert difference == (
+        "uv could not check its virtual environment: FileNotFoundError"
+    )
+
+
+# The platform the npm tests judge optional packages by, whatever runs them.
+DARWIN_ARM64 = gate.NodePlatform("darwin", "arm64", "")
+NODE_MANIFEST = {
+    "name": "probe",
+    "version": "1.0.0",
+    "devDependencies": {"ms": "^2.1.0", "@scope/binding": "^1.0.0"},
+}
+# What npm ci installs on DARWIN_ARM64: ms, a binding and its darwin-arm64
+# build. The linux-musl build is ruled out by its platform, the wasm build by
+# its cpu, and the helper only the wasm build requires goes with it.
+INSTALLED_NODE_PACKAGES = {
+    "node_modules/ms": {"version": "2.1.3", "integrity": "sha512-a"},
+    "node_modules/@scope/binding": {
+        "version": "1.0.0",
+        "optionalDependencies": {
+            "@scope/binding-darwin-arm64": "1.0.0",
+            "@scope/binding-linux-musl": "1.0.0",
+            "@scope/binding-wasm": "1.0.0",
+        },
+    },
+    "node_modules/@scope/binding-darwin-arm64": {
+        "version": "1.0.0",
+        "optional": True,
+        "os": ["darwin"],
+        "cpu": ["arm64"],
+    },
+}
+LEFT_OUT_NODE_PACKAGES = {
+    "node_modules/@scope/binding-linux-musl": {
+        "version": "1.0.0",
+        "optional": True,
+        "os": ["linux"],
+        "libc": ["musl"],
+    },
+    "node_modules/@scope/binding-wasm": {
+        "version": "1.0.0",
+        "optional": True,
+        "cpu": ["wasm32"],
+        "dependencies": {"helper": "^1.0.0"},
+    },
+    "node_modules/helper": {"version": "1.0.0", "optional": True},
+}
+NODE_LOCKFILE_HEADER = {"name": "probe", "version": "1.0.0", "lockfileVersion": 3}
+
+
+def installed_node_packages(tmp_path: Path) -> Path:
+    """A checkout whose node_modules is what npm ci leaves on DARWIN_ARM64."""
+    checkout = tmp_path / "node-checkout"
+    root_entry = {name: NODE_MANIFEST[name] for name in NODE_MANIFEST}
+    locked = {"": root_entry, **INSTALLED_NODE_PACKAGES, **LEFT_OUT_NODE_PACKAGES}
+    write_json(checkout / "package.json", NODE_MANIFEST)
+    write_json(
+        checkout / "package-lock.json", {**NODE_LOCKFILE_HEADER, "packages": locked}
+    )
+    write_json(
+        checkout / "node_modules" / ".package-lock.json",
+        {**NODE_LOCKFILE_HEADER, "packages": INSTALLED_NODE_PACKAGES},
+    )
+    folders = [checkout / name for name in INSTALLED_NODE_PACKAGES]
+    for folder in folders:
+        folder.mkdir(parents=True, exist_ok=True)
     # npm writes its record last.
-    for folder in (checkout / "node_modules" / "ms", checkout / "node_modules"):
+    for folder in [*folders, *{folder.parent for folder in folders}]:
         os.utime(folder, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(installed_lockfile, ns=(2_000_000_000, 2_000_000_000))
+    os.utime(
+        checkout / "node_modules" / ".package-lock.json",
+        ns=(2_000_000_000, 2_000_000_000),
+    )
     return checkout
+
+
+def write_json(path: Path, value: object) -> None:
+    """Write ``value`` to ``path`` as JSON, making its folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def edit_json(path: Path, edit: Callable[[dict], object]) -> None:
+    """Apply ``edit`` to the JSON object in ``path``, keeping its time."""
+    times = path.stat()
+    value = json.loads(path.read_text(encoding="utf-8"))
+    edit(value)
+    path.write_text(json.dumps(value), encoding="utf-8")
+    os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+
+
+def test_node_modules_as_npm_ci_leaves_them_are_fresh(tmp_path: Path) -> None:
+    checkout = installed_node_packages(tmp_path)
+    assert gate.node_installation_difference(checkout, DARWIN_ARM64) == ""
 
 
 @pytest.mark.parametrize(
     ("broken", "said"),
     [
         ("lock moved", "not what package-lock.json names: node_modules/ms"),
+        (
+            "this platform's optional build missing",
+            "not what package-lock.json names: "
+            "node_modules/@scope/binding-darwin-arm64",
+        ),
+        (
+            "an optional package an installed one requires missing",
+            "not what package-lock.json names: node_modules/helper",
+        ),
         ("package added", "changed since npm recorded it: node_modules"),
         (
             "package removed",
             "changed since npm recorded it: node_modules, node_modules/ms",
         ),
         ("never installed", "holds no .package-lock.json"),
+        ("manifest moved", "package-lock.json's root entry is not package.json's"),
+        ("another lockfile", "installed from another package-lock.json"),
     ],
 )
 def test_node_modules_that_differ_from_the_lockfile_are_not_fresh(
     tmp_path: Path, broken: str, said: str
 ) -> None:
     checkout = installed_node_packages(tmp_path)
-    assert gate.node_installation_difference(checkout) == ""
     lockfile = checkout / "package-lock.json"
+    record = checkout / "node_modules" / ".package-lock.json"
     if broken == "lock moved":
         # A pull that moves a package to another version, in range or not.
-        locked = json.loads(lockfile.read_text(encoding="utf-8"))
-        locked["packages"]["node_modules/ms"]["version"] = "2.1.4"
-        lockfile.write_text(json.dumps(locked), encoding="utf-8")
+        edit_json(
+            lockfile,
+            lambda locked: locked["packages"]["node_modules/ms"].update(
+                version="2.1.4"
+            ),
+        )
+    elif broken == "this platform's optional build missing":
+        edit_json(
+            record,
+            lambda installed: installed["packages"].pop(
+                "node_modules/@scope/binding-darwin-arm64"
+            ),
+        )
+    elif broken == "an optional package an installed one requires missing":
+        edit_json(
+            lockfile,
+            lambda locked: locked["packages"]["node_modules/ms"].update(
+                dependencies={"helper": "^1.0.0"}
+            ),
+        )
+        edit_json(
+            record,
+            lambda installed: installed["packages"]["node_modules/ms"].update(
+                dependencies={"helper": "^1.0.0"}
+            ),
+        )
     elif broken == "package added":
         (checkout / "node_modules" / "intruder").mkdir()
     elif broken == "package removed":
         (checkout / "node_modules" / "ms").rmdir()
+    elif broken == "never installed":
+        record.unlink()
+    elif broken == "manifest moved":
+        edit_json(
+            checkout / "package.json",
+            lambda manifest: manifest["devDependencies"].update(ms="^2.2.0"),
+        )
     else:
-        (checkout / "node_modules" / ".package-lock.json").unlink()
+        edit_json(record, lambda installed: installed.update(lockfileVersion=2))
 
-    difference = gate.node_installation_difference(checkout)
+    difference = gate.node_installation_difference(checkout, DARWIN_ARM64)
 
     assert said in difference, difference
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "not json {",
+        "[]",
+        '{"packages": []}',
+        '{"packages": null}',
+        '{"packages": {"node_modules/ms": "2.1.3"}}',
+    ],
+    ids=["not JSON", "a list", "packages a list", "packages null", "entry a string"],
+)
+@pytest.mark.parametrize(
+    "which", ["package-lock.json", "node_modules/.package-lock.json"]
+)
+def test_lockfiles_of_another_shape_are_not_fresh(
+    tmp_path: Path, contents: str, which: str
+) -> None:
+    checkout = installed_node_packages(tmp_path)
+    (checkout / which).write_text(contents, encoding="utf-8")
+
+    difference = gate.node_installation_difference(checkout, DARWIN_ARM64)
+
+    assert difference.startswith("its npm lockfiles could not be read"), difference
+
+
+def test_a_lockfile_that_cannot_be_opened_is_not_fresh(tmp_path: Path) -> None:
+    checkout = installed_node_packages(tmp_path)
+    lockfile = checkout / "package-lock.json"
+    lockfile.chmod(0)
+    try:
+        difference = gate.node_installation_difference(checkout, DARWIN_ARM64)
+    finally:
+        lockfile.chmod(0o644)
+
+    assert difference.startswith("its npm lockfiles could not be read"), difference
+    assert "Permission denied" in difference
+
+
+@pytest.mark.parametrize(
+    ("rules", "value", "allowed"),
+    [
+        (None, "darwin", True),
+        (["darwin"], "darwin", True),
+        (["linux", "win32"], "darwin", False),
+        (["!win32"], "darwin", True),
+        (["!darwin"], "darwin", False),
+        ("darwin", "darwin", True),
+        (["any"], "darwin", True),
+        ({"darwin": True}, "darwin", True),
+    ],
+)
+def test_platform_fields_are_read_as_npm_reads_them(
+    rules: object, value: str, allowed: bool
+) -> None:
+    assert gate.platform_allows(rules, value) is allowed
+
+
+def test_this_machine_is_named_as_npm_names_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gate.sys, "platform", "linux")
+    monkeypatch.setattr(gate.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(gate.platform, "libc_ver", lambda: ("glibc", "2.39"))
+    assert gate.this_node_platform() == gate.NodePlatform("linux", "x64", "glibc")
 
 
 def test_freshness_is_read_before_the_first_step(

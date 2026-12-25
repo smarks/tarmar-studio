@@ -1459,7 +1459,7 @@ def ship(
         else:
             add_worktree(repository_root, app, commit_sha)
             add_worktree(canon_checkout, canon, canon_sha)
-            run_step(["uv", "sync", "--locked"], cwd=app, environment=provisioning)
+            run_step(list(gate.UV_SYNC_LOCKED), cwd=app, environment=provisioning)
             run_step(
                 ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
                 cwd=app,
