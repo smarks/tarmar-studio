@@ -493,6 +493,14 @@ class InitiativeReading:
     why_not: str = ""
     mark: str = ""
 
+    @property
+    def settable(self) -> tuple[InitiativeEntry, ...]:
+        """The entries a total can be set for by hand: those who can act.
+        One fallen since they rolled is struck through in the strip and
+        not offered (issue #518), as the engine orders only those who can
+        act (:func:`expeditions.combat.set_initiative` refuses them)."""
+        return tuple(entry for entry in self.entries if not entry.down)
+
     def total_of(self, ref: str) -> int | None:
         """What a fighter rolled this turn, or ``None`` if they did not."""
         return next((entry.total for entry in self.entries if entry.ref == ref), None)

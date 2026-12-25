@@ -366,6 +366,10 @@ class CombatPanelWords:
     modifier_label: str = sentence()
     unpair_button: str = sentence()
     line: str = sentence("weapon", "needs", "damage")
+    attack_option: str = sentence("weapon", "needs", "damage", required=("weapon",))
+    attack_option_named: str = sentence(
+        "weapon", "needs", "damage", required=("weapon",)
+    )
     needs: str = sentence("face", "target_number", "bonus")
     needs_natural: str = sentence("face", "target_number", "bonus")
     damage: str = sentence("dice")
@@ -617,6 +621,7 @@ class WorkbenchWords:
     target_box_heading: str = sentence()
     stats: str = sentence("strength", "dexterity", "intelligence", "stops")
     options_legend: str = sentence()
+    options_none: str = sentence()
     played_at_the_table: str = sentence()
     aimed_at_nobody: str = sentence()
     responses_legend: str = sentence()

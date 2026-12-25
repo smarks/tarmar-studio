@@ -1136,7 +1136,10 @@ class ResolvePanelTest(HeldDicePanelTestCase):
     def test_act_again_is_not_drawn_before_an_actor_is_chosen(self):
         self.assertNotIn("/workbench/act-again/", self.bench())
 
-    def test_an_aimed_option_played_at_the_table_shows_disabled_with_its_reason(self):
+    def test_an_aimed_option_played_at_the_table_is_not_listed_and_is_refused(self):
+        """Issue #518: the page lists only what can be chosen; a page that
+        still posts an option played at the table is refused, and the
+        draft keeps no option."""
         bench = self.bench()
         answer = self.post(
             "workbench_choose", {**self.form(bench), "actor": self.kael_ref}
@@ -1155,23 +1158,17 @@ class ResolvePanelTest(HeldDicePanelTestCase):
         ]
         self.assertTrue(aimed)
         at_the_table = escape(words().workbench.played_at_the_table)
+        self.assertNotIn(at_the_table, bench)
         for letter in aimed:
             with self.subTest(letter=letter):
-                self.assertRegex(
-                    bench,
-                    rf'<input type="radio" name="letter" value="{letter}"[^>]* '
-                    rf'disabled aria-describedby="expedition-workbench-option-'
-                    rf'{letter}-why-not">',
-                )
-                self.assertIn(
-                    f'id="expedition-workbench-option-{letter}-why-not">'
-                    f"{at_the_table}<",
-                    bench,
-                )
+                self.assertNotIn(f'name="letter" value="{letter}"', bench)
                 answer = self.post(
                     "workbench_choose", {**self.form(bench), "letter": letter}
                 )
                 self.assertEqual(answer.status_code, 400)
+                self.assertEqual(
+                    answer.json()["error"], words().workbench.played_at_the_table
+                )
                 draft = Workbench.objects.get(
                     expedition=self.expedition, game_master=self.game_master
                 )

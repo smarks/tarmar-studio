@@ -248,11 +248,11 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertIn(f'max="{MAX_RANGE_HEXES}"', bench)
         self.assertIn(f'max="{combat.MAX_SITUATIONAL}"', bench)
         self.assertIn(f'min="-{combat.MAX_SITUATIONAL}"', bench)
-        # Every option the workbench offers, each one way or the other.
+        # Every option the workbench can take, and none it cannot (#518).
         self.expedition.refresh_from_db()
-        offered = workbench.reading(self.expedition, self.game_master).options
-        self.assertEqual(bench.count("data-option="), len(offered))
-        self.assertIn('data-option-where="table"', bench)
+        read = workbench.reading(self.expedition, self.game_master)
+        self.assertEqual(bench.count("data-option="), len(read.shown_options))
+        self.assertLess(len(read.shown_options), len(read.options))
         # The pair chosen, its Select says so and cannot be pressed again.
         entry = self.entry(pairing, self.panel())
         self.assertIn(escape(words().workbench.pairing_chosen), entry)

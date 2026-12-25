@@ -558,6 +558,12 @@ unpair_button = "Part them"
 # names below. {needs}: one of the two sentences after them. {damage}: one
 # of the two after those.
 line = "{weapon}: {needs}; {damage}"
+# The same attack as the workbench lists it among the actor's options, so it
+# reads as an attack (issue #518): the first for the plain blow or shot,
+# named by the weapon; the second for an attack the rules name, whose
+# {weapon} is that name (attack_named, attack_named_with below).
+attack_option = "Attack with the {weapon}: {needs}; {damage}"
+attack_option_named = "Attack ({weapon}): {needs}; {damage}"
 # An attack that is not the plain blow or shot, by the rules' own name for
 # it ({option}: CHARGE ATTACK, ONE LAST SHOT, HTH ATTACK). The first when the
 # weapon in hand strikes; the second for a strike in close, which is made
@@ -1008,9 +1014,14 @@ target_box_heading = "Target"
 # stops that come off a blow now.
 stats = "ST {strength} · adjDEX {dexterity} · IQ {intelligence} · armour stops {stops}"
 options_legend = "Options (choose one)"
-# Beside an option the dashboard does not resolve.
+# In place of the options when the actor has some, but none the workbench
+# can take for the target chosen (issue #518: only options that can be
+# chosen are listed).
+options_none = "None of this actor's options can be taken here for this target: play it at the table, or choose another target."
+# Why the workbench refuses an option the dashboard does not resolve, when a
+# page that still offered it posts it; the page lists no such option.
 played_at_the_table = "played at the table"
-# Beside an option aimed at nobody while a fighter is the target.
+# And one aimed at nobody while a fighter is the target.
 aimed_at_nobody = "Aimed at nobody: choose Nobody as the target to take it."
 responses_legend = "Response"
 response_none = "None"

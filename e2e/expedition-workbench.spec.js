@@ -105,6 +105,11 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator(TARGET).selectOption(targetRef));
         await expect(bench.locator('#expedition-workbench-target-box .expedition-workbench-stats')).toBeVisible();
         await expect(bench.locator('#expedition-workbench-responses')).toHaveAttribute('disabled', '');
+        // Only what can be chosen is listed (issue #518): no option drawn
+        // disabled, and the attack the line prices marked as the attack.
+        await expect(bench.locator('#expedition-workbench-options input[name="letter"][disabled]')).toHaveCount(0);
+        const pricedLetter = onTheRecord(dashboard).pricedLetter;
+        await expect(bench.locator(`[data-option-attack] input[value="${pricedLetter}"]`)).toHaveCount(1);
 
         // An option aimed at the target: the responses open, with the line.
         const aimed = bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first();
@@ -489,11 +494,11 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ actions: 1, actor: beastRef, target: '' });
         expect(record.unchosenWhyNot).not.toBe('');
 
-        // The member reads as not chosen, offered disabled, and the options
-        // say why; the outcome written and the control that sets its damage
-        // stay, on, the loss in its boxes.
+        // The member reads as not chosen, is no longer offered as a target
+        // (issue #518), and the options say why; the outcome written and
+        // the control that sets its damage stay, on, the loss in its boxes.
         await expect(bench.locator(TARGET)).toHaveValue('');
-        await expect(bench.locator(`${TARGET} option[value="${memberRef}"]`)).toHaveAttribute('disabled', '');
+        await expect(bench.locator(`${TARGET} option[value="${memberRef}"]`)).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-options-why-not')).toHaveText(record.unchosenWhyNot);
         const outcome = bench.locator('#expedition-workbench-outcome');
         await expect(outcome).toHaveAttribute('data-written', 'true');

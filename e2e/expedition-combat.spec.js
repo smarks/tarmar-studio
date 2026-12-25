@@ -152,9 +152,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(await shown(page)).toEqual(read(modified));
 
         // A sword set at a range has no shot, and its charge is moved at
-        // the table: no option is offered here, and no line is priced.
+        // the table: no option is listed here (issue #518), one line says
+        // so, and no line is priced.
         await setOnTheWorkbench(page, 'range', '6');
-        await expect(combat.locator('#expedition-workbench-options input[name="letter"]:not([disabled])')).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-options input[name="letter"]')).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-options-why-not')).toBeVisible();
         await expect(combat.locator(WORKBENCH_LINE)).toHaveCount(0);
         await setOnTheWorkbench(page, 'range', '');
         await chooseThePricedAttack(page, dashboard, atTheBeast);

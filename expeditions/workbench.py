@@ -57,6 +57,7 @@ from .combat import (
     STANCE_TAKEN,
     Exchange,
     FighterCard,
+    OptionReading,
     at_another_distance,
     card_of,
     clear_departed,
@@ -228,8 +229,11 @@ class OptionChoice:
         cost: What it costs, in words, or ``""``.
         aimed: Whether it is aimed at the target; else at nobody.
         why_not: Why it cannot be chosen here (played at the table); ``""``
-            when it can.
+            when it can. The page leaves out an option it cannot choose;
+            the reason is what the services refuse a post of it with.
         chosen: Whether it is the one chosen.
+        attack: Whether it is the attack priced, whose :attr:`line` reads
+            as an attack (``Exchange.attack_option``) and is shown whole.
     """
 
     letter: str
@@ -238,6 +242,7 @@ class OptionChoice:
     aimed: bool
     why_not: str = ""
     chosen: bool = False
+    attack: bool = False
 
 
 @dataclass(frozen=True)
@@ -321,7 +326,12 @@ class WorkbenchReading:
         next_actor: Who Next actor moves to, or ``""``.
         next_actor_why_not: Why Next actor cannot be pressed; ``""`` when
             it can.
-        targets: Select target's entries: everyone else, then nobody.
+        targets: Select target's entries: everyone else, then nobody. Like
+            :attr:`options` and :attr:`responses`, each entry that cannot be
+            chosen carries its reason, which the services refuse a post of
+            it with; the page draws only what can be chosen (issue #518:
+            :attr:`shown_targets`, :attr:`shown_options`,
+            :attr:`shown_responses`).
         target_why_not: Why Select target cannot be used yet.
         actor_box: The actor, once chosen.
         target_box: The target, once a fighter is chosen.
@@ -392,6 +402,36 @@ class WorkbenchReading:
     outcome: Outcome | None = None
     own_refusal: str = ""
     unchosen_why_not: str = ""
+
+    @property
+    def shown_targets(self) -> tuple[Choice, ...]:
+        """Select target's entries as the page lists them: those that can be
+        chosen, and the one chosen, which dice held keep chosen though the
+        fighter has fallen since."""
+        return tuple(
+            choice for choice in self.targets if choice.chosen or not choice.why_not
+        )
+
+    @property
+    def shown_options(self) -> tuple[OptionChoice, ...]:
+        """The actor's options as the page lists them: those that can be
+        chosen."""
+        return tuple(option for option in self.options if not option.why_not)
+
+    @property
+    def shown_responses(self) -> tuple[ResponseChoice, ...]:
+        """The target's responses as the page lists them: those that can be
+        chosen."""
+        return tuple(one for one in self.responses if not one.why_not)
+
+    @property
+    def options_note(self) -> str:
+        """Said in place of the options when the page lists none: why there
+        are none yet, or, when every option is one the workbench cannot
+        take, that nothing here can be chosen."""
+        if self.shown_options:
+            return ""
+        return self.options_why_not or words().workbench.options_none
 
     @property
     def actor(self) -> str:
@@ -972,6 +1012,12 @@ def _chosen(options: tuple[OptionChoice, ...], letter: str) -> tuple[OptionChoic
     )
 
 
+def _is_attack(option: OptionReading, exchange: Exchange) -> bool:
+    """Whether an option is the attack the pair's line prices, which the
+    workbench lists as an attack (``Exchange.attack_option``)."""
+    return bool(exchange.attack_option) and option.letter == exchange.priced_letter
+
+
 def _read_pair(
     expedition: Expedition,
     draft: Workbench,
@@ -1044,7 +1090,10 @@ def _read_pair(
         tuple(
             OptionChoice(
                 letter=option.letter,
-                line=option.line,
+                line=(
+                    as_is.attack_option if _is_attack(option, as_is) else option.line
+                ),
+                attack=_is_attack(option, as_is),
                 cost=option.cost,
                 aimed=option.aimed,
                 why_not=(
@@ -1407,8 +1456,9 @@ def _check_offered(read: WorkbenchReading, draft: Workbench, chosen: str) -> Non
     the choice made cannot offer it for having made it.
 
     Raises:
-        ExpeditionRefusal: It is not offered, or is offered disabled; the
-            refusal gives the reason the page shows beside it.
+        ExpeditionRefusal: It is not offered, or cannot be chosen for the
+            actor and target chosen; the refusal gives the reason (the page
+            lists no such entry: :attr:`WorkbenchReading.shown_options`).
     """
     refusals = words().refusals
     if chosen == LETTER:

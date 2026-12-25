@@ -42,7 +42,7 @@ workbench_words, edit_panel_words, party_words and words.
     <ol class="expedition-initiative-order" aria-labelledby="expedition-initiative-heading">
         {% for entry in reading.entries %}<li data-initiative-ref="{{ entry.ref }}" data-initiative-total="{{ entry.total }}"{% if entry.down %} data-initiative-down="1"{% endif %}>{% if entry.down %}<s>{{ entry.words }}</s> <span class="expedition-chip">{% filled combat_words.initiative_fallen state=entry.down %}</span>{% else %}{{ entry.words }}{% endif %}</li>{% endfor %}
     </ol>
-    {% if can_change and reading.entries %}
+    {% if can_change and reading.settable %}
     {# The Game Master's own total for one fighter, over the dice; the order as this page shows it goes with it. #}
     <form method="post" action="{% url 'expeditions:set_initiative' expedition.pk %}" class="expedition-initiative-set" data-expedition-action>
         <fieldset>
@@ -50,8 +50,8 @@ workbench_words, edit_panel_words, party_words and words.
             <input type="hidden" name="seen" value="{{ reading.mark }}">
             <label>{{ combat_words.set_initiative_fighter_label }}
                 <select name="fighter" id="expedition-initiative-fighter" autocomplete="off">
-                    {# One fallen since they rolled is listed, disabled, the reason in its text: the engine orders only those who can act. #}
-                    {% for entry in reading.entries %}<option value="{{ entry.ref }}"{% if entry.down %} disabled{% endif %}>{{ entry.words }}{% if entry.down %} {% filled combat_words.initiative_fallen state=entry.down %}{% endif %}</option>{% endfor %}
+                    {# Only those who can act are listed (issue #518): one fallen since they rolled is struck through in the strip above, and the engine orders only those who can act. #}
+                    {% for entry in reading.settable %}<option value="{{ entry.ref }}">{{ entry.words }}</option>{% endfor %}
                 </select>
             </label>
             <label>{{ combat_words.set_initiative_total_label }}

@@ -8,7 +8,10 @@ actor's options and the target's responses. Every number is the server's
 Each control posts the whole form when it changes (expedition-combat.js),
 and the answer draws the panel again; the draft as this page shows it goes
 with it, so a page another tab has moved on is refused. A control that
-cannot be used yet is disabled, and says why beside it.
+cannot be used yet is disabled, and says why beside it. A list offers only
+the entries that can be chosen (issue #518), the services still refusing the
+rest; Select actor alone keeps a fighter who cannot act, disabled, the reason
+in its text, as their place in the turn's order.
 
 While dice are held for the pair the choices are locked, and the dice
 (_workbench_dice.html) say what is held, what is owed and how to let go.
@@ -36,7 +39,8 @@ and words.
             <label>{{ workbench_words.target_label }}
                 <select name="target" id="expedition-workbench-target" autocomplete="off" data-focus-key="workbench-target"{% if bench.target_why_not %} disabled aria-describedby="expedition-workbench-target-why-not"{% endif %}>
                     <option value=""{% if not bench.target %} selected{% endif %}>{{ workbench_words.choose_one }}</option>
-                    {% for choice in bench.targets %}<option value="{{ choice.ref }}"{% if choice.chosen %} selected{% endif %}{% if choice.why_not %} disabled{% endif %}>{{ choice.words }}{% if choice.why_not %} ({{ choice.why_not }}){% endif %}</option>{% endfor %}
+                    {# Only what can be chosen is listed (issue #518); the one chosen stays while dice held keep it, disabled with the reason, as the fieldset is. #}
+                    {% for choice in bench.shown_targets %}<option value="{{ choice.ref }}"{% if choice.chosen %} selected{% endif %}{% if choice.why_not %} disabled{% endif %}>{{ choice.words }}{% if choice.why_not %} ({{ choice.why_not }}){% endif %}</option>{% endfor %}
                 </select>
             </label>
             {% if bench.target_why_not %}<p class="expedition-saves-note" id="expedition-workbench-target-why-not">{{ bench.target_why_not }}</p>{% endif %}
@@ -68,15 +72,16 @@ and words.
                     </label>
                 </div>
                 {% endif %}
-                <fieldset class="expedition-workbench-options" id="expedition-workbench-options"{% if not bench.options %} disabled aria-describedby="expedition-workbench-options-why-not"{% endif %}>
+                {# Only the options that can be chosen are listed (issue #518); with none, one line says why in their place. #}
+                <fieldset class="expedition-workbench-options" id="expedition-workbench-options"{% if not bench.shown_options %} disabled aria-describedby="expedition-workbench-options-why-not"{% endif %}>
                     <legend>{{ workbench_words.options_legend }}</legend>
-                    {% for option in bench.options %}
-                    <label class="expedition-workbench-option" data-option="{{ option.letter }}"{% if option.why_not %} data-option-where="table"{% endif %}>
-                        <input type="radio" name="letter" value="{{ option.letter }}" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}{% if option.why_not %} disabled aria-describedby="expedition-workbench-option-{{ option.letter }}-why-not"{% endif %}>
-                        {% filled combat_words.option letter=option.letter line=option.line %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %}{% if option.why_not %} <span class="party-member-detail" id="expedition-workbench-option-{{ option.letter }}-why-not">{{ option.why_not }}</span>{% endif %}
+                    {% for option in bench.shown_options %}
+                    <label class="expedition-workbench-option" data-option="{{ option.letter }}"{% if option.attack %} data-option-attack{% endif %}>
+                        <input type="radio" name="letter" value="{{ option.letter }}" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}>
+                        {% if option.attack %}{{ option.line }}{% else %}{% filled combat_words.option letter=option.letter line=option.line %}{% endif %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %}
                     </label>
                     {% empty %}
-                    <p class="expedition-saves-note" id="expedition-workbench-options-why-not">{{ bench.options_why_not }}</p>
+                    <p class="expedition-saves-note" id="expedition-workbench-options-why-not">{{ bench.options_note }}</p>
                     {% endfor %}
                 </fieldset>
                 {% with exchange=bench.exchange %}
@@ -95,12 +100,13 @@ and words.
             <div class="expedition-workbench-box" id="expedition-workbench-target-box">
                 <h4>{{ workbench_words.target_box_heading }}</h4>
                 {% if bench.target_box %}{% include "expeditions/_workbench_box.html" with box=bench.target_box %}{% endif %}
-                <fieldset class="expedition-workbench-responses" id="expedition-workbench-responses"{% if not bench.responses %} disabled aria-describedby="expedition-workbench-responses-why-not"{% endif %}>
+                <fieldset class="expedition-workbench-responses" id="expedition-workbench-responses"{% if not bench.shown_responses %} disabled aria-describedby="expedition-workbench-responses-why-not"{% endif %}>
                     <legend>{{ workbench_words.responses_legend }}</legend>
-                    {% for response in bench.responses %}
+                    {# Only the responses the target can take are listed (issue #518); None always can. #}
+                    {% for response in bench.shown_responses %}
                     <label class="expedition-workbench-response" data-response="{{ response.value }}">
-                        <input type="radio" name="response" value="{{ response.value }}" data-focus-key="workbench-response-{{ response.value }}"{% if response.chosen %} checked{% endif %}{% if response.why_not %} disabled aria-describedby="expedition-workbench-response-{{ response.value }}-why-not"{% endif %}>
-                        {{ response.label }}{% if response.why_not %} <span class="party-member-detail" id="expedition-workbench-response-{{ response.value }}-why-not">{{ response.why_not }}</span>{% elif response.needs %} <span class="party-member-detail">{{ response.needs }}</span>{% endif %}
+                        <input type="radio" name="response" value="{{ response.value }}" data-focus-key="workbench-response-{{ response.value }}"{% if response.chosen %} checked{% endif %}>
+                        {{ response.label }}{% if response.needs %} <span class="party-member-detail">{{ response.needs }}</span>{% endif %}
                     </label>
                     {% empty %}
                     <p class="expedition-saves-note" id="expedition-workbench-responses-why-not">{{ bench.responses_why_not }}</p>
