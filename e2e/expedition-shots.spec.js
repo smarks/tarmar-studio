@@ -24,7 +24,7 @@ const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, addPeople, deleteExpeditionsNamed,
     armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE, WORKBENCH_STATE,
     WORKBENCH_OUTCOME, partyCards, othersCards, fighterRef, chooseThePricedAttack,
-    stateOnTheWorkbench, LOG_UNDER,
+    stateOnTheWorkbench, LOG_UNDER, untilPainted,
 } = require('./expedition');
 
 /** The engine's name for a shot, as its menu names it. */
@@ -63,7 +63,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
 
     /** Press the workbench's Resolve and wait for the line it writes. */
     async function resolve(page) {
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => (
             page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
         ));
         await expect(page.locator(`${COMBAT} ${WORKBENCH_OUTCOME}`)).toHaveAttribute('data-written', 'true');
@@ -128,7 +128,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
         const { face } = record.bench;
         expect(face).toBeLessThan(20);
         await total.fill(String(face));
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => total.press('Enter'));
+        await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => total.press('Enter'));
         await expect(box).toHaveAttribute('data-owed-purpose', 'damage');
         record = onTheRecord(dashboard);
         expect(record.held).toEqual([[face]]);
