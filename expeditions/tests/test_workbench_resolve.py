@@ -19,7 +19,7 @@ from expeditions import combat, resolve, undo, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie
 from expeditions.models import KIND_ACTION, Pairing, Seat, Workbench
 from expeditions.resolve import PAYLOAD_SETUP, ROLL_STATED, ROLLS
-from expeditions.seating import DEFENDING, seated
+from expeditions.seating import DEFENDING, DODGING, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
@@ -364,16 +364,28 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
     action for the turn, as Defend taken by hand is: the blow's line holds
     it, in what the workbench set up."""
 
-    def kael_strikes_the_wolf_who_defends(self):
-        read = self.kael_at_the_wolf()
+    def kael_strikes_the_wolf(self, response: str):
+        """Kael's blow at the wolf, who answers as given; for Dodge, which
+        the wolf may take only out of hand-to-hand, a longbow shot from six
+        hexes."""
+        facts: dict[str, str] = {}
+        if response == DODGING:
+            Character.objects.filter(pk=self.kael.pk).update(
+                equipment=[{"item_id": "longbow", "quantity": 1}]
+            )
+            facts = {"range": "6"}
+        self.kael_at_the_wolf()
+        read = self.choose(actor=self.kael_ref, target=self.wolf_ref, **facts)
         letter = self.the_attack(read).letter
-        self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
+        self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter, **facts)
         read = self.choose(
             actor=self.kael_ref,
             target=self.wolf_ref,
             letter=letter,
-            response=DEFENDING,
+            response=response,
+            **facts,
         )
+        self.assertEqual(read.response, response)
         assert read.exchange is not None and read.exchange.face is not None
         self.assertGreater(read.exchange.face, 2)
         # A plain miss: the one die is every die, and the wolf stands.
@@ -386,31 +398,42 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
         return self.choose(actor=self.mira_ref, target=self.wolf_ref, letter=letter)
 
     def test_the_defender_has_acted_and_another_attacker_is_told(self):
-        event = self.kael_strikes_the_wolf_who_defends()
-        self.assertIn(combat.SETUP_STANCE, event.payload[PAYLOAD_SETUP])
         said = words().workbench
-        self.choose(actor=self.wolf_ref)
-        read = self.read()
-        self.assertEqual(
-            read.actor_acted,
-            said.actor_has_acted.format(
-                name=self.wolf.display_name, next_actor=said.next_actor_button
-            ),
-        )
-        self.assertEqual(read.dice_why_not, read.actor_acted)
-        read = self.mira_at_the_wolf()
-        self.assertEqual(
-            read.order_note,
-            said.target_has_acted.format(name=self.wolf.display_name),
-        )
-        # Undone, neither the blow nor the response was ever taken.
-        self.undo_last()
-        read = self.read()
-        self.assertEqual(read.order_note, "")
-        self.choose(actor=self.wolf_ref)
-        self.assertEqual(self.read().actor_acted, "")
+        for response in (DEFENDING, DODGING):
+            with self.subTest(response=response):
+                event = self.kael_strikes_the_wolf(response)
+                _, left = event.payload[PAYLOAD_SETUP][combat.SETUP_STANCE]
+                self.assertTrue(left.get(response))
+                self.choose(actor=self.wolf_ref)
+                read = self.read()
+                self.assertEqual(
+                    read.actor_acted,
+                    said.actor_has_acted.format(
+                        name=self.wolf.display_name,
+                        next_actor=said.next_actor_button,
+                    ),
+                )
+                self.assertEqual(read.dice_why_not, read.actor_acted)
+                read = self.mira_at_the_wolf()
+                self.assertEqual(
+                    read.order_note,
+                    said.target_has_acted.format(name=self.wolf.display_name),
+                )
+                # Undone, neither the blow nor the response was ever taken.
+                self.undo_last()
+                read = self.read()
+                self.assertEqual(read.order_note, "")
+                self.choose(actor=self.wolf_ref)
+                self.assertEqual(self.read().actor_acted, "")
 
-    def test_no_response_is_no_action(self):
+    def test_a_response_that_lets_a_stance_go_is_no_action(self):
+        """A response of none, given to a wolf whose seat holds a Defend
+        from no line this turn, writes a stance with neither Defend nor
+        Dodge: it is no action."""
+        made = combat.pair(
+            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
+        )
+        Seat.objects.filter(pk=made.target_id).update(table_state={DEFENDING: True})
         read = self.kael_at_the_wolf()
         letter = self.the_attack(read).letter
         self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
@@ -420,7 +443,10 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
             letter=letter,
             response=workbench.RESPONSE_NONE,
         )
-        self.resolve_now(Named((2,)))
+        event = self.resolve_now(Named((2,)))
+        before, left = event.payload[PAYLOAD_SETUP][combat.SETUP_STANCE]
+        self.assertTrue(before.get(DEFENDING))
+        self.assertFalse(left.get(DEFENDING) or left.get(DODGING))
         self.choose(actor=self.wolf_ref)
         self.assertEqual(self.read().actor_acted, "")
 
