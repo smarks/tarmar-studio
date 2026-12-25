@@ -47,9 +47,7 @@ class DaysControlsTest(PanelReading):
         controls = day_count.days_controls(self.expedition)
         self.assertEqual(controls.more, "")
         self.assertEqual(controls.count_no_terrain, "")
-        self.assertFalse(controls.no_terrain)
         panel = self.drawn_page()
-        self.assertNotIn("data-no-terrain", panel)
         self.assert_on(panel, MORE)
         # The box holds the count and the list the terrain: nothing to set.
         self.assert_off(panel, SET, said.set_same.format(days=0))
@@ -79,18 +77,18 @@ class DaysControlsTest(PanelReading):
         self.assert_off(panel, MORE, no_terrain)
         self.assert_off(panel, TERRAIN_SET, words().days_panel.terrain_choose)
         # A count set higher says so too, as the box is typed in: the form
-        # is marked as having no terrain, and carries why.
-        self.assertTrue(
-            day_count.days_controls(
-                Expedition.objects.get(pk=self.expedition.pk)
-            ).no_terrain
-        )
-        self.assertIn(" data-no-terrain", panel)
+        # shows no terrain, which the page reads as none, and carries why.
+        self.assertIn('<input type="hidden" name="seen_terrain" value="">', panel)
         self.assertIn(f'data-why-no-terrain="{no_terrain}"', panel)
         self.assertIn('data-why-same=""', panel)
         # The line under the count would say what the reason beside the
         # button says, so it is left out.
         self.assertNotIn('id="expedition-days-check"', panel)
+
+    def test_an_expedition_has_no_terrain_only_while_its_terrain_is_blank(self):
+        self.assertFalse(day_count.has_no_terrain(self.expedition))
+        self.expedition.terrain = ""
+        self.assertTrue(day_count.has_no_terrain(self.expedition))
 
     def test_the_dashboard_carries_its_line_for_a_control_off_without_reason(self):
         """Every reason the page reads off a form falls back to this line

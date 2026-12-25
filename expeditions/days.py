@@ -132,7 +132,7 @@ def how_days_are_checked(
     by_terrain = load_checks()
     if by_terrain is None:
         return None, said.no_table
-    if not expedition.terrain:
+    if has_no_terrain(expedition):
         return None, said.no_terrain
     checks = by_terrain.get(expedition.terrain)
     if checks is None:
@@ -163,8 +163,6 @@ class DaysControls:
         count_same: Why "Set" is off while its box holds the count, as it
             does when drawn.
         count_invalid: Why it is off while the box holds no count it takes.
-        no_terrain: Whether the expedition has no terrain, so that no count
-            higher than the count may be set (the form's marker for it).
         count_no_terrain: Why it is off while the box holds a count higher
             than the count on an expedition with no terrain; ``""`` where
             there is a terrain.
@@ -182,7 +180,6 @@ class DaysControls:
     more: str
     count_same: str
     count_invalid: str
-    no_terrain: bool
     count_no_terrain: str
     count_too_many: str
     most_added: int | None
@@ -193,6 +190,15 @@ class DaysControls:
     def terrain(self) -> str:
         """Why "Set terrain" is off as the panel is drawn."""
         return self.terrain_same or self.terrain_choose
+
+
+def has_no_terrain(expedition: Expedition) -> bool:
+    """Whether the expedition has no terrain to check days in, so no day may
+    be added until one is set: a row written some other way than a new
+    expedition's (``Expedition.terrain``, #490). The page reads the same off
+    the terrain its days form shows (``seen_terrain``), which every press is
+    held to."""
+    return not expedition.terrain
 
 
 def days_controls(expedition: Expedition) -> DaysControls:
@@ -213,7 +219,7 @@ def days_controls(expedition: Expedition) -> DaysControls:
     days = expedition.days_in_wilderness
     if days >= MAX_DAYS_IN_WILDERNESS:
         more = said.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS)
-    elif not expedition.terrain:
+    elif has_no_terrain(expedition):
         more = no_terrain
     else:
         more = ""
@@ -221,8 +227,7 @@ def days_controls(expedition: Expedition) -> DaysControls:
         more=more,
         count_same=said.set_same.format(days=days),
         count_invalid=said.set_invalid.format(maximum=MAX_DAYS_IN_WILDERNESS),
-        no_terrain=not expedition.terrain,
-        count_no_terrain="" if expedition.terrain else no_terrain,
+        count_no_terrain=no_terrain if has_no_terrain(expedition) else "",
         count_too_many=(
             words().day_encounters.too_many.format(maximum=most_added)
             if most_added is not None
@@ -265,7 +270,7 @@ def _write_days(
     if after == before:
         return None
     said = words().day_encounters
-    if after > before and not expedition.terrain:
+    if after > before and has_no_terrain(expedition):
         raise ExpeditionRefusal(said.no_terrain)
     checks, why_not = how_days_are_checked(expedition)
     added = range(before + 1, after + 1)

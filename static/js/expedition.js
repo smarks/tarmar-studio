@@ -154,24 +154,32 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /**
    * Why the count's "Set" is off for what its box holds, or '' while it may
-   * be pressed: a count the box takes (a whole number, no more than its own
-   * most, where it has one), other than the count, no higher one on an
-   * expedition with no terrain, and, where days added are checked, no more
-   * above the count than may each be checked at once.
+   * be pressed: a count the box takes (a whole number, no more than its
+   * most), other than the count, no higher one on an expedition with no
+   * terrain (the terrain the form shows, which the server holds the press
+   * to, is empty or missing), and, where days added are checked, no more
+   * above the count than may each be checked at once. A box with no most,
+   * or a form missing the count it shows, is off: the page cannot tell.
    * @param {HTMLFormElement} form
    * @returns {string}
    */
   function whyCountIsOff(form) {
     const box = form.querySelector('input[name="days"]');
+    const seenDays = form.querySelector('input[name="seen_days"]');
+    if (!box || box.max === '' || !seenDays) return closedFor();
     const typed = box.value.trim();
-    const most = box.max === '' ? Infinity : Number(box.max);
-    if (!WHOLE_COUNT.test(typed) || Number(typed) > most) return closedFor(form.dataset.whyInvalid);
+    if (!WHOLE_COUNT.test(typed) || Number(typed) > Number(box.max)) {
+      return closedFor(form.dataset.whyInvalid);
+    }
     const count = Number(typed);
-    const shown = Number(form.querySelector('input[name="seen_days"]').value);
+    const shown = Number(seenDays.value);
     if (count === shown) return closedFor(form.dataset.whySame);
-    if (count > shown && form.dataset.noTerrain !== undefined) {
+    const seenTerrain = form.querySelector('input[name="seen_terrain"]');
+    if (count > shown && !(seenTerrain && seenTerrain.value)) {
       return closedFor(form.dataset.whyNoTerrain);
     }
+    // No data-most-added means days added here are not checked, so any
+    // count may be set at once: no such check, by design (days.py).
     if (form.dataset.mostAdded && count - shown > Number(form.dataset.mostAdded)) {
       return closedFor(form.dataset.whyTooMany);
     }
@@ -331,7 +339,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * from the box's own list, where the form asks for one; a person the
    * server says it can build, where the form checks; a kind and a
    * difficulty some beast is both, where the form picks at random; and a
-   * whole count within the box's limits.
+   * whole count within the box's limits. A name box the page has no way to
+   * check, and a count box missing either limit, are off: the page cannot
+   * tell, and a control is never on for want of a check.
    * @param {HTMLFormElement} form
    * @returns {string}
    */
@@ -340,19 +350,27 @@ if (typeof module !== 'undefined' && module.exports) {
     if (named) {
       const written = named.value.trim();
       if (!written) return closedFor(form.dataset.whyEmpty);
-      if (form.dataset.listOnly !== undefined && !(named.list && isKnownBeast(named, written))) {
-        return closedFor(form.dataset.whyUnknown && form.dataset.whyUnknown.replace('{name}', written));
-      }
-      if (form.dataset.personCheck) {
+      if (form.dataset.listOnly !== undefined) {
+        if (!(named.list && isKnownBeast(named, written))) {
+          return closedFor((form.dataset.whyUnknown || '').replace('{name}', written));
+        }
+      } else if (form.dataset.personCheck) {
         const why = whyPersonIsOff(form, written);
         if (why) return why;
+      } else {
+        // A name box the page knows no way to check: off, never on.
+        return closedFor();
       }
     }
+    // No data-random-picks means the form picks nothing at random: no such
+    // check, by design. (data-person-check, read above, is the same for a
+    // form that adds no person.)
     if (form.dataset.randomPicks !== undefined) {
       const why = whyPickIsOff(form);
       if (why) return why;
     }
     const box = form.querySelector('input[name="count"]');
+    if (!box || box.min === '' || box.max === '') return closedFor();
     const typed = box.value.trim();
     const count = Number(typed);
     if (!WHOLE_COUNT.test(typed) || count < Number(box.min) || count > Number(box.max)) {

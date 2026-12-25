@@ -1918,7 +1918,7 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         const tooMany = terrain && checked ? ` data-most-added="${MOST_ADDED}" data-why-too-many="${TOO_MANY}"` : '';
         return `${refusal()}
             <form action="${DAYS_URL}" data-expedition-action data-expedition-days-count
-                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}"${terrain ? '' : ' data-no-terrain'}${tooMany}>
+                  data-why-same="${SAME}" data-why-invalid="${INVALID}" data-why-no-terrain="${terrain ? '' : NO_TERRAIN}"${tooMany}>
                 <input type="hidden" name="seen_days" value="${count}">
                 <input type="hidden" name="seen_terrain" value="${terrain}">
                 <input type="number" name="days" value="${count}" max="${MOST_DAYS}" data-focus-key="days-count">
@@ -2064,6 +2064,30 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
         typeCount('3');
         expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
+    test('a count form missing the terrain it shows reads it as none, as the server holds the press to it', () => {
+        loadSwitched({ count: 4 });
+        const countForm = byKey('days-set').closest('form');
+        countForm.querySelector('input[name="seen_terrain"]').remove();
+        countForm.dataset.whyNoTerrain = NO_TERRAIN;
+        typeCount('5');
+        expectOff(byKey('days-set'), why('days-set-why'), NO_TERRAIN);
+        typeCount('3');
+        expectOn(byKey('days-set'), why('days-set-why'));
+    });
+
+    test('a count box with no most, or a form missing the count it shows, is off, saying the page\'s own line', () => {
+        loadSwitched({ count: 4 });
+        byKey('days-count').removeAttribute('max');
+        typeCount('7');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        byKey('days-count').setAttribute('max', String(MOST_DAYS));
+        typeCount('7');
+        expectOn(byKey('days-set'), why('days-set-why'));
+        byKey('days-set').closest('form').querySelector('input[name="seen_days"]').remove();
+        typeCount('8');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
     });
 
     test('Set terrain comes on for another terrain, and goes off again for the one set', () => {
@@ -2311,6 +2335,32 @@ describe('the encounters panel switches each Add off unless it names something t
         expectAdd('person-add', OFF_WITHOUT_REASON);
         await untilChecked();
         expectAdd('person-add', '');
+    });
+
+    test('an Add count box missing either limit is off, saying the page\'s own line', () => {
+        loadAdds();
+        type('beast-name', 'Wolf');
+        expectAdd('beast-add', '');
+        ['min', 'max'].forEach((limit) => {
+            byKey('beast-count').removeAttribute(limit);
+            type('beast-count', '2');
+            expectAdd('beast-add', OFF_WITHOUT_REASON);
+            byKey('beast-count').setAttribute(limit, limit === 'min' ? '1' : '30');
+            type('beast-count', '2');
+            expectAdd('beast-add', '');
+        });
+    });
+
+    test('a name box with no way to check it is off, saying the page\'s own line', () => {
+        loadAdds();
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.listOnly;
+        type('beast-name', 'Wolf');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
+        const people = byKey('person-add').closest('form');
+        delete people.dataset.personCheck;
+        type('person-calling', 'guard');
+        expectAdd('person-add', OFF_WITHOUT_REASON);
     });
 
     test('with no words on the form or the page, an Add is still off', () => {

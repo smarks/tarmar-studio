@@ -230,8 +230,15 @@ class ExpeditionTestCase(BaseTestCase):
 
 def nobody_standing(generate: str | None = None) -> str:
     """What the monsters panel says with nobody standing: it names the
-    encounters panel's generate button, by ``generate`` (the label as drawn)
-    or by its configured words."""
+    encounters panel's generate button.
+
+    Args:
+        generate: The button's label as a page drew it; its configured words
+            (``encounters_panel.roll_button``) when not given.
+
+    Returns:
+        The line, filled.
+    """
     label = words().encounters_panel.roll_button if generate is None else generate
     return words().monsters_panel.none.format(generate=label)
 

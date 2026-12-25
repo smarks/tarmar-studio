@@ -189,6 +189,7 @@ print("${PANEL_WORDS_TAG} " + json.dumps({
     "set_same": said.set_same,
     "terrain_same": said.terrain_same,
     "terrain_choose": said.terrain_choose,
+    "off_without_reason": words().dashboard.off_without_reason,
 }))
 `, PANEL_WORDS_TAG);
 }
@@ -481,15 +482,21 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         const refusal = page.locator(`${DAYS_PANEL} [data-expedition-error]`);
         await expect(refusal).toBeHidden();
 
-        // A count past the most the server holds: Set is off for it, far more
-        // above the count than may each be checked at once. Sent anyway (the
-        // box's own limit taken off, the form sent past its switched-off
-        // button, as a stale or scripted page would send it): refused in
-        // words.
+        // More above the count than may each be checked at once: Set is
+        // off, saying so.
+        const { most_added: mostAdded } = panelWords();
+        await page.fill(SET_COUNT, String(3 + mostAdded + 1));
+        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET_WHY)).toHaveText(panelWords().too_many);
+        // A count past the most the server holds, sent anyway (the box's own
+        // limit taken off, the form sent past its switched-off button, as a
+        // stale or scripted page would send it): with no limit the page
+        // cannot tell, so Set stays off with the page's own line, and the
+        // server refuses it in words.
         await page.locator(SET_COUNT).evaluate((box) => box.removeAttribute('max'));
         await page.fill(SET_COUNT, '10000');
         await expect(page.locator(SET)).toBeDisabled();
-        await expect(page.locator(SET_WHY)).toHaveText(panelWords().too_many);
+        await expect(page.locator(SET_WHY)).toHaveText(panelWords().off_without_reason);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => (
             page.locator(SET_COUNT).evaluate((box) => box.form.requestSubmit())
         ), { expectStatus: 400 });
