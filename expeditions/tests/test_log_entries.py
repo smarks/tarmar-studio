@@ -16,7 +16,13 @@ from battle.models import BattleEvent
 from expeditions import initiative, undo
 from expeditions.combat import SETUP_STANCE
 from expeditions.events import record_event
-from expeditions.log_entries import Detail, LogEntry, entry_of, played_entry
+from expeditions.log_entries import (
+    Detail,
+    LogEntry,
+    entry_of,
+    heading_of,
+    played_entry,
+)
 from expeditions.models import (
     KIND_ACTION,
     KIND_INITIATIVE_ROLLED,
@@ -226,6 +232,24 @@ class AnActionSLineTest(ResolveTestCase):
             entry_of(event),
             LogEntry(heading="Kael joined", details=(Detail("one"), Detail("two"))),
         )
+
+
+class HeadingOfTest(ResolveTestCase):
+    """The name a line goes by wherever it is quoted."""
+
+    def test_an_action_line_goes_by_its_summary(self):
+        event = self.act(A_MISS)
+        self.assertNotEqual(event.message, BITE_MISS)
+        self.assertEqual(heading_of(event), BITE_MISS)
+
+    def test_any_other_line_goes_by_its_message(self):
+        event = self.expedition.events.create(
+            sequence=99,
+            kind=KIND_MEMBER_ADDED,
+            message="Kael joined",
+            lines=["one"],
+        )
+        self.assertEqual(heading_of(event), "Kael joined")
 
 
 class AnOlderLineTest(ResolveTestCase):

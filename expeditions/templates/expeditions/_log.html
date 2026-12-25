@@ -33,7 +33,7 @@ log_words.
     <input type="hidden" name="sequence" value="{{ would.event.sequence }}">
     <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo">{{ log_words.undo_button }}</button>
     {# The newest line is one Undo will not take back: said, so the older line named is not read as the last thing that happened. #}
-    <span class="expedition-saves-note" id="expedition-undo-would">{% if would.last_stands %}{{ would.last_stands }}{% else %}{% with shown=would.event|log_entry %}{% filled log_words.undo_would line=shown.heading %}{% endwith %}{% endif %}</span>
+    <span class="expedition-saves-note" id="expedition-undo-would">{% if would.last_stands %}{{ would.last_stands }}{% else %}{% with shown=would.event|heading_of %}{% filled log_words.undo_would line=shown %}{% endwith %}{% endif %}</span>
 </form>
 {% else %}
 {% if would.last_stands %}<p class="expedition-saves-note" id="expedition-undo-last-stands">{{ would.last_stands }}</p>{% endif %}

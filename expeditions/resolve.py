@@ -369,13 +369,13 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
     """
     flags = dice.stated_rolls
     if not any(flags):
-        return [event["message"] for event in told]
+        return [event[ENGINE_MESSAGE] for event in told]
     # Each roll line is matched to the first roll kept for it, in the order
     # the engine asked: one thrown here keeps its line as written.
     waiting = list(zip(dice.records, flags, strict=True))
     lines = []
     for event in told:
-        line = event["message"]
+        line = event[ENGINE_MESSAGE]
         rolled = (
             event[ENGINE_PAYLOAD]
             if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL

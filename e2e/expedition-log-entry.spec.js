@@ -33,14 +33,15 @@ function newestAction(dashboard) {
 import json
 from battle.models import BattleEvent
 from expeditions.log_entries import entry_of
-from expeditions.models import Expedition
+from expeditions.models import KIND_ACTION, Expedition
 from expeditions.resolve import PAYLOAD_ENGINE, PAYLOAD_OPTION
 from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 
-line = Expedition.objects.get(pk=${expeditionIdOf(dashboard)}).events.filter(kind="action").latest("sequence")
+line = Expedition.objects.get(pk=${expeditionIdOf(dashboard)}).events.filter(kind=KIND_ACTION).latest("sequence")
 entry = entry_of(line)
 print("LOG_ENTRY " + json.dumps({
     "sequence": line.sequence,
+    "kind": line.kind,
     "stored": line.message,
     "heading": entry.heading,
     "details": [detail.text for detail in entry.details],
@@ -82,7 +83,7 @@ test.describe('The adventure dashboard: an action in the log', () => {
 
         const action = newestAction(dashboard);
         const line = page.locator(`${LOG_ENTRY}[data-event-sequence="${action.sequence}"]`);
-        await expect(line).toHaveAttribute('data-event-kind', 'action');
+        await expect(line).toHaveAttribute('data-event-kind', action.kind);
         const heading = line.locator('.expedition-log-line');
         const details = line.locator('.expedition-log-under > li');
 

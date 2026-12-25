@@ -49,7 +49,12 @@ from expeditions.models import (
 from expeditions.resolve import FATIGUE_LOST, PAYLOAD_ENGINE, PAYLOAD_SEATS, ROLLS, SEAT
 from expeditions.seating import PRONE, SEAT_ID, TURN_TABLE_STATES, save_due, seated
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, MovedOn
-from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_PAYLOAD, TableRunner
+from expeditions.table import (
+    ENGINE_EVENT_TYPE,
+    ENGINE_MESSAGE,
+    ENGINE_PAYLOAD,
+    TableRunner,
+)
 from expeditions.wording import words
 
 from .test_encounter_views import found
@@ -310,7 +315,7 @@ class SetTheLossTest(DamageSetTestCase):
                     self.kael_pools(), (before[0] - fatigue, before[1] - body)
                 )
                 damage_lines = [
-                    event["message"]
+                    event[ENGINE_MESSAGE]
                     for event in line.payload[PAYLOAD_ENGINE]
                     if event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
                 ]
@@ -324,7 +329,7 @@ class SetTheLossTest(DamageSetTestCase):
                     ],
                 )
                 rules_line = next(
-                    event["message"]
+                    event[ENGINE_MESSAGE]
                     for event in action.payload[PAYLOAD_ENGINE]
                     if event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
                 )
@@ -749,7 +754,11 @@ class TheRunnerTest(DamageSetTestCase):
         self.blow(runner)
         self.assertEqual((target.fatigue, target.body), (fatigue - 3, body - 1))
         self.assertEqual(
-            [event["message"] for event in told if event["event_type"] == "damage"],
+            [
+                event[ENGINE_MESSAGE]
+                for event in told
+                if event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
+            ],
             [words().log.damage_set_line.format(name="Kael", fatigue=3, body=1)],
         )
         self.assertEqual(target.fatal_chain, [1, 2])

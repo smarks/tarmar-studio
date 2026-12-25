@@ -156,7 +156,14 @@ from .services import (
     refuse_unless_seen,
     turn_began,
 )
-from .table import ENGINE_EVENT_TYPE, ENGINE_PAYLOAD, Table, TableRunner, play
+from .table import (
+    ENGINE_EVENT_TYPE,
+    ENGINE_MESSAGE,
+    ENGINE_PAYLOAD,
+    Table,
+    TableRunner,
+    play,
+)
 from .wording import words
 
 #: What a setting's line keeps, beside the seats, the dice and the engine's
@@ -599,12 +606,13 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     except (DieOwed, ExpeditionRefusal):
         raise ExpeditionRefusal(refusals.damage_set_replay) from None
     as_written = [
-        (event["event_type"], event["message"])
+        (event[ENGINE_EVENT_TYPE], event[ENGINE_MESSAGE])
         for event in action.payload.get(PAYLOAD_ENGINE) or []
     ]
     if (
         dice.left_over
-        or [(event["event_type"], event["message"]) for event in told] != as_written
+        or [(event[ENGINE_EVENT_TYPE], event[ENGINE_MESSAGE]) for event in told]
+        != as_written
     ):
         raise ExpeditionRefusal(refusals.damage_set_replay)
     return _Ready(
