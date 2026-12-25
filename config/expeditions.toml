@@ -268,6 +268,9 @@ sheet_heading = "Character sheet"
 sheet_close = "Close the sheet"
 # What the page says when a request did not get an answer it could read.
 request_failed = "The request did not get through. Nothing was changed; try again."
+# Beside a control that is off when the page carries no words for why: the
+# control stays off rather than on for want of a reason (#490).
+off_without_reason = "This control is off, and the page could not say why. Reload it to try again."
 # The accessible name of the button that puts a refusal away. A refusal stays
 # on the card it answers until this is pressed or the card is drawn again.
 dismiss_refusal = "Dismiss"
@@ -352,7 +355,9 @@ ended = "The expedition has ended: it meets nothing more."
 
 [monsters_panel]
 heading = "Monsters and people"
-none = "Nobody standing. Generate an encounter, or add a beast or a person."
+# With nobody standing. {generate}: the encounters panel's roll_button, so
+# the line names the button as it is labelled.
+none = "Nobody standing. Press “{generate}”, or add a beast or a person."
 # The heading of one encounter. {entry}: the table row's name, or the
 # beast's. {count}: how many appeared.
 encounter_title = "{entry} × {count}"

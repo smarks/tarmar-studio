@@ -177,6 +177,7 @@ class DashboardWords:
     sheet_heading: str = sentence()
     sheet_close: str = sentence()
     request_failed: str = sentence()
+    off_without_reason: str = sentence()
     dismiss_refusal: str = sentence()
 
 
@@ -247,7 +248,7 @@ class MonstersPanelWords:
     """The monsters panel: each standing encounter and each figure's card."""
 
     heading: str = sentence()
-    none: str = sentence()
+    none: str = sentence("generate", required=("generate",))
     encounter_title: str = sentence("entry", "count")
     met_rolled: str = sentence("terrain", "day")
     met_by_hand: str = sentence("day")

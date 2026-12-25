@@ -138,6 +138,21 @@ if (typeof module !== 'undefined' && module.exports) {
   const WHOLE_COUNT = /^[0-9]+$/;
 
   /**
+   * The first of `reasons` that says something, so a control whose form
+   * carries no words for why it is off is still off, never on for want of a
+   * reason: failing those, the page's own line for a control off without
+   * one (data-off-without-reason on the dashboard), and a blank one only
+   * when even that is missing.
+   * @param {...(string|undefined)} reasons
+   * @returns {string}
+   */
+  function closedFor(...reasons) {
+    const page = dashboard();
+    const fallback = page ? page.dataset.offWithoutReason : '';
+    return reasons.find((reason) => reason) || fallback || ' ';
+  }
+
+  /**
    * Why the count's "Set" is off for what its box holds, or '' while it may
    * be pressed: a count the box takes (a whole number, no more than its own
    * most, where it has one), other than the count, no higher one on an
@@ -150,13 +165,13 @@ if (typeof module !== 'undefined' && module.exports) {
     const box = form.querySelector('input[name="days"]');
     const typed = box.value.trim();
     const most = box.max === '' ? Infinity : Number(box.max);
-    if (!WHOLE_COUNT.test(typed) || Number(typed) > most) return form.dataset.whyInvalid || '';
+    if (!WHOLE_COUNT.test(typed) || Number(typed) > most) return closedFor(form.dataset.whyInvalid);
     const count = Number(typed);
     const shown = Number(form.querySelector('input[name="seen_days"]').value);
-    if (count === shown) return form.dataset.whySame || '';
+    if (count === shown) return closedFor(form.dataset.whySame);
     if (count > shown && form.dataset.whyNoTerrain) return form.dataset.whyNoTerrain;
     if (form.dataset.mostAdded && count - shown > Number(form.dataset.mostAdded)) {
-      return form.dataset.whyTooMany || '';
+      return closedFor(form.dataset.whyTooMany);
     }
     return '';
   }
@@ -169,9 +184,9 @@ if (typeof module !== 'undefined' && module.exports) {
    */
   function whyTerrainIsOff(form) {
     const chosen = form.querySelector('select[name="terrain"]').value;
-    if (!chosen) return form.dataset.whyChoose || '';
+    if (!chosen) return closedFor(form.dataset.whyChoose);
     if (chosen === form.querySelector('input[name="seen_terrain"]').value) {
-      return form.dataset.whySame || '';
+      return closedFor(form.dataset.whySame);
     }
     return '';
   }
@@ -262,17 +277,6 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * The first of `reasons` that says something, so a control a form carries
-   * no words for is still off, never on for want of a reason; a blank one
-   * when none does.
-   * @param {...(string|undefined)} reasons
-   * @returns {string}
-   */
-  function closedFor(...reasons) {
-    return reasons.find((reason) => reason) || ' ';
-  }
-
-  /**
    * Why a person's Add is off for who is written, or '' once the server has
    * said it can build them: off with the server's refusal, off while the
    * answer is awaited, and off, saying a request failed, when the check got
@@ -333,7 +337,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const named = form.querySelector('input[data-expedition-add-name]');
     if (named) {
       const written = named.value.trim();
-      if (!written) return form.dataset.whyEmpty || '';
+      if (!written) return closedFor(form.dataset.whyEmpty);
       if (form.dataset.whyUnknown && named.list && !isKnownBeast(named, written)) {
         return form.dataset.whyUnknown.replace('{name}', written);
       }
@@ -350,7 +354,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const typed = box.value.trim();
     const count = Number(typed);
     if (!WHOLE_COUNT.test(typed) || count < Number(box.min) || count > Number(box.max)) {
-      return form.dataset.whyCount || '';
+      return closedFor(form.dataset.whyCount);
     }
     return '';
   }

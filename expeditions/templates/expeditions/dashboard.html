@@ -16,7 +16,7 @@
 
 {% block content %}
 {# data-update-url: where the boxes that save themselves post (the name, the notes); absent once the expedition has ended. #}
-<div class="expedition-dashboard" id="expedition-dashboard" data-request-failed="{{ words.request_failed }}"{% if can_change %} data-update-url="{% url 'expeditions:update_field' expedition.pk %}"{% endif %}>
+<div class="expedition-dashboard" id="expedition-dashboard" data-request-failed="{{ words.request_failed }}" data-off-without-reason="{{ words.off_without_reason }}"{% if can_change %} data-update-url="{% url 'expeditions:update_field' expedition.pk %}"{% endif %}>
     {# A div, not a header: base.css lays the site's own <header> out as a row. #}
     <div class="expedition-header">
         {# data-expedition-name: repainted when the name is saved (static/js/expedition.js). #}

@@ -54,6 +54,14 @@ def found(pattern: str, markup: str) -> str:
     return match.group()
 
 
+def nobody_standing() -> str:
+    """What the monsters panel says with nobody standing: it names the
+    encounters panel's generate button as it is labelled."""
+    return words().monsters_panel.none.format(
+        generate=words().encounters_panel.roll_button
+    )
+
+
 class PanelTestCase(ExpeditionTestCase):
     def setUp(self):
         super().setUp()
@@ -149,7 +157,7 @@ class EncountersPanelTest(PanelTestCase):
 
     def test_with_nothing_standing_the_monsters_panel_says_so(self):
         content = self.content()
-        self.assertIn(escape(words().monsters_panel.none), content)
+        self.assertIn(escape(nobody_standing()), content)
         self.assertNotIn(CARD, content)
 
     def test_an_ended_expedition_offers_no_way_to_meet_anything(self):
@@ -293,7 +301,7 @@ class MonstersPanelTest(PanelTestCase):
         )
         content = self.content()
         self.assertNotIn(CARD, content)
-        self.assertIn(escape(words().monsters_panel.none), content)
+        self.assertIn(escape(nobody_standing()), content)
 
     def test_each_encounter_folds_away_and_is_drawn_open(self):
         (wolf,) = self.stand()

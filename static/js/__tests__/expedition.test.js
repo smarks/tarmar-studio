@@ -16,6 +16,7 @@
 const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
 
 const REQUEST_FAILED = 'configured: the request did not get through';
+const OFF_WITHOUT_REASON = 'configured: off, and the page could not say why';
 const ADD_URL = '/tarmar/gm/expeditions/4/party/add/';
 
 const poolsUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/pools/`;
@@ -202,7 +203,7 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
         <header id="site-header"><a href="/">Tarmar Studio</a></header>
         <main>
             <nav id="trail" class="breadcrumb"><a href="/tarmar/">Tarmar</a><span aria-current="page">Into the Hills</span></nav>
-            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}"${ended ? '' : ` data-update-url="${UPDATE_URL}"`}>
+            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}" data-off-without-reason="${OFF_WITHOUT_REASON}"${ended ? '' : ` data-update-url="${UPDATE_URL}"`}>
                 <h1 data-expedition-name>Into the Hills</h1>
                 <p role="status" data-expedition-status></p>
                 <div id="grid">
@@ -1973,6 +1974,39 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
     });
 
+    test('a form that carries no words for why a Set is off keeps it off, saying the page\'s own line', () => {
+        loadSwitched();
+        const countForm = byKey('days-set').closest('form');
+        const terrainForm = byKey('days-terrain-set').closest('form');
+        delete countForm.dataset.whyInvalid;
+        typeCount('x');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        delete countForm.dataset.whySame;
+        typeCount('4');
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        delete countForm.dataset.whyTooMany;
+        typeCount(String(4 + MOST_ADDED + 1));
+        expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
+        delete terrainForm.dataset.whySame;
+        chooseTerrain('forest');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('with no terrain chosen and no words for it, Set terrain stays off, saying the page\'s own line', () => {
+        loadSwitched({ terrain: '' });
+        delete byKey('days-terrain-set').closest('form').dataset.whyChoose;
+        chooseTerrain('');
+        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
+    });
+
+    test('with no words on the form or the page, a Set is still off', () => {
+        loadSwitched();
+        delete document.getElementById('expedition-dashboard').dataset.offWithoutReason;
+        delete byKey('days-set').closest('form').dataset.whySame;
+        typeCount('4');
+        expectOff(byKey('days-set'), why('days-set-why'), ' ');
+    });
+
     test('Set comes on for another count the box takes, and goes off again for the count', () => {
         loadSwitched();
         typeCount('7');
@@ -2225,27 +2259,45 @@ describe('the encounters panel switches each Add off unless it names something t
         });
     });
 
-    test('an Add whose form carries no words for why it is off is still off', async () => {
+    test('an Add whose form carries no words for why it is off is still off, saying the page\'s own line', async () => {
         jest.useFakeTimers();
         loadAdds();
         const random = byKey('random-add').closest('form');
-        random.dataset.randomPicks = 'not json';
-        delete random.dataset.whyUnreadable;
-        expedition.refreshEncounterAdds(document);
-        expect(byKey('random-add').disabled).toBe(true);
-        random.dataset.randomPicks = JSON.stringify(PICKS);
         delete random.dataset.whyNoBeast;
+        delete random.dataset.whyUnreadable;
+        random.dataset.randomPicks = 'not json';
+        expedition.refreshEncounterAdds(document);
+        expectAdd('random-add', OFF_WITHOUT_REASON);
+        random.dataset.randomPicks = JSON.stringify(PICKS);
         choose('random-kind', 'mammals');
         choose('random-difficulty', 'hard');
-        expect(byKey('random-add').disabled).toBe(true);
+        expectAdd('random-add', OFF_WITHOUT_REASON);
+        choose('random-difficulty', '');
+        delete random.dataset.whyCount;
+        type('random-count', '0');
+        expectAdd('random-add', OFF_WITHOUT_REASON);
+
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.whyEmpty;
+        type('beast-name', '  ');
+        expectAdd('beast-add', OFF_WITHOUT_REASON);
 
         // Waiting for the person check with no words for it: off.
         answering(() => recorded({}));
         delete byKey('person-add').closest('form').dataset.whyChecking;
         type('person-calling', 'guard');
-        expect(byKey('person-add').disabled).toBe(true);
+        expectAdd('person-add', OFF_WITHOUT_REASON);
         await untilChecked();
         expectAdd('person-add', '');
+    });
+
+    test('with no words on the form or the page, an Add is still off', () => {
+        loadAdds();
+        delete document.getElementById('expedition-dashboard').dataset.offWithoutReason;
+        const byName = byKey('beast-add').closest('form');
+        delete byName.dataset.whyEmpty;
+        type('beast-name', '');
+        expectAdd('beast-add', ' ');
     });
 
     test('a person\'s Add waits for the server, then follows its answer for who is written', async () => {

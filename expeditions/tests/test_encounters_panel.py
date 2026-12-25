@@ -69,6 +69,20 @@ class EncountersPanelTest(ControlsReading):
         # tables have.
         self.assertNotIn(" disabled", self.button(page, "expedition-encounter-roll"))
 
+    def test_with_nobody_standing_the_monsters_panel_names_the_generate_button(self):
+        page = self.drawn_page()
+        line = re.search(
+            r'<p class="party-none" id="expedition-no-monsters">(.*?)</p>', page, re.S
+        )
+        assert line is not None
+        self.assertIn(words().encounters_panel.roll_button, unescape(line.group(1)))
+        self.assertEqual(
+            unescape(line.group(1)),
+            words().monsters_panel.none.format(
+                generate=words().encounters_panel.roll_button
+            ),
+        )
+
     def test_the_days_come_first_then_what_to_generate_then_what_stands(self):
         page = self.drawn_page()
         order = [
