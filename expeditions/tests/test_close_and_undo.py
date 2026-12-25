@@ -16,12 +16,14 @@ from common.rolling import pinned_dice
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
+    damage_set,
     encounters,
     new_character,
     person_tables,
     refine,
     services,
     undo,
+    workbench,
 )
 from expeditions import days as day_count
 from expeditions.combat import figure_ref
@@ -39,6 +41,7 @@ from expeditions.models import (
     KIND_UNDONE,
     UNDOABLE_KINDS,
     Encounter,
+    Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
@@ -50,7 +53,11 @@ from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
-from .helpers import roll_member_save, survival_save_showing
+from .helpers import (
+    pair,
+    roll_member_save,
+    survival_save_showing,
+)
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -131,7 +138,7 @@ class ClosingTest(FightTestCase):
         assert event is not None
         self.assertEqual(event.payload[PAYLOAD_CLOSED], [])
         self.assertEqual(self.fight_lines(), [])
-        combat.pair(self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref)
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         self.act(A_BLOW, Pairing.objects.get())
         combat.end_combat(self.expedition.pk, self.game_master)
         ended_once = self.kinds()
@@ -160,9 +167,7 @@ class ClosingTest(FightTestCase):
         combat.end_combat(self.expedition.pk, self.game_master)
         between = self.kael_now().condition
         assert between is not None
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         self.act(A_BLOW, pairing)
         combat.end_combat(self.expedition.pk, self.game_master)
         first, second = self.fight_lines()
@@ -270,9 +275,8 @@ class ClosingTest(FightTestCase):
         self.assertEqual(len(self.fight_lines()), 1)
         self.assertFalse(self.kael_now().is_alive)
 
-        pairing = combat.pair(
+        pairing = pair(
             self.expedition.pk,
-            self.game_master,
             self.wolf_ref,
             combat.member_ref(self.mira.pk),
         )
@@ -286,9 +290,7 @@ class ClosingTest(FightTestCase):
 
     def test_clearing_an_encounter_closes_its_people_and_then_whoever_is_left(self):
         guard = self.a_person("guard")
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         self.act(A_BLOW, at_guard)
         self.act(A_BLOW)
         character = Character.objects.get(pk=guard.character_id)
@@ -310,9 +312,7 @@ class ClosingTest(FightTestCase):
 
     def test_a_person_removed_is_closed_before_their_character_is_retired(self):
         guard = self.a_person("guard")
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         self.act(A_BLOW, at_guard)
         character = Character.objects.get(pk=guard.character_id)
         event = encounters.remove_figure(self.expedition.pk, self.game_master, guard.pk)
@@ -343,9 +343,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_monster_struck_is_handed_back_its_own(self):
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act(A_BLOW, pairing)
         mate.refresh_from_db()
         self.assertGreater(mate.fatigue_damage + mate.body_damage, 0)
@@ -360,9 +358,7 @@ class UndoABlowTest(FightTestCase):
         ExpeditionFigure.objects.filter(pk=mate.pk).update(
             fatigue_damage=6, body_damage=2
         )
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act([*A_SEVERE_CRITICAL, *DAMAGE], pairing)
         mate.refresh_from_db()
         # A severe critical reaches Body: both columns moved.
@@ -428,9 +424,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_weapon_picked_up_since_is_not_dropped_again_by_an_older_undo(self):
         guard = self.a_person("guard")
-        at_kael = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
-        )
+        at_kael = pair(self.expedition.pk, figure_ref(guard.pk), self.kael_ref)
         dropped = self.act(A_FUMBLE_DROPPING, at_kael)
         picked_up = self.act([], at_kael, letter="q")
         ExpeditionEvent.objects.filter(pk=picked_up.pk).update(undoable=False)
@@ -459,9 +453,7 @@ class UndoABlowTest(FightTestCase):
             ],
         )
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act(A_BLOW, pairing)
         line = self.undo()
         mate.refresh_from_db()
@@ -478,9 +470,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_monster_gone_since_is_handed_nothing_and_the_rest_is_undone(self):
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act(A_FUMBLE_OFF_BALANCE, pairing)
         blow = self.act(A_BLOW, pairing)
         encounters.remove_figure(self.expedition.pk, self.game_master, mate.pk)
@@ -534,9 +524,7 @@ class UndoABlowTest(FightTestCase):
 
     def test_a_blow_at_a_person_whose_character_is_gone_is_set_aside(self):
         guard = self.a_person("guard")
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         event = self.act(A_BLOW, at_guard)
         Character.objects.filter(pk=guard.character_id).update(is_deleted=True)
         with self.assertRaises(SetAside) as refused:
@@ -549,9 +537,7 @@ class UndoABlowTest(FightTestCase):
         """Both of an action's characters are asked before either is
         written to."""
         guard = self.a_person("guard")
-        at_kael = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
-        )
+        at_kael = pair(self.expedition.pk, figure_ref(guard.pk), self.kael_ref)
         self.act(A_BLOW, at_kael)
         seat = Seat.objects.get(figure=guard)
         Seat.objects.filter(pk=seat.pk).update(table_state={OFF_BALANCE: True})
@@ -728,9 +714,7 @@ class TheLineThePageNamedTest(FightTestCase):
 class SealedTest(FightTestCase):
     def test_a_fight_closed_seals_its_character_and_nobody_else(self):
         (mate,) = self.stand()
-        at_mate = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        at_mate = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         monsters_only = self.act(A_BLOW, at_mate)
         at_kael = self.act(A_BLOW)
         taken = self.damage()
@@ -830,6 +814,18 @@ class UndoEveryKindTest(FightTestCase):
             self.expedition.pk, self.game_master, card.ref, card.ready.seen
         )
 
+    def wolf_given_leave(self) -> ExpeditionEvent:
+        """The Game Master's leave for the wolf, which has acted, to act
+        again this turn."""
+
+        def mark() -> str:
+            expedition = Expedition.objects.get(pk=self.expedition.pk)
+            return workbench.reading(expedition, self.game_master).mark
+
+        wolf = figure_ref(self.wolf.pk)
+        workbench.choose(self.expedition.pk, self.game_master, mark(), {"actor": wolf})
+        return workbench.act_again(self.expedition.pk, self.game_master, mark())
+
     def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
         """One line of every kind Undo takes back in one press, by kind,
         oldest first."""
@@ -845,8 +841,20 @@ class UndoEveryKindTest(FightTestCase):
             encounters.set_figure_pools(
                 self.expedition.pk, self.game_master, self.wolf.pk, fatigue=5
             ),
-            self.act(A_MISS),
+            (missed := self.act(A_MISS)),
+            # The miss's damage set by hand, before Kael is touched again.
+            damage_set.set_damage(
+                self.expedition.pk,
+                self.game_master,
+                missed.sequence,
+                missed.sequence,
+                1,
+                0,
+            ),
+            self.wolf_given_leave(),
             self.kael_made_ready(),
+            self.roll_initiative_as_shown(),
+            self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),
             refine.refine_figure(
                 self.expedition.pk,
                 self.game_master,
@@ -1034,7 +1042,10 @@ class UndoEveryKindTest(FightTestCase):
         turn = combat.next_turn(self.expedition.pk, self.game_master, 0)
         self.assertFalse(turn.is_final)
         self.assertEqual(undo.offer(self.expedition).last_stands, "")
-        ExpeditionEvent.objects.filter(pk=turn.pk).delete()
+        # The turn's line and the initiative line it wrote after it.
+        ExpeditionEvent.objects.filter(
+            expedition=self.expedition, sequence__gte=turn.sequence
+        ).delete()
         # A newer line that has been undone is not the newest that stands:
         # the line set aside is still what the offer speaks of.
         later = encounters.set_figure_pools(
@@ -1184,9 +1195,8 @@ class UndoEveryKindTest(FightTestCase):
                 pk__in=added.payload[PAYLOAD_FIGURES]
             ).values_list("character_id", flat=True)
         )
-        combat.pair(
+        pair(
             self.expedition.pk,
-            self.game_master,
             self.wolf_ref,
             figure_ref(added.payload[PAYLOAD_FIGURES][0]),
         )
@@ -1215,9 +1225,7 @@ class UndoEveryKindTest(FightTestCase):
         )
         guard = ExpeditionFigure.objects.get(pk=added.payload[PAYLOAD_FIGURES][0])
         character = Character.objects.get(pk=guard.character_id)
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, figure_ref(guard.pk))
         blow = self.act(A_BLOW, at_guard)
         self.assertIsNotNone(Seat.objects.get(figure=guard).started_pools)
         # The blow stands (say its undo was set aside): Undo goes on to the

@@ -18,6 +18,7 @@ from bestiary.generation import catalog_queryset
 from bestiary.models import Beast
 from characters import services as character_services
 from characters.combat import MATRIX
+from common.rolling import Roller
 from common.test_helpers import (
     BaseTestCase,
     FacesRoller,
@@ -25,7 +26,18 @@ from common.test_helpers import (
     make_beast,
 )
 from common.wording import fixed_wording
-from expeditions import combat, encounter_checks, encounters, falls, services, undo
+from expeditions import (
+    combat,
+    encounter_checks,
+    encounters,
+    falls,
+    initiative,
+    resolve,
+    services,
+    undo,
+    workbench,
+)
+from expeditions.dice import KeptRolls, Owed
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -37,7 +49,15 @@ from expeditions.figures import (
     SPECIAL_ABILITIES,
     block_mark,
 )
-from expeditions.models import Encounter, Expedition, ExpeditionFigure, Pairing
+from expeditions.models import (
+    KIND_INITIATIVE_ROLLED,
+    Encounter,
+    Expedition,
+    ExpeditionEvent,
+    ExpeditionFigure,
+    Pairing,
+    Seat,
+)
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
 from expeditions.wording import ExpeditionsWording, words
@@ -180,6 +200,40 @@ class ExpeditionTestCase(BaseTestCase):
         offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
         return offered.sequence if offered is not None else None
 
+    def roll_initiative_as_shown(self, roller: Any = None) -> Any:
+        """Press Roll initiative (or Roll for those who joined) as the combat
+        panel draws it now: for the turn it shows and the fighters it names
+        as not rolled."""
+        expedition = Expedition.objects.get(pk=self.expedition.pk)
+        reading = combat.combat_table(expedition).initiative
+        return combat.roll_initiative(
+            self.expedition.pk,
+            self.game_master,
+            expedition.turn,
+            initiative.named_refs(reading.joined_refs),
+            roller=roller,
+        )
+
+    def set_initiative_as_shown(self, fighter: str, total: object) -> Any:
+        """Set one fighter's initiative total from the order the panel shows."""
+        expedition = Expedition.objects.get(pk=self.expedition.pk)
+        return combat.set_initiative(
+            self.expedition.pk,
+            self.game_master,
+            initiative.mark(initiative.of_turn(expedition)),
+            fighter,
+            total,
+        )
+
+    def undo_the_turn_s_initiative(self) -> None:
+        """Take back the initiative the last Next turn rolled, which is the
+        newest line Undo offers after it, so that Undo reaches the lines
+        before the turn."""
+        offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
+        assert offered is not None
+        self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
+        undo.undo(self.expedition.pk, self.game_master, offered.sequence)
+
     def post_days(self, body: dict[str, Any]) -> Any:
         """Post to the days endpoint as the days panel does, carrying the
         count and the terrain it shows."""
@@ -298,12 +352,173 @@ class ControlsReading(ExpeditionTestCase):
         self.assertEqual(self.why(page, control), (False, why))
 
 
-def set_facts(expedition_id: int, actor: Any, pairing_id: int, **facts: object):
-    """State a pairing's facts, as its form just drawn would: saying the
-    facts it shows. A pairing that is not there is said to show none."""
-    pairing = Pairing.objects.filter(pk=pairing_id).first()
-    seen = combat.facts_mark(pairing) if pairing is not None else ""
-    return combat.set_facts(expedition_id, actor, pairing_id, seen=seen, **facts)
+def pair(expedition_id: int, attacker: str, target: str) -> Pairing:
+    """Set one fighter against another, written straight to the table for a
+    test to stand on, as the workbench's first die leaves it
+    (``expeditions.workbench._commit``): each seat made if the fighter has
+    none, and the range of the pairing the other way round taken, since the
+    two share a distance. Nothing is refused: the test sets what it needs.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        attacker: The attacker as the page names them (``member-7``).
+        target: The target, the same way.
+    """
+    expedition = Expedition.objects.get(pk=expedition_id)
+    seats = []
+    for ref in (attacker, target):
+        member, figure = combat.fighter_named(expedition, ref)
+        seat, _made = (
+            Seat.objects.get_or_create(
+                figure=figure, defaults={"expedition": expedition}
+            )
+            if figure is not None
+            else Seat.objects.get_or_create(expedition=expedition, member=member)
+        )
+        seats.append(seat)
+    reverse = Pairing.objects.filter(attacker=seats[1], target=seats[0]).first()
+    return Pairing.objects.create(
+        expedition=expedition,
+        attacker=seats[0],
+        target=seats[1],
+        range_hexes=None if reverse is None else reverse.range_hexes,
+    )
+
+
+def set_facts(
+    pairing_id: int, *, arc: str, range_hexes: object, modifier: object
+) -> Pairing:
+    """Write a pairing's arc, range and modifier straight to the table for a
+    test to stand on, as the workbench's first die leaves them, read as the
+    workbench reads them off its form (``combat.parse_range``,
+    ``combat.parse_modifier``). The range goes to the pairing the other way
+    round too, since the two share a distance.
+    """
+    pairing = Pairing.objects.get(pk=pairing_id)
+    pairing.arc = arc
+    pairing.range_hexes = combat.parse_range(range_hexes)
+    pairing.modifier = combat.parse_modifier(modifier)
+    pairing.save(update_fields=["arc", "range_hexes", "modifier"])
+    reverse = combat.reverse_of(pairing)
+    if reverse is not None and reverse.range_hexes != pairing.range_hexes:
+        reverse.range_hexes = pairing.range_hexes
+        reverse.save(update_fields=["range_hexes"])
+    return pairing
+
+
+def resolve_pairing(
+    expedition_id: int,
+    actor: Any,
+    pairing_id: int,
+    letter: str | None = None,
+    *,
+    roller: Roller,
+) -> ExpeditionEvent:
+    """Resolve one action of a pairing's attacker on the dice ``roller``
+    throws, through the resolving the workbench's Resolve ends in
+    (``expeditions.resolve.resolve_action``), with the row locked as it
+    holds it: what a blow does, tested apart from the workbench's choices
+    (its one action a turn among them).
+
+    Args:
+        letter: The engine's letter for the option, or ``None`` for the
+            paired attack.
+    """
+    with services.locked(expedition_id, actor) as expedition:
+        combat.clear_departed(expedition, actor)
+        return resolve.resolve_action(
+            expedition,
+            actor,
+            resolve.pairing_of(expedition, pairing_id),
+            letter,
+            KeptRolls(roller),
+        )
+
+
+def state_on_the_workbench(
+    expedition_id: int,
+    actor: Any,
+    pairing_id: int,
+    total: object,
+    *,
+    held: object = None,
+    asked: object = None,
+) -> ExpeditionEvent | Owed:
+    """Type one total thrown at the table into the workbench for a
+    pairing's paired attack, as a Game Master at a page just drawn would:
+    the attack chosen (:func:`ready_on_the_workbench`), the die held
+    (``workbench.state_held_die``), and Resolve pressed once every die is
+    in (``workbench.resolve_chosen``).
+
+    Args:
+        held: How many dice the page shows as held; the workbench's count
+            when not given.
+        asked: The roll the page asks for; the workbench's when not given.
+
+    Returns:
+        The action's line once every die is in; else the roll owed next.
+    """
+    read = ready_on_the_workbench(expedition_id, actor, pairing_id)
+    exchange = read.exchange
+    read = workbench.state_held_die(
+        expedition_id,
+        actor,
+        read.mark,
+        total,
+        len(exchange.stated) if held is None and exchange else held,
+        exchange.asked_mark if asked is None and exchange else asked,
+    )
+    exchange = read.exchange
+    assert exchange is not None
+    if not exchange.complete:
+        assert exchange.owed is not None
+        return exchange.owed
+    return workbench.resolve_chosen(
+        expedition_id, actor, read.mark, len(exchange.stated), exchange.asked_mark
+    )
+
+
+def ready_on_the_workbench(
+    expedition_id: int, actor: Any, pairing_id: int
+) -> workbench.WorkbenchReading:
+    """Make a pairing's paired attack the workbench's choice, as a Game
+    Master at a page just drawn would: the pairing selected and the attack
+    its line prices chosen, with the target's stance as their response (no
+    response when they hold none), unless the workbench has them already.
+    Nothing is held or written.
+
+    Returns:
+        The workbench read after the last choice.
+    """
+    expedition = Expedition.objects.get(pk=expedition_id)
+    read = workbench.reading(expedition, actor)
+    pairing = Pairing.objects.get(pk=pairing_id)
+    chosen = (read.actor, read.target) == (
+        combat.seat_ref(pairing.attacker),
+        combat.seat_ref(pairing.target),
+    )
+    if not chosen:
+        read = workbench.choose(
+            expedition_id, actor, read.mark, {workbench.PAIRING: str(pairing_id)}
+        )
+    if read.held:
+        # The choices are locked while dice are held for them.
+        return read
+    if not read.letter and read.exchange is not None and read.exchange.priced_letter:
+        read = workbench.choose(
+            expedition_id,
+            actor,
+            read.mark,
+            {workbench.LETTER: read.exchange.priced_letter},
+        )
+    if read.letter and not read.response:
+        read = workbench.choose(
+            expedition_id,
+            actor,
+            read.mark,
+            {workbench.RESPONSE: workbench.RESPONSE_NONE},
+        )
+    return read
 
 
 def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:

@@ -9,7 +9,7 @@
  */
 
 const { test, expect } = require('./fixtures');
-const { SMALL_PHONE_SCREEN, inEitherFont } = require('./phone-layout');
+const { SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont } = require('./phone-layout');
 
 const SKILL_TRACKS_PATH =
     '/tarmar/reference/public-rules/characters/prior-experience/skill-tracks/';
@@ -152,7 +152,7 @@ test.describe('Reference rules tables', () => {
     });
 
     test('nothing scrolls sideways in the awkward tablet band', async ({ page }) => {
-        await page.setViewportSize({ width: 820, height: 1100 });
+        await page.setViewportSize(TABLET_SCREEN);
         await page.goto(SKILL_TRACKS_PATH);
         expect(await widestHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     });

@@ -14,6 +14,7 @@ from common.test_helpers import create_character
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
+    damage_set,
     encounters,
     falls,
     new_character,
@@ -22,6 +23,7 @@ from expeditions import (
     resolve,
     services,
     undo,
+    workbench,
 )
 from expeditions import days as day_count
 from expeditions.models import (
@@ -59,7 +61,6 @@ from .helpers import (
     ExpeditionTestCase,
     roll_fighter_save,
     roll_member_save,
-    set_facts,
     start_over,
     survival_save_showing,
     with_fixed_wording,
@@ -163,21 +164,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "roll_person_tables": lambda: person_tables.roll_person_tables(
                 self.expedition.pk, self.player, self.wolf.pk
             ),
-            "pair": lambda: combat.pair(
-                self.expedition.pk,
-                self.player,
-                combat.member_ref(self.kael.pk),
-                combat.figure_ref(self.wolf.pk),
-            ),
             "unpair": lambda: combat.unpair(self.expedition.pk, self.player, 1),
-            "set_facts": lambda: set_facts(
-                self.expedition.pk,
-                self.player,
-                1,
-                arc="rear",
-                range_hexes="",
-                modifier=0,
-            ),
             "set_stance": lambda: combat.set_stance(
                 self.expedition.pk,
                 self.player,
@@ -189,20 +176,39 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, combat.member_ref(self.kael.pk), ""
             ),
             "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player, 0),
+            "roll_initiative": lambda: combat.roll_initiative(
+                self.expedition.pk, self.player, 0, []
+            ),
+            "set_initiative": lambda: combat.set_initiative(
+                self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
+            ),
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
-            "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
-            "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
+            "choose": lambda: workbench.choose(
+                self.expedition.pk, self.player, "", {"actor": "member-1"}
+            ),
+            "next_actor": lambda: workbench.next_actor(
+                self.expedition.pk, self.player, ""
+            ),
+            "act_again": lambda: workbench.act_again(
+                self.expedition.pk, self.player, ""
+            ),
+            "state_held_die": lambda: workbench.state_held_die(
+                self.expedition.pk, self.player, "", 10, 0, ""
+            ),
+            "roll_dice": lambda: workbench.roll_dice(
+                self.expedition.pk, self.player, "", 0, ""
+            ),
+            "resolve_chosen": lambda: workbench.resolve_chosen(
+                self.expedition.pk, self.player, "", 0, ""
+            ),
+            "set_damage": lambda: damage_set.set_damage(
+                self.expedition.pk, self.player, 1, 1, 0, 0
+            ),
             "create_character": lambda: new_character.create_character(
                 self.expedition.pk, self.player
             ),
             "undo": lambda: undo.undo(self.expedition.pk, self.player, 1),
-            "state_die": lambda: resolve.state_die(
-                self.expedition.pk, self.player, 1, 10, 0, ""
-            ),
             "start_over": lambda: start_over(self.expedition.pk, self.player, 1),
-            "set_rolled_here": lambda: combat.set_rolled_here(
-                self.expedition.pk, self.player, "member-1", True
-            ),
             "roll_save": lambda: roll_fighter_save(
                 self.expedition.pk, self.player, "member-1"
             ),
@@ -247,6 +253,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 undo,
                 falls,
                 new_character,
+                workbench,
+                damage_set,
             )
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
@@ -256,8 +264,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # require_game_master is the gate itself and locked is what every
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
-        # is looking. save_for_character, close_fight, close_fights and
-        # clear_departed are parts
+        # is looking. save_for_character, close_fight, close_fights,
+        # clear_departed, let_go_of_dice, resolve_action, resolve_own_action
+        # and settle are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
         # it was; so are take_off_roster and roll_encounter_on, which
@@ -270,6 +279,10 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "close_fight",
             "close_fights",
             "clear_departed",
+            "let_go_of_dice",
+            "resolve_action",
+            "resolve_own_action",
+            "settle",
             "save_for_character",
             "take_off_roster",
             "roll_encounter_on",

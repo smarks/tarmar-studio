@@ -181,4 +181,6 @@
 {# The name and the notes save themselves; the tag also keeps the page out of the browser's cache, so stepping back shows the pools as the records hold them. #}
 {% autosave_script %}
 <script src="{% static 'js/expedition.js' %}"></script>
+{# The combat workbench sends each choice as it is made (after expedition.js, which posts it). #}
+<script src="{% static 'js/expedition-combat.js' %}"></script>
 {% endblock %}

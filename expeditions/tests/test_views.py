@@ -58,6 +58,7 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .helpers import (
     ExpeditionTestCase,
+    pair,
     survival_save_showing,
     with_fixed_wording,
 )
@@ -86,9 +87,8 @@ class GatingTest(ExpeditionTestCase):
         # figure, and the log as it stood before anybody knocked.
         (self.wolf,) = self.stand()
         # And a pairing, for the addresses that name one.
-        self.pairing = combat.pair(
+        self.pairing = pair(
             self.expedition.pk,
-            self.game_master,
             combat.member_ref(self.kael.pk),
             combat.figure_ref(self.wolf.pk),
         )
@@ -549,12 +549,12 @@ class DashboardPageTest(ExpeditionTestCase):
         # search; one for the days panel; four in the encounters panel (its
         # own, and one for each way of adding by hand: a beast by name, a
         # beast at random, a person); one for the monsters panel; one for
-        # the combat panel; one for the log, where an Undo from a page gone
-        # stale is said once the log is drawn again. Every place has its
-        # own scope, and none shows anything yet.
-        self.assertEqual(content.count("data-expedition-error "), 12)
-        self.assertEqual(content.count("data-expedition-error-scope"), 12)
-        self.assertEqual(content.count("data-expedition-error hidden"), 12)
+        # the combat panel and one for its workbench; one for the log, where
+        # an Undo from a page gone stale is said once the log is drawn
+        # again. Every place has its own scope, and none shows anything yet.
+        self.assertEqual(content.count("data-expedition-error "), 13)
+        self.assertEqual(content.count("data-expedition-error-scope"), 13)
+        self.assertEqual(content.count("data-expedition-error hidden"), 13)
 
     def test_the_log_can_be_scrolled_from_the_keyboard(self):
         """Long, it scrolls inside its panel: a region that scrolls must take
@@ -1434,10 +1434,11 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
                 self.assertIn('autocomplete="off"', box)
         # A list chosen from is put back by a browser as a box is: the days
         # panel's terrain; the encounters panel's terrain, the kind and the
-        # difficulty; and on the Refine form the armour tier and each
-        # attack's weapon class.
+        # difficulty; on the Refine form the armour tier and each attack's
+        # weapon class; and the combat workbench's Select actor and Select
+        # target.
         selects = re.findall(r"<select[^>]*>", self.content())
-        self.assertEqual(len(selects), 1 + 3 + 1 + attacks + 1)
+        self.assertEqual(len(selects), 1 + 3 + 1 + attacks + 1 + 2)
         for select in selects:
             with self.subTest(select=select):
                 self.assertIn('autocomplete="off"', select)

@@ -18,7 +18,7 @@ from characters.models import Character
 from characters.services import CharacterChangeError
 from common.rolling import Roller
 from common.test_helpers import too_long_refusal
-from expeditions import combat, encounters, falls, services, undo
+from expeditions import combat, encounters, falls, services, undo, workbench
 from expeditions.combat import ATTACKER_ID, combat_table, read_exchange
 from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS, encounter_groups
 from expeditions.models import (
@@ -45,7 +45,12 @@ from expeditions.services import (
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
-from .helpers import roll_fighter_save, save_shown, survival_save_showing
+from .helpers import (
+    pair,
+    roll_fighter_save,
+    save_shown,
+    survival_save_showing,
+)
 from .test_resolve import A_HIT, DAMAGE, Named, ResolveTestCase
 
 #: Three dice of a survival save: all ones is made by anybody, all sixes is
@@ -128,9 +133,7 @@ class AMonsterFallsTest(FallTestCase):
         self.assertEqual(self.fighter_card(self.wolf_ref).state, said.unconscious)
         # Priced nothing, as the engine prices one out of the fight, from
         # either side of a pairing.
-        mine = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
+        mine = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         self.assertEqual(read_exchange(mine).line, "")
         self.assertEqual(read_exchange(self.fresh(self.wolf_at_kael)).line, "")
 
@@ -189,19 +192,13 @@ class AMonsterFallsTest(FallTestCase):
         self.assertLess(max(owed_at), 0)
         self.assertEqual(owed_at, list(range(max(owed_at), min(owed_at) - 1, -1)))
 
-    def test_the_card_and_the_row_say_a_save_is_owed_and_who_owes_it(self):
+    def test_each_card_says_a_save_is_owed_and_who_owes_it(self):
         said = words().combat_panel
         owed = said.save_due.format(name=self.wolf.display_name)
         self.assertEqual(self.fighter_card(self.wolf_ref).save_due, "")
-        self.assertEqual(read_exchange(self.wolf_at_kael).saves, ())
         self.the_wolf_dying()
         self.assertEqual(self.fighter_card(self.wolf_ref).save_due, owed)
-        (save,) = read_exchange(self.fresh(self.wolf_at_kael)).saves
-        self.assertEqual((save.ref, save.words), (self.wolf_ref, owed))
-        # Both of a pairing's two, the target first.
         self.kael_dying()
-        saves = read_exchange(self.fresh(self.wolf_at_kael)).saves
-        self.assertEqual([save.ref for save in saves], [self.kael_ref, self.wolf_ref])
         self.assertEqual(
             self.fighter_card(self.kael_ref).save_due, said.save_due.format(name="Kael")
         )
@@ -281,7 +278,6 @@ class AMonsterSSaveTest(FallTestCase):
         self.assertEqual(
             row.why_not, said.combat_panel.is_dead.format(name=self.wolf.display_name)
         )
-        self.assertEqual(row.saves, ())
 
     def test_with_no_roller_handed_in_the_dice_are_the_site_s_roller_s(self):
         self.the_wolf_dying()
@@ -396,9 +392,7 @@ class ACharacterSSaveTest(FallTestCase):
 
     def test_a_person_s_open_fight_is_closed_before_the_save_is_rolled(self):
         """A save failed is a death, and the dead take no fight line."""
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.guard_ref
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, self.guard_ref)
         self.act([*A_HIT, *DAMAGE], at_guard)
         self.assertIsNotNone(Seat.objects.get(figure=self.guard).started_pools)
         self.guard_dying()
@@ -514,9 +508,7 @@ class DeathByTheGameMasterSWordTest(FallTestCase):
             self.revived(self.guard_ref)
 
     def test_a_person_s_open_fight_is_closed_before_they_are_marked_dead(self):
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.guard_ref
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, self.guard_ref)
         self.act([*A_HIT, *DAMAGE], at_guard)
         event = self.dead(self.guard_ref)
         self.assertEqual(event.payload[PAYLOAD_CLOSED], [self.guard.character_id])
@@ -583,6 +575,12 @@ class DeathByTheGameMasterSWordTest(FallTestCase):
 
 
 class TheDeadAreSetAgainstNobodyTest(FallTestCase):
+    def choose(self, **given: str) -> workbench.WorkbenchReading:
+        """Make one choice on the workbench, as a page just drawn would."""
+        self.expedition.refresh_from_db()
+        mark = workbench.reading(self.expedition, self.game_master).mark
+        return workbench.choose(self.expedition.pk, self.game_master, mark, given)
+
     def test_a_dead_monster_a_dead_person_and_a_dead_member_are_not_paired(self):
         (mate,) = self.stand()
         guard = self.a_person("guard")
@@ -596,19 +594,29 @@ class TheDeadAreSetAgainstNobodyTest(FallTestCase):
             (figure_ref(guard.pk), guard.display_name),
             (member_ref(self.mira.pk), "Mira"),
         ):
-            refusal = words().refusals.paired_dead.format(name=name)
-            for attacker, target in ((dead, living), (living, dead)):
-                with (
-                    self.subTest(attacker=attacker, target=target),
-                    self.assertRaises(ExpeditionRefusal) as refused,
-                ):
-                    combat.pair(self.expedition.pk, self.game_master, attacker, target)
-                self.assertEqual(str(refused.exception), refusal)
+            refusal = words().combat_panel.is_dead.format(name=name)
+            # Neither the actor on the workbench nor the target.
+            with (
+                self.subTest(actor=dead),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                self.choose(actor=dead)
+            self.assertEqual(str(refused.exception), refusal)
+            self.choose(actor=living)
+            with (
+                self.subTest(target=dead),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                self.choose(actor=living, target=dead)
+            self.assertEqual(str(refused.exception), refusal)
         self.assertEqual(Pairing.objects.count(), 0)
         # The living still are, and a monster brought back is again.
-        combat.pair(self.expedition.pk, self.game_master, self.kael_ref, living)
+        self.assertEqual(
+            self.choose(actor=living, target=self.kael_ref).target, self.kael_ref
+        )
         falls.revive(self.expedition.pk, self.game_master, self.wolf_ref)
-        combat.pair(self.expedition.pk, self.game_master, self.wolf_ref, living)
+        self.choose(actor=self.wolf_ref)
+        self.assertEqual(self.choose(actor=self.wolf_ref, target=living).target, living)
 
     def test_a_pairing_made_before_a_death_stays_and_says_who_is_dead(self):
         ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(is_dead=True)
@@ -696,9 +704,7 @@ class OneSaveForEachPressOfASeenPageTest(FallTestCase):
     def test_a_character_s_stale_press_rolls_nothing_and_closes_no_fight(self):
         """A person's and a member's, through the record: refused before
         the fight is closed, since nothing is to happen at all."""
-        at_guard = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.guard_ref
-        )
+        at_guard = pair(self.expedition.pk, self.wolf_ref, self.guard_ref)
         self.act([*A_HIT, *DAMAGE], at_guard)
         self.act([*A_HIT, *DAMAGE])
         self.guard_dying()
@@ -755,11 +761,6 @@ class OneSaveForEachPressOfASeenPageTest(FallTestCase):
             if card.figure.pk == self.guard.pk
         ]
         self.assertEqual(guards_card.saves_seen, 1)
-        by_ref = {
-            save.ref: save.saves_seen
-            for save in read_exchange(self.fresh(self.wolf_at_kael)).saves
-        }
-        self.assertEqual(by_ref, {self.wolf_ref: 2, self.kael_ref: 0})
         (kaels_row,) = [
             row
             for row in services.member_rows(self.expedition, self.game_master)
@@ -965,9 +966,7 @@ class UndoAndTheFallenTest(FallTestCase):
 
     def test_nothing_is_handed_back_to_a_monster_dead_since(self):
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         blow = self.act([*A_HIT, *DAMAGE], pairing)
         mate.refresh_from_db()
         hurt = (mate.fatigue_damage, mate.body_damage)

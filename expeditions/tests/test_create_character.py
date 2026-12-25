@@ -14,7 +14,7 @@ from django.core.exceptions import PermissionDenied
 from battle.generation import ARCHETYPES
 from characters.models import Character
 from common.rolling import pinned_dice
-from expeditions import combat, services, undo
+from expeditions import services, undo
 from expeditions.combat import figure_ref, member_ref
 from expeditions.encounters import PAYLOAD_ROLLS, PERSON_NAME_PURPOSE
 from expeditions.models import KIND_CHARACTER_CREATED, KIND_UNDONE, Seat
@@ -29,7 +29,10 @@ from expeditions.views import PANEL_PARTY, PARTY_CHANGE_PANELS
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
 
-from .helpers import ExpeditionTestCase
+from .helpers import (
+    ExpeditionTestCase,
+    pair,
+)
 
 #: A seed the made character's dice are pinned to, so a run is repeatable.
 A_SEED = 4271
@@ -159,9 +162,8 @@ class UndoTest(CreateCharacterTestCase):
         event = self.make()
         character = self.made(event)
         # Set against it, so a seat stands for them at the table.
-        combat.pair(
+        pair(
             self.expedition.pk,
-            self.game_master,
             member_ref(character.pk),
             figure_ref(wolf.pk),
         )

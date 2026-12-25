@@ -11,7 +11,9 @@ The engine asks one roller for every die of an action. Two answer it here:
   engine asked for can show, and when the engine asks for a die nobody has
   stated yet, the action stops there (:class:`DieOwed`) and says which.
 
-Both keep every roll, for the action's log line.
+Both keep every roll, for the action's log line, and say of each whether
+it was stated at the table (``stated_rolls``). So does :class:`HeldDice`,
+the combat workbench's, which mixes the two die by die.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from characters.skill_checks import check_stated_total
 from common.rolling import Roller, RollRecord, parse_dice_specification
 
 from .services import ExpeditionRefusal
+from .wording import words
 
 
 class KeptRolls:
@@ -35,12 +38,14 @@ class KeptRolls:
     keeps them all, whether the dice are the site's or ones a test names.
     """
 
-    #: The server threw these.
-    stated = False
-
     def __init__(self, roller: Roller) -> None:
         self._roller = roller
         self.records: list[RollRecord] = []
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table: none."""
+        return [False] * len(self.records)
 
     def roll(self, specification: str, **asked: Any) -> RollRecord:
         """Roll as the roller under this one does, and keep the record."""
@@ -100,9 +105,6 @@ class StatedDice:
     total is the face.
     """
 
-    #: Nobody rolled these here.
-    stated = True
-
     def __init__(self, totals: Sequence[int] = ()) -> None:
         self._waiting = list(totals)
         self.records: list[RollRecord] = []
@@ -111,6 +113,11 @@ class StatedDice:
     def left_over(self) -> int:
         """How many totals stated the engine has not asked for."""
         return len(self._waiting)
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table: all."""
+        return [True] * len(self.records)
 
     def roll(
         self,
@@ -127,38 +134,290 @@ class StatedDice:
             DieOwed: Every total stated has been used.
             ExpeditionRefusal: The total is one those dice cannot show.
         """
-        count, sides, own = parse_dice_specification(specification)
-        # The dice alone are what is thrown and stated; what the roll adds
-        # is the engine's to add.
-        thrown = DiceRollRules(dice=f"{count}d{sides}")
-        dice, minimum, maximum = thrown.dice, thrown.minimum, thrown.maximum
+        asked = _Asked(specification, purpose, modifier, target_number, outcome)
         if not self._waiting:
-            raise DieOwed(
-                Owed(
-                    specification=specification.strip().lower(),
-                    purpose=purpose,
-                    dice=dice,
-                    minimum=minimum,
-                    maximum=maximum,
-                    modifier=own + modifier,
-                    note=outcome or "",
-                )
+            raise DieOwed(asked.owed())
+        record = asked.stated(self._waiting.pop(0))
+        self.records.append(record)
+        return record
+
+
+@dataclass(frozen=True)
+class HeldDie:
+    """One die held for a blow on the combat workbench (#427).
+
+    Attributes:
+        total: What the dice showed, the dice alone: the engine adds what
+            the roll adds.
+        faces: The faces the site rolled, in order; ``None`` for a total
+            stated at the table, whose dice were not seen one by one.
+    """
+
+    total: int
+    faces: tuple[int, ...] | None = None
+
+    @property
+    def rolled_here(self) -> bool:
+        """Whether the site rolled it."""
+        return self.faces is not None
+
+
+def held_dice(stated: Sequence[int], faces: Sequence[object]) -> list[HeldDie]:
+    """The dice a pairing holds, from its totals and the faces kept beside
+    them (``Pairing.stated`` and ``Pairing.held_faces``).
+
+    A release that predates the faces writes totals without them: a list of
+    faces shorter than the totals reads the rest as stated, and a longer one
+    is cut to the totals. Faces that do not add up to their total (left
+    behind by such a release letting the dice go and stating others) read
+    as stated too: the total is what the table holds.
+    """
+    held = []
+    for index, total in enumerate(stated):
+        given = faces[index] if index < len(faces) else None
+        rolled = (
+            tuple(given)
+            if isinstance(given, list)
+            and given
+            and all(type(face) is int for face in given)
+            and sum(given) == total
+            else None
+        )
+        held.append(HeldDie(total, rolled))
+    return held
+
+
+class HeldDice:
+    """The dice held for a blow on the combat workbench, answered in the
+    order the engine asks for its rolls; the rest rolled on the site's
+    roller when one is given, and owed otherwise.
+
+    A total stated at the table is held to what its dice can show and kept
+    as one face, as :class:`StatedDice` keeps it. A die the site rolled
+    keeps its faces, so the line can show what was thrown. Every die it
+    answers, held or rolled now, is in :attr:`held` afterwards.
+    """
+
+    def __init__(self, held: Sequence[HeldDie], roller: Roller | None = None) -> None:
+        self._waiting = list(held)
+        self._roller = roller
+        self.held: list[HeldDie] = []
+        self.records: list[RollRecord] = []
+
+    @property
+    def left_over(self) -> int:
+        """How many dice held the engine has not asked for."""
+        return len(self._waiting)
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table, die by
+        die: a total typed in was, a die the site rolled was not."""
+        return [not die.rolled_here for die in self.held]
+
+    def roll(
+        self,
+        specification: str,
+        *,
+        purpose: str,
+        modifier: int = 0,
+        target_number: int | None = None,
+        outcome: str | None = None,
+    ) -> RollRecord:
+        """Answer the engine's roll with the next die held, else roll it.
+
+        Raises:
+            DieOwed: Every die held has been used, and there is no roller.
+            ExpeditionRefusal: A die held is one those dice cannot show.
+        """
+        asked = _Asked(specification, purpose, modifier, target_number, outcome)
+        if self._waiting:
+            die = self._waiting.pop(0)
+            record = asked.stated(die.total) if die.faces is None else asked.rolled(die)
+        elif self._roller is None:
+            raise DieOwed(asked.owed())
+        else:
+            record = self._roller.roll(
+                specification,
+                purpose=purpose,
+                modifier=modifier,
+                target_number=target_number,
+                outcome=outcome,
             )
-        total = self._waiting.pop(0)
+            die = HeldDie(sum(record.faces), tuple(record.faces))
+        self.held.append(die)
+        self.records.append(record)
+        return record
+
+
+@dataclass(frozen=True)
+class KeptRoll:
+    """A roll as an action's line keeps it, to be answered again
+    (:class:`MatchedDice`).
+
+    Attributes:
+        specification: The roll as the engine asked for it, as the record
+            writes it (``"1d6+1"``).
+        purpose: What it was for, in the engine's word.
+        die: What it showed.
+    """
+
+    specification: str
+    purpose: str
+    die: HeldDie
+
+
+class MatchedDice:
+    """The dice of an action already written, answering the same action
+    played again: the damage of a blow set by hand
+    (:mod:`expeditions.damage_set`).
+
+    Each roll the engine asks for is answered with the next die kept only
+    while it is the same roll the action asked for at that place, the same
+    dice for the same purpose. A blow set to do other damage can ask for a
+    roll the action did not, or skip one it did (a craft's interruption
+    roll, or a second shot), and every die after it would otherwise answer
+    the wrong roll. So from the first roll that differs on, every die is
+    thrown on the site's roller and marked as new, and the dice kept that
+    were never asked for are left over (:attr:`left_over`).
+
+    Known limit: a roll is matched by its dice and purpose alone, so a roll
+    skipped just before another of the same dice and purpose goes unseen
+    (the next answers with the skipped one's die), and once the two part
+    they are never brought back in step.
+    """
+
+    def __init__(self, kept: Sequence[KeptRoll], roller: Roller) -> None:
+        self._kept = list(kept)
+        self._roller = roller
+        self._used = 0
+        self._parted = False
+        self.held: list[HeldDie] = []
+        self.records: list[RollRecord] = []
+        self.new_rolls: list[bool] = []
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll kept, whether it was stated at the table, die by
+        die: a total typed in was, a die the site rolled was not."""
+        return [not die.rolled_here for die in self.held]
+
+    @property
+    def left_over(self) -> list[KeptRoll]:
+        """The dice kept that answered no roll, in order."""
+        return self._kept[self._used :]
+
+    def roll(
+        self,
+        specification: str,
+        *,
+        purpose: str,
+        modifier: int = 0,
+        target_number: int | None = None,
+        outcome: str | None = None,
+    ) -> RollRecord:
+        """Answer the engine's roll with the next die kept, while it is the
+        same roll; else, and from then on, roll it on the site's roller.
+
+        Raises:
+            ExpeditionRefusal: A die kept is one those dice cannot show.
+        """
+        asked = _Asked(specification, purpose, modifier, target_number, outcome)
+        waiting = self._kept[self._used] if self._used < len(self._kept) else None
+        if (
+            not self._parted
+            and waiting is not None
+            and (waiting.specification, waiting.purpose)
+            == (specification.strip().lower(), purpose)
+        ):
+            self._used += 1
+            die = waiting.die
+            record = asked.stated(die.total) if die.faces is None else asked.rolled(die)
+            new = False
+        else:
+            self._parted = True
+            record = self._roller.roll(
+                specification,
+                purpose=purpose,
+                modifier=modifier,
+                target_number=target_number,
+                outcome=outcome,
+            )
+            die = HeldDie(sum(record.faces), tuple(record.faces))
+            new = True
+        self.held.append(die)
+        self.records.append(record)
+        self.new_rolls.append(new)
+        return record
+
+
+@dataclass(frozen=True)
+class _Asked:
+    """One roll the engine asked for, as both kinds of dice answer it."""
+
+    specification: str
+    purpose: str
+    modifier: int
+    target_number: int | None
+    outcome: str | None
+
+    @property
+    def _thrown(self) -> tuple[DiceRollRules, int, int, int]:
+        """The dice alone, which are what is thrown and stated (what the
+        roll adds is the engine's to add); how many; their sides; and what
+        the specification adds."""
+        count, sides, own = parse_dice_specification(self.specification)
+        return DiceRollRules(dice=f"{count}d{sides}"), count, sides, own
+
+    def owed(self) -> Owed:
+        """The roll as a die owed."""
+        thrown, _count, _sides, own = self._thrown
+        return Owed(
+            specification=self.specification.strip().lower(),
+            purpose=self.purpose,
+            dice=thrown.dice,
+            minimum=thrown.minimum,
+            maximum=thrown.maximum,
+            modifier=own + self.modifier,
+            note=self.outcome or "",
+        )
+
+    def stated(self, total: int) -> RollRecord:
+        """The roll answered by a total stated at the table, kept as one face.
+
+        Raises:
+            ExpeditionRefusal: The total is one those dice cannot show.
+        """
+        thrown, _count, _sides, own = self._thrown
         try:
             # The sheet's own check, and its words, for a stated total its
             # dice cannot make.
             check_stated_total(thrown, total)
         except CharacterChangeError as refused:
             raise ExpeditionRefusal(str(refused)) from None
-        record = RollRecord(
-            purpose=purpose,
-            specification=specification.strip().lower(),
-            faces=(total,),
-            modifier=own + modifier,
-            total=total + own + modifier,
-            target_number=target_number,
-            outcome=outcome,
+        return self._record((total,), own)
+
+    def rolled(self, die: HeldDie) -> RollRecord:
+        """The roll answered by a die the site rolled before, its faces kept.
+
+        Raises:
+            ExpeditionRefusal: The faces are not as many as the dice asked
+                for, or one is a face those dice do not have: the blow now
+                asks for other dice than were rolled.
+        """
+        assert die.faces is not None
+        _thrown, count, sides, own = self._thrown
+        if len(die.faces) != count or not all(1 <= face <= sides for face in die.faces):
+            raise ExpeditionRefusal(words().refusals.held_faces_do_not_fit)
+        return self._record(die.faces, own)
+
+    def _record(self, faces: tuple[int, ...], own: int) -> RollRecord:
+        return RollRecord(
+            purpose=self.purpose,
+            specification=self.specification.strip().lower(),
+            faces=faces,
+            modifier=own + self.modifier,
+            total=sum(faces) + own + self.modifier,
+            target_number=self.target_number,
+            outcome=self.outcome,
         )
-        self.records.append(record)
-        return record

@@ -14,10 +14,12 @@ from expeditions.events import (
 )
 from expeditions.models import (
     EVENT_KINDS,
+    KIND_ACT_AGAIN,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
     KIND_COMBAT_ENDED,
+    KIND_DAMAGE_SET,
     KIND_DAYS,
     KIND_DEATH,
     KIND_ENCOUNTER_ROLLED,
@@ -25,6 +27,8 @@ from expeditions.models import (
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REFINED,
     KIND_FIGURE_VARIED,
+    KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
     KIND_MEMBER_ADDED,
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
@@ -164,6 +168,19 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # Slice 10: a fighter made ready to shoot again by the Game
                 # Master's word, which holds what the table knew before.
                 KIND_READIED,
+                # The combat workbench: initiative rolled for a turn, which
+                # holds the turn's initiative before and after.
+                KIND_INITIATIVE_ROLLED,
+                # A total of initiative set by hand, which holds the same.
+                KIND_INITIATIVE_SET,
+                # Slice 4 of the workbench: the damage of a blow set by
+                # hand, which holds what each figure's seat and record held
+                # before and after, as an action does.
+                KIND_DAMAGE_SET,
+                # The Game Master's leave for a fighter to act again this
+                # turn: it changes nothing at the table, so its undo only
+                # takes the leave back.
+                KIND_ACT_AGAIN,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -195,6 +212,14 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "body",
                 "body_maximum",
                 "archetype",
+                "order",
+                "joined",
+                "total",
+                "target",
+                "totals",
+                "rules_fatigue",
+                "rules_body",
+                "replaces",
             ),
             "x",
         )

@@ -22,7 +22,7 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const { pinDice } = require('./dice');
 const {
-    PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed, pinnedBand,
@@ -34,7 +34,6 @@ const TERRAIN = '#expedition-terrain';
 const DAYS_TERRAIN = '#expedition-days-terrain';
 const ENCOUNTER = '.expedition-encounter';
 const NO_MONSTERS = '#expedition-no-monsters';
-const TABLET_SCREEN = { width: 820, height: 1180 };
 const ROLL_ADDRESS = '**/encounters/roll/';
 
 /**

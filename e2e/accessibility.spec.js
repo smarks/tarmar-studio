@@ -37,8 +37,9 @@ const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
-    armWithASword, COMBAT, EXCHANGE, PICK, OTHERS_SIDE, partyButtons, othersButtons, DAYS_PANEL,
-    STATE_FORM, daysThatMeetNothing,
+    armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
+    chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
+    onTheRecord, WORKBENCH_STATE,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -111,8 +112,8 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await loginAs(page, TEST_ADMIN);
         await createNamedCharacter(page, member);
         // A sword in hand and the same numbers every run, so the member's
-        // row prices a blow whatever their attributes were rolled as: the
-        // steps below state a die for it.
+        // blow is priced whatever their attributes were rolled as: the steps
+        // below state a die for it.
         armWithASword(member);
         expeditionName = uniqueName('Axe Expedition');
         const dashboard = await startExpedition(page, expeditionName);
@@ -139,31 +140,28 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await expect(page.locator('.expedition-person-tables').first()).toBeVisible();
         }
 
-        // The combat panel with a pairing on it, an attacker chosen for
-        // another, and a figure holding a stance.
+        // The combat panel with a figure holding a stance, and on the
+        // workbench a blow chosen and a die thrown at the table held for it
+        // (a natural 20 always owes its confirm): the pairing it set is
+        // listed, and the workbench draws what is held, Start over, and its
+        // choices locked.
         const combat = page.locator(COMBAT);
-        await partyButtons(page).first().click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            othersButtons(page).first().click()
-        ));
         await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
             combat.locator(`${OTHERS_SIDE} .expedition-stances button`).first().click()
         ));
-        // A die thrown at the table is held for the pairing (a natural 20
-        // always owes its confirm), so the row draws what is held, Start
-        // over, and its facts locked.
-        const stated = combat.locator(`${EXCHANGE} ${STATE_FORM}`).first();
-        await stated.locator('input[name="total"]').fill('20');
-        await untilAnswered(page, EXPEDITION_POSTS.state, () => stated.locator('button').click());
-        await expect(combat.locator(`${EXCHANGE} form[action$="/start-over/"]`)).toHaveCount(1);
+        await chooseOnTheWorkbench(page, {
+            actor: await fighterRef(partyCards(page).first()),
+            target: await fighterRef(othersCards(page).first()),
+        });
+        await stateOnTheWorkbench(page, 20);
+        await expect(combat.locator(`${WORKBENCH} #expedition-workbench-start-over`)).toHaveCount(1);
+        await expect(combat.locator(PAIRING)).toHaveCount(1);
 
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
-            await page.locator(`${COMBAT} ${EXCHANGE} details summary`).first().click();
-            await page.locator(`${COMBAT} ${PICK}`).last().click();
-            // Every control drawn: the row's two disclosures opened, and a
-            // monster's.
+            // Every control drawn: the member's row's disclosures opened,
+            // and a monster's.
             for (const summary of await memberRow(page, member).locator('summary').all()) {
                 await summary.click();
             }
@@ -240,11 +238,12 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await addMember(page, member);
         const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, firstBeast, 2);
-        // The member set against the first, so a row is drawn for it too.
-        await partyButtons(page).first().click();
-        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
-            othersButtons(page).first().click()
-        ));
+        // The member's blow at the first chosen on the workbench, so its
+        // boxes are drawn too.
+        await chooseOnTheWorkbench(page, {
+            actor: await fighterRef(partyCards(page).first()),
+            target: await fighterRef(othersCards(page).first()),
+        });
         // The first deep enough below nothing to owe its save, the second
         // dead: set on the records, since which dice kill is not this
         // spec's to know.
@@ -261,8 +260,8 @@ dead.save(update_fields=["is_dead"])
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
-            // The save said and offered on a card in each panel and on the row.
-            await expect(page.locator('[data-save-due]')).toHaveCount(3);
+            // The save said and offered on a card in each panel.
+            await expect(page.locator('[data-save-due]')).toHaveCount(2);
             await expect(page.locator('.expedition-figure form[action$="/combat/revive/"]')).toHaveCount(1);
             for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
                 await summary.click();
@@ -270,6 +269,78 @@ dead.save(update_fields=["is_dead"])
             const found = await violations(page);
             expect(found, `${viewport.name}:\n${describe(found)}`).toEqual([]);
         }
+    });
+
+    test('the combat workbench has no axe violations as a blow is chosen, rolled and written, and the actor let act again', async ({ page }) => {
+        test.setTimeout(150000);
+        const member = uniqueName('Axe Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        expeditionName = uniqueName('Axe Workbench Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, firstBeast, 1);
+        const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
+        const actAgain = bench.locator('#expedition-workbench-act-again');
+        const outcome = bench.locator('#expedition-workbench-outcome');
+
+        /** The workbench, as it stands, held to zero at each width. */
+        const atEveryWidth = async (state) => {
+            for (const viewport of VIEWPORTS) {
+                await page.setViewportSize({ width: viewport.width, height: viewport.height });
+                const found = await violations(page, { include: WORKBENCH });
+                expect(found, `${viewport.name}, ${state}:\n${describe(found)}`).toEqual([]);
+            }
+        };
+
+        // The member's blow at the beast chosen, no response: the boxes,
+        // the options and responses, the dice and Resolve on, and act again
+        // off with its reason beside it.
+        const memberRef = await fighterRef(partyCards(page).first());
+        await chooseThePricedAttack(page, dashboard, {
+            actor: memberRef,
+            target: await fighterRef(othersCards(page).first()),
+        });
+        await expect(actAgain).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
+        await atEveryWidth('a blow chosen');
+
+        // Every die typed and held: the choices locked with the reason
+        // above them, what is held, Start over, and the outcome shown before
+        // anything is written. Each die is the least it can show, so the
+        // blow cannot fell the beast, as a rolled one could on some throws:
+        // the outcome written below stays the beast's whatever is thrown.
+        const owed = bench.locator(WORKBENCH_STATE);
+        while (await owed.count()) {
+            await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
+        }
+        await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
+        await expect(outcome).toHaveAttribute('data-written', 'false');
+        await atEveryWidth('its dice held');
+
+        // Resolved: the outcome written, the damage set by hand beside it,
+        // and act again on.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        await expect(outcome).toHaveAttribute('data-written', 'true');
+        await expect(bench.locator('#expedition-workbench-set')).toBeVisible();
+        await expect(actAgain).toBeEnabled();
+        await atEveryWidth('its outcome written');
+
+        // The leave given: act again off again, saying it is given, and
+        // Resolve on for one more action.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
+        await expect(actAgain).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
+        await atEveryWidth('the actor let act again');
+
+        // Nobody the target: the actor's own options, and the responses off
+        // with their reason in their place.
+        const { nobody } = onTheRecord(dashboard);
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
+        await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();
+        await atEveryWidth('nobody the target');
     });
 
     test('the expedition list and the form that starts one have no axe violations', async ({ page }) => {

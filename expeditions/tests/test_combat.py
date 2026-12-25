@@ -23,7 +23,7 @@ from characters.models import Character
 from common.rolling import pinned_dice
 from common.signed_numbers import signed
 from common.test_helpers import create_character
-from expeditions import combat, encounters, seating, services, table
+from expeditions import combat, encounters, seating, services, table, workbench
 from expeditions.combat import (
     ATTACKER_ID,
     STANCES,
@@ -45,6 +45,7 @@ from expeditions.models import (
     ExpeditionFigure,
     Pairing,
     Seat,
+    Workbench,
 )
 from expeditions.seating import (
     DEFENDING,
@@ -56,7 +57,11 @@ from expeditions.seating import (
 )
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, set_facts, with_fixed_wording
+from .helpers import (
+    ExpeditionTestCase,
+    pair,
+    with_fixed_wording,
+)
 
 A_SWORD = [{"item_id": "broadsword", "quantity": 1}]
 #: The engine's two names for a blow with the weapon in hand: from where the
@@ -126,6 +131,14 @@ class TableTestCase(ExpeditionTestCase):
         return self.pairing(
             self.seat(member=self.kael), self.seat(figure=self.wolf), **facts
         )
+
+    def listed(self) -> list[int]:
+        """The pairings the panel lists, as the workbench reads them."""
+        self.expedition.refresh_from_db()
+        return [
+            entry.pairing_id
+            for entry in workbench.reading(self.expedition, self.game_master).pairings
+        ]
 
     def engine_s_forecast(self, pairing: Pairing, names: Collection[str]):
         """The engine's own forecast for its option of one of ``names`` at
@@ -690,7 +703,10 @@ class ExchangeTest(TableTestCase):
         exchange = self.priced_as(pairing, "ONE LAST SHOT")
         self.assertIn(seated(archer, ATTACKER_ID).weapon.name, exchange.line)
         # Resolved here, like any shot, with nothing said of the table.
-        self.assertTrue(exchange.can_resolve)
+        (paired,) = [
+            option for option in exchange.options if option.line == exchange.line
+        ]
+        self.assertTrue(paired.on_dashboard)
         self.assertEqual(exchange.table_note, "")
 
     def test_a_weapon_in_hand_is_preferred_to_the_strike_in_close(self):
@@ -1032,7 +1048,6 @@ class CombatTableTest(TableTestCase):
             {card.ref for card in read.others},
             {figure_ref(self.wolf.pk), figure_ref(person.pk)},
         )
-        self.assertEqual(read.exchanges, ())
         self.assertEqual(read.turn, 0)
         self.assertEqual(Seat.objects.count(), 0)
         kael = read.party[0]
@@ -1058,17 +1073,13 @@ class CombatTableTest(TableTestCase):
         self.assertIn(
             "Mira", [card.name for card in combat_table(self.expedition).party]
         )
+        self.assertEqual(self.listed(), [pairing.pk])
         Character.objects.filter(pk=self.mira.pk).update(is_deleted=True)
         read = combat_table(self.expedition)
         self.assertEqual([card.name for card in read.party], ["Kael"])
-        self.assertNotIn(pairing, [exchange.pairing for exchange in read.exchanges])
+        self.assertEqual(self.listed(), [])
         with self.assertRaises(combat.ExpeditionRefusal) as refused:
-            combat.pair(
-                self.expedition.pk,
-                self.game_master,
-                member_ref(self.mira.pk),
-                figure_ref(self.wolf.pk),
-            )
+            combat.fighter_named(self.expedition, member_ref(self.mira.pk))
         self.assertEqual(str(refused.exception), words().refusals.unknown_fighter)
 
 
@@ -1076,23 +1087,23 @@ class ArrangingTheTableTest(TableTestCase):
     def kael_and_the_wolf(self) -> tuple[str, str]:
         return member_ref(self.kael.pk), figure_ref(self.wolf.pk)
 
-    def pair(self, attacker: object, target: object) -> Pairing:
-        return combat.pair(self.expedition.pk, self.game_master, attacker, target)
+    def pair(self, attacker: str, target: str) -> Pairing:
+        return pair(self.expedition.pk, attacker, target)
 
-    def test_a_pairing_seats_the_two_and_writes_no_line(self):
-        kinds_before = self.kinds()
-        kael, wolf = self.kael_and_the_wolf()
-        pairing = self.pair(kael, wolf)
-        self.assertEqual(pairing.attacker.member, self.kael)
-        self.assertEqual(pairing.target.figure, self.wolf)
+    def test_a_pairing_is_listed_by_its_two(self):
+        pairing = self.pair(*self.kael_and_the_wolf())
+        self.expedition.refresh_from_db()
+        (entry,) = workbench.reading(self.expedition, self.game_master).pairings
+        self.assertEqual(entry.pairing_id, pairing.pk)
         self.assertEqual(
-            (pairing.arc, pairing.range_hexes, pairing.modifier), (ARC_FRONT, None, 0)
+            entry.title,
+            words().combat_panel.pair_title.format(
+                attacker="Kael", target=self.wolf.display_name
+            ),
         )
-        self.assertEqual(Seat.objects.count(), 2)
-        self.assertEqual(self.kinds(), kinds_before)
-        (exchange,) = combat_table(self.expedition).exchanges
-        self.assertEqual(exchange.pairing, pairing)
-        self.assertEqual((exchange.attacker_ref, exchange.target_ref), (kael, wolf))
+        self.assertEqual(
+            (entry.held, entry.select_why_not, entry.part_why_not), ("", "", "")
+        )
 
     def test_anyone_may_be_set_against_anyone_and_the_other_way_round(self):
         kael, wolf = self.kael_and_the_wolf()
@@ -1109,30 +1120,7 @@ class ArrangingTheTableTest(TableTestCase):
         # One seat each, however many pairings they are in.
         self.assertEqual(Seat.objects.count(), 4)
 
-    def test_the_same_pair_twice_and_a_figure_against_itself_are_refused(self):
-        kael, wolf = self.kael_and_the_wolf()
-        self.pair(kael, wolf)
-        refusals = words().refusals
-        for attacker, target, refusal in (
-            (
-                kael,
-                wolf,
-                refusals.paired_already.format(
-                    attacker="Kael", target=self.wolf.display_name
-                ),
-            ),
-            (kael, kael, refusals.paired_with_themself),
-        ):
-            with (
-                self.subTest(target=target),
-                self.assertRaises(combat.ExpeditionRefusal) as refused,
-            ):
-                self.pair(attacker, target)
-            self.assertEqual(str(refused.exception), refusal)
-        self.assertEqual(Pairing.objects.count(), 1)
-
-    def test_nobody_who_is_not_at_this_table_is_paired(self):
-        kael, _wolf = self.kael_and_the_wolf()
+    def test_nobody_who_is_not_at_this_table_is_named(self):
         other = services.create_expedition(self.game_master, "Elsewhere", self.party)
         (theirs,) = self.stand(expedition=other)
         (cleared,) = self.stand()
@@ -1157,80 +1145,12 @@ class ArrangingTheTableTest(TableTestCase):
             ["member-1"],
         )
         for ref in strangers:
-            for attacker, target in ((kael, ref), (ref, kael)):
-                with (
-                    self.subTest(ref=ref),
-                    self.assertRaises(combat.ExpeditionRefusal) as refused,
-                ):
-                    self.pair(attacker, target)
-                self.assertEqual(
-                    str(refused.exception), words().refusals.unknown_fighter
-                )
-        self.assertEqual(Pairing.objects.count(), 0)
-
-    def test_the_facts_of_a_pairing_are_held_to_what_a_pairing_may_have(self):
-        pairing = self.pair(*self.kael_and_the_wolf())
-
-        def state(**facts):
-            given = {"arc": ARC_FRONT, "range_hexes": "", "modifier": "0", **facts}
-            return set_facts(self.expedition.pk, self.game_master, pairing.pk, **given)
-
-        kinds_before = self.kinds()
-        stated = state(arc=ARC_REAR, range_hexes="4", modifier="-3")
-        self.assertEqual(
-            (stated.arc, stated.range_hexes, stated.modifier), (ARC_REAR, 4, -3)
-        )
-        for given, kept in (
-            ({"range_hexes": ""}, None),
-            ({"range_hexes": None}, None),
-            ({"range_hexes": 1}, 1),
-            ({"range_hexes": str(MAX_RANGE_HEXES)}, MAX_RANGE_HEXES),
-        ):
-            with self.subTest(given=given):
-                self.assertEqual(state(**given).range_hexes, kept)
-        most = combat.MAX_SITUATIONAL
-        for given, kept in (
-            ("", 0),
-            (None, 0),
-            ("+4", 4),
-            (most, most),
-            (f"-{most}", -most),
-        ):
-            with self.subTest(modifier=given):
-                self.assertEqual(state(modifier=given).modifier, kept)
-        refusals = words().refusals
-        out_of_band = refusals.modifier_out_of_range.format(
-            lowest=signed(-most), highest=signed(most)
-        )
-        for given, refusal in (
-            ({"arc": "above"}, refusals.unknown_arc),
-            ({"arc": None}, refusals.unknown_arc),
-            ({"arc": ["front"]}, refusals.unknown_arc),
-            (
-                {"range_hexes": "0"},
-                refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
-            ),
-            (
-                {"range_hexes": MAX_RANGE_HEXES + 1},
-                refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
-            ),
-            (
-                {"range_hexes": "far"},
-                refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
-            ),
-            ({"modifier": most + 1}, out_of_band),
-            ({"modifier": "lots"}, out_of_band),
-            ({"modifier": True}, out_of_band),
-            ({"modifier": "9" * 5000}, out_of_band),
-            ({"modifier": 2.5}, out_of_band),
-        ):
             with (
-                self.subTest(given=str(given)[:40]),
+                self.subTest(ref=ref),
                 self.assertRaises(combat.ExpeditionRefusal) as refused,
             ):
-                state(**given)
-            self.assertEqual(str(refused.exception), refusal)
-        self.assertEqual(self.kinds(), kinds_before)
+                combat.fighter_named(self.expedition, ref)
+            self.assertEqual(str(refused.exception), words().refusals.unknown_fighter)
 
     def test_a_pairing_is_parted(self):
         pairing = self.pair(*self.kael_and_the_wolf())
@@ -1239,36 +1159,56 @@ class ArrangingTheTableTest(TableTestCase):
         with self.assertRaises(Pairing.DoesNotExist):
             combat.unpair(self.expedition.pk, self.game_master, pairing.pk)
 
+    def test_a_pairing_holding_dice_is_not_parted_until_they_are_let_go(self):
+        """Parting would drop the dice without handing back what was set up
+        to hold them: refused in words, and nothing is written."""
+        pairing = self.pair(*self.kael_and_the_wolf())
+        Pairing.objects.filter(pk=pairing.pk).update(stated=[12])
+        kinds = list(self.expedition.events.values_list("kind", flat=True))
+        with self.assertRaises(combat.ExpeditionRefusal) as refused:
+            combat.unpair(self.expedition.pk, self.game_master, pairing.pk)
+        self.assertEqual(str(refused.exception), words().refusals.parted_while_held)
+        self.assertEqual(Pairing.objects.get(pk=pairing.pk).stated, [12])
+        self.assertEqual(
+            list(self.expedition.events.values_list("kind", flat=True)), kinds
+        )
+
+    def test_the_reverse_s_range_never_moves_under_dice_it_holds(self):
+        """Called directly: the workbench reads the same refusal in the same
+        lock before it commits, so through it this is a guard only."""
+        kael, wolf = self.kael_and_the_wolf()
+        pairing = self.pair(kael, wolf)
+        reverse = self.pair(wolf, kael)
+        Pairing.objects.filter(pk=reverse.pk).update(stated=[12])
+        reverse.refresh_from_db()
+        pairing.range_hexes = 3
+        with self.assertRaises(combat.ExpeditionRefusal) as refused:
+            combat.even_the_reverse(pairing, reverse)
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.reverse_facts_locked.format(
+                attacker=self.wolf.display_name, target="Kael"
+            ),
+        )
+        self.assertIsNone(Pairing.objects.get(pk=reverse.pk).range_hexes)
+
     def test_another_expedition_s_pairing_is_not_this_one_s_to_change(self):
         other = services.create_expedition(self.game_master, "Elsewhere", self.party)
         (theirs,) = self.stand(expedition=other)
-        pairing = combat.pair(
-            other.pk, self.game_master, member_ref(self.kael.pk), figure_ref(theirs.pk)
-        )
-        for change in (
-            lambda: combat.unpair(self.expedition.pk, self.game_master, pairing.pk),
-            lambda: set_facts(
-                self.expedition.pk,
-                self.game_master,
-                pairing.pk,
-                arc=ARC_REAR,
-                range_hexes="",
-                modifier=0,
-            ),
-        ):
-            with self.assertRaises(Pairing.DoesNotExist):
-                change()
-        self.assertEqual(Pairing.objects.get(pk=pairing.pk).arc, ARC_FRONT)
+        pairing = pair(other.pk, member_ref(self.kael.pk), figure_ref(theirs.pk))
+        with self.assertRaises(Pairing.DoesNotExist):
+            combat.unpair(self.expedition.pk, self.game_master, pairing.pk)
+        self.assertTrue(Pairing.objects.filter(pk=pairing.pk).exists())
 
     def test_whoever_has_left_the_table_is_passed_over_and_then_cleared(self):
         kael, wolf = self.kael_and_the_wolf()
         mira = member_ref(self.mira.pk)
-        self.pair(kael, wolf)
+        kael_s = self.pair(kael, wolf)
         self.pair(mira, wolf)
         # Mira leaves on the party's own page; the dashboard hears nothing.
         self.party.memberships.filter(character=self.mira).delete()
         read = combat_table(self.expedition)
-        self.assertEqual([exchange.attacker for exchange in read.exchanges], ["Kael"])
+        self.assertEqual(self.listed(), [kael_s.pk])
         self.assertEqual([card.name for card in read.party], ["Kael"])
         self.assertEqual(Pairing.objects.count(), 2)
         # The next change to the table clears her seat and her pairing.
@@ -1281,19 +1221,21 @@ class ArrangingTheTableTest(TableTestCase):
         her seat and her pairing go with whichever comes first."""
         kael, wolf = self.kael_and_the_wolf()
         mira = member_ref(self.mira.pk)
-        (mate,) = self.stand()
         changes = {
-            "pair": lambda: self.pair(kael, figure_ref(mate.pk)),
-            "unpair": lambda: combat.unpair(
-                self.expedition.pk, self.game_master, self.at_the_wolf.pk
-            ),
-            "set_facts": lambda: set_facts(
+            "choose": lambda: workbench.choose(
                 self.expedition.pk,
                 self.game_master,
-                self.at_the_wolf.pk,
-                arc=ARC_SIDE,
-                range_hexes="",
-                modifier=0,
+                workbench.reading(self.expedition, self.game_master).mark,
+                {"actor": kael},
+            ),
+            "select": lambda: workbench.choose(
+                self.expedition.pk,
+                self.game_master,
+                workbench.reading(self.expedition, self.game_master).mark,
+                {"pairing": self.at_the_wolf.pk},
+            ),
+            "unpair": lambda: combat.unpair(
+                self.expedition.pk, self.game_master, self.at_the_wolf.pk
             ),
             "set_stance": lambda: combat.set_stance(
                 self.expedition.pk, self.game_master, kael, DEFENDING, True
@@ -1308,7 +1250,9 @@ class ArrangingTheTableTest(TableTestCase):
             self.party.memberships.get_or_create(character=self.mira)
             self.at_the_wolf = self.pair(kael, wolf)
             hers = self.pair(mira, wolf)
+            Workbench.objects.all().delete()
             self.party.memberships.filter(character=self.mira).delete()
+            self.expedition.refresh_from_db()
             with self.subTest(change=name):
                 change()
                 self.assertFalse(Seat.objects.filter(member=self.mira).exists())
@@ -1320,7 +1264,7 @@ class ArrangingTheTableTest(TableTestCase):
             self.expedition.pk, self.game_master, self.wolf.encounter_id
         )
         read = combat_table(self.expedition)
-        self.assertEqual(read.exchanges, ())
+        self.assertEqual(self.listed(), [])
         self.assertEqual(read.others, ())
         self.next_turn()
         self.assertEqual(Pairing.objects.count(), 0)
@@ -1335,10 +1279,9 @@ class ArrangingTheTableTest(TableTestCase):
     def test_an_ended_expedition_s_table_is_read_and_not_changed(self):
         pairing = self.pair(*self.kael_and_the_wolf())
         services.end_expedition(self.expedition.pk, self.game_master)
-        self.assertEqual(len(combat_table(self.expedition).exchanges), 1)
-        kael, wolf = self.kael_and_the_wolf()
+        self.assertEqual(self.listed(), [pairing.pk])
+        kael, _wolf = self.kael_and_the_wolf()
         for change in (
-            lambda: self.pair(wolf, kael),
             lambda: combat.unpair(self.expedition.pk, self.game_master, pairing.pk),
             lambda: combat.set_stance(
                 self.expedition.pk, self.game_master, kael, DEFENDING, True
@@ -1472,49 +1415,6 @@ class StanceAndTurnTest(TableTestCase):
         self.assertEqual(self.kinds(), kinds_before)
         # Refused, the change leaves nothing behind: not even their seat.
         self.assertFalse(Seat.objects.filter(member=unfinished).exists())
-
-    def test_facts_are_changed_from_the_facts_the_form_showed(self):
-        """The form sends arc, range and modifier together. One drawn
-        before another tab set the range would put the old range back."""
-        pairing = combat.pair(
-            self.expedition.pk,
-            self.game_master,
-            member_ref(self.kael.pk),
-            figure_ref(self.wolf.pk),
-        )
-        shown = combat.facts_mark(pairing)
-        joiner = combat.MARK_JOINER
-        self.assertEqual(shown, f"{pairing.arc}{joiner}{joiner}{pairing.modifier}")
-
-        def change(seen: object, **facts: object):
-            return combat.set_facts(
-                self.expedition.pk,
-                self.game_master,
-                pairing.pk,
-                seen=seen,
-                **{"arc": ARC_FRONT, "range_hexes": None, "modifier": 0, **facts},
-            )
-
-        changed = change(shown, range_hexes="4", modifier=2)
-        self.assertEqual(combat.facts_mark(changed), f"{ARC_FRONT}{joiner}4{joiner}2")
-        refusals = words().refusals
-        for seen, refusal in (
-            (shown, refusals.facts_moved_on),
-            ("", refusals.facts_moved_on),
-            ((ARC_FRONT, 4, 2), refusals.facts_moved_on),
-            (True, refusals.facts_moved_on),
-            (None, refusals.nothing_seen),
-        ):
-            with (
-                self.subTest(seen=seen),
-                self.assertRaises(combat.ExpeditionRefusal) as refused,
-            ):
-                change(seen, modifier=5)
-            self.assertEqual(str(refused.exception), refusal)
-        now = Pairing.objects.get(pk=pairing.pk)
-        self.assertEqual((now.arc, now.range_hexes, now.modifier), (ARC_FRONT, 4, 2))
-        change(combat.facts_mark(now), range_hexes="4", modifier=5)
-        self.assertEqual(Pairing.objects.get(pk=pairing.pk).modifier, 5)
 
     def test_next_is_the_turn_after_the_one_the_page_showed(self):
         """A page drawn before the turn moved on would begin yet another,

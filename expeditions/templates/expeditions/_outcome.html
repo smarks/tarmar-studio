@@ -1,5 +1,0 @@
-{% comment %}Where what a press did is shown, under its control (tarmar-studio #427): Resolve every monster's attack says how many it resolved and which it passed over. The answer's outcomes name this element by its name (outcome_name) and expedition.js writes the line in and shows it; it stays until its button puts it away or the panel is drawn again, as a refusal does. The live status has already said the line, so this is not a live region. Takes outcome_name and words (the dashboard's).{% endcomment %}
-<div class="expedition-outcome" data-expedition-outcome="{{ outcome_name }}" hidden>
-    <p class="expedition-outcome-text" data-expedition-outcome-text></p>
-    <button type="button" class="expedition-error-dismiss expedition-outcome-dismiss" data-expedition-outcome-dismiss aria-label="{{ words.dismiss_refusal }}">&times;</button>
-</div>

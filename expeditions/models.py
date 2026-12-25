@@ -65,6 +65,29 @@ KIND_CHARACTER_CREATED = "character_created"
 #: A fighter made ready to shoot again by the Game Master's word: the weapon
 #: in hand loaded and a spent last shot given back (#427).
 KIND_READIED = "readied"
+#: Initiative rolled for a turn by the engine's own rule, each fighter's 1d6
+#: on the site's roller (expeditions.initiative).
+KIND_INITIATIVE_ROLLED = "initiative_rolled"
+#: One fighter's initiative total for a turn set by the Game Master's hand,
+#: and everyone ordered again by the engine.
+KIND_INITIATIVE_SET = "initiative_set"
+#: The lines that hold a turn's initiative: undoable only until the next
+#: turn begins (expeditions.combat.next_turn).
+INITIATIVE_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET)
+#: Dice the site rolled for a blow on the combat workbench, set aside unused
+#: by Start over: said, so that no roll is thrown away unseen.
+KIND_DICE_SET_ASIDE = "dice_set_aside"
+#: Dice typed in for a blow on the combat workbench, let go by Start over
+#: while something set up to hold them is left as it is: said, as Undo says
+#: it (expeditions.combat.let_go_of_dice).
+KIND_DICE_LET_GO = "dice_let_go"
+#: The damage of a blow resolved here set by the Game Master's hand: the
+#: action played again with the loss he set (expeditions.damage_set).
+KIND_DAMAGE_SET = "damage_set"
+#: The Game Master's leave for a fighter who has taken their action this turn
+#: to take one more, given on the combat workbench: it lifts the one-action
+#: refusal for that fighter's next action (expeditions.workbench.act_again).
+KIND_ACT_AGAIN = "act_again"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -98,6 +121,12 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_UNDONE,
     KIND_CHARACTER_CREATED,
     KIND_READIED,
+    KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
+    KIND_DICE_SET_ASIDE,
+    KIND_DICE_LET_GO,
+    KIND_DAMAGE_SET,
+    KIND_ACT_AGAIN,
 )
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
@@ -126,7 +155,12 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: An action resolved on the dashboard (a blow, a shot, a weapon picked up)
 #: holds, for each of its two figures, what it took from each pool and what
 #: the table knew of the figure before and after; a fighter made ready to
-#: shoot again holds what the table knew of it before and after.
+#: shoot again holds what the table knew of it before and after. The damage
+#: of such an action set by hand holds the same for each figure, from what
+#: the blow had left to what the setting leaves.
+#: Initiative rolled, and initiative set by hand, hold the turn's initiative
+#: before and after. The Game Master's leave to act again changes nothing at
+#: the table: taken back, the fighter's next action is refused again.
 #:
 #: A fight closed has written its one line in a character's history, which
 #: cannot be taken back: it is never undone, and nothing before it that
@@ -152,6 +186,10 @@ UNDOABLE_KINDS = frozenset(
         KIND_SURVIVAL_SAVE,
         KIND_CHARACTER_CREATED,
         KIND_READIED,
+        KIND_INITIATIVE_ROLLED,
+        KIND_INITIATIVE_SET,
+        KIND_DAMAGE_SET,
+        KIND_ACT_AGAIN,
     }
 )
 
@@ -235,12 +273,17 @@ class Expedition(models.Model):
     # The combat turn the table is in: 0 until the first "Next turn". Held
     # by expeditions.combat. db_default for the reason above.
     turn = models.PositiveIntegerField(default=0, db_default=0)
-    # The party members whose dice the site rolls when every attack is
-    # resolved at once, by character id: for a player who is away or would
-    # sooner not roll. Kept here and not on a seat, so it outlasts a fight.
-    # A monster's and a person's dice are always the site's. Held by
-    # expeditions.combat. db_default for the reason above.
+    # Unused since the combat workbench (#427) resolves one pair at a time:
+    # it held the party members whose dice "Resolve every attack" rolled.
+    # Kept, since migrations here are additive and the release still serving
+    # during a deploy names it; a later migration may drop it.
     rolled_here = models.JSONField(default=list, blank=True, db_default=[])
+    # The initiative rolled for one turn of combat, by the engine's own rule
+    # (expeditions.initiative): the turn it was rolled for and each fighter's
+    # die and total, in the engine's order. Empty until the first roll and
+    # after End combat; for any turn but the one it names it is no roll.
+    # db_default for the reason above.
+    initiative = models.JSONField(default=dict, blank=True, db_default={})
     # Null while the expedition is under way.
     ended_at = models.DateTimeField(null=True, blank=True)
     # The site's soft delete, as for parties, characters and battles.
@@ -587,6 +630,17 @@ class Seat(models.Model):
         return f"seat {self.pk}"
 
 
+#: What a pairing's dice take with them when they are let go (Pairing.save).
+LET_GO_WITH_THE_DICE = (
+    "sheet_changed_while_held",
+    "stated_against",
+    "held_letter",
+    "held_response",
+    "held_setup",
+    "held_faces",
+)
+
+
 class Pairing(models.Model):
     """An attacker set against a target: one arrow of the combat panel.
 
@@ -615,7 +669,7 @@ class Pairing(models.Model):
     # facts the Game Master sets (arc, range_hexes, modifier) are locked, so
     # that he cannot move the number a die was thrown against after the die
     # is seen. Nothing else is: the figures' own records can still change
-    # under held dice, and the row then says the dice no longer fit.
+    # under held dice, and the workbench then says the dice no longer fit.
     stated = models.JSONField(default=list, blank=True, db_default=[])
     # Whether a sheet of either figure was changed in the dashboard's edit
     # panel while dice were held here (#427): the numbers they were thrown
@@ -628,12 +682,30 @@ class Pairing(models.Model):
     sheet_changed_while_held = models.BooleanField(default=False, db_default=False)
     # What the dice held were thrown against: a fingerprint of the pairing's
     # table as the first of them was stated (expeditions.combat.table_mark).
-    # The row reads its table again against it each time it is drawn, and
+    # The workbench reads the table again against it each time it is drawn, and
     # dice held against a table that has changed since are stale. Empty
     # while none are held, and for dice held from before it was kept.
     stated_against = models.CharField(
         max_length=64, blank=True, default="", db_default=""
     )
+    # Dice held by the combat workbench (#427), cleared by save() with the
+    # dice. The attacker's option they are for, by the engine's letter: ""
+    # for dice held before the workbench, which were for the paired attack.
+    held_letter = models.CharField(max_length=8, blank=True, default="", db_default="")
+    # The target's response they were thrown against: "none" or a stance by
+    # the engine's field name; "" for dice held before the workbench.
+    held_response = models.CharField(
+        max_length=16, blank=True, default="", db_default=""
+    )
+    # What the workbench changed to hold the first die (the pairing made, its
+    # facts and the reverse's range, the target's stance, seats saved), so
+    # that letting the dice go hands it back
+    # (expeditions.combat.let_go_of_dice).
+    held_setup = models.JSONField(default=dict, blank=True, db_default={})
+    # For each die held, in order: the faces the site rolled for it, or null
+    # for a total stated at the table (expeditions.dice.HeldDie). A release
+    # that predates it writes dice without it, which read as stated.
+    held_faces = models.JSONField(default=list, blank=True, db_default=[])
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -655,8 +727,9 @@ class Pairing(models.Model):
         return f"pairing {self.pk}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save the pairing; the dice let go take the sheet-changed mark and
-        the table they were thrown against with them, whichever path
+        """Save the pairing; the dice let go take the sheet-changed mark, the
+        table they were thrown against and what the workbench held them for
+        with them, whichever path
         resolved them or started over.
 
         The mark is written whenever no dice are left, whatever this copy of
@@ -671,11 +744,63 @@ class Pairing(models.Model):
         if not self.stated:
             self.sheet_changed_while_held = False
             self.stated_against = ""
+            self.held_letter = self.held_response = ""
+            self.held_setup = {}
+            self.held_faces = []
             update_fields = kwargs.get("update_fields")
             if update_fields is not None and "stated" in update_fields:
-                kwargs["update_fields"] = {
-                    *update_fields,
-                    "sheet_changed_while_held",
-                    "stated_against",
-                }
+                kwargs["update_fields"] = {*update_fields, *LET_GO_WITH_THE_DICE}
         super().save(*args, **kwargs)
+
+
+class Workbench(models.Model):
+    """One Game Master's draft of the next action at an expedition's combat
+    table: the combat workbench's choices (tarmar-studio #427).
+
+    What is chosen here is not yet anything at the table: choosing writes no
+    log line, and makes no pairing, since a pairing marks two fighters
+    engaged and moves other figures' numbers. The choices are kept so that
+    they survive a redraw, a reload and a second device
+    (:mod:`expeditions.workbench`).
+
+    Attributes:
+        actor: The fighter chosen to act, as the page names them; ``""``
+            while none is.
+        target: The fighter they act on, ``"nobody"`` for an option aimed
+            at nobody, or ``""``.
+        letter: The engine's letter for the actor's option chosen, or ``""``.
+        response: The target's response chosen: ``"none"``, or a stance by
+            the engine's field name; ``""`` while none is.
+        arc: The arc of the target the actor is in.
+        range_hexes: Null for a blow hand to hand; else how many hexes.
+        modifier: The Game Master's own modifier to the actor's roll.
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="workbenches"
+    )
+    game_master = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    actor = models.CharField(max_length=32, blank=True, default="")
+    target = models.CharField(max_length=32, blank=True, default="")
+    letter = models.CharField(max_length=8, blank=True, default="")
+    response = models.CharField(max_length=16, blank=True, default="")
+    arc = models.CharField(max_length=5, default=ARC_FRONT)
+    range_hexes = models.PositiveSmallIntegerField(null=True, blank=True)
+    modifier = models.SmallIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["expedition", "game_master"],
+                name="one_workbench_for_a_game_master_on_an_expedition",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(arc__in=ARCS), name="workbench_arc_is_an_arc"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"workbench {self.pk}"

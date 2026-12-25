@@ -14,8 +14,8 @@ from tarmar_engine.engine import TurnRunner
 from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.models import Character
-from common.rolling import Roller, RollRecord, parse_dice_specification, roll_payload
-from expeditions import combat, encounters, resolve, services, table
+from common.rolling import Roller, RollRecord, parse_dice_specification
+from expeditions import combat, encounters, services, table
 from expeditions.combat import (
     ATTACKER_ID,
     TARGET_ID,
@@ -24,7 +24,7 @@ from expeditions.combat import (
     member_ref,
     read_exchange,
 )
-from expeditions.models import KIND_ACTION, ExpeditionFigure, Pairing, Seat
+from expeditions.models import KIND_ACTION, Pairing, Seat
 from expeditions.resolve import (
     BODY_LOST,
     DIED,
@@ -44,7 +44,6 @@ from expeditions.resolve import (
     STARTED_FATIGUE,
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
-    act,
 )
 from expeditions.seating import (
     OFF_BALANCE,
@@ -61,7 +60,11 @@ from expeditions.seating import (
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import set_facts
+from .helpers import (
+    pair,
+    resolve_pairing,
+    set_facts,
+)
 from .test_combat import TableTestCase
 
 #: Dice for the rules' own outcomes of a d20 and what follows it. A face of
@@ -118,13 +121,11 @@ class ResolveTestCase(TableTestCase):
         super().setUp()
         self.kael_ref = member_ref(self.kael.pk)
         self.wolf_ref = figure_ref(self.wolf.pk)
-        self.wolf_at_kael = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
-        )
+        self.wolf_at_kael = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
 
     def act(self, dice, pairing: Pairing | None = None, letter=None, actor=None):
         self.dice = Named(*dice)
-        return act(
+        return resolve_pairing(
             self.expedition.pk,
             actor or self.game_master,
             (pairing or self.wolf_at_kael).pk,
@@ -220,22 +221,6 @@ class ABlowTest(ResolveTestCase):
             [roll["purpose"] for roll in event.payload[ROLLS]], self.dice.asked
         )
         self.assertEqual(event.payload[ROLLS][0]["faces"], [19])
-        # With no roller handed in, the dice are the site's and are kept too.
-        thrown: list[RollRecord] = []
-        real = Roller.roll
-
-        def spied(roller, specification, **asked):
-            record = real(roller, specification, **asked)
-            thrown.append(record)
-            return record
-
-        with mock.patch.object(Roller, "roll", spied):
-            rolled = act(self.expedition.pk, self.game_master, self.wolf_at_kael.pk)
-        self.assertTrue(thrown)
-        self.assertEqual(
-            rolled.payload[ROLLS],
-            [{**roll, ROLL_STATED: False} for roll in roll_payload(thrown)],
-        )
 
     def test_the_numbers_rolled_against_are_the_row_s(self):
         """What the row said the attacker needed is what the engine rolled
@@ -263,8 +248,6 @@ class ABlowTest(ResolveTestCase):
         row = read_exchange(self.wolf_at_kael)
         assert row.face is not None
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             self.wolf_at_kael.pk,
             arc=self.wolf_at_kael.arc,
             range_hexes="",
@@ -337,9 +320,7 @@ class ABlowTest(ResolveTestCase):
 
     def test_a_monster_s_wounds_are_its_figure_s_own(self):
         (mate,) = self.stand()
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         dice = [*A_HIT, *DAMAGE]
         _attacker, target, _events = self.engine_alone(dice, pairing)
         event = self.act(dice, pairing)
@@ -353,9 +334,7 @@ class ABlowTest(ResolveTestCase):
 
     def test_a_person_s_wounds_are_their_character_s_own(self):
         person = self.a_person("guard")
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(person.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(person.pk))
         event = self.act([*A_HIT, *DAMAGE], pairing)
         character = Character.objects.get(pk=person.character_id)
         hurt = self.sides(event)[figure_ref(person.pk)]
@@ -368,8 +347,6 @@ class ABlowTest(ResolveTestCase):
 
     def test_a_flank_blow_is_the_engine_s_charge_attack_and_is_called_so(self):
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             self.wolf_at_kael.pk,
             arc="rear",
             range_hexes="",
@@ -407,8 +384,6 @@ class ABlowTest(ResolveTestCase):
             ),
         )
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             self.wolf_at_kael.pk,
             arc="side",
             range_hexes="",
@@ -416,7 +391,11 @@ class ABlowTest(ResolveTestCase):
         )
         # From the side, an option of the menu aimed at nobody.
         row = read_exchange(self.fresh(self.wolf_at_kael))
-        alone = next(option.letter for option in row.options if option.can_act)
+        alone = next(
+            option.letter
+            for option in row.options
+            if option.on_dashboard and not option.aimed
+        )
         taken = self.act([], letter=alone)
         self.assertEqual(
             taken.message,
@@ -467,9 +446,7 @@ class APersonAndTheirWeaponTest(ResolveTestCase):
         super().setUp()
         self.guard = self.a_person("guard")
         self.guard_ref = figure_ref(self.guard.pk)
-        self.at_kael = combat.pair(
-            self.expedition.pk, self.game_master, self.guard_ref, self.kael_ref
-        )
+        self.at_kael = pair(self.expedition.pk, self.guard_ref, self.kael_ref)
         self.weapon = seated(self.fresh(self.at_kael).attacker, ATTACKER_ID).weapon
         assert self.weapon.item_id, "the guard was dealt a weapon"
 
@@ -499,9 +476,7 @@ class APersonAndTheirWeaponTest(ResolveTestCase):
     def test_what_lies_at_their_feet_is_picked_up_through_the_engine_s_own_option(self):
         self.act(A_FUMBLE_DROPPING, self.at_kael)
         row = read_exchange(self.fresh(self.at_kael))
-        (pick_up,) = [
-            option for option in row.options if option.can_act and option.letter == "q"
-        ]
+        (pick_up,) = [option for option in row.options if option.letter == "q"]
         self.assertTrue(pick_up.on_dashboard)
 
         event = self.act([], self.at_kael, letter=pick_up.letter)
@@ -521,13 +496,9 @@ class APersonAndTheirWeaponTest(ResolveTestCase):
         """With empty hands the engine offers no ATTACK and, where it lets
         the figure close, does offer HTH ATTACK: the row prices that, and
         Resolve runs that, at the row's numbers."""
-        at_wolf = combat.pair(
-            self.expedition.pk, self.game_master, self.guard_ref, self.wolf_ref
-        )
+        at_wolf = pair(self.expedition.pk, self.guard_ref, self.wolf_ref)
         # From the rear the engine lets anyone close, whoever is quicker.
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             at_wolf.pk,
             arc="rear",
             range_hexes="",
@@ -536,7 +507,6 @@ class APersonAndTheirWeaponTest(ResolveTestCase):
         self.act(A_FUMBLE_DROPPING, at_wolf)
         row = read_exchange(self.fresh(at_wolf))
         self.assertIn("HTH ATTACK", row.line)
-        self.assertTrue(row.can_resolve)
         dice = [*A_HIT, *DAMAGE]
         _attacker, target, engine_events = self.engine_alone(dice, at_wolf)
 
@@ -606,11 +576,6 @@ class RefusedTest(ResolveTestCase):
             with self.subTest(letter=letter):
                 self.assert_refused(refusal, letter=letter)
 
-    def test_a_letter_that_is_no_text_is_refused(self):
-        for letter in (7, ["j"], {"j": 1}, True):
-            with self.subTest(letter=letter):
-                self.assert_refused(words().refusals.unknown_option, letter=letter)
-
     def test_the_paired_attack_may_be_asked_for_by_its_own_letter(self):
         event = self.act(A_MISS, letter="j")
         self.assertEqual(event.payload[PAYLOAD_OPTION], "ATTACK")
@@ -627,8 +592,6 @@ class RefusedTest(ResolveTestCase):
         dashboard's to make, and the engine, asked for the blow from there,
         would only say the charge fell short."""
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             self.wolf_at_kael.pk,
             arc="front",
             range_hexes="6",
@@ -636,7 +599,6 @@ class RefusedTest(ResolveTestCase):
         )
         row = read_exchange(self.fresh(self.wolf_at_kael))
         self.assertTrue(row.line)
-        self.assertFalse(row.can_resolve)
         self.assertEqual(row.table_note, words().combat_panel.charge_note)
         self.assert_refused(words().refusals.charge_at_the_table)
         self.assert_refused(
@@ -665,9 +627,7 @@ class RefusedTest(ResolveTestCase):
 
     def test_a_fighter_who_cannot_be_seated_is_not_struck(self):
         person = self.a_person("guard")
-        pairing = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(person.pk)
-        )
+        pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(person.pk))
         Character.objects.filter(pk=person.character_id).update(is_deleted=True)
         self.assert_refused(
             words().refusals.not_seated.format(name=person.display_name),
@@ -684,33 +644,19 @@ class RefusedTest(ResolveTestCase):
     def test_an_ended_expedition_and_another_s_pairing(self):
         other = services.create_expedition(self.game_master, "Elsewhere", self.party)
         (theirs,) = self.stand(expedition=other)
-        elsewhere = combat.pair(
-            other.pk, self.game_master, figure_ref(theirs.pk), self.kael_ref
-        )
+        elsewhere = pair(other.pk, figure_ref(theirs.pk), self.kael_ref)
         with self.assertRaises(Pairing.DoesNotExist):
             self.act([*A_HIT, *DAMAGE], elsewhere)
         services.end_expedition(self.expedition.pk, self.game_master)
         self.assert_refused(words().refusals.ended)
 
 
-class AMemberSBlowRolledHereTest(ResolveTestCase):
-    """A party member's attack may be rolled by the site, on the path a
-    monster's takes, or thrown at the table and typed in: the row has both."""
+class AMemberSBlowTest(ResolveTestCase):
+    """A party member's attack is resolved on the path a monster's takes."""
 
     def setUp(self):
         super().setUp()
-        self.mine = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
-
-    def test_the_row_offers_resolve_and_the_box_for_stated_dice(self):
-        row = read_exchange(self.mine)
-        self.assertTrue(row.can_resolve)
-        self.assertTrue(row.at_the_table)
-        self.assertIsNotNone(row.owed)
-        monsters = read_exchange(self.wolf_at_kael)
-        self.assertTrue(monsters.can_resolve)
-        self.assertFalse(monsters.at_the_table)
+        self.mine = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
 
     def test_rolled_here_it_is_the_engine_s_blow_with_the_site_s_dice(self):
         dice = [*A_HIT, *DAMAGE]
@@ -731,23 +677,6 @@ class AMemberSBlowRolledHereTest(ResolveTestCase):
         )
         self.assertGreater(self.wolf.fatigue_damage + self.wolf.body_damage, 0)
         self.assertFalse(event.message.endswith(words().log.action_stated))
-
-    def test_with_no_roller_handed_in_the_dice_are_the_site_s_roller_s(self):
-        thrown: list[RollRecord] = []
-        real = Roller.roll
-
-        def spied(roller, specification, **asked):
-            record = real(roller, specification, **asked)
-            thrown.append(record)
-            return record
-
-        with mock.patch.object(Roller, "roll", spied):
-            rolled = act(self.expedition.pk, self.game_master, self.mine.pk)
-        self.assertTrue(thrown)
-        self.assertEqual(
-            rolled.payload[ROLLS],
-            [{**roll, ROLL_STATED: False} for roll in roll_payload(thrown)],
-        )
 
     def test_their_fumble_is_theirs_and_their_blow_is_undone_as_any_is(self):
         self.act(A_FUMBLE_OFF_BALANCE, self.mine)
@@ -777,8 +706,6 @@ class AMemberSBlowRolledHereTest(ResolveTestCase):
                 self.assertEqual(self.dice.asked, [])
         # A charge from a range; a member out of the fight.
         set_facts(
-            self.expedition.pk,
-            self.game_master,
             self.mine.pk,
             arc="front",
             range_hexes="4",
@@ -795,329 +722,6 @@ class AMemberSBlowRolledHereTest(ResolveTestCase):
         )
 
 
-class WhoseDiceRollForAMemberTest(ResolveTestCase):
-    """When every attack is resolved at once: a monster's and a person's
-    always, and a party member's when the Game Master has said so."""
-
-    def rolled_here(self, fighter: object, value: object = True, actor=None):
-        return combat.set_rolled_here(
-            self.expedition.pk, actor or self.game_master, fighter, value
-        )
-
-    def held(self) -> list[int]:
-        self.expedition.refresh_from_db()
-        return self.expedition.rolled_here
-
-    def test_it_is_set_and_unset_for_a_member_and_writes_no_line(self):
-        kinds_before = self.kinds()
-        self.assertEqual(self.held(), [])
-        self.assertEqual(self.rolled_here(self.kael_ref), ("Kael", True))
-        self.assertEqual(self.held(), [self.kael.pk])
-        mira = combat.member_ref(self.mira.pk)
-        self.rolled_here(mira)
-        self.assertEqual(self.held(), sorted([self.kael.pk, self.mira.pk]))
-        # Asked for what already is: nothing changes.
-        self.assertEqual(self.rolled_here(self.kael_ref), ("Kael", False))
-        self.assertEqual(self.rolled_here(self.kael_ref, False), ("Kael", True))
-        self.assertEqual(self.held(), [self.mira.pk])
-        self.assertEqual(self.rolled_here(self.kael_ref, False), ("Kael", False))
-        self.assertEqual(self.kinds(), kinds_before)
-        # No seat is made for it: it is the expedition's, and outlasts a fight.
-        self.assertFalse(Seat.objects.filter(member=self.mira).exists())
-        combat.end_combat(self.expedition.pk, self.game_master)
-        self.assertEqual(self.held(), [self.mira.pk])
-
-    def test_the_card_says_whose_dice_and_offers_the_other(self):
-        said = words().combat_panel
-
-        def card(name: str):
-            self.expedition.refresh_from_db()
-            return next(
-                card
-                for card in combat.combat_table(self.expedition).party
-                if card.name == name
-            )
-
-        kael = card("Kael").dice
-        assert kael is not None
-        self.assertEqual(
-            (kael.sets, kael.label, kael.chip), (True, said.rolled_here_button, "")
-        )
-        self.rolled_here(self.kael_ref)
-        kael = card("Kael").dice
-        assert kael is not None
-        self.assertEqual(
-            (kael.sets, kael.label, kael.chip),
-            (False, said.rolled_at_table_button, said.rolled_here_chip),
-        )
-        mira = card("Mira").dice
-        assert mira is not None
-        self.assertTrue(mira.sets)
-        # A monster's dice are the site's: its card has nothing to set.
-        for other in combat.combat_table(self.expedition).others:
-            self.assertIsNone(other.dice)
-
-    def test_only_a_member_s_and_only_true_or_false(self):
-        refusals = words().refusals
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.rolled_here(self.wolf_ref)
-        self.assertEqual(str(refused.exception), refusals.rolled_here_members_only)
-        for value in (None, "", "1", 1, 0, "yes", [True]):
-            with (
-                self.subTest(value=value),
-                self.assertRaises(ExpeditionRefusal) as refused,
-            ):
-                self.rolled_here(self.kael_ref, value)
-            self.assertEqual(str(refused.exception), refusals.rolled_here_unknown)
-        for nobody in ("member-0", "nobody", None, 7):
-            with (
-                self.subTest(fighter=nobody),
-                self.assertRaises(ExpeditionRefusal) as refused,
-            ):
-                self.rolled_here(nobody)
-            self.assertEqual(str(refused.exception), refusals.unknown_fighter)
-        self.assertEqual(self.held(), [])
-
-    def test_a_player_sets_nothing_and_an_ended_expedition_takes_none(self):
-        from django.core.exceptions import PermissionDenied
-
-        with self.assertRaises(PermissionDenied):
-            self.rolled_here(self.kael_ref, actor=self.player)
-        services.end_expedition(self.expedition.pk, self.game_master)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.rolled_here(self.kael_ref)
-        self.assertEqual(str(refused.exception), words().refusals.ended)
-        self.assertEqual(self.held(), [])
-
-    def test_resolve_every_attack_takes_in_the_members_set_to_it_and_no_other(self):
-        # Every blow a named miss. Left to the site's dice this failed on one
-        # seed of the 120 the review tried: a blow that landed in one press
-        # took a later press's attack off the menu, and that pairing was
-        # passed over.
-        every_blow_misses = mock.patch.object(resolve, "Roller", lambda: Named(*A_MISS))
-        every_blow_misses.start()
-        self.addCleanup(every_blow_misses.stop)
-        kaels = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
-        miras = combat.pair(
-            self.expedition.pk,
-            self.game_master,
-            combat.member_ref(self.mira.pk),
-            self.wolf_ref,
-        )
-        # Nobody set to it: the wolf's attack alone.
-        events = resolve.resolve_all(self.expedition.pk, self.game_master).events
-        self.assertEqual(
-            [event.payload[PAYLOAD_PAIRING] for event in events],
-            [self.wolf_at_kael.pk],
-        )
-        # Kael set to it: his too, in the order the pairings stand. Mira's
-        # is left for her player.
-        self.rolled_here(self.kael_ref)
-        events = resolve.resolve_all(self.expedition.pk, self.game_master).events
-        self.assertEqual(
-            [event.payload[PAYLOAD_PAIRING] for event in events],
-            [self.wolf_at_kael.pk, kaels.pk],
-        )
-        self.assertNotIn(
-            miras.pk,
-            [
-                event.payload[PAYLOAD_PAIRING]
-                for event in self.expedition.events.filter(kind=KIND_ACTION)
-            ],
-        )
-        # Set back, his is left for his player again.
-        self.rolled_here(self.kael_ref, False)
-        events = resolve.resolve_all(self.expedition.pk, self.game_master).events
-        self.assertEqual(
-            [event.payload[PAYLOAD_PAIRING] for event in events],
-            [self.wolf_at_kael.pk],
-        )
-
-
-class ResolveAllTest(ResolveTestCase):
-    def test_every_monster_s_and_person_s_attack_is_resolved_in_order(self):
-        (mate,) = self.stand()
-        guard = self.a_person("guard")
-        second = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(mate.pk), self.kael_ref
-        )
-        third = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
-        )
-        # A member's own pairing, and one with no attack now, are passed over:
-        # a third wolf, set against nobody hand to hand, charges from a range.
-        combat.pair(self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref)
-        (loose,) = self.stand()
-        no_shot = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(loose.pk), self.wolf_ref
-        )
-        set_facts(
-            self.expedition.pk,
-            self.game_master,
-            no_shot.pk,
-            arc="front",
-            range_hexes="5",
-            modifier=0,
-        )
-        kinds_before = self.kinds()
-
-        resolved = resolve.resolve_all(self.expedition.pk, self.game_master)
-        events = resolved.events
-
-        self.assertEqual(
-            [event.payload[PAYLOAD_PAIRING] for event in events],
-            [self.wolf_at_kael.pk, second.pk, third.pk],
-        )
-        # The one with no attack now is named, with why; the member's own
-        # is no monster's attack, and is not mentioned at all.
-        self.assertEqual(
-            resolved.passed_over,
-            [
-                words().combat_panel.passed_over.format(
-                    attacker=loose.display_name,
-                    target=self.wolf.display_name,
-                    reason=words().refusals.charge_at_the_table,
-                )
-            ],
-        )
-        self.assertEqual(self.kinds(), [*kinds_before, *[KIND_ACTION] * 3])
-        self.assertEqual(
-            [event.sequence for event in events],
-            sorted(event.sequence for event in events),
-        )
-
-    def test_a_pairing_refused_is_passed_over_and_the_ones_after_it_resolved(self):
-        """The first in order has no attack to resolve; the two after it are
-        resolved all the same."""
-        (mate,) = self.stand()
-        guard = self.a_person("guard")
-        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
-        self.assertEqual(read_exchange(self.fresh(self.wolf_at_kael)).line, "")
-        second = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(mate.pk), self.kael_ref
-        )
-        # In the middle, one that cannot be seated.
-        gone = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
-        )
-        Character.objects.filter(pk=guard.character_id).update(is_deleted=True)
-        (third_wolf,) = self.stand()
-        fourth = combat.pair(
-            self.expedition.pk,
-            self.game_master,
-            figure_ref(third_wolf.pk),
-            self.kael_ref,
-        )
-        self.assertLess(self.wolf_at_kael.pk, second.pk)
-        self.assertLess(gone.pk, fourth.pk)
-
-        resolved = resolve.resolve_all(self.expedition.pk, self.game_master)
-
-        self.assertEqual(
-            [event.payload[PAYLOAD_PAIRING] for event in resolved.events],
-            [second.pk, fourth.pk],
-        )
-        # Each passed over is named, in order, with why.
-        said = words().combat_panel
-        self.assertEqual(
-            resolved.passed_over,
-            [
-                said.passed_over.format(
-                    attacker=self.wolf.display_name,
-                    target=self.kael.name,
-                    reason=words().refusals.no_attack_to_resolve.format(
-                        attacker=self.wolf.display_name, target=self.kael.name
-                    ),
-                ),
-                said.passed_over.format(
-                    attacker=guard.display_name,
-                    target=self.kael.name,
-                    reason=words().refusals.not_seated.format(name=guard.display_name),
-                ),
-            ],
-        )
-
-    def test_a_pairing_parted_while_the_others_are_resolved_is_not_named(self):
-        """One parted between the list and its turn has nobody to resolve or
-        to name; with nothing else set, the press says no monster is."""
-        real = resolve.act
-
-        def parted(expedition_id, actor, pairing_id):
-            Pairing.objects.filter(pk=pairing_id).delete()
-            return real(expedition_id, actor, pairing_id)
-
-        with mock.patch.object(resolve, "act", parted):
-            with self.assertRaises(ExpeditionRefusal) as refused:
-                resolve.resolve_all(self.expedition.pk, self.game_master)
-        self.assertEqual(str(refused.exception), words().combat_panel.no_monster_set)
-
-    def test_a_figure_felled_by_an_earlier_blow_strikes_no_later_one(self):
-        """Each is resolved from the records as the one before left them."""
-        guard = self.a_person("guard")
-        at_the_wolf = combat.pair(
-            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.wolf_ref
-        )
-        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
-            body_damage=self.wolf.body_maximum - 1
-        )
-        Pairing.objects.filter(pk=self.wolf_at_kael.pk).delete()
-        back = combat.pair(
-            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
-        )
-        self.assertLess(at_the_wolf.pk, back.pk)
-        with mock.patch.object(
-            resolve, "Roller", lambda: Named(*A_SEVERE_CRITICAL, *DAMAGE)
-        ):
-            resolved = resolve.resolve_all(self.expedition.pk, self.game_master)
-        events = resolved.events
-        # The wolf, felled, is passed over, and the answer says so.
-        self.assertEqual(
-            resolved.passed_over,
-            [
-                words().combat_panel.passed_over.format(
-                    attacker=self.wolf.display_name,
-                    target=guard.display_name,
-                    reason=words().refusals.acts_while_down.format(
-                        name=self.wolf.display_name
-                    ),
-                )
-            ],
-        )
-        self.assertEqual(
-            [event.payload[PAYLOAD_PAIRING] for event in events], [at_the_wolf.pk]
-        )
-        self.wolf.refresh_from_db()
-        self.assertLessEqual(min(self.wolf.current_body, self.wolf.current_fatigue), 0)
-
-
-class WhoRollsNoteTest(ResolveTestCase):
-    """What a row says of whose dice roll its attack."""
-
-    def test_a_member_s_row_says_their_player_rolls_and_an_unpriced_row_says_nothing(
-        self,
-    ):
-        mine = combat.pair(
-            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
-        )
-        theirs = read_exchange(mine)
-        self.assertEqual(
-            (theirs.table_note, theirs.member_note),
-            ("", words().combat_panel.member_note.format(name="Kael")),
-        )
-        monsters = read_exchange(self.wolf_at_kael)
-        self.assertEqual((monsters.table_note, monsters.member_note), ("", ""))
-        # Down, the wolf has no attack: nothing is priced, so nothing is
-        # said of who rolls it. Nor of a member's blow that is not priced.
-        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
-        unpriced = read_exchange(self.fresh(self.wolf_at_kael))
-        self.assertEqual((unpriced.line, unpriced.table_note), ("", ""))
-        Seat.objects.filter(member=self.kael).update(table_state={PRONE: True})
-        down = read_exchange(self.fresh(mine))
-        self.assertEqual((down.line, down.member_note), ("", ""))
-
-
 class EveryOptionTest(ResolveTestCase):
     """Each option the dashboard gives a button to, run here and by the
     engine alone, leaves the seat holding the figure as the engine left it."""
@@ -1125,9 +729,8 @@ class EveryOptionTest(ResolveTestCase):
     def setUp(self):
         super().setUp()
         self.guard = self.a_person("guard")
-        self.at_kael = combat.pair(
+        self.at_kael = pair(
             self.expedition.pk,
-            self.game_master,
             figure_ref(self.guard.pk),
             self.kael_ref,
         )
@@ -1151,7 +754,11 @@ class EveryOptionTest(ResolveTestCase):
 
     def offered(self) -> list[str]:
         row = read_exchange(self.fresh(self.at_kael))
-        return [option.letter for option in row.options if option.can_act]
+        return [
+            option.letter
+            for option in row.options
+            if option.on_dashboard and option.letter != row.priced_letter
+        ]
 
     def assert_seat_holds_what_the_engine_left(self, letter: str) -> None:
         engine_s, state = self.engine_runs(letter)

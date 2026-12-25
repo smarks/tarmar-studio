@@ -119,34 +119,6 @@
     cursor: pointer;
 }
 
-/* What a press did (Resolve every monster's attack: how many, and which
-   were passed over), under its control. It stays until its own button puts
-   it away; the dismiss button is the refusal's. */
-.expedition-outcome {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-    margin: 0.5rem 0;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--colour-status-info-ink);
-    border-radius: 4px;
-    background: var(--colour-status-info-surface);
-    color: var(--colour-status-info-ink);
-}
-
-.expedition-outcome[hidden] {
-    display: none;
-}
-
-.expedition-outcome-text {
-    flex: 1;
-    margin: 0;
-}
-
-.expedition-outcome-dismiss {
-    color: var(--colour-status-info-ink);
-}
-
 /* The members are cards across the panel, as many to a row as fit, so a
    party of six is two rows on a desktop and not six. */
 .expedition-members {
@@ -477,8 +449,8 @@
     align-self: flex-start;
 }
 
-/* The combat panel: the fighters on two sides, arrows between those set
-   against each other, and the pairings listed under them. */
+/* The combat panel: the workbench, the fighters on two sides, and the
+   pairings listed under them. */
 .expedition-combat-turn {
     display: flex;
     flex-direction: row;
@@ -496,26 +468,6 @@
     margin-top: 0.5rem;
 }
 
-/* Over the cards and under the pointer: an arrow is never in the way of a
-   press. */
-.expedition-arrows {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-    pointer-events: none;
-}
-
-.expedition-arrows line {
-    stroke: var(--colour-ink-secondary);
-    stroke-width: 2;
-}
-
-.expedition-arrows path {
-    fill: var(--colour-ink-secondary);
-}
-
 .expedition-combat-side h3,
 .expedition-exchanges-heading {
     margin: 0 0 0.35rem;
@@ -523,8 +475,7 @@
 }
 
 .expedition-fighters,
-.expedition-exchanges,
-.expedition-options {
+.expedition-pairings {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -547,23 +498,6 @@
 .expedition-fighter-name {
     font-weight: 700;
     overflow-wrap: anywhere;
-}
-
-button.expedition-fighter-name {
-    padding: 0.2rem 0.45rem;
-    border: 1px solid var(--colour-ink-secondary);
-    border-radius: 4px;
-    background: none;
-    color: var(--colour-ink);
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-/* The attacker chosen, waiting for a target. */
-button.expedition-fighter-name[aria-pressed="true"] {
-    background: var(--colour-ink);
-    color: var(--colour-surface);
 }
 
 .expedition-fighter-pools {
@@ -595,43 +529,111 @@ button.expedition-fighter-name[aria-pressed="true"] {
     font-size: 0.8rem;
 }
 
-.expedition-exchange {
+/* One pairing on the list of who is set against whom: the two, and its
+   Select and Part. */
+.expedition-pairing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.6rem;
     padding: 0.5rem 0;
     border-top: 1px solid var(--colour-hairline);
 }
 
-.expedition-exchange-title {
-    margin: 0;
-    font-size: 1rem;
+.expedition-pairing-title {
+    font-weight: 700;
     overflow-wrap: anywhere;
 }
 
-.expedition-exchange-line,
-.expedition-exchange-none {
-    margin: 0.2rem 0;
+.expedition-pairing .expedition-member-controls {
+    flex-basis: 100%;
 }
 
+/* The line the workbench prices. */
 .expedition-exchange-line {
+    margin: 0.2rem 0;
     font-weight: 700;
 }
 
-.expedition-exchange-none {
-    color: var(--colour-ink-secondary);
+/* The combat workbench (#427): the two lists side by side over the Actor
+   and Target boxes, which stand side by side too until a phone stacks
+   them. */
+.expedition-workbench {
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--colour-hairline);
 }
 
-.expedition-options li {
+.expedition-workbench-selects,
+.expedition-workbench-boxes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem 1rem;
+    align-items: start;
+}
+
+.expedition-workbench-selects label,
+.expedition-workbench-facts label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.expedition-workbench-box h4 {
+    margin: 0.5rem 0 0.2rem;
+}
+
+.expedition-workbench-box p {
+    margin: 0.2rem 0;
+    overflow-wrap: anywhere;
+}
+
+.expedition-workbench-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.expedition-workbench-options,
+.expedition-workbench-responses {
+    margin: 0.5rem 0 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--colour-hairline);
+}
+
+.expedition-workbench-option,
+.expedition-workbench-response {
+    display: flex;
+    gap: 0.4rem;
+    align-items: baseline;
     padding: 0.2rem 0;
     overflow-wrap: anywhere;
 }
 
-.expedition-option-act {
-    display: inline-block;
-    margin-left: 0.4rem;
+/* The choices, one group so held dice can lock them all; no frame of its own. */
+.expedition-workbench-choices {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
 }
 
-.expedition-option-act .button {
-    padding: 0.15rem 0.5rem;
-    font-size: 0.8rem;
+.expedition-workbench-dice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin: 0.5rem 0 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--colour-hairline);
+}
+
+.expedition-workbench-dice p {
+    flex-basis: 100%;
+    margin: 0;
+}
+
+.expedition-workbench-next {
+    margin-top: 0.5rem;
 }
 
 /* Add a character: a handful of those who may be added in view, the rest by
@@ -651,17 +653,13 @@ button.expedition-fighter-name[aria-pressed="true"] {
     color: var(--colour-ink-secondary);
 }
 
-/* Dice thrown at the table: the box for the next one, and what is held. */
-.expedition-stated {
-    margin: 0.4rem 0;
-}
-
+/* The dice held on the workbench. */
 .expedition-stated-so-far {
     margin: 0 0 0.3rem;
     font-weight: 600;
 }
 
-/* A survival save owed: the sentence and its button, on a card or a row. */
+/* A survival save owed: the sentence and its button, on a card. */
 .expedition-save-due {
     display: flex;
     flex-wrap: wrap;
@@ -957,9 +955,7 @@ button.expedition-fighter-name[aria-pressed="true"] {
         box-sizing: border-box;
     }
 
-    button.expedition-fighter-name,
-    .expedition-stances .button,
-    .expedition-option-act .button {
+    .expedition-stances .button {
         min-height: 44px;
         box-sizing: border-box;
     }
@@ -972,11 +968,33 @@ button.expedition-fighter-name[aria-pressed="true"] {
         box-sizing: border-box;
     }
 
+    .expedition-workbench select,
+    .expedition-workbench input[type="number"],
+    .expedition-workbench-option,
+    .expedition-workbench-response,
     .expedition-control-form select,
     .expedition-control-form input,
     .expedition-field input,
     .expedition-party .picker-search {
         min-height: 44px;
+        box-sizing: border-box;
+    }
+
+    /* The workbench's options and responses: each line as tall as a thumb
+       needs, and its radio's own box as tall as the line, the circle drawn
+       a little larger in the middle of it, so the radio is a target too and
+       not only its words. */
+    .expedition-workbench-option,
+    .expedition-workbench-response {
+        align-items: center;
+    }
+
+    .expedition-workbench-option input[type="radio"],
+    .expedition-workbench-response input[type="radio"] {
+        flex: 0 0 auto;
+        width: 1.25rem;
+        min-height: 44px;
+        margin: 0;
         box-sizing: border-box;
     }
 }
@@ -1009,13 +1027,13 @@ button.expedition-fighter-name[aria-pressed="true"] {
         width: 5rem;
     }
 
-    /* The two sides one under the other, and no arrows: the list of
-       pairings under them says who is set against whom. */
+    /* The two sides one under the other. */
     .expedition-combat-sides {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .expedition-arrows {
-        display: none;
+    .expedition-workbench-selects,
+    .expedition-workbench-boxes {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
