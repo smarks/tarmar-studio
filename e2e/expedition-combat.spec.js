@@ -349,7 +349,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await expect(box).toHaveAttribute('data-owed-purpose', 'confirm');
         await expect(combat.locator('#expedition-workbench-held-dice')).toBeVisible();
         expect(onTheRecord(dashboard).held).toEqual([[20]]);
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => combat.locator('#expedition-workbench-start-over').click());
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => combat.locator('#expedition-workbench-start-over').click());
         await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
         await expect(combat.locator('#expedition-workbench-start-over')).toHaveCount(0);
         expect(onTheRecord(dashboard).pairings).toBe(0);

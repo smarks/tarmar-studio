@@ -7,7 +7,10 @@
  * Nothing on the page was wrong. The expectation's five seconds had been
  * covering the server's round trip as well as the repaint, and a stalled
  * server missed them. ``untilAnswered`` (e2e/answered.js) waits for the
- * answer first, so the expectation after it times the page alone.
+ * answer first, so the expectation after it times the page alone. On the
+ * adventure dashboard ``untilPainted`` and ``chooseAndPaint``
+ * (e2e/expedition.js) wrap it and wait for the page's paint as well, so a
+ * line through either counts as waited for.
  *
  * The first test slows the answer to Advance past an expectation's timeout
  * and plays a turn through the helper: it passes only if the helper waits for
@@ -49,7 +52,7 @@ const UNANSWERED_POSTS = [
     /\.turn-confirm['"]\s*\)\s*\.click\(/,
     /\.blur\(\)/,
 ];
-const ANSWERED = /untilAnswered\(/;
+const ANSWERED = /until(?:Answered|Painted)\(|chooseAndPaint\(/;
 const EXCUSED = /\/\/ no answer awaited: \S/;
 // A request the spec aborts, and what waits for the browser to fail it.
 const ABORTS = /\.abort\(/;
@@ -59,7 +62,9 @@ const ABORT_EXCUSED = /\/\/ no abort awaited: \S/;
 const HELPER_FILES = ['answered.js', path.basename(__filename)];
 
 const HELPER_RULE = 'post through untilAnswered, advanceTurn or confirmTurn '
-    + '(e2e/answered.js), which wait for the server to answer; a blur that posts '
+    + '(e2e/answered.js), which wait for the server to answer, or on the adventure '
+    + 'dashboard through untilPainted or chooseAndPaint (e2e/expedition.js), which '
+    + 'also wait for the page to paint it; a blur that posts '
     + 'nothing says "// no answer awaited: <why>" on its line or the one above';
 
 const ABORT_RULE = 'a spec that aborts a request waits for the browser to fail it, '

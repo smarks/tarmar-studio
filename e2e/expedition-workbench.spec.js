@@ -167,7 +167,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ pairings: 1, held: [[Number(face)]] });
 
         // Start over: the dice go, and so does what was set up for them.
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
         await expect(bench.locator('#expedition-workbench-held')).toHaveCount(0);
         await expect(bench.locator('.expedition-workbench-choices')).not.toHaveAttribute('disabled');
         await expect(bench.locator('#expedition-workbench-next-actor')).toBeEnabled();
@@ -185,7 +185,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
             expect(faces.reduce((sum, die) => sum + die, 0)).toBe(held[index]);
         });
         // Let go, the rolled dice are said in the log, not thrown away unseen.
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ pairings: 0, setAside: 1 });
     });
@@ -268,7 +268,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         let record = onTheRecord(dashboard);
         expect(record.resolveWhyNot).not.toBe('');
         await expect(bench.locator('#expedition-workbench-resolve-why-not')).toHaveText(record.resolveWhyNot);
-        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
+        await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
 
         // No die held: one press rolls every die and writes the line.
         await expect(resolve).toBeEnabled();

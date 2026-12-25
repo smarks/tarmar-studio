@@ -122,8 +122,13 @@ const fighterRef = (card) => card.getAttribute('data-fighter');
 const PENDING_FORM = '[data-expedition-pending]';
 
 /**
- * Wait until no form on the dashboard is waiting for its answer: every post
- * made so far has been painted, or its refusal shown.
+ * Wait until no form on the dashboard is waiting for its answer: every action
+ * form posted through submitAction has been painted, or its refusal shown.
+ *
+ * Only those forms carry the mark. A self-saving field's save (autosave.js)
+ * and a card's repaint (repaintMember) post without it, so this does not wait
+ * for them; nor for a pending form that a paint has since replaced, which is
+ * no longer on the page to be found.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<void>}
  */
@@ -197,6 +202,7 @@ async function chooseOnTheWorkbench(page, {
     if (letter === null) return bench;
     const options = '#expedition-workbench-options input[name="letter"]';
     const option = bench.locator(letter ? `${options}[value="${letter}"]` : `${options}:not([disabled])`).first();
+    await expect(option).toBeEnabled();
     if (!await option.isChecked()) await chooseAndPaint(page, () => option.check());
     const responses = bench.locator('#expedition-workbench-responses');
     const chosen = responses.locator(`input[value="${response}"]`);
@@ -230,10 +236,7 @@ async function chooseThePricedAttack(page, dashboard, choices) {
  */
 async function setOnTheWorkbench(page, name, value) {
     const box = page.locator(`${COMBAT} ${WORKBENCH} input[name="${name}"]`);
-    await chooseAndPaint(page, async () => {
-        await box.fill(value);
-        await box.blur();
-    });
+    await chooseAndPaint(page, () => box.fill(value).then(() => box.blur()));
 }
 
 /**
@@ -295,10 +298,10 @@ async function setFatigue(page, characterName, fatigue, options = {}) {
     const row = memberRow(page, characterName);
     const pools = row.locator('details.expedition-control').first();
     if (!await pools.evaluate((details) => details.open)) await pools.locator('summary').click();
-    await row.locator('input[name="fatigue"]').fill(String(fatigue));
-    await untilAnswered(page, EXPEDITION_POSTS.pools, () => (
-        row.locator('form[action$="/pools/"] button[type="submit"]').click()
-    ), options);
+    await untilPainted(page, EXPEDITION_POSTS.pools, async () => {
+        await row.locator('input[name="fatigue"]').fill(String(fatigue));
+        await row.locator('form[action$="/pools/"] button[type="submit"]').click();
+    }, options);
 }
 
 /**
@@ -336,9 +339,11 @@ function memberRow(page, characterName) {
  * @param {string} characterName
  */
 async function addMember(page, characterName) {
-    await searchPicker(page, '#expedition-character-filter', characterName);
     const shelfRow = page.locator('.party-addable-row', { hasText: characterName });
-    await untilAnswered(page, EXPEDITION_POSTS.add, () => shelfRow.locator('button').click());
+    await untilPainted(page, EXPEDITION_POSTS.add, async () => {
+        await searchPicker(page, '#expedition-character-filter', characterName);
+        await shelfRow.locator('button').click();
+    });
     await expect(memberRow(page, characterName)).toBeVisible();
 }
 
@@ -408,13 +413,13 @@ function figureCards(page) {
  */
 async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-beast-by-name');
-    await form.locator('input[name="beast"]').fill(beastName);
-    await form.locator('input[name="count"]').fill(String(count));
-    await untilAnswered(page, EXPEDITION_POSTS.beastsAdd, () => (
-        sentAnyway
+    await untilPainted(page, EXPEDITION_POSTS.beastsAdd, async () => {
+        await form.locator('input[name="beast"]').fill(beastName);
+        await form.locator('input[name="count"]').fill(String(count));
+        await (sentAnyway
             ? form.evaluate((sent) => sent.requestSubmit())
-            : form.locator('button[type="submit"]').click()
-    ), options);
+            : form.locator('button[type="submit"]').click());
+    }, options);
 }
 
 /**
@@ -431,13 +436,13 @@ async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, .
  */
 async function addPeople(page, calling, count = 1, { sentAnyway = false, ...options } = {}) {
     const form = page.locator('#expedition-people-by-hand');
-    await form.locator('input[name="person"]').fill(calling);
-    await form.locator('input[name="count"]').fill(String(count));
-    await untilAnswered(page, EXPEDITION_POSTS.peopleAdd, () => (
-        sentAnyway
+    await untilPainted(page, EXPEDITION_POSTS.peopleAdd, async () => {
+        await form.locator('input[name="person"]').fill(calling);
+        await form.locator('input[name="count"]').fill(String(count));
+        await (sentAnyway
             ? form.evaluate((sent) => sent.requestSubmit())
-            : form.locator('button[type="submit"]').click()
-    ), options);
+            : form.locator('button[type="submit"]').click());
+    }, options);
 }
 
 /**
