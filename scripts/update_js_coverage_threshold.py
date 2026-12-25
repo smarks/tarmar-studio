@@ -1,6 +1,17 @@
 #!/usr/bin/env python
-"""Update JS e2e coverage threshold in package.json based on current coverage."""
+"""Update JS e2e coverage threshold in package.json based on current coverage.
 
+Three ways to run it:
+
+* plain, or ``--check``: run the whole browser suite, then judge its coverage
+  (``--check`` never rewrites the threshold; the gate passes it);
+* ``--shard I/N``: run one of N shares of the suite, as each of CI's browser
+  jobs does, and check only that the share wrote coverage (issue #492);
+* ``--merged``: run nothing, and judge the coverage the shards wrote, gathered
+  into one folder, as CI's coverage job does. It never rewrites the threshold.
+"""
+
+import argparse
 import json
 import os
 import re
@@ -41,15 +52,31 @@ def get_current_threshold(package_path: Path) -> int:
     return content.get("jsCoverageThreshold", 0)
 
 
-def run_e2e_tests() -> PlaywrightRun:
-    """Run the Playwright suite, capturing its combined output."""
+def playwright_command(shard: str | None) -> list[str]:
+    """The ``npx playwright test`` command line, for one shard or the suite.
+
+    Args:
+        shard: ``"I/N"`` for the I-th of N shares, or None for every test.
+    """
+    command = ["npx", "playwright", "test", "--reporter=list,json"]
+    if shard is not None:
+        command.append(f"--shard={shard}")
+    return command
+
+
+def run_e2e_tests(shard: str | None = None) -> PlaywrightRun:
+    """Run the Playwright suite, or one shard of it, capturing its output.
+
+    Args:
+        shard: ``"I/N"`` for the I-th of N shares, or None for every test.
+    """
     # Clean previous coverage data
     subprocess.run(["npx", "rimraf", ".nyc_output"], capture_output=True)
 
     with tempfile.TemporaryDirectory() as report_directory:
         report_path = Path(report_directory) / "report.json"
         result = subprocess.run(
-            ["npx", "playwright", "test", "--reporter=list,json"],
+            playwright_command(shard),
             capture_output=True,
             text=True,
             env={**os.environ, PLAYWRIGHT_REPORT_ENV: str(report_path)},
@@ -133,55 +160,79 @@ def update_threshold(package_path: Path, new_threshold: int) -> bool:
     return False
 
 
-def main(check_only: bool = False) -> int:
+def main(
+    check_only: bool = False, shard: str | None = None, merged: bool = False
+) -> int:
     """Run the e2e suite and judge its JS coverage against package.json.
 
     Args:
         check_only: Judge only; never rewrite or stage package.json. The
-            commit hook and CI pass ``--check`` (issue #576), so the threshold
-            rises only when someone runs this script by hand.
+            commit hook and the gate pass ``--check`` (issue #576), so the
+            threshold rises only when someone runs this script by hand.
+        shard: ``"I/N"`` to run only that share of the suite and check that
+            it wrote coverage, leaving the judging to a ``merged`` run.
+        merged: Run no tests; judge the coverage already in ``.nyc_output``,
+            as ``check_only`` does.
     """
+    if shard is not None and merged:
+        raise ValueError("a shard runs tests and a merged run runs none")
     package_path = Path(__file__).parent.parent / "package.json"
 
     current_threshold = get_current_threshold(package_path)
 
-    run = run_e2e_tests()
-    # Always echo the suite output. The hook is marked `verbose: true` in
-    # .pre-commit-config.yaml so this reaches the CI log even when the hook
-    # passes -- that test count is the only proof the browser suite ran.
-    print(run.output)
+    if not merged:
+        run = run_e2e_tests(shard)
+        # Always echo the suite output. The hook is marked `verbose: true` in
+        # .pre-commit-config.yaml so this reaches the CI log even when the
+        # hook passes -- that test count is the only proof the suite ran.
+        print(run.output)
 
-    if run.returncode != 0:
-        print(
-            "E2E tests failed (npx playwright test exited "
-            f"{shell_status(run.returncode)})"
-        )
-        # Last, because the gate's failure report repeats the end of a step's
-        # output, and the output above ends with the test servers' log.
-        print("\n".join(run.failures))
-        return 1
+        if run.returncode != 0:
+            print(
+                "E2E tests failed (npx playwright test exited "
+                f"{shell_status(run.returncode)})"
+            )
+            # Last, because the gate's failure report repeats the end of a
+            # step's output, and the output above ends with the servers' log.
+            print("\n".join(run.failures))
+            return 1
 
-    # A run that never started a test tells us nothing about coverage. Tolerate
-    # it -- a skipped suite is not a regression -- but say so unmistakably.
-    if not run.test_count:
-        print(
-            "JS coverage: WARNING - Playwright reported no tests running, so no "
-            "coverage was collected and nothing was verified"
-        )
-        return 0
+        # A shard is one of N that together must cover the suite, so one that
+        # ran nothing has lost its share (issue #492).
+        if shard is not None and not run.test_count:
+            print(f"Shard {shard} ran no tests, so its share of the suite never ran")
+            return 1
 
-    print(f"E2E tests passed: {run.test_count} test(s) ran")
+        # A run that never started a test tells us nothing about coverage.
+        # Tolerate it -- a skipped suite is not a regression -- but say so
+        # unmistakably.
+        if not run.test_count:
+            print(
+                "JS coverage: WARNING - Playwright reported no tests running, so "
+                "no coverage was collected and nothing was verified"
+            )
+            return 0
+
+        print(f"E2E tests passed: {run.test_count} test(s) ran")
 
     actual_coverage = get_reported_coverage()
 
     if actual_coverage is None:
         # Tests ran, so instrumentation should have produced data. Missing data
         # here means the coverage pipeline is broken, not that work was skipped.
+        ran = "the shards' tests" if merged else f"{run.test_count} test(s)"
         print(
-            f"JS coverage: no data collected despite {run.test_count} test(s) "
-            "running -- coverage instrumentation is broken"
+            f"JS coverage: no data collected despite {ran} running -- coverage "
+            "instrumentation is broken"
         )
         return 1
+
+    if shard is not None:
+        print(
+            f"JS coverage of shard {shard}: {actual_coverage:.2f}%; the "
+            "threshold is judged once every shard's coverage is gathered"
+        )
+        return 0
 
     # Hysteresis (issue #278): the e2e JS coverage metric jitters +/-1pt run
     # to run (which code paths the browser suite happens to exercise shifts
@@ -196,12 +247,49 @@ def main(check_only: bool = False) -> int:
         label="JS coverage",
         current_threshold=current_threshold,
         actual_coverage=actual_coverage,
-        in_ci=IS_CI or check_only,
+        in_ci=IS_CI or check_only or merged,
         write_threshold=lambda threshold: update_threshold(package_path, threshold),
         threshold_file=package_path,
         hysteresis_points=1,
     )
 
 
+def parse_arguments(argv: list[str]) -> argparse.Namespace:
+    """The command line: ``--check``, or ``--shard I/N``, or ``--merged``."""
+    parser = argparse.ArgumentParser(
+        description="Run the browser suite, or a shard of it, and judge its JS coverage."
+    )
+    parser.add_argument(
+        "--check", action="store_true", help="judge only; never rewrite package.json"
+    )
+    one_part = parser.add_mutually_exclusive_group()
+    one_part.add_argument(
+        "--shard",
+        type=shard_argument,
+        help="I/N: run the I-th of N shares of the suite; judge nothing",
+    )
+    one_part.add_argument(
+        "--merged",
+        action="store_true",
+        help="run nothing; judge the coverage already gathered in .nyc_output",
+    )
+    return parser.parse_args(argv)
+
+
+def shard_argument(value: str) -> str:
+    """``value`` when it names a shard as Playwright's ``--shard`` takes it.
+
+    Raises:
+        argparse.ArgumentTypeError: It is not ``I/N`` with 1 <= I <= N.
+    """
+    match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", value)
+    if match is None or int(match.group(1)) > int(match.group(2)):
+        raise argparse.ArgumentTypeError(f"{value!r} is not I/N with 1 <= I <= N")
+    return value
+
+
 if __name__ == "__main__":
-    sys.exit(main(check_only="--check" in sys.argv[1:]))
+    arguments = parse_arguments(sys.argv[1:])
+    sys.exit(
+        main(check_only=arguments.check, shard=arguments.shard, merged=arguments.merged)
+    )

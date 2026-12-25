@@ -1,0 +1,96 @@
+name: Checks
+
+# The fast checks and the unit suites, as two jobs that run at the same time
+# (issue #492). Called by ci.yml; it has no trigger of its own. Every job runs
+# against the generic default canon the repository ships (issue #921): with
+# the canon directory variable unset and no canon in the checkout, reference.paths
+# resolves reference/default_canon. The Tarmar canon is proven by `./run gate`.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint, types and Jest
+    # Where every job runs is the repository variable CI_RUNNER (issue #964):
+    #   unset, or anything else  GitHub-hosted Ubuntu 24.04, billed minutes
+    #   datahorde                the self-hosted runner in a container on
+    #                            datahorde
+    # Switch with `gh variable set CI_RUNNER --body datahorde` and back with
+    # `gh variable delete CI_RUNNER`. The image is pinned rather than
+    # ubuntu-latest, so a move to a new Ubuntu is made on purpose, not by
+    # GitHub. scripts/test_ci_runner.py holds every job to this expression.
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    # This stops a run that has hung, not one that is slow.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - uses: ./.github/actions/set-up
+        with:
+          weasyprint: "false"
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Pyright
+        run: uv run pyright
+
+      - name: No model change without a migration
+        run: DEBUG=true uv run python manage.py makemigrations --check --dry-run
+
+      # build/ holds only the player-facing guides, built from public pages,
+      # so they check the same under any canon (issue #921). The Game Master's
+      # guides live in the canon's own repository.
+      - name: Guides are current
+        run: uv run python scripts/build_guides.py --check
+
+      - name: Jest
+        run: npm test -- --coverage
+
+  pytest:
+    name: Pytest
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - uses: ./.github/actions/set-up
+
+      # In both modes: a library WeasyPrint asks for and cannot find is a
+      # warning on import, which the suite's own check makes fail (issues
+      # #218, #254). This step runs that one test before the long one.
+      - name: WeasyPrint loads every library it asks for
+        run: uv run pytest -q --no-cov -n0 character_export/tests.py -k WeasyPrintLoadsTest
+
+      # The threshold is fixed and changed by hand, never ratcheted here.
+      - name: Pytest
+        run: ./run test -q --cov-fail-under=98
+
+      # The tests only Postgres can run, which the step above leaves out
+      # (pyproject.toml's addopts), as the gate runs them on the Mac's own
+      # (issue #436). GitHub's Ubuntu image holds PostgreSQL with its service
+      # off; this starts it and gives the runner's account a role that may
+      # make the test database, reached over the socket with peer
+      # authentication. Serial and without coverage: the few marked tests, not
+      # a second run of the suite. The datahorde runner has no root and runs on
+      # production's host, so in that mode only the gate runs them.
+      - name: Pytest on Postgres
+        if: runner.environment == 'github-hosted'
+        env:
+          DATABASE_URL: postgres://%2Fvar%2Frun%2Fpostgresql/postgres
+        run: |
+          sudo systemctl start postgresql.service
+          pg_isready --host=/var/run/postgresql --timeout=30
+          sudo -u postgres createuser --createdb "$(whoami)"
+          uv run --locked --group prod pytest -q -n0 --no-cov -m postgres

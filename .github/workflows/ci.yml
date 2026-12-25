@@ -1,12 +1,46 @@
 name: CI
 
+# The whole suite: fast checks, the unit suites and every browser shard
+# (issue #492). It reports `test (default canon)`, the check the ruleset on
+# main requires, and runs the suite on two occasions only:
+#
+# * on a pull request that carries the `full-suite` label: when the label is
+#   added, and again on every push to the labelled pull request (update-branch
+#   included), so the check always speaks for the head that will merge. The
+#   run must belong to the pull request for GitHub to count its check, which
+#   a run started by hand (workflow_dispatch) never does. The label saves
+#   minutes; it guards nothing. A pull request's run uses that pull request's
+#   own ci.yml, so a fork can drop the label check, or anything else here:
+#   reading a fork's whole diff before it merges is the only defence for its
+#   required check (DEPLOY.md, which also has the merge steps). Every other
+#   push to a pull request runs only pull-request.yml's fast checks and unit
+#   suites.
+# * on a push to main, where the merge almost always holds the very tree its
+#   pull request's run passed (the ruleset makes a head be up to date before
+#   it merges). scripts/proven_tree.py asks GitHub whether that is so; when it
+#   is, nothing runs again, and when it is not (a direct push, or anything
+#   odd), everything does.
+#
+# A push to a pull request without the label still starts this workflow (no
+# trigger can ask for a label). That run must not pass the required check,
+# and a job skipped by `if:` would report success for it, so `test` always
+# runs: it cancels its own run and fails. The check fails, which the ruleset
+# does not accept, while the run ends cancelled rather than failed, so it is
+# not a red build. (A job under `if: always()` is not stopped by its run's
+# cancellation, so the check cannot itself end cancelled.) A fork's token
+# cannot cancel, so a fork's unlabelled run ends red, and sends no mail.
+# Started by hand, the suite runs too, for a look at a branch; such a run
+# never counts for a pull request.
+
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [labeled, synchronize, reopened]
 
-# A newer push to the same branch or pull request supersedes the run in
+# A newer run on the same branch or pull request supersedes the one in
 # progress: a stale run only spends minutes, or holds up the one self-hosted
 # runner, that the current run needs.
 concurrency:
@@ -18,183 +52,145 @@ concurrency:
 permissions:
   contents: read
 
-jobs:
-  test:
-    # One run of the suite, against the generic default canon the repository
-    # ships (issue #921). The Tarmar canon left for the private
-    # smarks/tarmar-canon, and CI holds no credentials for it: with
-    # TARMAR_CANON_DIR unset and no canon in the checkout, reference.paths
-    # resolves reference/default_canon, which is the configuration of every
-    # public checkout. The Tarmar canon is proven by `./run gate` with
-    # TARMAR_CANON_DIR set (DEPLOY.md). Issue #920 ran this job twice, once
-    # with the checkout's own canon; with none left in the checkout that entry
-    # only repeated this one.
-    name: test (default canon)
-    # Where the job runs is the repository variable CI_RUNNER (issue #964):
-    #   unset, or anything else  GitHub-hosted Ubuntu 24.04, billed minutes
-    #   datahorde                the self-hosted runner in a container on
-    #                            datahorde (the next change under #964)
-    # Switch with `gh variable set CI_RUNNER --body datahorde` and back with
-    # `gh variable delete CI_RUNNER`. The steps are the same in both: each
-    # sets up its own uv, Python, Node and Playwright browser, so neither mode
-    # depends on what a machine happens to hold. The required check keeps its
-    # name either way, so branch protection is unaffected. The image is
-    # pinned rather than ubuntu-latest, which GitHub moves to Ubuntu 26 on
-    # 2026-10-19; a cached browser skips --with-deps and relies on the
-    # image's own libraries, so the move is made on purpose, not by GitHub.
-    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
-    # This stops a run that has hung, not one that is slow. The longest run
-    # by 2026-12-16 took 56 minutes. On 2026-12-24 a run reached the old
-    # 90-minute limit (Pytest 25, the browser tests 64) and was cut off
-    # after its tests had finished, while the coverage report was made.
-    timeout-minutes: 150
-    env:
-      # Clear of the main checkout's :8000 and the :82xx ports worktrees use by
-      # hand, so a CI run never reuses or collides with a dev server someone is
-      # working against. The fake Ollama sits at +1000.
-      E2E_PORT: "8290"
+# The label that starts the full suite on a pull request, written here once;
+# scripts/test_ci_triggers.py holds it to ci_layout.FULL_SUITE_LABEL and to
+# DEPLOY.md's merge steps.
+env:
+  FULL_SUITE_LABEL: full-suite
 
+jobs:
+  scope:
+    name: Decide what runs
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    # A decision that cannot be had (setup-uv down, the time limit, a bug)
+    # must not turn main red: its outputs are then empty, which is neither
+    # "true" proven nor "true" unlabelled, so the suite runs and decides.
+    continue-on-error: true
+    # Reads the merged pull request, the suite's runs on its head and their
+    # checks.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+    outputs:
+      proven: ${{ steps.prove.outputs.proven }}
+      unlabelled: ${{ steps.label.outputs.unlabelled }}
     steps:
+      - name: Is the pull request labelled for the full suite
+        id: label
+        if: github.event_name == 'pull_request'
+        env:
+          LABELLED: >-
+            ${{ contains(github.event.pull_request.labels.*.name, env.FULL_SUITE_LABEL) }}
+        run: |
+          if [ "$LABELLED" = true ]; then
+            echo "unlabelled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "unlabelled=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: github.event_name == 'push'
         with:
           clean: true
 
-      # Python 3.14, as the Mac, the gate and production run. Left to choose,
-      # uv takes the newest CPython, and on 2026-10-09 that was 3.15.0, for
-      # which Pillow (weasyprint's) has no wheel: the sync died compiling it.
+      # The datahorde image holds no Python (scripts/ci-runner-linux), so uv
+      # brings the one every job uses. The script needs nothing else.
       - name: Install uv
+        if: github.event_name == 'push'
         uses: astral-sh/setup-uv@v6
         with:
-          enable-cache: true
+          enable-cache: false
           python-version: "3.14"
 
-      - name: Sync Python dependencies
-        run: uv sync --locked --group cli
-
-      # WeasyPrint's system libraries (issue #218), from the one list the
-      # datahorde image installs from and DEPLOY.md installs on a new host.
-      # GitHub's Ubuntu 24.04 image has Pango but not libharfbuzz-subset0,
-      # which WeasyPrint 70 warns a later release will require. Only Ubuntu's
-      # own index is updated: the image's third-party apt sources once failed
-      # a hosted build before any of our code ran (2026-09-09). On datahorde
-      # the image already holds the libraries and the job has no root.
-      - name: Install WeasyPrint's system libraries
-        if: runner.environment == 'github-hosted'
-        run: |
-          packages=scripts/ci-runner-linux/weasyprint-apt-packages.txt
-          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
-          test -f "$ubuntu_sources" || { echo "no $ubuntu_sources on this image" >&2; exit 1; }
-          only_ubuntu=$(mktemp -d)
-          cp "$ubuntu_sources" "$only_ubuntu/"
-          echo "Updating the package index from $ubuntu_sources alone:"
-          cat "$ubuntu_sources"
-          sudo apt-get update -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="$only_ubuntu"
-          echo "Installing from $packages: $(tr '\n' ' ' < "$packages")"
-          xargs sudo apt-get install -y --no-install-recommends < "$packages"
-
-      # In both modes: a library WeasyPrint asks for and cannot find is a
-      # warning on import, which the suite's own check makes fail (issues
-      # #218, #254). This step runs that one test before the long steps.
-      - name: WeasyPrint loads every library it asks for
-        run: uv run pytest -q --no-cov -n0 character_export/tests.py -k WeasyPrintLoadsTest
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Install npm dependencies
-        run: npm ci --prefer-offline --no-audit --no-fund
-
-      - name: Ruff
-        run: uv run ruff check .
-
-      - name: Ruff format
-        run: uv run ruff format --check .
-
-      - name: Pyright
-        run: uv run pyright
-
-      - name: No model change without a migration
-        run: DEBUG=true uv run python manage.py makemigrations --check --dry-run
-
-      # build/ holds only the player-facing guides, built from public pages,
-      # so they check the same under any canon (issue #921). The Game Master's
-      # guides live in the canon's own repository.
-      - name: Guides are current
-        run: uv run python scripts/build_guides.py --check
-
-      # The threshold is fixed and changed by hand, never ratcheted here.
-      - name: Pytest
-        run: ./run test -q --cov-fail-under=98
-
-      # The tests only Postgres can run, which the step above leaves out
-      # (pyproject.toml's addopts), as the gate runs them on the Mac's own
-      # (issue #436). GitHub's Ubuntu image holds PostgreSQL with its service
-      # off; this starts it and gives the runner's account a role that may
-      # make the test database, reached over the socket with peer
-      # authentication. Serial and without coverage: the few marked tests, not
-      # a second run of the suite. The datahorde runner has no root and runs on
-      # production's host, so in that mode only the gate runs them.
-      - name: Pytest on Postgres
-        if: runner.environment == 'github-hosted'
+      - name: Ask GitHub
+        id: prove
+        if: github.event_name == 'push'
         env:
-          DATABASE_URL: postgres://%2Fvar%2Frun%2Fpostgresql/postgres
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --no-project scripts/proven_tree.py
+
+  # The suite as jobs that run at the same time: the fast checks and the unit
+  # suites in checks.yml, the browser suite in shards with its coverage judged
+  # once in browser-tests.yml. Each sets up its own tools
+  # (.github/actions/set-up), on the machine CI_RUNNER chooses (issue #964).
+  # They run unless main holds a tree the suite passed, or the pull request
+  # is not labelled for the full suite.
+  checks:
+    needs: [scope]
+    if: >-
+      ${{ !cancelled() && needs.scope.outputs.proven != 'true'
+      && needs.scope.outputs.unlabelled != 'true' }}
+    uses: ./.github/workflows/checks.yml
+
+  browser:
+    needs: [scope]
+    if: >-
+      ${{ !cancelled() && needs.scope.outputs.proven != 'true'
+      && needs.scope.outputs.unlabelled != 'true' }}
+    uses: ./.github/workflows/browser-tests.yml
+
+  test:
+    # The check branch protection requires on a pull request's head. It
+    # passes only when every job of the suite passed, or, on main, when the
+    # proof held. On an unlabelled pull request it cancels its own run (not a
+    # fork's: that token cannot) and fails, so the check is never skipped
+    # (skipped counts as passing). One run of the suite, against the generic
+    # default canon the repository ships (issue #921); the Tarmar canon is
+    # proven by `./run gate` (DEPLOY.md).
+    name: test (default canon)
+    needs: [scope, checks, browser]
+    if: always()
+    runs-on: ${{ vars.CI_RUNNER == 'datahorde' && fromJSON('["self-hosted", "Linux", "tarmar-datahorde"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    # To cancel its own run.
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: The suite passed, or main holds a tree it passed
+        env:
+          PROVEN: ${{ needs.scope.outputs.proven }}
+          UNLABELLED: ${{ needs.scope.outputs.unlabelled }}
+          # Every job of the suite: all of needs but the scope.
+          RESULTS: ${{ needs.checks.result }} ${{ needs.browser.result }}
+          # A fork's pull request: its token is read-only and cannot cancel.
+          FORK: >-
+            ${{ github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          sudo systemctl start postgresql.service
-          pg_isready --host=/var/run/postgresql --timeout=30
-          sudo -u postgres createuser --createdb "$(whoami)"
-          uv run --locked --group prod pytest -q -n0 --no-cov -m postgres
-
-      - name: Jest
-        run: npm test -- --coverage
-
-      # The browser comes from actions/cache, keyed by the resolved
-      # @playwright/test version so an upgrade is never served a stale one.
-      # Restoring it skips `--with-deps`'s apt-get, whose third-party
-      # repositories once failed a hosted build before any of our code ran
-      # (2026-09-09). On datahorde the runner's image already holds the
-      # browser's system libraries and the job has no root, so it never asks
-      # for them. --only-shell: the suite runs headless with no `channel`.
-      - name: Resolve Playwright version
-        id: playwright-version
-        run: |
-          version=$(node -p "require('./node_modules/@playwright/test/package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browser
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-v1-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright browser
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} --only-shell chromium
-
-      # --check judges coverage against package.json's jsCoverageThreshold
-      # and never rewrites it.
-      - name: Playwright with JS coverage
-        run: uv run python scripts/update_js_coverage_threshold.py --check
-
-      # Nothing is retried (issue #393), so a failing browser test's trace is
-      # the evidence for fixing it. e2e/traces.js keeps it in Playwright's
-      # output folder on the runner, which goes when the job does; this keeps
-      # that folder for a week. Its path is playwright.config.js's outputDir.
-      - name: Keep the failing browser tests' traces
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-traces
-          path: test-results/
-          retention-days: 7
-          if-no-files-found: ignore
+          if [ "$UNLABELLED" = true ]; then
+            echo "the full suite runs on a pull request only with the $FULL_SUITE_LABEL label"
+            if [ "$FORK" != true ]; then
+              echo "cancelling this run"
+              gh run cancel "$RUN_ID" || echo "the run could not be cancelled"
+            fi
+            # This job runs on through its run's cancellation (if: always()),
+            # so it fails here: never a pass, whatever the cancel did.
+            exit 1
+          fi
+          if [ "$PROVEN" = true ]; then
+            echo "main holds a tree the suite passed; nothing ran again"
+            exit 0
+          fi
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            test "$result" = success
+          done
 
   notify:
-    needs: [test]
-    if: always()
+    needs: [scope, test]
+    # Not in a cancelled run (a newer push superseded it, or the pull request
+    # is unlabelled), nor in a fork's unlabelled run, which cannot cancel
+    # itself: `test`, which runs whatever happens so the required check is
+    # never skipped (and so passing), fails there without anything being
+    # wrong.
+    if: ${{ !cancelled() && needs.scope.outputs.unlabelled != 'true' }}
     # The notify action asks `gh run list` for this workflow's previous run,
     # to tell a recovery from a first green; that read needs actions: read.
     # Without it the lookup fails quietly and no recovery mail is ever sent.

@@ -14,15 +14,15 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+import ci_layout
 import httpx
 import pytest
-import yaml
+import update_js_coverage_threshold
 
 from common.services import ollama_client
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
-# The ci.yml step that keeps a failed run's traces (#393).
+# The browser shard's step that keeps a failed run's traces (#393).
 TRACES_STEP = "Keep the failing browser tests' traces"
 # Set by GitHub Actions on every run; the config reads it to tell CI from a Mac.
 CI_ENV = "CI"
@@ -35,7 +35,8 @@ OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
 CONFIG_ENVS = (CI_ENV, E2E_PORT_ENV, OUTPUT_DIR_ENV)
 # What of the config a test reads, as JavaScript over the loaded ``config``.
 SETTINGS = (
-    "{retries: config.retries, trace: config.use.trace, outputDir: config.outputDir}"
+    "{retries: config.retries, trace: config.use.trace, outputDir: config.outputDir,"
+    " workers: config.workers}"
 )
 SERVERS = "config.webServer"
 # The runs a config is read for: a Mac on the default port, a worktree or the
@@ -122,6 +123,15 @@ def test_no_browser_test_is_retried(in_ci: bool) -> None:
     assert resolved_config(in_ci=in_ci)["retries"] == 0
 
 
+@pytest.mark.parametrize(
+    ("in_ci", "workers"), [(True, 2), (False, 4)], ids=["CI", "local"]
+)
+def test_the_workers_stay_under_the_login_limiter(in_ci: bool, workers: int) -> None:
+    # More than ten sign-ins hashing at once read as failures (#432); each CI
+    # shard has a four-core runner to itself (#492).
+    assert resolved_config(in_ci=in_ci)["workers"] == workers
+
+
 @pytest.mark.parametrize("in_ci", [True, False], ids=["CI", "local"])
 def test_playwright_records_no_trace_of_its_own(in_ci: bool) -> None:
     # e2e/traces.js keeps a failing test's trace; Playwright's own recording
@@ -130,16 +140,106 @@ def test_playwright_records_no_trace_of_its_own(in_ci: bool) -> None:
 
 
 def test_ci_keeps_the_traces_of_a_failed_run_from_where_playwright_writes_them():
-    steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["test"]["steps"]
-    (kept,) = [step for step in steps if step.get("name") == TRACES_STEP]
+    _index, kept = ci_layout.named_step(
+        ci_layout.job_steps(ci_layout.BROWSER_SHARD_JOB), TRACES_STEP
+    )
     # Only a failed run has traces worth keeping, and they are kept briefly.
     assert kept["if"] == "failure()"
     assert kept["uses"].startswith("actions/upload-artifact@")
     assert kept["with"]["retention-days"] == 7
     # CI sets no output folder, so Playwright writes to its default one.
-    assert OUTPUT_DIR_ENV not in WORKFLOW_PATH.read_text()
+    for path in ci_layout.SUITE_WORKFLOW_PATHS:
+        assert OUTPUT_DIR_ENV not in path.read_text(), path.name
     output = resolved_config(in_ci=True)["outputDir"]
     assert kept["with"]["path"].rstrip("/") == output
+    # One artifact per shard: two of one name in a run would collide.
+    assert "${{ matrix.shard }}" in kept["with"]["name"]
+
+
+# The folder every test's JS coverage is written to (e2e/coverage.js) and nyc
+# reads by default, which CI carries from each shard to the coverage job (#492).
+JS_COVERAGE_DIR = ".nyc_output"
+
+
+def test_ci_carries_the_coverage_from_where_the_tests_write_it() -> None:
+    coverage_source = (REPOSITORY_ROOT / "e2e" / "coverage.js").read_text()
+    assert f"path.join(__dirname, '..', '{JS_COVERAGE_DIR}')" in coverage_source
+    browser = ci_layout.load(ci_layout.BROWSER_WORKFLOW_PATH)
+    assert browser["env"]["JS_COVERAGE_DIR"] == JS_COVERAGE_DIR
+    _index, kept = ci_layout.named_step(
+        ci_layout.job_steps(ci_layout.BROWSER_SHARD_JOB),
+        "Keep this shard's JS coverage",
+    )
+    # A folder whose name starts with a dot is left out unless asked for.
+    assert kept["with"]["include-hidden-files"] is True
+    assert kept["with"]["path"] == "${{ env.JS_COVERAGE_DIR }}/"
+    assert kept["with"]["if-no-files-found"] == "error"
+    _index, gathered = ci_layout.named_step(
+        ci_layout.job_steps(ci_layout.BROWSER_COVERAGE_JOB),
+        "Gather every shard's JS coverage",
+    )
+    # One folder per shard, counted before they are put together.
+    assert "merge-multiple" not in gathered["with"]
+    sets = gathered["with"]["path"]
+    _index, counted = ci_layout.named_step(
+        ci_layout.job_steps(ci_layout.BROWSER_COVERAGE_JOB),
+        "Every shard's JS coverage arrived",
+    )
+    assert counted["env"]["SHARDS"] == "${{ inputs.shards }}"
+    assert f"find {sets} -mindepth 1 -maxdepth 1 -type d" in counted["run"]
+    assert f'cp {sets}/*/* "$JS_COVERAGE_DIR"/' in counted["run"]
+    shard_name, artifact_pattern = kept["with"]["name"], gathered["with"]["pattern"]
+    assert shard_name.startswith(artifact_pattern.removesuffix("*"))
+
+
+def test_each_shard_runs_its_share_and_the_coverage_job_judges_once() -> None:
+    script = "scripts/update_js_coverage_threshold.py"
+    shard_runs = [
+        step["run"]
+        for step in ci_layout.job_steps(ci_layout.BROWSER_SHARD_JOB)
+        if script in step.get("run", "")
+    ]
+    assert shard_runs == [
+        f"uv run python {script} --shard "
+        "${{ matrix.shard }}/${{ strategy.job-total }}"
+    ]
+    judging = [
+        step["run"]
+        for step in ci_layout.job_steps(ci_layout.BROWSER_COVERAGE_JOB)
+        if script in step.get("run", "")
+    ]
+    assert judging == [f"uv run python {script} --merged"]
+    browser = ci_layout.load(ci_layout.BROWSER_WORKFLOW_PATH)
+    assert browser["jobs"]["coverage"]["needs"] == ["shard"]
+    # Every shard runs to its end, so one failure hides no other.
+    assert browser["jobs"]["shard"]["strategy"]["fail-fast"] is False
+    # The shards are written once, as the workflow's input, 1..N.
+    shards_input = browser[True]["workflow_call"]["inputs"]["shards"]
+    assert browser["jobs"]["shard"]["strategy"]["matrix"]["shard"] == (
+        "${{ fromJSON(inputs.shards) }}"
+    )
+    shards = json.loads(shards_input["default"])
+    assert shards == list(range(1, len(shards) + 1))
+
+
+def test_a_coverage_file_names_the_shard_that_wrote_it() -> None:
+    coverage_source = (REPOSITORY_ROOT / "e2e" / "coverage.js").read_text()
+    assert "`coverage-${shardPrefix()}${safeName}-${uniqueStamp()}.json`" in (
+        coverage_source
+    )
+    assert "shard-${shard.current}-of-${shard.total}-" in coverage_source
+
+
+def test_the_script_clears_the_folder_the_tests_write_to(monkeypatch) -> None:
+    commands = []
+
+    def fake_run(command: list[str], **options: object) -> subprocess.CompletedProcess:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(update_js_coverage_threshold.subprocess, "run", fake_run)
+    update_js_coverage_threshold.run_e2e_tests()
+    assert commands[0] == ["npx", "rimraf", JS_COVERAGE_DIR]
 
 
 @pytest.mark.parametrize("overrides", RUNS.values(), ids=RUNS.keys())

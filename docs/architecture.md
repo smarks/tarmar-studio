@@ -2209,9 +2209,23 @@ bestiary slugs — and the canon index (`var/gm-index.json`).
 ## 8. Testing and quality gates
 
 `ci.yml` runs where the repository variable `CI_RUNNER` says (#964): unset,
-on GitHub's `ubuntu-latest`; `datahorde`, on a self-hosted runner in a
+on GitHub's `ubuntu-24.04`; `datahorde`, on a self-hosted runner in a
 container on datahorde. The Mac Studio runner (`scripts/ci-runner/`, #576) no
 longer receives jobs.
+
+Since #492 the suite runs as jobs at the same time. `checks.yml` has one job
+for ruff, pyright, the migration and guides checks and Jest, and one for
+pytest and the Postgres tests; `browser-tests.yml` runs the Playwright suite
+in six shards with `--shard`, each keeping the JS coverage it wrote, then one
+job that gathers it and judges `jsCoverageThreshold` with
+`update_js_coverage_threshold.py --merged`. Every job sets up its own tools
+through `.github/actions/set-up`. `pull-request.yml` runs `checks.yml` on
+every push to a pull request. `ci.yml` runs both on a pull request that
+carries the `full-suite` label (added just before the merge; an unlabelled
+pull request's run cancels itself), and its last job, `test (default
+canon)`, is the check the ruleset requires; on a push to main it runs them
+again only when `scripts/proven_tree.py` cannot show that main holds a tree
+that check already passed. DEPLOY.md has the merge steps.
 Independently of it, the check that stands between a merge and production runs
 locally: `./run gate`.
 
@@ -2273,8 +2287,8 @@ fails once has to leave its evidence (issue #376). `e2e/traces.js` records every
 browser context a test uses and keeps the recordings of one that fails, as
 `test-results/<test>/trace-<n>.zip`; a passing test's are deleted. It does not
 use Playwright's own `retain-on-failure`, because the zip reader Playwright 1.57
-bundles hangs under Node 26. CI uploads `test-results/` as the
-`playwright-traces` artifact when the job fails, kept for seven days.
+bundles hangs under Node 26. Each CI browser shard uploads its `test-results/`
+as a `playwright-traces-<shard>` artifact when it fails, kept for seven days.
 The gate's browser step ends its output with each failed test, its assertion and
 the `npx playwright show-trace` command for its recording
 (`scripts/playwright_report.py`), which is the part a failed gate repeats.
