@@ -311,19 +311,22 @@ gh pr merge <number> --merge                 # 6. merge
 
 Step 1's update reaches the head a moment after the command returns, so
 repeat step 2 until its `headRefOid` differs from the one step 0 noted,
-unless step 1 reported the branch already up to date. Step 3 always starts a
-new run, labelled or not: removing the label starts no run, and adding it
-starts the run to watch. Step 4 lists only runs on the head from step 2
-whose `databaseId` is larger than the newest one step 3 noted (0 when there
-was none), so a run from before step 3 cannot qualify. A run that step 1's
-push started can still appear after step 3 noted the newest, and the two
-runs share one concurrency group: whichever is queued later cancels the
-other. So the run step 4 finds can be the push's run. On an unlabelled pull
-request that run cancels itself; on a labelled one it is a full suite on the
-same head, which counts if it is the one left running. Whichever run step 5
-watches, if it ends cancelled, use the remedy below. List again until a
-queued or in-progress run shows, and watch the newest. If none shows within
-a minute, go back to step 0. If main moves before step 6, go back to step 0.
+unless step 1 reported the branch already up to date. If step 1 fails,
+because the update conflicts with main or the pull request comes from a fork
+that does not allow edits by maintainers, resolve it, or ask the author to,
+before starting again at step 0. Step 3 always starts a new run, labelled or
+not: removing the label starts no run, and adding it starts the run to
+watch. Step 4 lists only runs on the head from step 2 whose `databaseId` is
+larger than the newest one step 3 noted (0 when there was none), so a run
+from before step 3 cannot qualify. A run that step 1's push started can
+still appear after step 3 noted the newest, and the two runs share one
+concurrency group: whichever is queued later cancels the other. So the run
+step 4 finds can be the push's run. On an unlabelled pull request that run
+cancels itself; on a labelled one it is a full suite on the same head, which
+counts if it is the one left running. Whichever run step 5 watches, if it
+ends cancelled, use the remedy below. List again until a queued or
+in-progress run shows, and watch the newest. If none shows within a minute,
+go back to step 0. If main moves before step 6, go back to step 0.
 
 When GitHub holds a fork's run for approval, step 4 lists it as completed
 with the conclusion `action_required`. That is a run, not "nothing showed":
