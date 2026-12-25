@@ -19,7 +19,14 @@ from characters.models import Character
 from expeditions import combat, damage_set, resolve, services, undo, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie, held_dice
 from expeditions.events import record_event
-from expeditions.models import KIND_ACTION, KIND_STANCE, Pairing, Seat, Workbench
+from expeditions.models import (
+    KIND_ACT_AGAIN,
+    KIND_ACTION,
+    KIND_STANCE,
+    Pairing,
+    Seat,
+    Workbench,
+)
 from expeditions.resolve import PAYLOAD_SETUP, ROLL_STATED, ROLLS
 from expeditions.seating import DEFENDING, DODGING, PRONE, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
@@ -46,6 +53,13 @@ class ResolveTestCase(HeldDiceTestCase):
         offered = self.shown_undo()
         assert offered is not None
         return undo.undo(self.expedition.pk, self.game_master, offered)
+
+    def act_again(self):
+        """Press the Game Master's "act again" for the actor chosen, as a
+        page just drawn would."""
+        return workbench.act_again(
+            self.expedition.pk, self.game_master, self.read().mark
+        )
 
 
 class TheOutcomeBeforeResolveTest(ResolveTestCase):
@@ -495,6 +509,192 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
         self.assertEqual(self.read().actor_acted, "")
 
 
+class ActAgainTest(ResolveTestCase):
+    """The Game Master's leave for an actor who has taken their action this
+    turn to take one more: it lifts the refusal for one action, the log
+    says so, and Undo takes it back."""
+
+    def bite(self):
+        return self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+
+    def test_it_waits_until_the_actor_has_acted_and_then_allows_one_more(self):
+        said = words().workbench
+        name = self.wolf.display_name
+        self.chosen()
+        self.assertEqual(
+            self.read().act_again_why_not, said.act_again_not_acted.format(name=name)
+        )
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.act_again()
+        self.assertEqual(
+            str(refused.exception), said.act_again_not_acted.format(name=name)
+        )
+        self.assertNotIn(KIND_ACT_AGAIN, self.kinds())
+        self.bite()
+        read = self.read()
+        self.assertTrue(read.actor_acted)
+        self.assertEqual(read.act_again_why_not, "")
+        leave = self.act_again()
+        self.assertEqual(leave.kind, KIND_ACT_AGAIN)
+        self.assertEqual(leave.message, words().log.act_again.format(name=name))
+        self.assertTrue(leave.undoable)
+        read = self.read()
+        self.assertEqual((read.actor_acted, read.resolve_why_not), ("", ""))
+        self.assertEqual(read.act_again_why_not, said.act_again_open.format(name=name))
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.act_again()
+        self.assertEqual(str(refused.exception), said.act_again_open.format(name=name))
+        second = self.bite()
+        self.assertEqual(
+            second.payload[PAYLOAD_SETUP][combat.SETUP_LIFTED], [leave.sequence]
+        )
+        # One action, not a turn's worth: the next is refused again.
+        read = self.read()
+        self.assertTrue(read.actor_acted)
+        self.assertEqual(read.resolve_why_not, read.actor_acted)
+        self.assertEqual(read.act_again_why_not, "")
+        self.assertEqual(self.kinds().count(KIND_ACTION), 2)
+
+    def test_undoing_the_action_it_allowed_takes_it_back_too(self):
+        first = self.bite_after_choosing()
+        leave = self.act_again()
+        second = self.bite()
+        line = self.undo_last()
+        self.assertEqual(line.payload[undo.PAYLOAD_UNDONE], second.sequence)
+        self.assertIn(
+            words().log.act_again_taken_back.format(name=self.wolf.display_name),
+            line.lines,
+        )
+        leave.refresh_from_db()
+        self.assertIsNotNone(leave.undone_at)
+        read = self.read()
+        self.assertTrue(read.actor_acted)
+        self.assertEqual(read.act_again_why_not, "")
+        # Undo goes on to the first blow, passing the leave taken back.
+        self.assertEqual(self.shown_undo(), first.sequence)
+
+    def bite_after_choosing(self):
+        self.chosen()
+        return self.bite()
+
+    def test_the_leave_alone_is_undone_while_it_is_the_newest_line(self):
+        first = self.bite_after_choosing()
+        leave = self.act_again()
+        self.assertEqual(self.shown_undo(), leave.sequence)
+        line = self.undo_last()
+        self.assertEqual(line.lines, [])
+        read = self.read()
+        self.assertTrue(read.actor_acted)
+        self.assertEqual(read.act_again_why_not, "")
+        self.assertEqual(self.shown_undo(), first.sequence)
+
+    def test_a_page_drawn_before_the_leave_or_the_action_is_refused(self):
+        self.chosen()
+        before_the_blow = self.read().mark
+        self.bite()
+        with self.assertRaises(MovedOn):
+            workbench.act_again(self.expedition.pk, self.game_master, before_the_blow)
+        before_the_leave = self.shown()
+        self.act_again()
+        with self.assertRaises(MovedOn):
+            workbench.resolve_chosen(
+                self.expedition.pk,
+                self.game_master,
+                *before_the_leave,
+                roller=Named((self.hit(),), (DAMAGE_FACE,)),
+            )
+        self.assertEqual(self.kinds().count(KIND_ACT_AGAIN), 1)
+        self.assertEqual(self.kinds().count(KIND_ACTION), 1)
+
+    def test_no_actor_chosen_is_refused(self):
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.act_again()
+        self.assertEqual(str(refused.exception), words().workbench.choose_actor_first)
+        self.assertEqual(self.read().act_again_why_not, "")
+
+    def test_the_next_turn_lets_an_unused_leave_go(self):
+        self.bite_after_choosing()
+        self.act_again()
+        self.next_turn()
+        self.choose(actor=self.wolf_ref)
+        read = self.read()
+        self.assertEqual(read.actor_acted, "")
+        self.assertEqual(
+            read.act_again_why_not,
+            words().workbench.act_again_not_acted.format(name=self.wolf.display_name),
+        )
+
+    def test_a_response_taken_by_the_leave_uses_the_target_s(self):
+        """Kael's Defend against the wolf was his action. Each given leave,
+        and Kael's Defend let go by hand, the wolf bites again and Kael
+        Defends again: the blow uses both leaves, and its undo takes both
+        back."""
+        self.chosen(DEFENDING)
+        self.bite()
+        wolf_s = self.act_again()
+        self.choose(actor=self.kael_ref)
+        kael_s = self.act_again()
+        self.assertTrue(self.read().actor_box)
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, False
+        )
+        self.chosen(DEFENDING)
+        event = self.bite()
+        self.assertEqual(
+            event.payload[PAYLOAD_SETUP][combat.SETUP_LIFTED],
+            [wolf_s.sequence, kael_s.sequence],
+        )
+        self.choose(actor=self.kael_ref)
+        self.assertTrue(self.read().actor_acted)
+        line = self.undo_last()
+        taken_back = words().log.act_again_taken_back
+        self.assertEqual(
+            [
+                said
+                for said in line.lines
+                if said
+                in {
+                    taken_back.format(name=self.wolf.display_name),
+                    taken_back.format(name="Kael"),
+                }
+            ],
+            [
+                taken_back.format(name=self.wolf.display_name),
+                taken_back.format(name="Kael"),
+            ],
+        )
+        for leave in (wolf_s, kael_s):
+            leave.refresh_from_db()
+            self.assertIsNotNone(leave.undone_at)
+        self.assertTrue(self.read().actor_acted)
+
+    def test_an_own_action_taken_by_the_leave_uses_it(self):
+        """Kael, whose blow was his action, given leave: Defend with Nobody
+        the target is the action it allows, and its undo takes it back."""
+        read = self.kael_at_the_wolf()
+        letter = self.the_attack(read).letter
+        self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
+        self.choose(
+            actor=self.kael_ref,
+            target=self.wolf_ref,
+            letter=letter,
+            response=workbench.RESPONSE_NONE,
+        )
+        self.resolve_now(Named((2,)))
+        leave = self.act_again()
+        self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        self.choose(actor=self.kael_ref, target=workbench.NOBODY, letter="k")
+        event = workbench.resolve_chosen(
+            self.expedition.pk, self.game_master, self.read().mark, 0, ""
+        )
+        self.assertEqual(
+            event.payload[PAYLOAD_SETUP], {combat.SETUP_LIFTED: [leave.sequence]}
+        )
+        line = self.undo_last()
+        self.assertIn(words().log.act_again_taken_back.format(name="Kael"), line.lines)
+        self.assertTrue(self.read().actor_acted)
+
+
 class TheResolvingsRefusalsMirroredTest(ResolveTestCase):
     def test_a_character_on_a_live_board_waits_as_the_resolving_refuses(self):
         self.chosen()
@@ -848,6 +1048,40 @@ class ResolvePanelTest(HeldDicePanelTestCase):
         self.assertNotRegex(
             bench, r'id="expedition-workbench-next-actor"[^>]* disabled'
         )
+
+    def test_act_again_is_off_until_the_actor_has_acted_then_writes_its_line(self):
+        said = words().workbench
+        name = self.wolf.display_name
+        button = escape(said.act_again_button.format(name=name))
+        act_again = r'<form[^>]*action="[^"]*/workbench/act-again/".*?</form>'
+        bench = self.chosen()
+        form = found(act_again, bench)
+        self.assertIn(button, form)
+        self.assertRegex(
+            form,
+            r'id="expedition-workbench-act-again"[^>]* disabled '
+            r'aria-describedby="expedition-workbench-act-again-why-not"',
+        )
+        self.assertIn(escape(said.act_again_not_acted.format(name=name)), form)
+        resolve_form = found(
+            r'<form[^>]*action="[^"]*/workbench/resolve/".*?</form>', bench
+        )
+        answer = self.post("workbench_resolve", form_fields(resolve_form))
+        bench = self.bench(answer.json()["panels"]["combat"])
+        form = found(act_again, bench)
+        self.assertNotRegex(form, r'id="expedition-workbench-act-again"[^>]* disabled')
+        answer = self.post("workbench_act_again", form_fields(form))
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(answer.json()["said"], words().log.act_again.format(name=name))
+        self.assertIn("log", answer.json()["panels"])
+        bench = self.bench(answer.json()["panels"]["combat"])
+        self.assertNotRegex(bench, r'id="expedition-workbench-resolve"[^>]* disabled')
+        self.assertIn(
+            escape(said.act_again_open.format(name=name)), found(act_again, bench)
+        )
+
+    def test_act_again_is_not_drawn_before_an_actor_is_chosen(self):
+        self.assertNotIn("/workbench/act-again/", self.bench())
 
     def test_an_aimed_option_played_at_the_table_shows_disabled_with_its_reason(self):
         bench = self.bench()

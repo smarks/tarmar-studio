@@ -12,7 +12,9 @@
  * it: the target's stance and the engagement. The damage of a blow resolved
  * is set by hand beside its outcome, and Undo takes the setting back. An
  * option aimed at nobody, the actor's own action, is taken with Nobody the
- * target: no die, no pairing, and Undo hands it back.
+ * target: no die, no pairing, and Undo hands it back. The Game Master's
+ * "act again" waits until the actor has acted, then lifts the refusal for
+ * one more action; Undo of that action takes the leave back with it.
  *
  * A group of choices is disabled by its fieldset, which Playwright's
  * toBeDisabled does not read, so the attribute is held to instead.
@@ -81,6 +83,8 @@ print("WORKBENCH " + json.dumps({
     "resolveWhyNot": read.resolve_why_not if read else "",
     "nextActorWhyNot": read.next_actor_why_not if read else "",
     "settings": expedition.events.filter(kind="damage_set", undone_at__isnull=True).count(),
+    "leaves": expedition.events.filter(kind="act_again", undone_at__isnull=True).count(),
+    "actAgainWhyNot": read.act_again_why_not if read else "",
     "memberId": member.pk if member else None,
     "memberFatigue": member.current_fatigue if member else None,
     "setting": {
@@ -312,6 +316,62 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator('#expedition-workbench-roll')).toBeDisabled();
         const nextActor = bench.locator('#expedition-workbench-next-actor');
         await (record.nextActorWhyNot ? expect(nextActor).toBeDisabled() : expect(nextActor).toBeEnabled());
+    });
+
+    test('act again waits until the actor has acted, allows one more action, and Undo takes it back with that action', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench act again');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const choose = (act) => untilAnswered(page, EXPEDITION_POSTS.workbenchChoose, act);
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(ACTOR).selectOption(beastRef));
+        const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
+        await choose(() => bench.locator(TARGET).selectOption(memberRef));
+        await choose(() => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
+        await choose(() => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        const resolve = bench.locator('#expedition-workbench-resolve');
+        const actAgain = bench.locator('#expedition-workbench-act-again');
+        const why = bench.locator('#expedition-workbench-act-again-why-not');
+
+        // Before the actor has acted there is nothing to lift: off, the
+        // reason beside it as the server reads it.
+        let record = onTheRecord(dashboard);
+        expect(record.actAgainWhyNot).not.toBe('');
+        await expect(actAgain).toBeDisabled();
+        await expect(actAgain).toHaveAttribute('aria-describedby', 'expedition-workbench-act-again-why-not');
+        await expect(why).toHaveText(record.actAgainWhyNot);
+
+        // Acted: Resolve is off and act again is on.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await expect(resolve).toBeDisabled();
+        await expect(actAgain).toBeEnabled();
+        await expect(why).toHaveCount(0);
+
+        // Pressed: the log says so, Resolve is on for one more action, and
+        // act again is off, saying the leave is already given.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 1, leaves: 1, resolveWhyNot: '' });
+        await expect(resolve).toBeEnabled();
+        await expect(actAgain).toBeDisabled();
+        await expect(why).toHaveText(record.actAgainWhyNot);
+
+        // The second action uses it: Resolve is off again.
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 2, leaves: 1 });
+        expect(record.resolveWhyNot).not.toBe('');
+        await expect(resolve).toBeDisabled();
+
+        // Undo takes back the second action and the leave with it: the
+        // actor has acted once, and act again is on to be given anew.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 1, leaves: 0, actAgainWhyNot: '' });
+        expect(record.resolveWhyNot).not.toBe('');
+        await expect(resolve).toBeDisabled();
+        await expect(actAgain).toBeEnabled();
     });
 
     test('Defend with Nobody the target is taken with no die and no pairing, and Undo hands the stance back', async ({ page }) => {

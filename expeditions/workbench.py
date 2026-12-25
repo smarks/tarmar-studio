@@ -42,8 +42,11 @@ from common.rolling import Roller
 
 from . import damage_set, initiative
 from .combat import (
+    ACT_AGAIN_NAME,
+    ACT_AGAIN_SEAT,
     SETUP_FACTS,
     SETUP_LEFT,
+    SETUP_LIFTED,
     SETUP_MADE,
     SETUP_REVERSE_RANGE,
     SETUP_SEATS,
@@ -74,10 +77,12 @@ from .combat import (
     stale_words,
 )
 from .dice import DieOwed, HeldDice, HeldDie, held_dice
+from .events import record_event
 from .models import (
     ARC_FRONT,
     ARCS,
     EVENT_SEQUENCE,
+    KIND_ACT_AGAIN,
     KIND_ACTION,
     KIND_STANCE,
     Expedition,
@@ -119,7 +124,7 @@ RESPONSES: tuple[str, ...] = (RESPONSE_NONE, DEFENDING, DODGING)
 #: offer for the response to be one it may take.
 RESPONSE_OPTIONS: dict[str, str] = {DEFENDING: "DEFEND", DODGING: "DODGE"}
 #: The stances that are a figure's action for the turn, held at any point
-#: of it: the responses' own (:func:`_action_this_turn`).
+#: of it: the responses' own (:func:`_is_action_of`).
 ACTION_STANCES: tuple[str, ...] = tuple(RESPONSE_OPTIONS)
 #: The names the workbench's form sends, one a choice.
 ACTOR = "actor"
@@ -154,12 +159,15 @@ def draft_of(expedition: Expedition, game_master: Any) -> Workbench:
 
 def page_mark(expedition: Expedition, draft: Workbench) -> str:
     """The draft as a page shows it, with the action its actor has taken
-    this turn (:func:`_action_this_turn`), which every choice sends back: a
+    this turn and any leave to act again (:func:`_turn_so_far`), which every
+    choice sends back: a
     choice from a page drawn before another tab changed the draft is
     refused, so two tabs never write over each other's choices unseen; and
     so is a Resolve from a page drawn before the actor acted, which would
-    write a second action unseen."""
-    acted = _action_this_turn(expedition, draft.actor) if draft.actor else None
+    write a second action unseen, or before a leave to act again was given or
+    taken back."""
+    so_far = _turn_so_far(expedition, draft.actor) if draft.actor else None
+    acted = None if so_far is None else [so_far.acted_at, so_far.leave_at]
     written = json.dumps([*(getattr(draft, field) for field in DRAFT_FIELDS), acted])
     return hashlib.sha256(written.encode()).hexdigest()
 
@@ -301,7 +309,10 @@ class WorkbenchReading:
         actors: Select actor's entries, in the turn's Actions order.
         actor_acted: Why the actor chosen can take no action now, in words:
             they have taken their action for the turn; ``""`` while they
-            have not.
+            have not, or have the Game Master's leave to take another.
+        act_again_why_not: Why that leave cannot be given now, in words
+            (:func:`_act_again_why_not`); ``""`` when it can, and when no
+            actor is chosen, which shows no such control.
         next_actor: Who Next actor moves to, or ``""``.
         next_actor_why_not: Why Next actor cannot be pressed; ``""`` when
             it can.
@@ -346,6 +357,7 @@ class WorkbenchReading:
     mark: str
     actors: tuple[Choice, ...] = ()
     actor_acted: str = ""
+    act_again_why_not: str = ""
     next_actor: str = ""
     next_actor_why_not: str = ""
     targets: tuple[Choice, ...] = ()
@@ -513,51 +525,93 @@ def _stance_line_takes_an_action(payload: Mapping[str, Any]) -> bool:
     return _takes_an_action(payload.get(STANCE_TABLE_STATE) or {})
 
 
-def _action_this_turn(expedition: Expedition, ref: str) -> int | None:
-    """The log line that is a fighter's action this turn, by its sequence:
-    the newest line since the turn began, not undone, that is an action
-    they took, or that took Defend or Dodge for them, by hand (a stance
-    line, :func:`_stance_line_takes_an_action`) or as the combat
-    workbench's response (which writes no stance line of its own: the
-    action's line carries it, in what the workbench set up). ``None`` when
-    they have not acted.
+def _is_action_of(line: ExpeditionEvent, ref: str) -> bool:
+    """Whether a log line, an action's or a stance's, was a fighter's action
+    for the turn: an action they took, or one that took Defend or Dodge for
+    them, by hand (a stance line, :func:`_stance_line_takes_an_action`) or
+    as the combat workbench's response (which writes no stance line of its
+    own: the action's line carries it, in what the workbench set up)."""
+    if line.kind == KIND_STANCE:
+        return line.payload.get(STANCE_SEAT) == ref and (
+            _stance_line_takes_an_action(line.payload)
+        )
+    sides = line.payload.get(PAYLOAD_SEATS) or [{}]
+    if sides[0].get(SEAT_REF) == ref:
+        return True
+    stance = (line.payload.get(PAYLOAD_SETUP) or {}).get(SETUP_STANCE)
+    if stance is None or len(sides) < 2 or sides[1].get(SEAT_REF) != ref:
+        return False
+    _, left = stance
+    return _takes_an_action(left)
+
+
+@dataclass(frozen=True)
+class TurnSoFar:
+    """A fighter's action this turn, as the log has it.
+
+    Attributes:
+        acted_at: The sequence of the line that was their action this turn,
+            the newest; ``None`` when they have taken none.
+        leave_at: The sequence of the Game Master's leave to act again
+            (``KIND_ACT_AGAIN``) given since that action and not yet used;
+            ``None`` when there is none.
+    """
+
+    acted_at: int | None
+    leave_at: int | None
+
+    @property
+    def has_acted(self) -> bool:
+        """Whether their next action is refused: they have taken one this
+        turn, and have no leave to take another."""
+        return self.acted_at is not None and self.leave_at is None
+
+
+def _turn_so_far(expedition: Expedition, ref: str) -> TurnSoFar:
+    """A fighter's action this turn (:func:`_is_action_of`), and any leave to
+    act again given since, read from the lines since the turn began that
+    stand (not undone).
 
     A figure takes one action a turn: the rules' turn sequence has each
     execute its chosen action in the Actions phase (the engine's
     ``spec/combat/turn-sequence.md``, phase 5). A Defend or Dodge held at
     any point of the turn is that action: letting it go by hand later does
     not un-take it; only an undo of the line that took it does. A second
-    action is the Game Master's override (slice 5), not a player's.
+    action is the Game Master's call (:func:`act_again`): the leave lifts
+    the refusal until the fighter's next action uses it. Undo of that action
+    takes the leave back with it (``expeditions.undo``), and so does an undo
+    of the leave's own line.
     """
     lines = expedition.events.filter(
         undone_at__isnull=True,
-        kind__in=(KIND_ACTION, KIND_STANCE),
+        kind__in=(KIND_ACTION, KIND_STANCE, KIND_ACT_AGAIN),
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
     ).order_by(EVENT_SEQUENCE)
-    taken_at: int | None = None
+    acted_at: int | None = None
+    leave_at: int | None = None
     for line in lines:
-        if line.kind == KIND_STANCE:
-            if line.payload.get(STANCE_SEAT) == ref and (
-                _stance_line_takes_an_action(line.payload)
-            ):
-                taken_at = line.sequence
-            continue
-        sides = line.payload.get(PAYLOAD_SEATS) or [{}]
-        if sides[0].get(SEAT_REF) == ref:
-            taken_at = line.sequence
-            continue
-        stance = (line.payload.get(PAYLOAD_SETUP) or {}).get(SETUP_STANCE)
-        if stance is None or len(sides) < 2 or sides[1].get(SEAT_REF) != ref:
-            continue
-        _, left = stance
-        if _takes_an_action(left):
-            taken_at = line.sequence
-    return taken_at
+        if line.kind == KIND_ACT_AGAIN:
+            if line.payload.get(ACT_AGAIN_SEAT) == ref:
+                leave_at = line.sequence
+        elif _is_action_of(line, ref):
+            acted_at, leave_at = line.sequence, None
+    return TurnSoFar(acted_at=acted_at, leave_at=leave_at)
 
 
 def _has_acted(expedition: Expedition, ref: str) -> bool:
-    """Whether a fighter has acted this turn (:func:`_action_this_turn`)."""
-    return _action_this_turn(expedition, ref) is not None
+    """Whether a fighter's next action is refused this turn
+    (:attr:`TurnSoFar.has_acted`)."""
+    return _turn_so_far(expedition, ref).has_acted
+
+
+def _leave_used(expedition: Expedition, refs: Sequence[str]) -> list[int]:
+    """The Game Master's leaves to act again that an action about to be
+    written uses: each fighter's it counts as an action for who has one."""
+    return [
+        leave
+        for ref in refs
+        if (leave := _turn_so_far(expedition, ref).leave_at) is not None
+    ]
 
 
 def reading(
@@ -713,13 +767,17 @@ def _read(
     )
     after = acting[acting.index(actor) + 1 :] if actor else acting
     next_actor = next((ref for ref in after if not _why_not_act(cards[ref])), "")
+    so_far = _turn_so_far(expedition, actor) if actor else None
     base = WorkbenchReading(
         mark=mark,
         actors=actors,
         actor_acted=(
             _acted_words(cards[actor].name, next_actor)
-            if actor and _has_acted(expedition, actor)
+            if so_far is not None and so_far.has_acted
             else ""
+        ),
+        act_again_why_not=(
+            "" if so_far is None else _act_again_why_not(so_far, cards[actor].name)
         ),
         next_actor=next_actor,
         next_actor_why_not=held or ("" if next_actor else said.next_actor_none),
@@ -816,6 +874,18 @@ def _why_not_select(
         return why_not
     if (draft.actor, draft.target) == (attacker, target):
         return words().workbench.pairing_chosen
+    return ""
+
+
+def _act_again_why_not(so_far: TurnSoFar, name: str) -> str:
+    """Why the Game Master's leave to act again cannot be given to the actor
+    now, in words: they have not taken their action this turn, or have the
+    leave already; ``""`` when it can (:func:`act_again`)."""
+    said = words().workbench
+    if so_far.leave_at is not None:
+        return said.act_again_open.format(name=name)
+    if so_far.acted_at is None:
+        return said.act_again_not_acted.format(name=name)
     return ""
 
 
@@ -1595,6 +1665,22 @@ def resolve_chosen(
                 asked, row.asked_mark, refusals.stated_out_of_step, ACTION_PANELS
             )
             dice = HeldDice([], roller or Roller())
+        # The leaves to act again this action uses: the actor's, and the
+        # target's when the response taken for them is their action.
+        used = _leave_used(
+            expedition,
+            [
+                draft.actor,
+                *(
+                    [draft.target]
+                    if SETUP_STANCE in setup
+                    and _takes_an_action(setup[SETUP_STANCE][1])
+                    else []
+                ),
+            ],
+        )
+        if used:
+            setup[SETUP_LIFTED] = used
         pairing = pairing_of(expedition, stored.pk)
         event = resolve_action(expedition, actor, pairing, letter, dice, setup=setup)
         if dice.left_over:
@@ -1614,24 +1700,68 @@ def _resolve_own(
     """Take the actor's own action chosen on the workbench (Nobody the
     target), in :func:`resolve_chosen`'s lock: no die is held for it nor
     asked, and the actor's seat is saved first if it never was, which the
-    line keeps for its undo to hand back.
+    line keeps for its undo to hand back, with any leave to act again it
+    uses.
     """
     refusals = words().refusals
     refuse_unless_seen(held, 0, refusals.stated_out_of_step, ACTION_PANELS)
     refuse_unless_seen(asked, "", refusals.stated_out_of_step, ACTION_PANELS)
     by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
     seat = by_ref[draft.actor]
-    saved = []
+    setup: dict[str, Any] = {}
     if seat.pk is None:
         seat.save()
-        saved.append(seat.pk)
+        setup[SETUP_SEATS] = [seat.pk]
+    if used := _leave_used(expedition, [draft.actor]):
+        setup[SETUP_LIFTED] = used
     return resolve_own_action(
-        expedition,
-        actor,
-        seat,
-        draft.letter,
-        setup={SETUP_SEATS: saved} if saved else None,
+        expedition, actor, seat, draft.letter, setup=setup or None
     )
+
+
+def act_again(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
+    """Give the actor chosen on the workbench, who has taken their action
+    this turn, the Game Master's leave to take one more: the one-action
+    refusal is lifted for their next action (:func:`_turn_so_far`), and the
+    log says so. The line changes nothing at the table; undone, the leave
+    is taken back.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The Game Master, whose draft it is.
+        seen: The draft as the page showed it (:func:`page_mark`).
+
+    Returns:
+        The line.
+
+    Raises:
+        ExpeditionRefusal: The page showed another draft, or another action
+            or leave; no actor is chosen; or the leave cannot be given now,
+            in the words the page shows beside it
+            (:attr:`WorkbenchReading.act_again_why_not`).
+    """
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        draft = draft_of(expedition, actor)
+        refuse_unless_seen(
+            seen,
+            page_mark(expedition, draft),
+            words().refusals.workbench_moved_on,
+            ARRANGED_PANELS,
+        )
+        read = reading(expedition, actor, draft)
+        if not read.actor or read.actor_box is None:
+            raise ExpeditionRefusal(words().workbench.choose_actor_first)
+        if read.act_again_why_not:
+            raise ExpeditionRefusal(read.act_again_why_not)
+        name = read.actor_box.card.name
+        return record_event(
+            expedition,
+            KIND_ACT_AGAIN,
+            actor=actor,
+            payload={ACT_AGAIN_SEAT: read.actor, ACT_AGAIN_NAME: name},
+            name=name,
+        )
 
 
 def _commit(

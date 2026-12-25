@@ -883,6 +883,13 @@ damage_set_line = "{name} takes {fatigue} Fatigue and {body} Body, set by the {g
 # rolls than the blow did, and some of the blow's dice answered nothing.
 # {totals}: each die's total, joined by dice_set_aside_joiner.
 damage_set_left_over = "The blow's dice the setting no longer asked for, set aside: {totals}"
+# The Game Master's leave for a fighter who has taken their action this turn
+# to take one more (the combat workbench's act_again_button). {name}: the
+# fighter.
+act_again = "The {game_master} let {name} act again this turn"
+# Under an undo of the action taken by that leave: the leave is taken back
+# with it, so the fighter's next action is refused again.
+act_again_taken_back = "The {game_master}'s leave for {name} to act again this turn is taken back with it"
 # Ends the line when the dice were thrown at the table and typed in, not
 # rolled here; else nothing.
 action_stated = ", dice stated at the table"
@@ -977,6 +984,14 @@ next_actor_none = "Nobody after this actor in the Actions order can act."
 # next_turn_button.
 actor_has_acted = "{name} has taken their action this turn: {next_actor} moves on to the next fighter."
 actor_has_acted_last = "{name} has taken their action this turn, and nobody after them in the Actions order can act: {next_turn} begins the next turn."
+# The Game Master's leave for the actor chosen, who has taken their action
+# this turn, to take one more. It lifts the one-action refusal for their next
+# action, and the log says so. {name}: the actor.
+act_again_button = "Let {name} act again this turn — {game_master}'s call"
+# Beside that button while it cannot be pressed: the actor has not taken
+# their action this turn; or has the leave already, not yet used.
+act_again_not_acted = "{name} has not taken their action this turn, so there is nothing to lift."
+act_again_open = "{name} may already act again this turn, by the {game_master}'s leave."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 choose_option_first = "Choose one of the actor's options first."

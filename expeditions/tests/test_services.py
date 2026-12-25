@@ -189,6 +189,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "next_actor": lambda: workbench.next_actor(
                 self.expedition.pk, self.player, ""
             ),
+            "act_again": lambda: workbench.act_again(
+                self.expedition.pk, self.player, ""
+            ),
             "state_held_die": lambda: workbench.state_held_die(
                 self.expedition.pk, self.player, "", 10, 0, ""
             ),

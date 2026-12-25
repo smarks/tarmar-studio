@@ -562,6 +562,8 @@ class LogWords:
     damage_set_replaces: str = sentence("fatigue", "body")
     damage_set_line: str = sentence("name", "fatigue", "body")
     damage_set_left_over: str = sentence("totals", required=("totals",))
+    act_again: str = sentence("name", required=("name",))
+    act_again_taken_back: str = sentence("name", required=("name",))
 
 
 @dataclass(frozen=True)
@@ -603,6 +605,9 @@ class WorkbenchWords:
     next_actor_none: str = sentence()
     actor_has_acted: str = sentence("name", "next_actor", required=("name",))
     actor_has_acted_last: str = sentence("name", "next_turn", required=("name",))
+    act_again_button: str = sentence("name", required=("name",))
+    act_again_not_acted: str = sentence("name", required=("name",))
+    act_again_open: str = sentence("name", required=("name",))
     choose_actor_first: str = sentence()
     choose_target_first: str = sentence()
     choose_option_first: str = sentence()

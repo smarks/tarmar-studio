@@ -48,12 +48,20 @@ from characters import services as character_services
 from characters.models import Character
 
 from . import initiative
-from .combat import SETUP_SEATS, hand_back_seats, hand_back_setup, left_as_is_said
+from .combat import (
+    ACT_AGAIN_NAME,
+    SETUP_LIFTED,
+    SETUP_SEATS,
+    hand_back_seats,
+    hand_back_setup,
+    left_as_is_said,
+)
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_ENCOUNTER
 from .events import record_event
 from .models import (
     EVENT_SEQUENCE,
+    KIND_ACT_AGAIN,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
@@ -768,13 +776,19 @@ def _undo_action(
     saved, handed back only while it holds nothing else
     (:func:`expeditions.combat.hand_back_seats`).
 
+    Last, any leave to act again the action used is taken back with it
+    (:func:`_take_back_leaves`).
+
     Returns:
-        The lines of :func:`_hand_back_sides`, and one for a pairing the
-        workbench set up that is left as it is.
+        The lines of :func:`_hand_back_sides`, one for a pairing the
+        workbench set up that is left as it is, and one for each leave to
+        act again taken back.
     """
     sides = event.payload[PAYLOAD_SEATS]
     names, left_as_is, lines = _hand_back_sides(expedition, actor, event)
     setup = event.payload.get(PAYLOAD_SETUP)
+    if setup:
+        lines.extend(_take_back_leaves(expedition, setup.get(SETUP_LIFTED, [])))
     if setup and event.payload[PAYLOAD_PAIRING] is None:
         hand_back_seats(setup.get(SETUP_SEATS, []))
     elif setup:
@@ -790,6 +804,39 @@ def _undo_action(
             )
         )
     return lines
+
+
+def _take_back_leaves(expedition: Expedition, sequences: list[int]) -> list[str]:
+    """Mark undone the Game Master's leaves to act again an action used, so
+    that undoing the action leaves its fighter as they stood before it: with
+    their action for the turn taken, and their next refused. Each leave
+    still standing is said under the undo's line.
+
+    Args:
+        expedition: The expedition, its row locked.
+        sequences: The leaves' lines, by their sequence.
+    """
+    leaves = expedition.events.filter(
+        kind=KIND_ACT_AGAIN,
+        undone_at__isnull=True,
+        **{f"{EVENT_SEQUENCE}__in": sequences},
+    ).order_by(EVENT_SEQUENCE)
+    said = []
+    now = timezone.now()
+    for leave in leaves:
+        leave.undone_at = now
+        leave.save(update_fields=["undone_at"])
+        said.append(
+            words().log.act_again_taken_back.format(name=leave.payload[ACT_AGAIN_NAME])
+        )
+    return said
+
+
+def _undo_act_again(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+    """Take back the Game Master's leave to act again, not yet used: it
+    changed nothing at the table, and once its line is undone the
+    fighter's next action is refused again
+    (``expeditions.workbench._turn_so_far``)."""
 
 
 def _undo_damage_set(
@@ -839,6 +886,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_READIED: _undo_readied,
     KIND_INITIATIVE_ROLLED: _nothing_to_say(_undo_initiative),
     KIND_INITIATIVE_SET: _nothing_to_say(_undo_initiative),
+    KIND_ACT_AGAIN: _nothing_to_say(_undo_act_again),
 }
 
 

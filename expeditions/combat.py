@@ -449,6 +449,14 @@ SETUP_REVERSE_RANGE = "reverse_range"
 SETUP_STANCE = "stance"
 SETUP_SEATS = SEATS
 SETUP_LEFT = "left"
+#: Under an action's setup: the lines of the Game Master's leave to act again
+#: (``KIND_ACT_AGAIN``) that the action used, by their sequence, so that its
+#: undo takes the leave back with it.
+SETUP_LIFTED = "lifted"
+#: What a line of the Game Master's leave to act again keeps: the fighter, as
+#: :func:`expeditions.seating.seat_ref` writes them, and their name.
+ACT_AGAIN_SEAT = "seat"
+ACT_AGAIN_NAME = "name"
 
 
 def left_as_is_said(
