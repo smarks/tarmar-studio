@@ -25,8 +25,8 @@ from django.test import RequestFactory
 from django.utils.html import escape
 
 import expeditions
-from expeditions import encounter_views, panels, services, views
-from expeditions.models import Expedition
+from expeditions import combat, encounter_views, initiative, panels, services, views
+from expeditions.models import KIND_INITIATIVE_ROLLED, Expedition
 from expeditions.panels import (
     PANEL_COMBAT,
     PANEL_DAYS,
@@ -45,6 +45,8 @@ from .helpers import ExpeditionTestCase, with_fixed_wording
 
 #: The suffix every set of panels an answer names is called by.
 PANELS_SUFFIX = "_PANELS"
+#: The element that says the fight's turn: its id, and its class.
+FACT_COMBAT = "expedition-fact-combat"
 
 
 def panel_mark(name: str) -> str:
@@ -208,12 +210,26 @@ class TopBarPageTest(ExpeditionTestCase):
         )
 
     def test_the_turn_is_in_the_bar_only_while_a_fight_is_on(self):
-        self.assertNotIn("expedition-fact-combat", self.top_bar())
+        self.assertNotIn(FACT_COMBAT, self.top_bar())
         self.set_on_the_record(turn=3)
         self.assertInHTML(
             '<span class="expedition-fact expedition-fact-combat"'
             ' id="expedition-fact-combat" data-turn="3">'
             f"{escape(words().top_bar.in_combat.format(turn=3))}</span>",
+            self.top_bar(),
+        )
+
+    def test_a_fight_whose_first_initiative_is_rolled_is_on_at_turn_nothing(self):
+        """The combat panel shows the fight from its first roll, before any
+        turn is counted (issue #540): so does the bar. Figures standing with
+        none rolled are no fight yet."""
+        self.stand()
+        self.assertNotIn(FACT_COMBAT, self.top_bar())
+        self.roll_initiative_as_shown()
+        self.assertInHTML(
+            f'<span class="expedition-fact {FACT_COMBAT}"'
+            f' id="{FACT_COMBAT}" data-turn="0">'
+            f"{escape(words().top_bar.in_combat.format(turn=0))}</span>",
             self.top_bar(),
         )
 
@@ -435,4 +451,69 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
         self.assertIn('data-turn="1"', begun)
         self.assertIn(escape(words().top_bar.in_combat.format(turn=1)), begun)
         ended = self.bar_after(self.post_json(self.url("end_combat"), {}))
-        self.assertNotIn("expedition-fact-combat", ended)
+        self.assertNotIn(FACT_COMBAT, ended)
+
+    def roll_initiative(self) -> str:
+        """Press Roll initiative as the combat panel offers it, and return
+        the bar the answer carries."""
+        expedition = Expedition.objects.get(pk=self.expedition.pk)
+        shown = combat.combat_table(expedition)
+        return self.bar_after(
+            self.post_json(
+                self.url("roll_initiative"),
+                {
+                    "turn": str(shown.turn),
+                    "fighters": shown.initiative.joined_refs,
+                },
+            )
+        )
+
+    def undo_last(self) -> str:
+        """Press Undo, and return the bar the answer carries."""
+        return self.bar_after(
+            self.post_json(self.url("undo"), {"sequence": self.shown_undo()})
+        )
+
+    def test_the_first_initiative_brings_the_fight_and_its_undo_takes_it_away(self):
+        """Issue #540: the turn is still nothing, and the fight is on."""
+        self.stand()
+        rolled = self.roll_initiative()
+        self.assertIn(f'id="{FACT_COMBAT}" data-turn="0"', rolled)
+        self.assertIn(escape(words().top_bar.in_combat.format(turn=0)), rolled)
+        self.assertNotIn(FACT_COMBAT, self.undo_last())
+
+    def test_a_fight_ended_before_its_first_turn_leaves_the_bar(self):
+        """End combat sets the turn to nothing, which it was already, and the
+        log keeps the initiative's line: neither is a fight."""
+        self.stand()
+        self.assertIn(FACT_COMBAT, self.roll_initiative())
+        ended = self.bar_after(self.post_json(self.url("end_combat"), {}))
+        self.assertNotIn(FACT_COMBAT, ended)
+        self.assertIn(KIND_INITIATIVE_ROLLED, self.kinds())
+
+    def test_a_turn_whose_initiative_is_undone_is_a_fight_still(self):
+        self.stand()
+        self.post_json(self.url("next_turn"), {"turn": "0"})
+        self.assertIn(f'id="{FACT_COMBAT}" data-turn="1"', self.undo_last())
+        self.assertIsNone(
+            initiative.of_turn(Expedition.objects.get(pk=self.expedition.pk))
+        )
+
+
+class FightIsOnTest(ExpeditionTestCase):
+    """The one test of whether a fight is on, which the bar and End combat
+    read (``expeditions.initiative.fight_is_on``)."""
+
+    def test_a_turn_counted_or_initiative_rolled_for_the_turn(self):
+        rolled = {initiative.ROLLED_FOR: 0, initiative.ORDER: []}
+        for turn, kept, on in (
+            (0, {}, False),
+            (0, rolled, True),
+            (0, {**rolled, initiative.ROLLED_FOR: 2}, False),
+            (2, {}, True),
+            (2, rolled, True),
+        ):
+            with self.subTest(turn=turn, kept=kept):
+                expedition = Expedition(turn=turn, initiative=kept)
+                with self.assertNumQueries(0):
+                    self.assertIs(initiative.fight_is_on(expedition), on)

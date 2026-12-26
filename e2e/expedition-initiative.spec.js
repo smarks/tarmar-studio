@@ -21,13 +21,15 @@ const { pinDice } = require('./dice');
 const { readDjangoJson } = require('./django');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, expeditionIdOf, LOG_ENTRY, COMBAT,
+    armWithASword, expeditionIdOf, untilPainted, LOG_ENTRY, COMBAT, CONFIRM_YES,
 } = require('./expedition');
 
 const STRIP = '#expedition-initiative';
 const ORDER = `${STRIP} .expedition-initiative-order li`;
 const ROLL = '#expedition-roll-initiative';
 const ROLL_JOINED = '#expedition-roll-joined';
+/** The fact in the bar across the top of the page that says the fight's turn. */
+const FACT_COMBAT = '#expedition-fact-combat';
 /** A seed for the pinned dice; any whole number will do. */
 const SEED = 427;
 
@@ -160,5 +162,46 @@ test.describe('The adventure dashboard: initiative', () => {
         expect(onTheRecord(dashboard).kept[0]).toEqual({ ref: last, total: 50 });
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
         expect(await listed(page)).toEqual(after);
+    });
+
+    test('the bar shows the fight from its first initiative, at turn 0, until it is undone or ended (#540)', async ({ page }) => {
+        test.setTimeout(90000);
+        const member = uniqueName('Swordhand');
+        const name = uniqueName('E2E Turn Nought');
+        expeditionNames.push(name);
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        await startExpedition(page, name);
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        const fact = page.locator(FACT_COMBAT);
+        const rolled = async () => {
+            await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => page.click(ROLL));
+            await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '0');
+            await expect(fact).toHaveAttribute('data-turn', '0');
+            await expect(fact).toBeVisible();
+        };
+
+        // Figures standing are no fight yet; the first roll is one.
+        await expect(fact).toHaveCount(0);
+        await rolled();
+
+        // Undone, it is none again.
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(fact).toHaveCount(0);
+
+        // Rolled again, and still there when the page is loaded again.
+        await rolled();
+        await page.reload();
+        await expect(fact).toHaveAttribute('data-turn', '0');
+
+        // Ended before its first turn: gone, though the turn is 0 as it was.
+        await page.click('#expedition-end-combat');
+        await untilPainted(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));
+        await expect(fact).toHaveCount(0);
+        await page.reload();
+        await expect(fact).toHaveCount(0);
     });
 });

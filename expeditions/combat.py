@@ -1366,9 +1366,9 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     A history line cannot be taken back, so this is not undone, and no
     action before it that touched one of those characters is.
 
-    With nothing at the table to end (nobody seated, no turn counted, no
-    initiative rolled),
-    nothing is changed and nothing is logged.
+    With nothing at the table to end (nobody seated, and no fight on by
+    :func:`expeditions.initiative.fight_is_on`), nothing is changed and
+    nothing is logged.
 
     Returns:
         The log line, naming the turn the fight ended in, or ``None`` when
@@ -1379,7 +1379,7 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         # Whatever was chosen on the workbench was chosen for this fight.
         Workbench.objects.filter(expedition=expedition).delete()
         turn = expedition.turn
-        if not turn and not expedition.seats.exists() and not expedition.initiative:
+        if not initiative.fight_is_on(expedition) and not expedition.seats.exists():
             return None
         closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.seats.all().delete()

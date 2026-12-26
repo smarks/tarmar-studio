@@ -330,6 +330,8 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "can_change": expedition.is_under_way,
         "words": said,
         "top_bar_words": words().top_bar,
+        # Whether the bar names the fight's turn, which may be turn 0.
+        "fight_is_on": initiative.fight_is_on(expedition),
         # The question before Delete says what goes with it when people
         # stand on the dashboard.
         "delete_question": (
