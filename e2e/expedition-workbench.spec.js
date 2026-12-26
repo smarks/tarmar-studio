@@ -23,6 +23,8 @@
  * is listed and cannot be chosen, the battle linked, and the turn passes
  * over them (issue #522). The stance a target holds already is shown as
  * their response and kept by a Resolve that touched none (issue #539).
+ * The response shown is the last thing done about it, on the card or on the
+ * workbench (issue #546).
  *
  * A blow whose result a test depends on is typed, or bounded so that no
  * throw could fell its target: a felled target reads as not chosen, which
@@ -51,7 +53,7 @@ const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
-    WORKBENCH_LINE, chooseThePricedAttack, inTheDatabase, memberRow,
+    WORKBENCH_LINE, chooseThePricedAttack, setOnTheWorkbench, inTheDatabase, memberRow,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -680,6 +682,63 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(face, 'a total that misses without a natural 1').toBeGreaterThan(2);
         await stateOnTheWorkbench(page, face - 1);
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        const record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 1 });
+        expect(record.cards[beastRef].chips).toContain(record.defendingWord);
+    });
+
+    test('the response follows the target\'s card and the workbench, whichever was last, and Resolve keeps what is shown (#546)', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench last act');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const memberRef = await bench.locator(`${ACTOR} option[value^="member-"]`).getAttribute('value');
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]`).getAttribute('value');
+        /** Press the beast's own button for a stance: takes it, or lets it go. */
+        const onTheCard = (stance) => untilPainted(page, EXPEDITION_POSTS.stance, () => page.locator(
+            `${COMBAT} li.expedition-fighter[data-fighter="${beastRef}"] form:has(input[name="stance"][value="${stance}"]) button`,
+        ).click());
+        const responses = bench.locator('#expedition-workbench-responses');
+        const response = (value) => responses.locator(`input[value="${value}"]`);
+        const resolve = bench.locator('#expedition-workbench-resolve');
+
+        // Defending on its card, the beast is shown defending. The modifier
+        // changed sends the form whole, and chooses no response by it.
+        await onTheCard('defending');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
+        await setOnTheWorkbench(page, 'modifier', '1');
+        await expect(response('defending')).toBeChecked();
+
+        // Stop defending, on the card: no response is shown chosen, and
+        // Resolve waits for one, saying so.
+        await onTheCard('defending');
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        await expect(resolve).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-dice-why-not')).toHaveText(onTheRecord(dashboard).benchWhyNot);
+
+        // None chosen on the workbench, and then a Dodge taken on the card:
+        // the Dodge is the later.
+        await chooseAndPaint(page, () => response('none').check());
+        await onTheCard('dodging');
+        await expect(response('dodging')).toBeChecked();
+
+        // None chosen again is the later now, and the modifier changed
+        // after it leaves it chosen.
+        await chooseAndPaint(page, () => response('none').check());
+        await setOnTheWorkbench(page, 'modifier', '0');
+        await expect(response('none')).toBeChecked();
+
+        // Defending once more, on the card. Typed one short of what hits
+        // and resolved, the beast defends still: what was shown is kept.
+        await onTheCard('defending');
+        await expect(response('defending')).toBeChecked();
+        await expect(resolve).toBeEnabled();
+        const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
+        expect(face, 'a total that misses without a natural 1').toBeGreaterThan(2);
+        await stateOnTheWorkbench(page, face - 1);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
         const record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1 });
         expect(record.cards[beastRef].chips).toContain(record.defendingWord);

@@ -110,6 +110,7 @@ from .seating import (
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
     TURN_TABLE_STATES,
+    keep_table_state,
     seat_name,
 )
 from .services import (
@@ -695,12 +696,12 @@ def _undo_readied(
             words().refusals.undo_readied_turn_passed.format(name=seat_name(seat))
         )
     # No turn has begun since, so there is no turn's step to follow.
-    seat.table_state, left = _put_back(
+    kept, left = _put_back(
         seat.table_state,
         event.payload[TABLE_STATE_BEFORE],
         event.payload[TABLE_STATE_AFTER],
     )
-    seat.save(update_fields=["table_state"])
+    keep_table_state(seat, kept)
     return [words().log.undo_left_table.format(name=seat_name(seat))] if left else []
 
 
@@ -797,7 +798,7 @@ def _hand_back_sides(
             names.append("")
             continue
         names.append(seat_name(seat))
-        seat.table_state, left = _put_back(
+        kept, left = _put_back(
             seat.table_state,
             side[TABLE_STATE_BEFORE],
             side[TABLE_STATE_AFTER],
@@ -813,7 +814,7 @@ def _hand_back_sides(
         if side.get(FIGHT_CLOSED):
             # The fight a setting closed, open again as the blow left it.
             seat.started_pools = side[FIGHT_CLOSED]
-        seat.save(update_fields=["table_state", "ground_weapons", "started_pools"])
+        keep_table_state(seat, kept, "ground_weapons", "started_pools")
         if left:
             left_as_is.add(seat.pk)
             lines.append(said.undo_left_table.format(name=seat_name(seat)))

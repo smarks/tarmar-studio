@@ -93,13 +93,17 @@ from .seating import (
     TABLE_STATE_BEFORE,
     TABLE_STATE_FLAGS,
     TURN_TABLE_STATES,
+    Answer,
     NotSeated,
     character_of,
     fall_of,
+    keep_table_state,
     kept_after,
+    let_go_of_responses,
     seat_name,
     seat_ref,
     seated,
+    stance_held,
     weapon_held,
 )
 
@@ -280,6 +284,10 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
         | Q(figure__isnull=False) & ~Q(figure__in=standing)
     ).select_related("member", "figure__character")
     close_fights(expedition, actor, list(gone), reason=words().combat_panel.closed_left)
+    for seat in gone:
+        if stance_held(seat):
+            # Should they come back, it is without the stance.
+            let_go_of_responses(seat)
     gone.delete()
 
 
@@ -536,7 +544,11 @@ def _facts(pairing: Pairing) -> list[Any]:
 
 
 def hand_back_setup(
-    pairing_id: int, target_seat_id: int, setup: Mapping[str, Any]
+    pairing_id: int,
+    target_seat_id: int,
+    setup: Mapping[str, Any],
+    *,
+    answer: Answer | None = None,
 ) -> HandedBack:
     """Hand back what the combat workbench set up to hold a blow's first
     die (``Pairing.held_setup``), each part only while it still holds what
@@ -558,6 +570,9 @@ def hand_back_setup(
         pairing_id: The pairing the blow was for; it may be gone.
         target_seat_id: The target's seat; it may be gone.
         setup: What the workbench set up.
+        answer: The response the dice were held for, when they are let go
+            and not resolved: the workbench that chose it keeps it chosen
+            (:func:`expeditions.seating.keep_table_state`).
     """
     stance_kept = False
     if SETUP_STANCE in setup:
@@ -575,8 +590,7 @@ def hand_back_setup(
                     kept[field] = before[field]
                 else:
                     kept.pop(field, None)
-            seat.table_state = kept
-            seat.save(update_fields=["table_state"])
+            keep_table_state(seat, kept, answer=answer)
         elif seat is not None:
             stance_kept = True
     pairing = Pairing.objects.filter(pk=pairing_id).first()
@@ -645,10 +659,11 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
         if die.rolled_here
     )
     attacker, target = seat_name(pairing.attacker), seat_name(pairing.target)
+    answer = Answer(seat_ref(pairing.attacker), pairing.held_response)
     # Saving no dice lets go of what they were held for, the setup with them.
     pairing.stated = []
     pairing.save(update_fields=["stated"])
-    back = hand_back_setup(pairing.pk, pairing.target_id, setup)
+    back = hand_back_setup(pairing.pk, pairing.target_id, setup, answer=answer)
     if rolled:
         record_event(
             expedition,
@@ -906,8 +921,7 @@ def set_stance(
                 # Nothing changed, so not even a seat is left behind.
                 seat.delete()
             return None
-        seat.table_state = kept
-        seat.save(update_fields=["table_state"])
+        keep_table_state(seat, kept)
         return record_event(
             expedition,
             KIND_STANCE,
@@ -996,8 +1010,7 @@ def make_ready(
         figure.weapon = replace(figure.weapon, reload_turns_left=0)
         figure.last_shot_spent = False
         before = seat.table_state
-        seat.table_state = kept_after(figure, fresh)
-        seat.save(update_fields=["table_state"])
+        keep_table_state(seat, kept_after(figure, fresh))
         return record_event(
             expedition,
             KIND_READIED,
@@ -1327,8 +1340,7 @@ def next_turn(
                     TABLE_STATE_BEFORE: seat.table_state,
                     TABLE_STATE_AFTER: kept,
                 }
-                seat.table_state = kept
-                seat.save(update_fields=["table_state"])
+                keep_table_state(seat, kept)
         expedition.turn += 1
         expedition.save(update_fields=["turn", "updated_at"])
         # A response is a turn's choice, as Defend and Dodge are let go at

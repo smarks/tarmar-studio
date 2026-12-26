@@ -191,10 +191,9 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // The button pressed still has the focus, and now lets the stance go.
         await expect(beast.locator('[data-focus-key^="defending-"]')).toBeFocused();
         // Against a target who stands defending, the workbench prices the
-        // blow with the engine's defend bonus.
-        await chooseAndPaint(page, () => (
-            combat.locator('#expedition-workbench-responses input[value="defending"]').check()
-        ));
+        // blow with the engine's defend bonus: the stance taken on the card
+        // since None was chosen is the response shown (issue #546).
+        await expect(combat.locator('#expedition-workbench-responses input[value="defending"]')).toBeChecked();
         record = onTheRecord(dashboard);
         expect(record.bench.target_number - plain.target_number).toBe(record.defend_bonus);
         expect(await shown(page)).toEqual(read(record.bench));

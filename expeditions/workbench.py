@@ -25,9 +25,12 @@ aimed at nobody among them (a weapon changed or sheathed, a Defend: the
 actor's own action, taken facing the target as the menu was read, issue
 #524); then, for an option aimed at the target, the target's response. Arc,
 range and modifier belong to the pair. A new actor lets go of everything
-after it, a new target of the option and the response. A pairing on the list of who is set against whom
-chooses both of its fighters at once. Each control that cannot be used yet
-says why beside it.
+after it, a new target of the option and the response. The response shown is
+the last thing done about it: the one chosen here, or, with none chosen
+since the target's stance last changed, by their card, an action, an undo or
+a turn, the stance they hold (issue #546). A pairing on the list of who is
+set against whom chooses both of its fighters at once. Each control that
+cannot be used yet says why beside it.
 """
 
 from __future__ import annotations
@@ -102,7 +105,14 @@ from .resolve import (
     resolve_action,
     resolve_own_action,
 )
-from .seating import DEFENDING, DODGING, seat_ref
+from .seating import (
+    DEFENDING,
+    DODGING,
+    Answer,
+    keep_table_state,
+    seat_ref,
+    stance_held,
+)
 from .services import (
     ExpeditionRefusal,
     MovedOn,
@@ -161,16 +171,37 @@ def draft_of(expedition: Expedition, game_master: Any) -> Workbench:
     ).first() or Workbench(expedition=expedition, game_master=game_master)
 
 
+def _response_meant(draft: Workbench, target: Seat | None) -> str:
+    """The response the workbench means for the draft's target: the one
+    chosen, or, with none chosen since the target's stance last changed
+    (:func:`expeditions.seating.keep_table_state`), the stance they hold;
+    ``""`` for neither. The one reading of it, for what is shown, what a
+    page sends back unchosen and what is committed."""
+    return draft.response or ("" if target is None else stance_held(target))
+
+
 def page_mark(expedition: Expedition, draft: Workbench) -> str:
     """The draft as a page shows it, with the action its actor has taken
     this turn (:func:`_turn_so_far`), which every choice sends back: a
     choice from a page drawn before another tab changed the draft is
     refused, so two tabs never write over each other's choices unseen; and
     so is a Resolve from a page drawn before the actor acted, which would
-    write a second action unseen."""
+    write a second action unseen. The response is marked as shown
+    (:func:`_response_meant`), so a page that showed a stance the target has
+    let go of since neither commits nor chooses another in its place."""
     so_far = _turn_so_far(expedition, draft.actor) if draft.actor else None
+    target = (
+        next(
+            (seat for seat in expedition.seats.all() if seat_ref(seat) == draft.target),
+            None,
+        )
+        if draft.target
+        else None
+    )
+    shown = {field: getattr(draft, field) for field in DRAFT_FIELDS}
+    shown[RESPONSE] = _response_meant(draft, target)
     acted = None if so_far is None else so_far.acted_at
-    written = json.dumps([*(getattr(draft, field) for field in DRAFT_FIELDS), acted])
+    written = json.dumps([*shown.values(), acted])
     return hashlib.sha256(written.encode()).hexdigest()
 
 
@@ -1072,20 +1103,11 @@ def _read_pair(
                 else held_on_the_reverse(reverse)
             ),
         )
-    figure = cards[target].figure
-    holding = (
-        ""
-        if figure is None
-        else DEFENDING
-        if figure.defending
-        else DODGING
-        if figure.dodging
-        else ""
-    )
+    holding = stance_held(by_ref[target])
     response = (
         (stored.held_response or holding)
         if stored is not None
-        else (draft.response or holding)
+        else _response_meant(draft, by_ref[target])
     )
     options = _chosen(
         tuple(
@@ -1345,8 +1367,9 @@ def choose(
     draft: a new actor lets go of the target, the option, the response and
     the pair's facts; a new target of the option and the response, and takes
     the pair's facts from the table. Otherwise the option, the response and
-    the facts are taken as sent. A field the form does not send is left as
-    it is.
+    the facts are taken as sent, but for a response sent as the page showed
+    it, which nobody chose (issue #546). A field the form does not send is
+    left as it is.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -1418,7 +1441,7 @@ def choose(
             else:
                 draft.arc, draft.range_hexes, draft.modifier = ARC_FRONT, None, 0
         else:
-            chosen = _take_the_rest(draft, given)
+            chosen = _take_the_rest(draft, given, by_ref.get(draft.target))
             if draft.range_hexes != range_before and draft.target in by_ref:
                 # The page keeps the range off while this would be refused
                 # (WorkbenchReading.range_why_not).
@@ -1460,10 +1483,22 @@ def _pair_named(
     return refs[pairing.attacker_id], refs[pairing.target_id]
 
 
-def _take_the_rest(draft: Workbench, given: Mapping[str, object]) -> str:
+def _take_the_rest(
+    draft: Workbench, given: Mapping[str, object], target: Seat | None
+) -> str:
     """Take the pair's facts, the option and the response off a choice,
     each as sent; what the workbench offers is checked afterwards, against
     the one reading the answer draws (:func:`_check_offered`).
+
+    The form sends the response it shows with every change. One that is the
+    response meant already (:func:`_response_meant`) is no choice: shown
+    only because the target holds that stance, it is not taken into the
+    draft, where it would outlast the stance (issue #546).
+
+    Args:
+        draft: The draft, changed in place.
+        given: The form's fields.
+        target: The seat of the fighter who is the target, if one is.
 
     Returns:
         Which of :data:`LETTER` and :data:`RESPONSE` was chosen anew, if
@@ -1486,7 +1521,10 @@ def _take_the_rest(draft: Workbench, given: Mapping[str, object]) -> str:
         # The response sent with a new option was chosen for the old one.
         draft.response = ""
         return LETTER if draft.letter else ""
-    if RESPONSE in given and given[RESPONSE] not in ("", draft.response):
+    if RESPONSE in given and given[RESPONSE] not in (
+        "",
+        _response_meant(draft, target),
+    ):
         draft.response = given[RESPONSE] if given[RESPONSE] in RESPONSES else "?"
         return RESPONSE
     return ""
@@ -1987,13 +2025,11 @@ def _commit(
     was = None if reverse is None else reverse.range_hexes
     if even_the_reverse(pairing, reverse):
         setup[SETUP_REVERSE_RANGE] = was
-    kept = (
-        target.table_state if response is None else kept_with_response(target, response)
-    )
-    if kept != target.table_state:
-        setup[SETUP_STANCE] = [target.table_state, kept]
-        target.table_state = kept
-        target.save(update_fields=["table_state"])
+    if response is not None:
+        kept = kept_with_response(target, response)
+        if kept != target.table_state:
+            setup[SETUP_STANCE] = [target.table_state, kept]
+            keep_table_state(target, kept, answer=Answer(seat_ref(attacker), response))
     return pairing, setup
 
 

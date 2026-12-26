@@ -37,7 +37,7 @@ from characters.magic import battle_loadout
 from characters.models import Character
 
 from .figures import STAT_FIELDS
-from .models import ExpeditionFigure, Seat
+from .models import ExpeditionFigure, Seat, Workbench
 from .wording import words
 
 #: What a seat may keep of the table's own state, by the engine's field
@@ -80,6 +80,20 @@ TURN_TABLE_STATES = "table_states"
 #: Where a line about one seat's table state alone keeps which seat, by its
 #: primary key: a fighter made ready to shoot again.
 SEAT_ID = "seat_id"
+
+
+@dataclass(frozen=True)
+class Answer:
+    """A target's response as a combat workbench has it chosen, for the
+    stance it becomes when the workbench's first die is held.
+
+    Attributes:
+        attacker: The fighter it answers, as the page names them.
+        response: The response: ``"none"`` or a stance.
+    """
+
+    attacker: str
+    response: str
 
 
 class NotSeated(LookupError):
@@ -317,3 +331,53 @@ def kept_after(figure: CombatantState, fresh: CombatantState) -> dict[str, Any]:
     if figure.weapon_skills != fresh.weapon_skills:
         kept[WEAPON_SKILLS] = dict(figure.weapon_skills)
     return kept
+
+
+def stance_held(seat: Seat) -> str:
+    """The stance a seat's fighter holds that answers a blow:
+    :data:`DEFENDING`, :data:`DODGING`, or ``""`` for neither."""
+    return next(
+        (stance for stance in (DEFENDING, DODGING) if seat.table_state.get(stance)),
+        "",
+    )
+
+
+def keep_table_state(
+    seat: Seat,
+    kept: dict[str, Any],
+    *also: str,
+    answer: Answer | None = None,
+) -> None:
+    """Write what a seat keeps of the table: the one way it is written.
+
+    A response chosen on a combat workbench stands until the target's stance
+    changes, by whatever path (their card, an action, an undo, a turn): the
+    later act wins, and the workbench shows the stance held (issue #546).
+    So every draft aimed at a fighter whose stance this changes lets go of
+    its response. Called with the expedition's row locked.
+
+    Args:
+        seat: The seat, holding the table state it had until now.
+        kept: The table state to keep.
+        *also: The seat's other fields to save with it.
+        answer: The response this change makes the target's stance, or
+            hands back, when a workbench makes it: the drafts that chose it
+            keep it, since the change is that choice and not a later act.
+    """
+    held = stance_held(seat)
+    seat.table_state = kept
+    seat.save(update_fields=["table_state", *also])
+    if stance_held(seat) != held:
+        let_go_of_responses(seat, answer)
+
+
+def let_go_of_responses(seat: Seat, answer: Answer | None = None) -> None:
+    """Have every combat workbench aimed at a seat's fighter let go of the
+    response chosen for them, but for one that chose ``answer``
+    (:func:`keep_table_state`)."""
+    drafts = Workbench.objects.filter(
+        expedition_id=seat.expedition_id, target=seat_ref(seat)
+    )
+    if answer is not None:
+        drafts = drafts.exclude(actor=answer.attacker, response=answer.response)
+    drafts.update(response="")
