@@ -75,6 +75,7 @@ from .combat import (
     stale_words,
 )
 from .dice import DieOwed, HeldDice, HeldDie, held_dice
+from .log_entries import LogEntry, entry_of, played_entry
 from .models import (
     ARC_FRONT,
     ARCS,
@@ -267,7 +268,9 @@ class Outcome:
     Attributes:
         heading: What it is, in words: what the dice held would do, or the
             action last resolved and whose it was.
-        lines: The engine's lines, as the log shows them.
+        entry: The engine's lines drawn as the log draws the action's line:
+            one summary, the rest under it (:mod:`expeditions.log_entries`,
+            #521).
         losses: For each figure the action hurts, what it takes, in words;
             or one line saying nobody is hurt.
         written: Whether the action has been resolved and its line written;
@@ -277,7 +280,7 @@ class Outcome:
     """
 
     heading: str
-    lines: tuple[str, ...]
+    entry: LogEntry
     losses: tuple[str, ...]
     written: bool
     setting: damage_set.Setting | None = None
@@ -1148,7 +1151,11 @@ def _outcome_held(pairing: Pairing, letter: str) -> Outcome:
     played = play_held(pairing, letter, dice)
     return Outcome(
         heading=words().workbench.outcome_before_heading,
-        lines=tuple(engine_lines(played.told, dice)),
+        entry=played_entry(
+            played.told,
+            engine_lines(played.told, dice),
+            stated=any(dice.stated_rolls),
+        ),
         losses=_losses(played.losses, words().workbench.outcome_would_take),
         written=False,
     )
@@ -1186,10 +1193,10 @@ def _last_blow(
     """The action last resolved this turn, read from its line, while it
     stands; else ``None``. Only the newest action line of the turn counts:
     once it is undone nothing is shown, not the one before it, until the
-    next is resolved. With its damage set by hand, the lines and losses are
-    the setting's, and the control to set it is beside them. An action of
+    next is resolved. With its damage set by hand, the entry and losses
+    are the setting's, and the control to set it is beside them. An action of
     the actor's own hurts nobody and has no damage to set, so it shows its
-    lines alone. A line naming a fighter no longer at the table is not
+    entry alone. A line naming a fighter no longer at the table is not
     shown."""
     line = (
         expedition.events.filter(
@@ -1207,7 +1214,7 @@ def _last_blow(
     if line.payload.get(PAYLOAD_PAIRING) is None:
         return Outcome(
             heading=said.last_own_heading.format(actor=cards[refs[0]].name),
-            lines=tuple(line.lines),
+            entry=entry_of(line),
             losses=(),
             written=True,
         )
@@ -1215,7 +1222,7 @@ def _last_blow(
         heading=said.last_blow_heading.format(
             actor=cards[refs[0]].name, target=cards[refs[1]].name
         ),
-        lines=tuple(damage_set.standing_on(expedition, line).lines),
+        entry=entry_of(damage_set.standing_on(expedition, line)),
         losses=_losses(
             [
                 (cards[ref].name, fatigue, body)

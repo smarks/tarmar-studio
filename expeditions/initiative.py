@@ -35,11 +35,13 @@ from tarmar_engine import combat_math, hexes
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState, CombatantState
 
+from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
 from common.rolling import Roller, RollRecord
 
 from .models import Expedition, Seat
 from .seating import NotSeated, fall_of, seat_name, seat_ref, seated
+from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 from .wording import words
 
 #: The keys of ``Expedition.initiative``: the turn it was rolled for, and
@@ -68,11 +70,6 @@ TOTAL_JOINER = ":"
 PAYLOAD_BEFORE = "initiative_before"
 PAYLOAD_AFTER = "initiative_after"
 PAYLOAD_ROLLS = "rolls"
-#: The engine's kind of event for the line that opens a phase, which the
-#: log leaves out: the line above the rolls already says what they are.
-PHASE_EVENT = "phase"
-#: And for a roll.
-ROLL_EVENT = "roll"
 #: How far apart the fighters stand on the scratch table, in hexes: more
 #: than the widest footprint the engine has, so none overlaps another.
 #: Initiative reads no position.
@@ -85,7 +82,7 @@ class Rolled:
 
     Attributes:
         kept: What ``Expedition.initiative`` keeps of it.
-        lines: The engine's own lines for the dice thrown now and the order.
+        lines: The engine's own lines for the dice thrown now.
         rolls: Every die thrown now, in the order the engine asked for them.
         joined: The names of those who rolled now for a turn others had
             rolled for already; empty for a roll of the whole table.
@@ -222,13 +219,15 @@ def _ordered(
         }
 
     # The engine's roll lines, one a fighter in the same order: those for a
-    # total kept are left out, since nothing was thrown for it now.
-    roll_lines = iter(kept_by_id[identity] is None for identity in ids)
+    # total kept are left out, since nothing was thrown for it now. Its other
+    # lines are left out too: the one that opens the phase, since the line
+    # above the rolls already says what they are, and the order, which that
+    # line gives (tarmar-studio #521).
+    thrown_now = iter(kept_by_id[identity] is None for identity in ids)
     lines = [
-        event["message"]
+        event[ENGINE_MESSAGE]
         for event in told
-        if event["event_type"] != PHASE_EVENT
-        and (event["event_type"] != ROLL_EVENT or next(roll_lines))
+        if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL and next(thrown_now)
     ]
     return Rolled(
         kept={ROLLED_FOR: turn, ORDER: [entry(figure) for figure in order]},

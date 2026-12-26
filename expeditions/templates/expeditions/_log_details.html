@@ -1,0 +1,15 @@
+{% comment %}
+What is under a log line's heading, one level in, each with any lines of its
+own one level further (expeditions.log_entries.Detail, issue #521): under an
+action, its dice and damage; under a blow's damage set by hand, the blow and
+its dice. Drawn in the log and in the combat workbench's outcome. Takes
+details; draws nothing when there are none.
+{% endcomment %}
+{% if details %}
+<ul class="expedition-log-under">
+    {% for detail in details %}<li>{{ detail.text }}{% if detail.under %}
+        <ul class="expedition-log-under">
+            {% for line in detail.under %}<li>{{ line }}</li>{% endfor %}
+        </ul>{% endif %}</li>{% endfor %}
+</ul>
+{% endif %}

@@ -27,6 +27,7 @@ from expeditions import (
 )
 from expeditions.dice import DieOwed, HeldDice, HeldDie, held_dice
 from expeditions.events import record_event
+from expeditions.log_entries import entry_of
 from expeditions.models import (
     KIND_ACTION,
     KIND_STANCE,
@@ -74,16 +75,16 @@ class TheOutcomeBeforeResolveTest(ResolveTestCase):
         before = read.outcome
         assert before is not None
         self.assertFalse(before.written)
-        self.assertTrue(before.lines)
+        self.assertTrue(before.entry.details)
         self.assertEqual(read.resolve_why_not, "")
         self.assertEqual(self.kinds(), kinds)
         event = self.resolve_now()
-        self.assertEqual(tuple(event.lines), before.lines)
+        self.assertEqual(entry_of(event), before.entry)
         # Written, it is the last blow, kept as the workbench moves on.
         after = self.read().last_blow
         assert after is not None
         self.assertTrue(after.written)
-        self.assertEqual(after.lines, before.lines)
+        self.assertEqual(after.entry, before.entry)
         # The same figures hurt by the same amounts, each said once as what
         # it would take and then as what it took.
         self.assertEqual(len(before.losses), len(after.losses))
@@ -443,7 +444,7 @@ class AResolveMovesOnTest(ResolveTestCase):
                 actor=self.wolf.display_name, target=self.kael.name
             ),
         )
-        self.assertEqual(last.lines, tuple(event.lines))
+        self.assertEqual(last.entry, entry_of(event))
         self.assertEqual(last.setting.action, event.sequence)
         self.assertIsNone(read.outcome)
         # A choice for the next actor leaves it shown.
@@ -463,7 +464,7 @@ class AResolveMovesOnTest(ResolveTestCase):
         self.assertEqual(
             last.heading, words().workbench.last_own_heading.format(actor=name)
         )
-        self.assertEqual(last.lines, tuple(own.lines))
+        self.assertEqual(last.entry, entry_of(own))
 
     def test_undo_takes_back_the_blow_and_returns_to_its_actor_and_target(self):
         """Undo of the blow: nothing is shown above the choices, not even an
@@ -1076,7 +1077,7 @@ class OwnActionTest(ResolveTestCase):
         self.assertEqual(
             (outcome.written, outcome.losses, outcome.setting), (True, (), None)
         )
-        self.assertEqual(outcome.lines, tuple(event.lines))
+        self.assertEqual(outcome.entry, entry_of(event))
         self.assertEqual(
             outcome.heading,
             words().workbench.last_own_heading.format(actor=self.kael.name),

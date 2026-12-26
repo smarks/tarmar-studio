@@ -1,8 +1,9 @@
 {% comment %}
 An action's outcome on the combat workbench (expeditions.workbench.Outcome):
-its heading, the engine's lines and what it takes from each figure. Under
-the dice, what every die held would do, nothing written; above the choices,
-the action last resolved, kept as the workbench moves on to the next actor
+its heading, the engine's lines as the log draws them (one summary, the
+rest under it, issue #521) and what it takes from each figure. Under the
+dice, what every die held would do, nothing written; above the choices, the
+action last resolved, kept as the workbench moves on to the next actor
 (issue #520), with the control that sets its damage by hand. The two can be
 drawn at once, so each is given its own id.
 
@@ -11,7 +12,9 @@ Takes outcome, outcome_id, expedition and workbench_words.
 {% load wording %}
 <div class="expedition-workbench-outcome" id="{{ outcome_id }}" data-written="{{ outcome.written|yesno:'true,false' }}">
     <p class="expedition-workbench-outcome-heading">{{ outcome.heading }}</p>
-    <ul class="expedition-workbench-outcome-lines">{% for line in outcome.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+    {# Drawn as the log draws the action's line (issue #521): one summary, its dice and damage under it. #}
+    {% if outcome.entry.heading %}<p class="expedition-workbench-outcome-summary">{{ outcome.entry.heading }}</p>{% endif %}
+    {% include "expeditions/_log_details.html" with details=outcome.entry.details %}
     {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
     {% with setting=outcome.setting %}
     {% if setting %}

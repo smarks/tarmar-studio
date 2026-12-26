@@ -867,6 +867,13 @@ initiative_set = "The {game_master} set {name}'s initiative for turn {turn} to {
 # action aimed at somebody, else nothing. Under the line, the rules' own.
 action = "{attacker}: {option}{where}{against}{stated}"
 action_against = " at {target}"
+# How the log draws an action's line: the rules' own summary of what the
+# figure did, as the heading, with the dice and the damage under it.
+# {summary}: that summary, without the dice it restates. {stated}:
+# action_stated, when the dice were thrown at the table, else nothing.
+action_summary = "{summary}{stated}"
+# Between the summaries of one action that is two, a quick archer's two shots.
+action_summary_joiner = "; then "
 # Dice the site rolled for a blow on the combat workbench, set aside unused
 # by Start over, so that no roll is thrown away unseen. {totals}: each die's
 # total, joined by dice_set_aside_joiner.

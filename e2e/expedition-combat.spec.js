@@ -259,7 +259,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // panel shows it, and the log has the engine's lines, marked stated.
         await hit();
         let line = page.locator(LOG_ENTRY).first();
-        await expect(line).toHaveAttribute('data-event-kind', 'action');
+        await expect(line).toHaveAttribute('data-event-kind', record.kindAction);
         expect(await line.locator(LOG_UNDER).count()).toBeGreaterThan(0);
         record = onTheRecord(dashboard);
         const hurt = record.members[0];
@@ -372,7 +372,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const record = onTheRecord(dashboard);
         expect(record.newest_action_rolls.map((roll) => roll.purpose)).toEqual(['attack', 'confirm', 'damage', 'damage']);
         expect(record.newest_action_rolls.every((roll) => roll.stated)).toBe(true);
-        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'action');
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
     });
 
     test('an ended expedition shows the table as it was left and offers no way to change it', async ({ page }) => {

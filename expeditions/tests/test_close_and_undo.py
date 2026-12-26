@@ -28,6 +28,7 @@ from expeditions import days as day_count
 from expeditions.combat import figure_ref
 from expeditions.encounters import PAYLOAD_ENCOUNTER, PAYLOAD_FIGURES
 from expeditions.figures import STOPS, block_mark
+from expeditions.log_entries import entry_of
 from expeditions.models import (
     KIND_ACTION,
     KIND_BEASTS_ADDED,
@@ -332,7 +333,10 @@ class UndoABlowTest(FightTestCase):
         self.assertIsNotNone(event.undone_at)
         self.assertEqual(line.kind, KIND_UNDONE)
         self.assertFalse(line.undoable)
-        self.assertEqual(line.message, words().log.undone.format(line=event.message))
+        # Named by the heading the log draws the blow with (#521).
+        self.assertEqual(
+            line.message, words().log.undone.format(line=entry_of(event).heading)
+        )
         self.assertEqual(line.payload[PAYLOAD_UNDONE], event.sequence)
         # The fight that blow opened never was: no line waits for a close.
         self.assertIsNone(Seat.objects.get(member=self.kael).started_pools)
