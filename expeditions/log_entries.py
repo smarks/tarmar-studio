@@ -119,7 +119,8 @@ ENGINE_BLEEDING = "bleeding"
 #: collapsed (``TurnRunner._fall_unconscious``), that it bleeds, and what a
 #: fumble did to it or its weapon (``TurnRunner.apply_fumble``), which may be
 #: two things. A fumble's words end the line or have its note after them, in
-#: brackets, which a weapon's name that holds the same words has not.
+#: brackets, so a weapon's name that holds the same words is left plain unless
+#: it has brackets of its own right after them, as no weapon of the rules has.
 COLLAPSE_WORDS = re.compile(r"collapses unconscious$")
 BLEEDING_WORDS = re.compile(r"is bleeding(?= \()")
 FUMBLE_WORDS = re.compile(
