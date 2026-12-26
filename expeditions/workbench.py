@@ -121,7 +121,8 @@ NOBODY = "nobody"
 RESPONSE_NONE = "none"
 RESPONSES: tuple[str, ...] = (RESPONSE_NONE, DEFENDING, DODGING)
 #: The engine's option for each response, which the target's own menu must
-#: offer for the response to be one it may take.
+#: offer for the response to be one it may take, unless the target holds that
+#: stance already.
 RESPONSE_OPTIONS: dict[str, str] = {DEFENDING: "DEFEND", DODGING: "DODGE"}
 #: The stances that are a figure's action for the turn, held at any point
 #: of it: the responses' own (:func:`_is_action_of`).
@@ -896,7 +897,10 @@ def _read(
         unchosen_why_not=unchosen,
     )
     if not actor:
-        return replace(base, target_why_not=unchosen or said.choose_actor_first)
+        first = unchosen or said.choose_actor_first
+        return replace(
+            base, target_why_not=first, options_why_not=first, responses_why_not=first
+        )
     target = draft.target
     if held_for is None and target != NOBODY:
         if target in by_ref and target != actor:
@@ -920,7 +924,8 @@ def _read(
         base, targets=targets, actor_box=actor_box, unchosen_why_not=unchosen
     )
     if not target:
-        return replace(base, options_why_not=unchosen or said.choose_target_first)
+        first = unchosen or said.choose_target_first
+        return replace(base, options_why_not=first, responses_why_not=first)
     if target == NOBODY:
         options = _alone_options(by_ref[actor], cards[actor])
         return replace(
@@ -1122,6 +1127,8 @@ def _read_pair(
         value: read_exchange(pairing, letter=chosen.letter, response=value)
         for value in RESPONSES
     }
+    # The stance the target holds already is theirs to keep, though the menu
+    # of a fighter holding it does not offer to take it again (issue #539).
     offered = read_with[RESPONSE_NONE].target_offers
     responses = tuple(
         ResponseChoice(
@@ -1134,7 +1141,8 @@ def _read_pair(
             ),
             why_not=(
                 ""
-                if value == RESPONSE_NONE or RESPONSE_OPTIONS[value] in offered
+                if value in (RESPONSE_NONE, holding)
+                or RESPONSE_OPTIONS[value] in offered
                 else said.response_not_offered.format(
                     name=cards[target].name, response=names[value]
                 )
@@ -1698,7 +1706,11 @@ def _hold(
         else:
             by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
             pairing, setup = _commit(
-                expedition, draft, by_ref[draft.actor], by_ref[draft.target]
+                expedition,
+                draft,
+                by_ref[draft.actor],
+                by_ref[draft.target],
+                response=read.response,
             )
             letter = draft.letter
         row = read_exchange(pairing, letter=letter)
@@ -1728,7 +1740,7 @@ def _hold(
         pairing.held_letter = letter
         if setup is not None:
             pairing.stated_against = row.table_mark
-            pairing.held_response = draft.response
+            pairing.held_response = read.response
             pairing.held_setup = setup
         pairing.save()
         # Read again as the page will be: dice that are stale the moment
@@ -1816,7 +1828,7 @@ def resolve_chosen(
                 draft,
                 by_ref[draft.actor],
                 by_ref[draft.target],
-                responds=read.priced,
+                response=read.response if read.priced else None,
             )
             letter = draft.letter
             if read.priced:
@@ -1909,7 +1921,7 @@ def _commit(
     attacker: Seat,
     target: Seat,
     *,
-    responds: bool = True,
+    response: str | None,
 ) -> tuple[Pairing, dict[str, Any]]:
     """Make what the workbench chose so at the table, for its first die
     held, in one lock: the pairing got or made (either seat saved first if
@@ -1918,9 +1930,11 @@ def _commit(
     stance. No line is written: the action's own line will name them.
 
     Args:
-        responds: Whether the target answers the option with a response;
-            false for the actor's own action taken facing them (issue #524),
-            which leaves the target's stances as they are.
+        response: The target's response as the page shows it chosen
+            (:attr:`WorkbenchReading.response`): the stance they hold already
+            when the Game Master touched none, which the draft does not name
+            (issue #539). ``None`` for the actor's own action taken facing
+            them (issue #524), which leaves their stances as they are.
 
     Returns:
         The pairing, and what was changed, so that letting the dice go can
@@ -1953,7 +1967,7 @@ def _commit(
     if even_the_reverse(pairing, reverse):
         setup[SETUP_REVERSE_RANGE] = was
     kept = (
-        kept_with_response(target, draft.response) if responds else target.table_state
+        target.table_state if response is None else kept_with_response(target, response)
     )
     if kept != target.table_state:
         setup[SETUP_STANCE] = [target.table_state, kept]
