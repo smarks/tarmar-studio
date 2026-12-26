@@ -35,7 +35,7 @@ const { readDjangoShell, runDjangoShell } = require('./django');
 const { specAccountsScript } = require('./accounts');
 const { battleLine, battleWord, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
-const { confirmThroughAPush, rosterCard } = require('./battle-turn');
+const { confirmThroughAPush, optionRow, rosterCard } = require('./battle-turn');
 const { holdTheFoes } = require('./gm-session');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
@@ -277,7 +277,8 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
         await advanceTurn(page);
         const panel = page.locator('#turn-panel');
         await expect(panel).toContainText(miraName);
-        await panel.locator('.turn-option').first().click();
+        // A dodge, so that Mira stays out of the wolf's reach (#528).
+        await optionRow(page, 'DODGE').click();
         await confirmThroughAPush(page, 1);
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);

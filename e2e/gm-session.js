@@ -10,6 +10,7 @@
 const { expect } = require('@playwright/test');
 const { runDjangoShell } = require('./django');
 const { specAccountsScript } = require('./accounts');
+const { battleIdFromPath } = require('./battle-turn');
 
 /**
  * The session id a seeding script printed as ``SESSION <id>``.
@@ -160,7 +161,7 @@ from battle import profiles
 from battle.models import Battle
 from battle.persistence import dump_state
 from gm.fight import FOE_TEAM
-battle = Battle.objects.get(pk=${Number(href.match(/battles\/(\d+)\//)[1])})
+battle = Battle.objects.get(pk=${battleIdFromPath(href)})
 state = profiles.for_battle(battle).load(battle.state_json)
 for foe in state.combatants:
     if foe.team == FOE_TEAM:

@@ -13,7 +13,7 @@
 
 const { refusal } = require('./refusals');
 const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
-const { confirmThroughAPush } = require('./battle-turn');
+const { confirmThroughAPush, optionRow } = require('./battle-turn');
 const { uniqueName } = require('./unique-name');
 const { battleLine, battleWord } = require('./rulings');
 const { readDjangoShell } = require('./django');
@@ -144,7 +144,8 @@ test.describe('GM panel — Battle tab', () => {
         await page.locator('#advance-turn').click();
         await expect(panel.locator('.turn-option').first()).toBeFocused();
         await expect(panel.locator('.turn-option').first()).toBeInViewport();
-        await panel.locator('.turn-option').first().click();
+        // The first option runs at a foe; a dodge stays out of reach (#528).
+        await optionRow(page, 'DODGE').click();
         await confirmThroughAPush(page, 1);
 
         // The turn commits: the log shows turn 1 and the counter moves.
