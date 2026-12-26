@@ -1401,8 +1401,7 @@ def choose(
             chosen = "" if given[ACTOR] == "" else _fighter(given[ACTOR], by_ref)
             if chosen and (why_not := _why_not_act(cards[chosen])):
                 raise ExpeditionRefusal(why_not)
-            draft.actor, draft.target, draft.letter, draft.response = chosen, "", "", ""
-            draft.arc, draft.range_hexes, draft.modifier = ARC_FRONT, None, 0
+            _choose_actor(draft, chosen)
         elif TARGET in given and given[TARGET] != draft.target:
             if not draft.actor:
                 raise ExpeditionRefusal(words().workbench.choose_actor_first)
@@ -1526,9 +1525,9 @@ def _check_offered(read: WorkbenchReading, draft: Workbench, chosen: str) -> Non
 
 
 def _choose_actor(draft: Workbench, ref: str) -> None:
-    """Choose the fighter named as the draft's actor, letting go of
-    everything chosen after the actor: target, option, response and the
-    pair's facts. Not saved: the caller saves."""
+    """Choose the fighter named as the draft's actor, or nobody for ``""``,
+    letting go of everything chosen after the actor: target, option,
+    response and the pair's facts. Not saved: the caller saves."""
     draft.actor, draft.target, draft.letter, draft.response = ref, "", "", ""
     draft.arc, draft.range_hexes, draft.modifier = ARC_FRONT, None, 0
 
@@ -1864,6 +1863,27 @@ def _move_on(expedition: Expedition, game_master: Any, draft: Workbench) -> None
     if after.next_actor:
         _choose_actor(draft, after.next_actor)
         draft.save()
+
+
+def begin_turn(expedition: Expedition, game_master: Any) -> None:
+    """A turn has begun: put the workbench of the Game Master who began it on
+    the first fighter in the new turn's order who can act, with nothing
+    chosen for them (issue #545). Called inside the turn's lock, last: the
+    order is the initiative just rolled, or the Actions order when none
+    could be.
+
+    Who that is is :func:`_next_in_order`'s to say, as for a Resolve and
+    Next actor, asked with nobody chosen: it then counts from the top of the
+    order, and passes over the fallen and whoever a live battle holds. With
+    nobody who can act the workbench has no actor, and the page says so.
+
+    Every other Game Master's draft stays where it is, as it does when this
+    one resolves or presses Next actor: what they have chosen is theirs, and
+    their page has not been drawn again."""
+    draft = draft_of(expedition, game_master)
+    _choose_actor(draft, "")
+    _choose_actor(draft, reading(expedition, game_master, draft).next_actor)
+    draft.save()
 
 
 def return_to(expedition: Expedition, game_master: Any, line: ExpeditionEvent) -> None:

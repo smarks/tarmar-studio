@@ -244,6 +244,14 @@ test.describe('The adventure dashboard: who has fallen', () => {
             await expect(place.locator(`${ROLL_SAVE} input[name="turn"]`)).toHaveValue('1');
         }
 
+        // The turn let go of the target chosen (issue #545). The blow is
+        // chosen again with the beast on its feet, and it is brought down as
+        // before, so the workbench names it as the target from here on.
+        await setMonsterBody(page, record.figures[0].body_maximum);
+        await chooseOnTheWorkbench(page, { actor: memberRef, target: beastRef });
+        await setMonsterBody(page, -record.figures[0].body_maximum);
+        await notATarget(downWhyNot);
+
         // Made, the dice pinned: a line of its own with the rules' own line
         // under it, the monster alive and still owing one, and Undo takes
         // the line back.

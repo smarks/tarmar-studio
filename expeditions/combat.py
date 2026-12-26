@@ -1273,7 +1273,9 @@ def next_turn(
     for the turn begun, which the
     rules reroll every turn, when there is a fight to order: a line of its
     own after the turn's, which Undo can take back until the next turn
-    begins.
+    begins. Last, the combat workbench of the Game Master who pressed goes
+    to the first fighter in the new turn's order who can act
+    (:func:`expeditions.workbench.begin_turn`).
 
     Args:
         expedition_id: The expedition's primary key.
@@ -1292,6 +1294,9 @@ def next_turn(
         ExpeditionRefusal: The page did not say which turn it showed, or
             the turn is no longer that one.
     """
+    # Imported here: the workbench is built on this module and imports it.
+    from . import workbench
+
     with locked(expedition_id, actor) as expedition:
         refuse_unless_seen(
             seen,
@@ -1353,6 +1358,9 @@ def next_turn(
         )
         if not initiative.why_not_roll(seats_at_the_table(expedition)):
             _roll_initiative(expedition, actor, roller)
+        # Last: who is first is read from the turn begun, its stances let go
+        # and its initiative rolled.
+        workbench.begin_turn(expedition, actor)
         return begun
 
 
