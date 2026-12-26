@@ -8,13 +8,16 @@ from before a key was kept, by hand.
 """
 
 import copy
+from dataclasses import replace
 from typing import Any
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from django.utils.html import escape
 
 from battle.models import BattleEvent
+from characters.models import Character
+from characters.services import MARKED_DEAD, apply_death
 from common.rolling import pinned_dice
 from expeditions import days as day_count
 from expeditions import encounters, falls, undo
@@ -37,6 +40,7 @@ from expeditions.models import (
     KIND_REVIVE,
     KIND_SURVIVAL_SAVE,
     ExpeditionEvent,
+    ExpeditionFigure,
 )
 from expeditions.resolve import PAYLOAD_ENGINE, PAYLOAD_SEATS, SEAT_FIGURE
 from expeditions.services import (
@@ -65,6 +69,8 @@ from .test_log_entries import OLDER_PAYLOAD
 from .test_resolve import (
     A_CRITICAL,
     A_FUMBLE_DROPPING,
+    A_FUMBLE_OFF_BALANCE,
+    A_FUMBLE_STRAINING,
     A_HIT,
     A_MISS,
     A_SEVERE_CRITICAL,
@@ -320,7 +326,7 @@ class PlayedHereTest(ResolveTestCase):
                 [*A_SEVERE_CRITICAL, *DAMAGE],
                 "severe critical",
                 BAD,
-                [("severe critical confirmed", BAD)],
+                [("severe critical confirmed", BAD), ("is bleeding", BAD)],
             ),
         ):
             with self.subTest(outcome=outcome):
@@ -392,6 +398,176 @@ class PlayedHereTest(ResolveTestCase):
         self.assertNotIn("<span", offered.removeprefix("<span"))
 
 
+class WhatBefellTest(ResolveTestCase):
+    """What came to a figure, on its own line of an action (#551): what a
+    fumble did, a collapse, a wound that bleeds."""
+
+    COLLAPSES = "collapses unconscious"
+    BLEEDS = "is bleeding"
+
+    def setUp(self):
+        super().setUp()
+        self.kael_at_wolf = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+
+    def nearly_spent(self) -> None:
+        """Kael and every monster with one Fatigue left."""
+        self.kael.refresh_from_db()
+        Character.objects.filter(pk=self.kael.pk).update(
+            fatigue_damage=self.kael.pools()[0] - 1
+        )
+        for figure in ExpeditionFigure.objects.filter(character=None):
+            figure.fatigue_damage = figure.fatigue_maximum - 1
+            figure.save(update_fields=["fatigue_damage"])
+
+    def marked_as(self, event: ExpeditionEvent, *said: str) -> Marks:
+        """The marks of an entry's lines whose words are among these."""
+        _heading, details = marks_of(event)
+        return [mark for line in details for mark in line if mark[0] in said]
+
+    def test_a_collapse_is_bad_for_the_party_s_and_good_for_an_enemy_s(self):
+        (mate,) = self.stand()
+        among_enemies = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
+        for pairing, tone in (
+            (self.kael_at_wolf, GOOD),
+            (among_enemies, NEUTRAL),
+            (self.wolf_at_kael, BAD),
+        ):
+            with self.subTest(tone=tone):
+                ExpeditionFigure.objects.update(fatigue_damage=0)
+                if pairing is not self.kael_at_wolf:
+                    # The wolf, felled just now, is up again to strike.
+                    self.next_turn()
+                self.nearly_spent()
+                if pairing is among_enemies:
+                    ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
+                        fatigue_damage=0
+                    )
+                if pairing is self.wolf_at_kael:
+                    ExpeditionFigure.objects.update(fatigue_damage=0)
+                event = self.act([*A_CRITICAL, *DAMAGE], pairing)
+                self.assertEqual(marks_of(event)[0], [("critical", tone)])
+                self.assertEqual(
+                    self.marked_as(event, self.COLLAPSES), [(self.COLLAPSES, tone)]
+                )
+
+    def test_a_wound_that_bleeds_is_its_figure_s(self):
+        for pairing, tone in ((self.kael_at_wolf, GOOD), (self.wolf_at_kael, BAD)):
+            with self.subTest(tone=tone):
+                event = self.act([*A_SEVERE_CRITICAL, *DAMAGE], pairing)
+                self.assertEqual(
+                    self.marked_as(event, self.BLEEDS), [(self.BLEEDS, tone)]
+                )
+                ExpeditionFigure.objects.update(fatigue_damage=0, body_damage=0)
+                self.next_turn()
+
+    def test_what_a_beast_s_fumble_did(self):
+        for dice, said in (
+            (A_FUMBLE_OFF_BALANCE, "is off-balance"),
+            (A_FUMBLE_DROPPING, "stumbles and is off-balance"),
+        ):
+            with self.subTest(said=said):
+                event = self.act(dice)
+                self.assertEqual(marks_of(event)[1][-1], [(said, GOOD)])
+                self.next_turn()
+
+    def test_what_a_fumble_did_to_a_weapon_in_hand(self):
+        guard = self.a_person("guard")
+        at_kael = pair(self.expedition.pk, figure_ref(guard.pk), self.kael_ref)
+        self.assertEqual(
+            marks_of(self.act(A_FUMBLE_STRAINING, at_kael))[1][-1],
+            [("takes stress", GOOD)],
+        )
+        # A second fumble breaks it, and this one leaves them off-balance too.
+        self.assertEqual(
+            marks_of(self.act(A_FUMBLE_OFF_BALANCE, at_kael))[1][-1],
+            [("breaks", GOOD), ("are off-balance", GOOD)],
+        )
+        other = self.a_person("guard")
+        at_kael = pair(self.expedition.pk, figure_ref(other.pk), self.kael_ref)
+        ((dropped, tone),) = marks_of(self.act(A_FUMBLE_DROPPING, at_kael))[1][-1]
+        self.assertRegex(dropped, "^drops their .+ and fights bare-handed$")
+        self.assertEqual(tone, GOOD)
+
+    def test_a_member_s_fumble_is_bad(self):
+        event = self.act(A_FUMBLE_OFF_BALANCE, self.kael_at_wolf)
+        self.assertEqual(marks_of(event)[1][-1], [("is off-balance", BAD)])
+
+    def test_a_critical_not_confirmed_is_a_hit_in_the_blow_s_own_line(self):
+        for pairing, tone in ((self.kael_at_wolf, GOOD), (self.wolf_at_kael, BAD)):
+            with self.subTest(tone=tone):
+                heading, details = marks_of(self.act([*A_CRITICAL, *DAMAGE], pairing))
+                self.assertEqual(heading, [("critical", tone)])
+                self.assertEqual(
+                    details[:2],
+                    [
+                        [("critical", tone)],
+                        [("not confirmed, ordinary critical", NEUTRAL)],
+                    ],
+                )
+                self.next_turn()
+
+    def test_a_name_that_says_the_same_is_not_what_is_marked(self):
+        for name, dice, said in (
+            ("The one that is off-balance (lame)", A_FUMBLE_OFF_BALANCE, None),
+            ("The one who is bleeding (still)", A_SEVERE_CRITICAL, self.BLEEDS),
+        ):
+            with self.subTest(name=name):
+                Character.objects.filter(pk=self.kael.pk).update(name=name)
+                ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
+                    display_name=name
+                )
+                event = self.act([*dice, *DAMAGE])
+                (line,) = [
+                    detail.text
+                    for detail in coloured_entry_of(event).details
+                    if marks(detail.text)
+                    and marks(detail.text)[0][0] in (said, "is off-balance")
+                ]
+                self.assertEqual(line.pieces[0].words, f"{name} ")
+                self.assertEqual(len(marks(line)), 1)
+                self.next_turn()
+
+    def test_a_line_that_does_not_say_whom_the_damage_was_dealt_to_is_plain(self):
+        """The figure is named there by name alone."""
+        self.nearly_spent()
+        ExpeditionFigure.objects.update(fatigue_damage=0)
+        event = self.act([*A_SEVERE_CRITICAL, *DAMAGE])
+        both = [(self.COLLAPSES, BAD), (self.BLEEDS, BAD)]
+        self.assertEqual(self.marked_as(event, self.COLLAPSES, self.BLEEDS), both)
+        told = event.payload[PAYLOAD_ENGINE]
+        (damage,) = [
+            one[ENGINE_PAYLOAD]
+            for one in told
+            if one[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
+        ]
+        kept = dict(damage)
+        # Other rolls than the collapse's: it came of something else.
+        damage["chain"] = [*kept["chain"], 99]
+        self.assertEqual(self.marked_as(event, *dict(both)), [(self.BLEEDS, BAD)])
+        for target in ({}, {"target": 1}, {"target": 7}):
+            with self.subTest(target=target):
+                damage.clear()
+                damage.update({**kept, "target": None} | target)
+                self.assertEqual(self.marked_as(event, *dict(both)), [])
+        # A collapse that carries no rolls, and no damage before either.
+        damage.update(kept)
+        for one in told:
+            if one[ENGINE_PAYLOAD].get("unconscious"):
+                del one[ENGINE_PAYLOAD]["chain"]
+        self.assertEqual(self.marked_as(event, *dict(both)), [(self.BLEEDS, BAD)])
+        for one in told:
+            if one[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE:
+                one[ENGINE_EVENT_TYPE] = BattleEvent.STATUS
+        self.assertEqual(self.marked_as(event, *dict(both)), [])
+
+    def test_a_weapon_whose_name_says_the_same_is_not_what_is_marked(self):
+        event = self.act(A_FUMBLE_STRAINING)
+        told = event.payload[PAYLOAD_ENGINE][-1]
+        line = f"{told['actor']}'s Sword that breaks takes stress (once)"
+        told[ENGINE_MESSAGE] = event.lines[-1] = line
+        self.assertEqual(marks_of(event)[1][-1], [("takes stress", GOOD)])
+
+
 class TwoShotsTest(ShotsTestCase):
     def test_each_shot_of_one_action_has_its_own_colour(self):
         self.kael_holds("longbow")
@@ -413,6 +589,18 @@ class ASettingTest(DamageSetTestCase):
         self.assertEqual(marks(entry.heading), [])
         self.assertEqual(marks(entry.details[0].text), [("hit", BAD)])
         self.assertEqual(marks(entry.details[0].under[0]), [("hit", BAD)])
+
+    def test_a_collapse_the_setting_makes_is_marked_under_it(self):
+        self.hurt_kael(self.kael.pools()[0] - 10, 0)
+        for miss in (False, True):
+            with self.subTest(miss=miss):
+                setting = self.set(self.bitten(miss=miss), 45, 0)
+                (played, *_after) = coloured_entry_of(setting).details
+                self.assertEqual(
+                    marks(played.under[-1]), [("collapses unconscious", BAD)]
+                )
+                undo.undo(self.expedition.pk, self.game_master, setting.sequence)
+                self.next_turn()
 
 
 class SavesAndDeathsTest(FallTestCase):
@@ -466,6 +654,50 @@ class SavesAndDeathsTest(FallTestCase):
             self.expedition.pk, self.game_master, self.kael.pk, "a fall"
         )
         self.assertEqual(marks_of(kael), ([(said, BAD)], []))
+
+    def test_a_name_that_says_marked_dead_is_not_what_is_marked(self):
+        name = "The marked dead man"
+        guard = self.a_person("guard")
+        Character.objects.update(name=name)
+        ExpeditionFigure.objects.update(display_name=name)
+        for ref, tone in (
+            (self.kael_ref, BAD),
+            (figure_ref(guard.pk), GOOD),
+            (self.wolf_ref, GOOD),
+        ):
+            with self.subTest(ref=ref):
+                event = falls.mark_dead(
+                    self.expedition.pk, self.game_master, ref, "marked dead twice"
+                )
+                self.assertTrue(event.message.startswith(name))
+                before, marked, after = coloured_entry_of(event).heading.pieces
+                self.assertTrue(before.words.endswith(": "))
+                self.assertIn(name, before.words)
+                self.assertEqual((marked.words, marked.tone), ("marked dead", tone))
+                self.assertEqual(after.words, ": marked dead twice")
+
+    def test_a_character_s_death_is_marked_however_the_site_words_a_monster_s(self):
+        """Theirs is their sheet's own line, which the site's words are not
+        in."""
+        guard = self.a_person("guard")
+        said = words()
+        reworded = replace(
+            said,
+            log=replace(
+                said.log, marked_dead="slain by {cause}", marked_dead_outcome="slain"
+            ),
+        )
+        with override_settings(EXPEDITIONS_WORDING=reworded):
+            for ref, outcome, tone in (
+                (self.kael_ref, MARKED_DEAD, BAD),
+                (figure_ref(guard.pk), MARKED_DEAD, GOOD),
+                (self.wolf_ref, "slain", GOOD),
+            ):
+                with self.subTest(ref=ref):
+                    event = falls.mark_dead(
+                        self.expedition.pk, self.game_master, ref, "a fall"
+                    )
+                    self.assertEqual(marks_of(event)[0], [(outcome, tone)])
 
 
 class ChecksTest(CheckedDays):
@@ -556,6 +788,11 @@ class TheWordsTest(SimpleTestCase):
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(outcome, sentence)
+
+    def test_a_character_s_words_for_a_death_are_in_their_sheet_s_line(self):
+        self.assertTrue(
+            apply_death(Character(is_alive=True), "a fall").startswith(MARKED_DEAD)
+        )
 
 
 class DrawnTest(SimpleTestCase):

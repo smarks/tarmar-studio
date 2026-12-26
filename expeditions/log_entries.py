@@ -34,7 +34,11 @@ so the colour is never the only sign. :func:`coloured_entry_of` is
   standing figure's, which the line has kept since the first one, so a
   member who has left and a figure since removed are still told apart;
 * how a roll came out, by the outcome the engine stored with it, or by what
-  the site's own line keeps (a save made or failed, a check's rolls).
+  the site's own line keeps (a save made or failed, a check's rolls);
+* what came of it besides (a fumble's harm, a collapse, a wound that bleeds),
+  by what the engine stored with the line that says so: a fumble's is the
+  acting figure's, and the others the figure's that the damage before them
+  was dealt to.
 
 The words of a line are read only to find where the outcome stands in it. A
 line that did not keep enough to say, or that does not hold the words, is
@@ -50,18 +54,26 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from battle.battle_result import CHAIN_KEY, UNCONSCIOUS_KEY
 from battle.models import BattleEvent
 from battle.roll_lines import (
     ATTACK_ROLL_KEY,
     OUTCOME_KEY,
     OUTCOME_SEPARATOR,
     PURPOSE_KEY,
+    TARGET_KEY,
 )
 from battle.roll_outcomes import ATTACK_PURPOSE, WINNING_OUTCOMES, marked_outcome
-from characters.services import SURVIVAL_SAVE_FAILED, SURVIVAL_SAVE_MADE
+from characters.services import (
+    MARKED_DEAD,
+    SURVIVAL_SAVE_FAILED,
+    SURVIVAL_SAVE_MADE,
+)
 
+from .combat import TARGET_ID
 from .days import checks_met
 from .encounters import PAYLOAD_FIGURE
+from .events import kind_sentence
 from .models import (
     KIND_ACTION,
     KIND_DAMAGE_SET,
@@ -99,6 +111,21 @@ ACTING_PURPOSES = AT_A_TARGET | {FUMBLE, DRAW_PURPOSE}
 #: The engine's words for how a survival save came out, by whether it was
 #: made (``TurnRunner.survival_saves``).
 ENGINE_SAVE_WORDS: Mapping[bool, str] = {True: "clings to life", False: "dies"}
+
+#: The mark of the engine's line for a wound that bleeds
+#: (``TurnRunner.resolve_attack``).
+ENGINE_BLEEDING = "bleeding"
+#: What the engine's lines say came to a figure, after its name: that it has
+#: collapsed (``TurnRunner._fall_unconscious``), that it bleeds, and what a
+#: fumble did to it or its weapon (``TurnRunner.apply_fumble``), which may be
+#: two things. A fumble's words end the line or have its note after them, in
+#: brackets, which a weapon's name that holds the same words has not.
+COLLAPSE_WORDS = re.compile(r"collapses unconscious$")
+BLEEDING_WORDS = re.compile(r"is bleeding(?= \()")
+FUMBLE_WORDS = re.compile(
+    r"\b(?:stumbles and is off-balance|is off-balance|are off-balance"
+    r"|drops their .+ and fights bare-handed|takes stress|breaks)(?= \(|$)"
+)
 
 #: What stands for an action's summary while its sentence is filled, to find
 #: where the sentence puts it: no line can hold it, since PostgreSQL stores no
@@ -184,21 +211,33 @@ def _uncoloured(line: str) -> Coloured:
     return Coloured((Piece(line),))
 
 
-def _marked(line: str, place: int, outcome: str, tone: Tone) -> Coloured:
-    """A line with the ``outcome`` that stands at ``place`` in it marked."""
-    after = place + len(outcome)
-    pieces = (Piece(line[:place]), Piece(outcome, tone), Piece(line[after:]))
+def _marked_at(line: str, spans: Sequence[tuple[int, int]], tone: Tone) -> Coloured:
+    """A line with what stands between each pair of places in it marked."""
+    pieces = []
+    reached = 0
+    for start, end in spans:
+        pieces += [Piece(line[reached:start]), Piece(line[start:end], tone)]
+        reached = end
+    pieces.append(Piece(line[reached:]))
     return Coloured(tuple(piece for piece in pieces if piece.words))
 
 
+def _marked(line: str, place: int, outcome: str, tone: Tone) -> Coloured:
+    """A line with the ``outcome`` that stands at ``place`` in it marked."""
+    return _marked_at(line, [(place, place + len(outcome))], tone)
+
+
 def _marked_where_said(
-    line: str, outcome: str, tone: Tone, *, last: bool = False
+    line: str, outcome: str, tone: Tone, *, lead: str = "", last: bool = False
 ) -> Coloured:
     """A line with an outcome's words marked where they first stand in it as
-    whole words, or last; plain when it does not hold them."""
+    whole words, straight after ``lead``, or last; plain when it does not hold
+    them."""
     places = [
-        found.start()
-        for found in re.finditer(rf"(?<!\w){re.escape(outcome)}(?!\w)", line)
+        found.start(1)
+        for found in re.finditer(
+            rf"{re.escape(lead)}(?<!\w)({re.escape(outcome)})(?!\w)", line
+        )
     ]
     if not places:
         return _uncoloured(line)
@@ -227,6 +266,27 @@ def _sides_of(event: ExpeditionEvent) -> _Sides:
     )
 
 
+def _tone_of_a_blow(sides: _Sides) -> Tone | None:
+    """What a blow that lands means for the party, and what it brings on the
+    figure it lands on (a collapse, a wound that bleeds): the first two rows
+    of :func:`_tone_of`'s table."""
+    if sides.target is None:
+        return None
+    if sides.target:
+        return Tone.BAD
+    if sides.acting is None:
+        return None
+    return Tone.GOOD if sides.acting else Tone.NEUTRAL
+
+
+def _tone_of_a_fumble(sides: _Sides) -> Tone | None:
+    """What a fumble of the acting figure's means for the party, and what the
+    fumble does."""
+    if sides.acting is None:
+        return None
+    return Tone.BAD if sides.acting else Tone.GOOD
+
+
 def _tone_of(purpose: str, outcome: str, sides: _Sides) -> Tone | None:
     """What the outcome of a roll of the acting figure's means for the party.
 
@@ -243,27 +303,78 @@ def _tone_of(purpose: str, outcome: str, sides: _Sides) -> Tone | None:
         The tone; ``None`` when it turns on a side the line did not keep.
     """
     if FUMBLE in (purpose, outcome):
-        if sides.acting is None:
-            return None
-        return Tone.BAD if sides.acting else Tone.GOOD
+        return _tone_of_a_fumble(sides)
     if outcome not in WINNING_OUTCOMES[purpose]:
         return Tone.NEUTRAL
-    if purpose not in AT_A_TARGET:
-        # A dagger drawn is struck at nobody: good for its own side.
-        if sides.acting is None:
-            return None
-        return Tone.GOOD if sides.acting else Tone.BAD
-    if sides.target is None:
-        return None
-    if sides.target:
-        return Tone.BAD
+    if purpose in AT_A_TARGET:
+        return _tone_of_a_blow(sides)
+    # A dagger drawn is struck at nobody: good for its own side.
     if sides.acting is None:
         return None
-    return Tone.GOOD if sides.acting else Tone.NEUTRAL
+    return Tone.GOOD if sides.acting else Tone.BAD
+
+
+def _befell_the_target(
+    before: Sequence[Mapping[str, Any]], payload: Mapping[str, Any]
+) -> bool:
+    """Whether what a line says came to a figure came to the action's target.
+
+    The engine names the figure there by its name alone, which another may
+    share. The damage it wrote straight before says by its id whom it was
+    dealt to, and a collapse carries the same rolls as the damage it came of.
+
+    Args:
+        before: The engine's events before the line's, oldest first.
+        payload: What the engine stored with the line.
+    """
+    for event in reversed(before):
+        if event.get(ENGINE_EVENT_TYPE) != BattleEvent.DAMAGE:
+            continue
+        damage = event.get(ENGINE_PAYLOAD)
+        if not isinstance(damage, Mapping) or damage.get(TARGET_KEY) != TARGET_ID:
+            return False
+        return CHAIN_KEY not in payload or damage.get(CHAIN_KEY) == payload[CHAIN_KEY]
+    return False
+
+
+def _what_befell(
+    told: Sequence[Mapping[str, Any]], place: int, line: str, sides: _Sides
+) -> Coloured:
+    """A line of the engine's that says what came to a figure, with that
+    marked: what its fumble did, that it has collapsed, that it bleeds. Any
+    other is plain.
+
+    Args:
+        told: The engine's events for the action.
+        place: Which of them the line is of.
+        line: Its line.
+        sides: Whose sides the action's figures are on.
+    """
+    payload = told[place].get(ENGINE_PAYLOAD)
+    actor = told[place].get(ENGINE_ACTOR)
+    if not isinstance(payload, Mapping) or not isinstance(actor, str):
+        return _uncoloured(line)
+    if FUMBLE in payload:
+        said, tone = FUMBLE_WORDS, _tone_of_a_fumble(sides)
+    elif payload.get(UNCONSCIOUS_KEY) and CHAIN_KEY in payload:
+        said, tone = COLLAPSE_WORDS, _tone_of_a_blow(sides)
+    elif payload.get(ENGINE_BLEEDING):
+        said, tone = BLEEDING_WORDS, _tone_of_a_blow(sides)
+    else:
+        return _uncoloured(line)
+    if FUMBLE not in payload and not _befell_the_target(told[:place], payload):
+        return _uncoloured(line)
+    # The figure's name opens the line, and may hold the same words.
+    if tone is None or not line.startswith(actor):
+        return _uncoloured(line)
+    return _marked_at(
+        line, [found.span() for found in said.finditer(line, len(actor))], tone
+    )
 
 
 def _engine_line(told: Mapping[str, Any], line: str, sides: _Sides) -> Coloured:
-    """A line of the engine's with its outcome marked, if it has one.
+    """A line of the engine's with the outcome of its roll marked, if it has
+    one.
 
     Args:
         told: The engine's event the line is of.
@@ -397,7 +508,9 @@ def _blow(
             stated=stated,
         ),
         played=tuple(
-            _engine_line(event, line, sides)
+            _what_befell(told, place, line, sides)
+            if event.get(ENGINE_EVENT_TYPE) == BattleEvent.STATUS
+            else _engine_line(event, line, sides)
             for place, (event, line) in enumerate(zip(told, lines, strict=False))
             if place not in places
         ),
@@ -489,15 +602,36 @@ def _tone_of_a_death(party: bool) -> Tone:
     return Tone.BAD if party else Tone.GOOD
 
 
+def _before_the_note(kind: str) -> str:
+    """What a kind's sentence puts straight before its note, after the name
+    of the fighter it is about: where the note begins in a line, whatever the
+    name before it holds."""
+    name, note = "\0", "\1"
+    before, _note, _after = (
+        kind_sentence(kind).format(name=name, note=note).partition(note)
+    )
+    return before.rpartition(name)[2]
+
+
 def _death(event: ExpeditionEvent) -> LogEntry[Coloured]:
-    """The line of a fighter marked dead."""
+    """The line of a fighter marked dead. The words are looked for where the
+    note begins: the name before it, and the cause after, may hold them."""
     party = _is_a_member_s(event)
     entry = _as_written(event)
     if party is None:
         return entry
+    # A member's or a person's: the note is their sheet's own.
+    said = (
+        MARKED_DEAD
+        if PAYLOAD_CHARACTER in event.payload
+        else words().log.marked_dead_outcome
+    )
     return LogEntry(
         heading=_marked_where_said(
-            event.message, words().log.marked_dead_outcome, _tone_of_a_death(party)
+            event.message,
+            said,
+            _tone_of_a_death(party),
+            lead=_before_the_note(event.kind),
         ),
         details=entry.details,
     )

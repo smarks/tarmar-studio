@@ -1,9 +1,9 @@
 /**
  * The adventure dashboard's log colours how each line came out by what it
  * means for the party (tarmar-studio #551): an enemy's hit is bad, a
- * member's good, a miss and an encounter check that met nothing neither. A
- * check that met something is in expedition-days-notes.spec.js, which has
- * the dice for one.
+ * member's good, a miss and an encounter check that met nothing neither, a
+ * member's collapse bad. A check that met something is in
+ * expedition-days-notes.spec.js, which has the dice for one.
  *
  * What is measured is the colour the browser paints, against the custom
  * property the sheet names for it, so the spec holds whichever shades they
@@ -18,7 +18,7 @@ const { pinDice } = require('./dice');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, armWithASword, deleteExpeditionsNamed,
     LOG_ENTRY, COMBAT, WORKBENCH_LAST_BLOW, OUTCOME, expectOutcome, partyCards, othersCards, fighterRef,
-    chooseThePricedAttack, stateOnTheWorkbench, typeAHit, daysThatMeetNothing,
+    chooseThePricedAttack, stateOnTheWorkbench, typeAHit, setFatigue, daysThatMeetNothing,
 } = require('./expedition');
 
 /** A d20 that hits nothing and fumbles nothing. */
@@ -99,6 +99,16 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         await expect(undone).toHaveClass(/expedition-log-undone/);
         await expect(undone.locator('.expedition-log-line')).toHaveText(said);
         await expect(undone.locator(OUTCOME)).toHaveCount(0);
+
+        // A hit that fells the member: the collapse has its own line under
+        // the blow, and is bad.
+        await setFatigue(page, member, 1);
+        await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
+        await typeAHit(page, 'max');
+        await resolve();
+        const collapse = newest.locator('.expedition-log-under > li').last();
+        expect(await expectOutcome(collapse, 'bad')).toBe(enemysHit);
+        await expect(collapse).toHaveText(`${member} ${await collapse.locator(OUTCOME).textContent()}`);
 
         // A day whose checks meet nothing: neither, once on each check.
         const quiet = daysThatMeetNothing();

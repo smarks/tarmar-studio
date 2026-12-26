@@ -1166,6 +1166,11 @@ def death_cause_refusal(cause: str) -> str:
     return too_long("Cause", cause, MAX_DEATH_CAUSE_LENGTH)
 
 
+#: The words of a character's line for a death by the Game Master's word that
+#: say what came of it, before its cause; the adventure log colours them.
+MARKED_DEAD = "marked dead"
+
+
 def apply_death(character: Character, cause: str) -> str:
     """Mark a living character dead, with the cause (a Game Master's call).
 
@@ -1187,7 +1192,7 @@ def apply_death(character: Character, cause: str) -> str:
         raise CharacterChangeError(refusal)
     character.is_alive = False
     character.death_cause = cause
-    return f"marked dead: {character.death_cause}"
+    return f"{MARKED_DEAD}: {character.death_cause}"
 
 
 def apply_revive(character: Character) -> str:

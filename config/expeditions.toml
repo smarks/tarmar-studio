@@ -966,7 +966,7 @@ save_failed_outcome = "failed, and dies"
 save_taken_back = "taken back by the {game_master} on the adventure dashboard"
 # After a monster's name when the Game Master marks it dead. {cause}: his words.
 marked_dead = "marked dead: {cause}"
-# The words in it the log colours, and in a character's own line for a death.
+# The words in it the log colours. A character's line is their sheet's own.
 marked_dead_outcome = "marked dead"
 monster_revived = "brought back to life, as hurt as it was"
 # A stated roll's line when the rules' own line lists no faces to replace.
