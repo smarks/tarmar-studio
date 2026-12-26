@@ -27,10 +27,10 @@ Takes outcome, outcome_id, expedition and workbench_words.
             <legend>{% filled workbench_words.set_legend target=setting.target %}</legend>
             {% if setting.why_not %}<p class="expedition-saves-note" id="expedition-workbench-set-why-not">{{ setting.why_not }}</p>{% endif %}
             <label>{{ workbench_words.set_fatigue_label }}
-                <input type="number" name="fatigue" value="{{ setting.fatigue }}" min="0"{% if not setting.why_not %} max="{{ setting.most_fatigue }}"{% endif %} required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-fatigue" data-focus-key="workbench-set-fatigue">
+                <input type="number" name="fatigue" value="{{ setting.fatigue }}" min="0" required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-fatigue" data-focus-key="workbench-set-fatigue">
             </label>
             <label>{{ workbench_words.set_body_label }}
-                <input type="number" name="body" value="{{ setting.body }}" min="0"{% if not setting.why_not %} max="{{ setting.most_body }}"{% endif %} required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body">
+                <input type="number" name="body" value="{{ setting.body }}" min="0" required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body">
             </label>
             <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set"{% if not setting.why_not %} disabled aria-describedby="expedition-workbench-set-unchanged"{% endif %}>{{ workbench_words.set_button }}</button>
             {% if not setting.why_not %}<span class="expedition-saves-note" id="expedition-workbench-set-unchanged" data-damage-set-unchanged data-unreadable="{{ workbench_words.set_unreadable }}">{{ workbench_words.set_unchanged }}</span>{% endif %}

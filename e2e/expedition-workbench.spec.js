@@ -51,7 +51,7 @@ const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
-    WORKBENCH_LINE, chooseThePricedAttack, inTheDatabase, memberRow,
+    WORKBENCH_LINE, chooseThePricedAttack, inTheDatabase, memberRow, LOG_ENTRY,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -487,7 +487,6 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const control = bench.locator('#expedition-workbench-set');
         await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
-        await expect(control.locator('input[name="fatigue"]')).toHaveAttribute('max', String(rules.mostFatigue));
 
         // Set to a loss the rules did not give: the record and the party
         // row hold it.
@@ -519,6 +518,58 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ settings: 0, actions: 1, memberFatigue: unhurt - rules.fatigue });
         await expect(fatigueBox).toHaveValue(String(unhurt - rules.fatigue));
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
+    });
+
+    test('a loss past the target\'s whole Body is set, shown on the card and in the log, and Undo takes it back', async ({ page }) => {
+        // Issue #552: the box stopped at the target's maximum Body.
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench past the pool');
+        expeditionNames.push(name);
+        const { dashboard, member, bench } = await aTable(page, name);
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
+        const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        // Unhurt, the row's Body reads its maximum on both sides.
+        const body = memberRow(page, member).locator('.expedition-pool-body .expedition-pool-figure');
+        const most = Number((await body.textContent()).split('/')[1]);
+        await expect(body).toHaveText(`${most}/${most}`);
+        await typeAHit(page);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        let record = onTheRecord(dashboard);
+        const rules = record.setting;
+        expect(rules.whyNot).toBe('');
+        const afterTheBlow = await body.textContent();
+
+        // Three times the whole Body: the box takes it, Set is on, and the
+        // card and the log say the true numbers.
+        const loss = most * 3;
+        const control = bench.locator('#expedition-workbench-set');
+        const bodyBox = control.locator('input[name="body"]');
+        await expect(control.locator('input[max]')).toHaveCount(0);
+        await bodyBox.fill(String(loss));
+        expect(await bodyBox.evaluate((box) => box.validity.valid)).toBe(true);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ settings: 1, actions: 1 });
+        expect(record.setting).toMatchObject({ fatigue: rules.fatigue, body: loss, whyNot: '' });
+        expect(record.members[0].body_damage).toBe(loss);
+        await expect(body).toHaveText(`${most - loss}/${most}`);
+        await expect(bodyBox).toHaveValue(String(loss));
+        const line = page.locator(`${LOG_ENTRY}[data-event-kind="${record.kindDamageSet}"]`);
+        await expect(line).toHaveCount(1);
+        await expect(line.locator('.expedition-log-line')).toHaveText(record.lastBlow.summary);
+        await expect(line.locator('.expedition-log-line')).toContainText(String(loss));
+
+        // Undo puts back what the blow had left.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ settings: 0, actions: 1 });
+        expect(record.members[0]).toMatchObject({ fatigue_damage: rules.fatigue, body_damage: rules.body });
+        await expect(body).toHaveText(afterTheBlow);
+        await expect(bodyBox).toHaveValue(String(rules.body));
     });
 
     test('a blow that fells its target keeps its outcome and the control, and the damage set lower stands the target up chosen', async ({ page }) => {

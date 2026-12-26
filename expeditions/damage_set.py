@@ -2,8 +2,9 @@
 
 The Game Master's override of what a blow resolved here did to its target,
 above all to change a blow that dropped someone, or did not. It is never
-refused for the amount: any whole number from 0 to the target's most in each
-pool, a lethal amount included.
+refused for the amount: any whole number from 0 up in each pool, past the
+target's whole pool included (issue #552). The one bound is what the
+target's record can hold (:func:`_record_holds`).
 
 **The action played again with the set damage.** In one locked change the
 two fighters are seated as they stood before the blow (the records as they
@@ -56,6 +57,8 @@ from typing import Any
 from tarmar_engine.state import BODY_POOL, FATIGUE_POOL, CombatantState
 
 from battle.models import BattleEvent
+from characters.models import MAX_INT_FIELD_VALUE
+from characters.services import MAX_POOL_DAMAGE
 from common.rolling import Roller, roll_payload
 
 from .combat import (
@@ -143,6 +146,7 @@ from .seating import (
     TABLE_STATE_BEFORE,
     TURN_TABLE_STATES,
     NotSeated,
+    character_of,
     seat_name,
     seat_ref,
     seated,
@@ -151,6 +155,7 @@ from .services import (
     PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
     PAYLOAD_FIGURE,
+    POOL_DAMAGE_FIELDS,
     ExpeditionRefusal,
     locked,
     refuse_unless_seen,
@@ -247,9 +252,6 @@ class Setting:
         target: Who the blow struck.
         fatigue: The Fatigue the blow takes from the target now.
         body: And the Body.
-        most_fatigue: The most Fatigue that may be set: the target's whole
-            pool.
-        most_body: And Body.
         why_not: Why the damage cannot be set, in words; ``""`` when it can.
     """
 
@@ -258,8 +260,6 @@ class Setting:
     target: str
     fatigue: int
     body: int
-    most_fatigue: int = 0
-    most_body: int = 0
     why_not: str = ""
 
 
@@ -275,7 +275,6 @@ class _Ready:
             (and its settings) took, to be given back to seat the fighter as
             it stood before the blow.
         option: The option of the engine's menu the action took.
-        target: The target seated as it stands now.
         opened: The seats whose character's fight the blow opened, as its
             course now stands.
     """
@@ -284,7 +283,6 @@ class _Ready:
     pairing: Pairing
     back: Mapping[int, tuple[int, int]]
     option: Any
-    target: CombatantState
     opened: frozenset[int]
 
 
@@ -594,7 +592,6 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
             if part.get(FIGHT_CLOSED):
                 opened.discard(part[SEAT])
     try:
-        target = seated(seats[1], TARGET_ID)
         laid, attacker, _before = _laid_before(pairing, back, sides)
     except NotSeated:
         raise ExpeditionRefusal(refusals.damage_set_replay) from None
@@ -629,7 +626,6 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
         pairing=pairing,
         back=back,
         option=option,
-        target=target,
         opened=frozenset(opened),
     )
 
@@ -663,8 +659,8 @@ def blow_losses(
 
 def setting(expedition: Expedition, action: ExpeditionEvent) -> Setting:
     """The control for setting a blow's damage by hand, as the page shows
-    it: what the blow takes from its target now, the most that may be set,
-    and why it cannot be, if it cannot. Reads only."""
+    it: what the blow takes from its target now, and why that cannot be set,
+    if it cannot. Reads only."""
     standing = standing_on(expedition, action)
     if not aimed(action):
         return Setting(
@@ -689,12 +685,10 @@ def setting(expedition: Expedition, action: ExpeditionEvent) -> Setting:
         body=body,
     )
     try:
-        ready = _ready(expedition, action)
+        _ready(expedition, action)
     except ExpeditionRefusal as refusal:
         return replace(shown, why_not=str(refusal))
-    return replace(
-        shown, most_fatigue=ready.target.max_fatigue, most_body=ready.target.max_body
-    )
+    return shown
 
 
 def _whole_number(given: object) -> int | None:
@@ -702,6 +696,32 @@ def _whole_number(given: object) -> int | None:
     if isinstance(given, bool) or not isinstance(given, int):
         return None
     return given
+
+
+def _record_holds(seat: Seat, taken: tuple[int, int], loss: tuple[int, int]) -> bool:
+    """Whether the record that keeps a seat's wounds can hold a loss, on top
+    of the wounds it carried before the blow.
+
+    A record keeps its wounds as damage, in a column of its own size: a
+    character's, whose own writer would cap a larger sum without a word
+    (``characters.services.record_fight``), or a monster's figure's.
+
+    Args:
+        seat: The target's seat.
+        taken: The Fatigue and Body the blow takes now, which the loss
+            replaces.
+        loss: The Fatigue and Body to set.
+    """
+    character = character_of(seat)
+    record, most = (
+        (seat.figure, MAX_INT_FIELD_VALUE)
+        if character is None
+        else (character, MAX_POOL_DAMAGE)
+    )
+    return all(
+        getattr(record, column) - now + lost <= most
+        for column, now, lost in zip(POOL_DAMAGE_FIELDS, taken, loss, strict=True)
+    )
 
 
 def set_damage(
@@ -738,8 +758,9 @@ def set_damage(
     Raises:
         PermissionDenied: ``actor`` is not a Game Master or an admin.
         ExpeditionRefusal: No such action stands; the loss is no whole
-            number from 0 to the target's most, or is what the blow takes
-            now; or any reason :func:`setting` shows.
+            number from 0 up, is what the blow takes now, or is more than
+            the target's record can hold; or any reason :func:`setting`
+            shows.
         MovedOn: The page showed the blow's damage standing on another
             line.
     """
@@ -762,30 +783,21 @@ def set_damage(
             ACTION_PANELS,
         )
         ready = _ready(expedition, line)
-        target = ready.target
         set_fatigue, set_body = _whole_number(fatigue), _whole_number(body)
-        if (
-            set_fatigue is None
-            or set_body is None
-            or not 0 <= set_fatigue <= target.max_fatigue
-            or not 0 <= set_body <= target.max_body
-        ):
-            raise ExpeditionRefusal(
-                refusals.damage_set_amount.format(
-                    target=target.name,
-                    fatigue=target.max_fatigue,
-                    body=target.max_body,
-                )
-            )
+        if set_fatigue is None or set_body is None or min(set_fatigue, set_body) < 0:
+            raise ExpeditionRefusal(refusals.damage_set_amount)
         sides = line.payload[PAYLOAD_SEATS]
         target_seat = ready.pairing.target
+        name = seat_name(target_seat)
         now = ready.back[target_seat.pk]
         if (set_fatigue, set_body) == now:
             raise ExpeditionRefusal(
                 refusals.damage_set_same.format(
-                    target=target.name, fatigue=now[0], body=now[1]
+                    target=name, fatigue=now[0], body=now[1]
                 )
             )
+        if not _record_holds(target_seat, now, (set_fatigue, set_body)):
+            raise ExpeditionRefusal(refusals.damage_set_past_record.format(target=name))
         laid, attacker, struck = _laid_before(ready.pairing, ready.back, sides)
         # Known limit: a die the setting throws new is the site's, rolled at
         # the press; it cannot be stated at the table, nor seen before it.

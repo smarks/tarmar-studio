@@ -133,7 +133,8 @@ class RefusalWords:
     damage_set_parted: str = sentence("attacker", "target")
     damage_set_replay: str = sentence()
     damage_set_not_aimed: str = sentence()
-    damage_set_amount: str = sentence("target", "fatigue", "body")
+    damage_set_amount: str = sentence()
+    damage_set_past_record: str = sentence("target")
     damage_set_same: str = sentence("target", "fatigue", "body")
     damage_set_moved_on: str = sentence()
 

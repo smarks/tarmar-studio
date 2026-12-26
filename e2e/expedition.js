@@ -679,8 +679,10 @@ print("COMBAT_RECORD " + json.dumps({
     # What Select target sends for Nobody, the actor's own action.
     "nobody": workbench.NOBODY,
     "kinds": list(expedition.events.values_list("kind", flat=True)),
-    # The kind an action's line is written with, as the log marks it.
+    # The kinds an action's line and a setting of its damage are written
+    # with, as the log marks them.
     "kindAction": KIND_ACTION,
+    "kindDamageSet": KIND_DAMAGE_SET,
     "exchanges": [
         {
             "attacker": exchange.attacker,
@@ -783,7 +785,6 @@ print("COMBAT_RECORD " + json.dumps({
     "setting": {
         "fatigue": setting.fatigue,
         "body": setting.body,
-        "mostFatigue": setting.most_fatigue,
         "whyNot": setting.why_not,
     } if setting else None,
     "figures": [

@@ -238,8 +238,9 @@ damage_set_parted = "{attacker} is no longer set against {target}, so the blow c
 # someone beside them, or the pair's facts, have changed since.
 damage_set_replay = "The table around this blow has changed since, and it no longer plays out as it did: its damage cannot be set by hand."
 damage_set_not_aimed = "This action was aimed at nobody: there is no damage of it to set."
-# {fatigue}, {body}: the most each pool can lose.
-damage_set_amount = "Set each loss to a whole number from 0 up to {target}'s most: {fatigue} Fatigue and {body} Body."
+damage_set_amount = "Set each loss to a whole number, 0 or more."
+# Far past any pool: more than the column that keeps the wounds can hold.
+damage_set_past_record = "That is more damage than {target}'s record can hold. Set a smaller loss."
 damage_set_same = "{target} already takes {fatigue} Fatigue and {body} Body from this blow."
 # Set from a page that showed the blow as it stood before another change
 # to it (another tab's setting, or an undo).
