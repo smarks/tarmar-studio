@@ -24,9 +24,10 @@ function page({ open = true } = {}) {
             <summary id="button">Expedition</summary>
             <div>
                 <div id="field" data-field="name"><input type="text" id="name"></div>
-                <div id="actions"><button type="button" id="end">End</button></div>
+                <div id="actions"><button type="button" id="delete">Delete</button></div>
             </div>
         </details>
+        <div id="beside"><button type="button" id="end">End</button></div>
         <button type="button" id="elsewhere">Sheet</button>
         <h2 id="words">The stage</h2>
         <div id="${DRAWER}" hidden></div>`;
@@ -49,9 +50,10 @@ function refuse() {
     document.getElementById('field').classList.add(AUTOSAVE_REFUSED_CLASS);
 }
 
-/** Ask a question beside End, as notify.js asks one; its panel. */
-function ask() {
-    window.confirmDialog('End it?', { anchor: document.getElementById('end') });
+/** Ask a question beside a button, Delete in the menu when none is named, as
+ *  notify.js asks one; its panel. */
+function ask(button = 'delete') {
+    window.confirmDialog('Sure?', { anchor: document.getElementById(button) });
     return document.querySelector(`.${window.NOTICE_CONFIRM_CLASS}`);
 }
 
@@ -157,7 +159,7 @@ describe('the top bar\'s menu', () => {
     test('a press inside it, or on its own button, does not shut it', () => {
         const menu = page();
         init();
-        touch(document.getElementById('end'));
+        touch(document.getElementById('delete'));
         touch(document.getElementById('name'));
         touch(document.getElementById('button'));
         expect(menu.open).toBe(true);
@@ -207,7 +209,7 @@ describe('the top bar\'s menu', () => {
         const menu = page();
         init();
         document.getElementById('name').focus();
-        document.getElementById('end').focus();
+        document.getElementById('delete').focus();
         expect(menu.open).toBe(true);
         document.getElementById('elsewhere').focus();
         expect(menu.open).toBe(false);
@@ -223,7 +225,7 @@ describe('the top bar\'s menu', () => {
 
     test.each([
         ['a save it refused', refuse],
-        ['a question it asked', ask],
+        ['a question it asked', () => ask()],
     ])('it stays open while it shows %s', (_what, show) => {
         const menu = page();
         init();
@@ -234,6 +236,18 @@ describe('the top bar\'s menu', () => {
         touch(document.getElementById('words'));
         document.getElementById('elsewhere').focus();
         expect(menu.open).toBe(true);
+    });
+
+    test('End beside it in the bar is elsewhere: a press on it shuts the menu, and its question does not hold it open', () => {
+        const menu = page();
+        init();
+        touch(document.getElementById('end'));
+        expect(menu.open).toBe(false);
+        menu.open = true;
+        expect(ask('end').closest(MENU)).toBeNull();
+        expect(staysOpen(menu)).toBe(false);
+        // The question took the focus, which is not in the menu.
+        expect(menu.open).toBe(false);
     });
 
     test('once the refusal is cleared it shuts as before', () => {

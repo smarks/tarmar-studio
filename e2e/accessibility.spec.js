@@ -35,11 +35,12 @@ const { violations, describe } = require('./axe');
 const { renameElsewhereAndAwaitPoll, seedDownedFight, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, shutExpeditionMenu, addMember, memberRow, saveBox,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, REOPEN_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
-    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint,
+    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
+    DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -177,8 +178,10 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             // it, and the server's own refusal of the form sent anyway
             // shows too, so both are checked.
             await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
-            await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
+            await expect(foldOf(page, BY_HAND.beastByName).locator('[data-expedition-error]')).toBeVisible();
             await expect(page.locator('#expedition-beast-add-why')).toBeVisible();
+            // The rest of what is set by hand, open too.
+            await openByHand(page, BY_HAND.daysCount, BY_HAND.beastAtRandom, BY_HAND.people);
             // And the top bar's menu, opened last: it is drawn over the page
             // under it, on a narrow screen the member's card.
             await openExpeditionMenu(page);
@@ -190,6 +193,43 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
             const open = await violations(page);
             expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
+        }
+    });
+
+    test('the log has no axe violations with its outcomes in their three colours, at any of the three widths', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('Axe Coloured');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        expeditionName = uniqueName('Axe Log Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        // A blow landed by either side, and a day that met nothing (#551).
+        const memberRef = await fighterRef(partyCards(page).first());
+        const beastRef = await fighterRef(othersCards(page).first());
+        for (const [actor, target] of [[beastRef, memberRef], [memberRef, beastRef]]) {
+            await chooseThePricedAttack(page, dashboard, { actor, target });
+            await typeAHit(page);
+            await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
+                page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
+            ));
+        }
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(dashboard);
+            // The log scrolls within its own box, and axe measures the
+            // contrast of what is in view: each colour is brought there.
+            for (const tone of ['good', 'bad', 'neutral']) {
+                await page.locator(`${LOG_ENTRY} ${OUTCOME}.is-${tone}`).first().scrollIntoViewIfNeeded();
+                const found = await violations(page);
+                expect(found, `${viewport.name}, ${tone}:\n${describe(found)}`).toEqual([]);
+            }
         }
     });
 
@@ -205,6 +245,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         // A count past the most the server holds: Set is off for it, with
         // its reason beside it, and the form sent anyway (as a stale or
         // scripted page would) is refused, in words, on the panel.
+        await openByHand(page, BY_HAND.daysCount);
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
         await expect(page.locator('#expedition-days-set')).toBeDisabled();
@@ -220,13 +261,14 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         }
 
         await page.goto(dashboard);
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
+        await endExpedition(page);
         await expect(page.locator('#expedition-notes-kept')).toBeVisible();
-        // The menu opened, so what an ended expedition offers in it is read too.
+        // Reopen's question asked and the menu opened, so what an ended
+        // expedition offers in both is read too.
+        await page.click(REOPEN_EXPEDITION);
         await openExpeditionMenu(page);
-        await expect(page.locator('#expedition-reopen')).toBeVisible();
+        await expect(page.locator(CONFIRM_YES)).toBeVisible();
+        await expect(page.locator('#expedition-delete')).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             const ended = await violations(page);
@@ -328,8 +370,10 @@ dead.save(update_fields=["is_dead"])
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         await expect(bench.locator('#expedition-workbench-last-blow')).toHaveAttribute('data-written', 'true');
         await expect(outcome).toHaveCount(0);
-        await expect(bench.locator('#expedition-workbench-set')).toBeVisible();
+        await expect(bench.locator(DAMAGE_SET)).toBeVisible();
         await atEveryWidth('its outcome written');
+        await openDamageSet(page);
+        await atEveryWidth('its damage being set by hand');
 
         // Nobody the target for whoever the workbench is on: their own
         // options, and the responses off with their reason in their place.

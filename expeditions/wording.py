@@ -121,7 +121,6 @@ class RefusalWords:
     initiative_total_out_of_range: str = sentence(
         "lowest", "highest", required=("lowest", "highest")
     )
-    initiative_total_unchanged: str = sentence("name", "total")
     workbench_moved_on: str = sentence()
     workbench_option_not_offered: str = sentence()
     workbench_response_not_offered: str = sentence()
@@ -133,8 +132,8 @@ class RefusalWords:
     damage_set_parted: str = sentence("attacker", "target")
     damage_set_replay: str = sentence()
     damage_set_not_aimed: str = sentence()
-    damage_set_amount: str = sentence("target", "fatigue", "body")
-    damage_set_same: str = sentence("target", "fatigue", "body")
+    damage_set_amount: str = sentence()
+    damage_set_past_record: str = sentence("target")
     damage_set_moved_on: str = sentence()
 
 
@@ -205,8 +204,11 @@ class DashboardWords:
 
 @dataclass(frozen=True)
 class TopBarWords:
-    """The bar across the top of the dashboard, its menu, and the names of
-    the three parts of the page under it (issue #526)."""
+    """The facts in the bar across the top of the dashboard, the button of
+    its menu, and the names of the three parts of the page under it (issue
+    #526). What else is pressed in the bar is worded where it always was:
+    New expedition with the list page's words, End and Reopen with the
+    dashboard's."""
 
     day: str = sentence("day")
     terrain: str = sentence("terrain")
@@ -264,17 +266,17 @@ class EncountersPanelWords:
     heading: str = sentence()
     generate_label: str = sentence()
     roll_button: str = sentence()
-    by_hand_heading: str = sentence()
+    by_hand_summary: str = sentence()
     beast_label: str = sentence()
     count_label: str = sentence()
     add_button: str = sentence()
-    random_heading: str = sentence()
+    random_summary: str = sentence()
     kind_label: str = sentence()
     any_kind: str = sentence()
     difficulty_label: str = sentence()
     any_difficulty: str = sentence()
     random_button: str = sentence()
-    person_heading: str = sentence()
+    person_summary: str = sentence()
     person_label: str = sentence()
     person_button: str = sentence()
     person_checking: str = sentence()
@@ -347,10 +349,11 @@ class CombatPanelWords:
     roll_initiative_button: str = sentence()
     initiative_not_rolled: str = sentence("names", required=("names",))
     initiative_fallen: str = sentence("state", required=("state",))
-    set_initiative_legend: str = sentence()
+    set_initiative_summary: str = sentence()
     set_initiative_fighter_label: str = sentence()
     set_initiative_total_label: str = sentence()
     set_initiative_button: str = sentence()
+    initiative_total_same: str = sentence("name", "total")
     roll_joined_button: str = sentence()
     no_dice_note: str = sentence("roll", "state")
     party_heading: str = sentence()
@@ -445,6 +448,7 @@ class DaysPanelWords:
 
     heading: str = sentence()
     more_button: str = sentence()
+    set_summary: str = sentence()
     set_label: str = sentence()
     set_button: str = sentence()
     already: str = sentence("days")
@@ -461,6 +465,14 @@ class DaysPanelWords:
 
 
 @dataclass(frozen=True)
+class DiceWords:
+    """What the dice with a name of their own are called
+    (:func:`expeditions.dice.dice_in_words`)."""
+
+    percentile: str = sentence()
+
+
+@dataclass(frozen=True)
 class DayEncountersWords:
     """The day checks: whether a day added in the wilderness meets anything.
 
@@ -472,6 +484,7 @@ class DayEncountersWords:
     checked: str = sentence("terrain", "by_day", "in_the_evening", "follow_up")
     odds: str = sentence("dice", "faces")
     faces_run: str = sentence("first", "last")
+    faces_or_word: str = sentence()
     odds_never: str = sentence("dice")
     no_table: str = sentence()
     no_table_here: str = sentence("terrain")
@@ -479,8 +492,17 @@ class DayEncountersWords:
     check_by_day: str = sentence()
     check_in_the_evening: str = sentence()
     check_follow_up: str = sentence()
-    log_encounter: str = sentence("day", "check", "dice", "roll")
-    log_none: str = sentence("day", "check", "dice", "roll")
+    log_encounter: str = sentence(
+        "day", "check", "dice", "roll", "needed", required=("needed",)
+    )
+    log_none: str = sentence(
+        "day", "check", "dice", "roll", "needed", required=("needed",)
+    )
+    encounter_outcome: str = sentence()
+    none_outcome: str = sentence()
+    needed: str = sentence("encounter", "none", required=("encounter", "none"))
+    needed_always: str = sentence()
+    needed_never: str = sentence()
     too_many: str = sentence("maximum")
     undone_with: str = sentence("line")
 
@@ -561,8 +583,11 @@ class LogWords:
     stated_faces: str = sentence("total")
     save_made: str = sentence()
     save_failed: str = sentence()
+    save_made_outcome: str = sentence()
+    save_failed_outcome: str = sentence()
     save_taken_back: str = sentence()
     marked_dead: str = sentence("cause")
+    marked_dead_outcome: str = sentence()
     monster_revived: str = sentence()
     stated_marked: str = sentence("line", "stated")
     action_against: str = sentence("target")
@@ -661,12 +686,11 @@ class WorkbenchWords:
     outcome_would_take: str = sentence("name", "fatigue", "body")
     outcome_took: str = sentence("name", "fatigue", "body")
     outcome_unhurt: str = sentence()
-    set_legend: str = sentence("target")
+    set_summary: str = sentence("target")
     set_fatigue_label: str = sentence()
     set_body_label: str = sentence()
     set_button: str = sentence()
-    set_unchanged: str = sentence()
-    set_unreadable: str = sentence()
+    set_same: str = sentence("target", "fatigue", "body")
 
 
 @dataclass(frozen=True)
@@ -698,6 +722,7 @@ class ExpeditionsWording:
     monsters_panel: MonstersPanelWords
     combat_panel: CombatPanelWords
     days_panel: DaysPanelWords
+    dice: DiceWords
     day_encounters: DayEncountersWords
     notes_panel: NotesPanelWords
     log: LogWords

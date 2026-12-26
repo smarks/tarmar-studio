@@ -699,6 +699,19 @@ describe('a picker that grows in place of paging (the dashboard\'s Add a charact
         expect(document.activeElement).toBe(input);
     });
 
+    test('a link in a row, such as one to the battle its character is in, is passed over by the arrow keys', () => {
+        const picker = buildGrowing();
+        loadPicker();
+        const second = document.getElementById('add-2');
+        second.closest('li').insertAdjacentHTML('afterbegin', '<a href="/battle/">In a battle</a>');
+        const first = document.getElementById('add-1');
+        first.focus();
+
+        arrow(first, 'ArrowDown');
+
+        expect(document.activeElement).toBe(second);
+    });
+
     test('a row narrowed off the screen is passed over by the arrow keys', () => {
         const picker = buildGrowing();
         loadPicker();

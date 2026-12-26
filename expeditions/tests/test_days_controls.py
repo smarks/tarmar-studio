@@ -21,6 +21,7 @@ from expeditions.wording import words
 
 from .helpers import ControlsReading, with_fixed_wording
 from .test_day_encounters import TERRAIN, ChecksPage
+from .test_encounter_views import found
 
 #: Each control's id on the panel, and the id of the line that says why it
 #: is off.
@@ -42,6 +43,20 @@ class PanelReading(ControlsReading):
 
 @with_fixed_wording
 class DaysControlsTest(PanelReading):
+    def test_the_count_set_outright_is_folded_and_what_adds_a_day_is_not(self):
+        """Issue #553."""
+        page = self.drawn_page()
+        panel = page.split('data-expedition-panel="days"')[1].split("</section>")[0]
+        fold = found(
+            r'<details[^>]*data-expedition-details="days-set".*?</details>', panel
+        )
+        self.assertNotIn(" open", found(r"<details[^>]*>", fold))
+        self.assertIn(f">{escape(words().days_panel.set_summary)}</summary>", fold)
+        self.assertIn(f'id="{SET}"', fold)
+        self.assertIn(f'id="{MORE}"', panel)
+        for stays in (MORE, TERRAIN_SET):
+            self.assertNotIn(f'id="{stays}"', fold)
+
     def test_a_new_expedition_may_add_a_day_and_has_nothing_to_set_yet(self):
         said = words().days_panel
         controls = day_count.days_controls(self.expedition)

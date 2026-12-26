@@ -619,6 +619,8 @@ class ResponsesTest(WorkbenchTestCase):
         # The new turn's initiative orders the workbench (issue #517): pin
         # Kael ahead of the wolf, whatever the dice gave.
         self.set_initiative_as_shown(self.kael_ref, 50)
+        # Next turn let the choices go (issue #545).
+        self.chose_the_attack()
         self.assertEqual(
             self.read().order_note,
             said.target_acts_later.format(name=self.wolf.display_name, actor="Kael"),
@@ -761,7 +763,7 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
 
 
 class TurnAndFightTest(WorkbenchTestCase):
-    def test_next_turn_lets_the_response_go_and_end_combat_the_draft(self):
+    def test_next_turn_lets_the_choices_go_and_end_combat_the_draft(self):
         read = self.kael_at_the_wolf()
         attack = self.the_attack(read)
         self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=attack.letter)
@@ -773,10 +775,8 @@ class TurnAndFightTest(WorkbenchTestCase):
         )
         self.next_turn()
         draft = self.draft()
-        self.assertEqual(
-            (draft.actor, draft.target, draft.letter, draft.response),
-            (self.kael_ref, self.wolf_ref, attack.letter, ""),
-        )
+        # Who it goes to is test_workbench_next_turn's (issue #545).
+        self.assertEqual((draft.target, draft.letter, draft.response), ("", "", ""))
         combat.end_combat(self.expedition.pk, self.game_master)
         self.assertFalse(Workbench.objects.exists())
 

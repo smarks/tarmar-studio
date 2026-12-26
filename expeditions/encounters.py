@@ -47,6 +47,7 @@ from common.rolling import Roller, RollerDraws, RollRecord, roll_payload
 from encounters.generation import TERRAINS, GeneratedEncounter, generate_encounter
 from gm.foe_people import FOE_NAME_MAX_LENGTH, PersonFoe, person_foe
 
+from .dice import dice_in_words
 from .events import record_event
 from .figures import (
     ARMOUR_TIER,
@@ -88,9 +89,11 @@ from .services import (
     ExpeditionRefusal,
     close_fights,
     damage_columns,
+    leave_table,
     live_fights,
     locked,
     open_fights,
+    pairings_at_the_table,
     retire_generated,
     retire_people,
     save_why_not,
@@ -138,7 +141,7 @@ def chain_lines(rolled: GeneratedEncounter) -> list[str]:
     lines = [
         said.table_roll.format(
             table=_capitalised(step.table),
-            dice=record.specification,
+            dice=dice_in_words(record.specification),
             roll=record.total,
             entry=step.entry_name,
         )
@@ -147,7 +150,7 @@ def chain_lines(rolled: GeneratedEncounter) -> list[str]:
     for record in rolled.rolls[len(rolled.steps) :]:
         lines.append(
             said.count_roll.format(
-                dice=record.specification,
+                dice=dice_in_words(record.specification),
                 faces=", ".join(str(face) for face in record.faces),
                 total=record.total,
             )
@@ -210,7 +213,7 @@ def group_lines(composition: GroupComposition) -> list[str]:
     leader, *others = composition.members
     lines = [
         said.group_strength.format(
-            dice=strength_roll.specification,
+            dice=dice_in_words(strength_roll.specification),
             roll=strength_roll.total,
             strength=composition.strength,
             leader=leader.role,
@@ -218,7 +221,9 @@ def group_lines(composition: GroupComposition) -> list[str]:
     ]
     lines += [
         said.group_member.format(
-            dice=record.specification, roll=record.total, role=member.role
+            dice=dice_in_words(record.specification),
+            roll=record.total,
+            role=member.role,
         )
         for record, member in zip(member_rolls, others, strict=True)
     ]
@@ -752,14 +757,14 @@ def clear_encounter(
         encounter = expedition.encounters.get(pk=encounter_id, cleared_at__isnull=True)
         # Its people's fights close while their characters are there to
         # take the line, and its figures' places at the table go with it.
-        seats = expedition.seats.filter(figure__encounter=encounter).select_related(
-            "figure__character"
+        closed = leave_table(
+            expedition,
+            actor,
+            [figure_ref(figure.pk) for figure in encounter.figures.all()],
         )
-        closed = close_fights(expedition, actor, list(seats))
-        seats.delete()
         encounter.cleared_at = timezone.now()
         encounter.save(update_fields=["cleared_at"])
-        if not expedition.pairings.exists():
+        if not pairings_at_the_table(expedition).exists():
             # Nobody is set against anybody any more: the fight is over for
             # whoever is still in one.
             closed += close_fights(expedition, actor, open_fights(expedition))
@@ -1053,11 +1058,7 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
         removed, name = figure.pk, figure.display_name
         character_id = figure.character_id
         # A person's fight closes before their character can be retired.
-        closed = close_fights(
-            expedition,
-            actor,
-            expedition.seats.filter(figure=figure).select_related("figure__character"),
-        )
+        closed = leave_table(expedition, actor, [figure_ref(figure.pk)])
         figure.delete()
         payload: dict[str, Any] = {PAYLOAD_FIGURE: removed, PAYLOAD_CLOSED: closed}
         if character_id is not None:

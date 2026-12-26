@@ -10,17 +10,21 @@ words shown beside the control, and Undo to putting back what the blow, or
 the setting before, left.
 """
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 from unittest import TestCase, mock
 
+from django.db.backends.base.operations import BaseDatabaseOperations
 from django.utils.html import escape
+from tarmar_engine.state import CombatantState
 
 from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
-from characters.models import Character
+from characters.models import MAX_INT_FIELD_VALUE, Character
 from common.rolling import RollRecord
 from expeditions import combat, damage_set, encounters, falls, undo, workbench
 from expeditions.combat import (
@@ -33,6 +37,7 @@ from expeditions.dice import HeldDice, HeldDie, KeptRoll, MatchedDice
 from expeditions.encounters import PAYLOAD_ENCOUNTER
 from expeditions.log_entries import Detail, entry_of
 from expeditions.models import (
+    ARC_FRONT,
     KIND_ACTION,
     KIND_DAMAGE_SET,
     KIND_DICE_LET_GO,
@@ -47,6 +52,7 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.resolve import (
+    BODY_LOST,
     FATIGUE_LOST,
     PAYLOAD_AIMED,
     PAYLOAD_ENGINE,
@@ -56,12 +62,20 @@ from expeditions.resolve import (
     SEAT,
 )
 from expeditions.seating import PRONE, SEAT_ID, TURN_TABLE_STATES, save_due, seated
-from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, MovedOn
+from expeditions.services import (
+    PAYLOAD_CLOSED,
+    POOL_DAMAGE_FIELDS,
+    ExpeditionRefusal,
+    MovedOn,
+    Unchanged,
+)
 from expeditions.table import (
     ENGINE_EVENT_TYPE,
     ENGINE_MESSAGE,
     ENGINE_PAYLOAD,
+    HAND_TO_HAND,
     TableRunner,
+    lay_out,
 )
 from expeditions.wording import words
 
@@ -79,6 +93,8 @@ BITE = DAMAGE_FACE + 1
 STAND_IN_ROLL = "1d10"
 STAND_IN_PURPOSE = "stand_in"
 STAND_IN_FACE = 4
+#: The kinds of target, by the record that keeps their wounds.
+KINDS_OF_TARGET = ("monster", "person", "member")
 
 
 @contextmanager
@@ -117,7 +133,17 @@ class DamageSetTestCase(ResolveTestCase):
         self.expedition.refresh_from_db()
         return damage_set.setting(self.expedition, action)
 
-    def set(self, action: ExpeditionEvent, fatigue: Any, body: Any, **kwargs: Any):
+    def set(
+        self, action: ExpeditionEvent, fatigue: Any, body: Any, **kwargs: Any
+    ) -> ExpeditionEvent:
+        """Set the damage to another loss: the line it writes."""
+        line = self.press(action, fatigue, body, **kwargs)
+        assert isinstance(line, ExpeditionEvent)
+        return line
+
+    def press(
+        self, action: ExpeditionEvent, fatigue: Any, body: Any, **kwargs: Any
+    ) -> ExpeditionEvent | Unchanged:
         return damage_set.set_damage(
             self.expedition.pk,
             self.game_master,
@@ -161,10 +187,6 @@ class SetTheLossTest(DamageSetTestCase):
         self.assertEqual(self.kael_pools(), (before[0] - BITE, before[1]))
         shown = self.setting(action)
         self.assertEqual((shown.fatigue, shown.body, shown.why_not), (BITE, 0, ""))
-        kael = self.kael_seated()
-        self.assertEqual(
-            (shown.most_fatigue, shown.most_body), (kael.max_fatigue, kael.max_body)
-        )
         line = self.set(action, 1, 0)
         self.assertEqual(line.kind, KIND_DAMAGE_SET)
         self.assertEqual(self.kael_pools(), (before[0] - 1, before[1]))
@@ -523,39 +545,225 @@ class SecondSettingTest(DamageSetTestCase):
 
 
 class AmountTest(DamageSetTestCase):
-    def test_any_whole_number_up_to_the_pool_and_nothing_else(self):
+    def test_what_is_no_whole_number_from_nothing_up_is_refused(self):
         action = self.bitten()
-        shown = self.setting(action)
-        refused_as = words().refusals.damage_set_amount.format(
-            target="Kael", fatigue=shown.most_fatigue, body=shown.most_body
-        )
-        for fatigue, body in (
-            (-1, 0),
-            (0, -1),
-            (shown.most_fatigue + 1, 0),
-            (0, shown.most_body + 1),
-            (True, 0),
-            ("3", 0),
-            (None, 0),
-        ):
-            with self.subTest(fatigue=fatigue, body=body):
-                with self.assertRaises(ExpeditionRefusal) as refused:
-                    self.set(action, fatigue, body)
-                self.assertEqual(str(refused.exception), refused_as)
-        # The whole pool is not refused: a lethal amount is the Game
-        # Master's to set.
-        self.set(action, shown.most_fatigue, shown.most_body)
+        kinds, pools = self.kinds(), self.kael_pools()
+        for wrong in (-1, True, "3", "", None, 1.5, 2.0):
+            for fatigue, body in ((wrong, 0), (0, wrong)):
+                with self.subTest(fatigue=fatigue, body=body):
+                    with self.assertRaises(ExpeditionRefusal) as refused:
+                        self.set(action, fatigue, body)
+                    self.assertEqual(
+                        str(refused.exception), words().refusals.damage_set_amount
+                    )
+        self.assertEqual((self.kinds(), self.kael_pools()), (kinds, pools))
 
-    def test_the_loss_it_takes_now_is_refused_as_no_change(self):
+    def test_the_loss_it_takes_now_changes_nothing_and_is_said(self):
+        """Issue #553: an answer, not a refusal, and no line, for the blow as
+        the rules left it and as an earlier setting did."""
         action = self.bitten()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.set(action, BITE, 0)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.damage_set_same.format(
-                target="Kael", fatigue=BITE, body=0
+        self.assert_unchanged(action, BITE)
+        self.set(action, 1, 0)
+        self.assert_unchanged(action, 1)
+
+    def assert_unchanged(self, action: ExpeditionEvent, loss: int) -> None:
+        kinds, pools = self.kinds(), self.kael_pools()
+        said = words().workbench.set_same.format(target="Kael", fatigue=loss, body=0)
+        self.assertEqual(self.press(action, loss, 0), Unchanged(said))
+        self.assertEqual((self.kinds(), self.kael_pools()), (kinds, pools))
+
+
+@dataclass(frozen=True)
+class Struck:
+    """A blow resolved on one kind of target.
+
+    Attributes:
+        action: The blow's line.
+        ref: How the page names the target.
+        record: The row that keeps the target's wounds.
+        before: The target seated as it stood before the blow.
+        most: The most damage the record's columns hold.
+    """
+
+    action: ExpeditionEvent
+    ref: str
+    record: Character | ExpeditionFigure
+    before: CombatantState
+    most: int
+
+
+class PastTheWholePoolTest(DamageSetTestCase):
+    """No rule bounds the loss set (issue #552): past the target's whole
+    pools it is written, read and taken back exactly, on each record that
+    keeps wounds: a monster's figure, a person's character and a party
+    member's. What the record's column can hold is the one bound."""
+
+    def struck(self, kind: str) -> Struck:
+        """A blow on one kind of target, already carrying a wound, so a
+        loss is seen to add to what was there."""
+        figure = None
+        if kind == "monster":
+            actor, ref, figure = self.kael_ref, self.wolf_ref, self.wolf
+        elif kind == "person":
+            figure = self.a_person("guard")
+            actor, ref = self.wolf_ref, combat.figure_ref(figure.pk)
+        else:
+            actor, ref = self.wolf_ref, self.kael_ref
+        record = figure.character or figure if figure is not None else self.kael
+        record.fatigue_damage, record.body_damage = 2, 1
+        record.save(update_fields=["fatigue_damage", "body_damage"])
+        before = seated(
+            Seat(
+                expedition=self.expedition,
+                figure=figure,
+                member=self.kael if figure is None else None,
+            ),
+            TARGET_ID,
+        )
+        self.choose(actor=actor)
+        letter = self.the_attack(self.choose(actor=actor, target=ref)).letter
+        self.choose(actor=actor, target=ref, letter=letter)
+        self.choose(
+            actor=actor, target=ref, letter=letter, response=workbench.RESPONSE_NONE
+        )
+        action = self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        return Struck(
+            action=action,
+            ref=ref,
+            record=record,
+            before=before,
+            most=(
+                MAX_INT_FIELD_VALUE
+                if isinstance(record, ExpeditionFigure)
+                else character_services.MAX_POOL_DAMAGE
             ),
         )
+
+    def damage(self, struck: Struck) -> tuple[int, int]:
+        struck.record.refresh_from_db()
+        return struck.record.fatigue_damage, struck.record.body_damage
+
+    def seat_kept(self, struck: Struck) -> dict[str, Any]:
+        """The target's seat, every column of it."""
+        return Seat.objects.filter(
+            pk=struck.action.payload[PAYLOAD_SEATS][1][SEAT]
+        ).values()[0]
+
+    def card(self, struck: Struck) -> combat.FighterCard:
+        self.expedition.refresh_from_db()
+        table = combat.combat_table(self.expedition)
+        return next(
+            card for card in (*table.party, *table.others) if card.ref == struck.ref
+        )
+
+    def by_the_engine(self, struck: Struck, loss: int) -> CombatantState:
+        """The target after the engine's own blow of that size, to both
+        pools, on it as it stood before."""
+        attacker = seated(
+            Seat(expedition=self.expedition, member=self.mira), ATTACKER_ID
+        )
+        laid = lay_out(attacker, struck.before, arc=ARC_FRONT, distance=HAND_TO_HAND)
+        TableRunner(
+            laid.state,
+            HeldDice([]),
+            lambda _event: None,
+            tarmar_engine_profile(),
+            modifier=0,
+        ).apply_damage(
+            attacker, struck.before, loss, raw=loss, reaches_body=True, chain=[1]
+        )
+        return struck.before
+
+    def test_a_loss_past_both_pools_is_what_a_blow_of_that_size_gives(self):
+        for kind in KINDS_OF_TARGET:
+            with self.subTest(kind=kind):
+                struck = self.struck(kind)
+                left, seat_left = self.damage(struck), self.seat_kept(struck)
+                whole = max(struck.before.max_fatigue, struck.before.max_body)
+                loss = whole * 3
+                line = self.set(struck.action, loss, loss)
+                # Added to the wounds it carried, none of it cut.
+                self.assertEqual(self.damage(struck), (loss + 2, loss + 1))
+                part = line.payload[PAYLOAD_SEATS][1]
+                rules = struck.action.payload[PAYLOAD_SEATS][1]
+                self.assertEqual(
+                    (part[FATIGUE_LOST], part[BODY_LOST]),
+                    (loss - rules[FATIGUE_LOST], loss - rules[BODY_LOST]),
+                )
+                # As the engine leaves one its own blow of that size struck.
+                engine_s = self.by_the_engine(struck, loss)
+                card = self.card(struck)
+                assert card.figure is not None
+                for name in ("fatigue", "body", "alive", "conscious", "prone"):
+                    self.assertEqual(
+                        getattr(card.figure, name), getattr(engine_s, name), name
+                    )
+                self.assertFalse(card.figure.conscious)
+                self.assertTrue(save_due(engine_s))
+                self.assertTrue(card.save_due)
+                penalty = tarmar_engine_profile().reactions.survival_save_penalty
+                self.assertEqual(penalty(card.figure), penalty(engine_s))
+                self.assertGreater(penalty(engine_s) or 0, 0)
+                # The log says the loss set.
+                self.assertIn(
+                    words().log.damage_set_line.format(
+                        name=struck.before.name, fatigue=loss, body=loss
+                    ),
+                    line.lines,
+                )
+                # A second setting corrects it from before the blow; each
+                # undo puts back exactly what was there.
+                set_once = self.damage(struck), self.seat_kept(struck)
+                self.set(struck.action, 1, loss * 2)
+                self.assertEqual(self.damage(struck), (1 + 2, loss * 2 + 1))
+                self.undo_last()
+                self.assertEqual(
+                    (self.damage(struck), self.seat_kept(struck)), set_once
+                )
+                self.undo_last()
+                self.assertEqual(self.damage(struck), left)
+                self.assertEqual(self.seat_kept(struck), seat_left)
+                self.undo_last()
+                self.assertEqual(self.damage(struck), (2, 1))
+                self.next_turn()
+
+    def test_the_most_the_record_holds_is_set_and_one_more_is_refused(self):
+        """The wounds carried before the blow count: the loss and they
+        together must fit the column."""
+        for kind in KINDS_OF_TARGET:
+            with self.subTest(kind=kind):
+                struck = self.struck(kind)
+                left, kinds = self.damage(struck), self.kinds()
+                fatigue, body = struck.most - 2, struck.most - 1
+                for past in ((fatigue + 1, 0), (0, body + 1), (10**18, 10**18)):
+                    with self.assertRaises(ExpeditionRefusal) as refused:
+                        self.set(struck.action, *past)
+                    self.assertEqual(
+                        str(refused.exception),
+                        words().refusals.damage_set_past_record.format(
+                            target=struck.before.name
+                        ),
+                    )
+                self.assertEqual((self.damage(struck), self.kinds()), (left, kinds))
+                self.set(struck.action, fatigue, body)
+                self.assertEqual(self.damage(struck), (struck.most, struck.most))
+                self.undo_last()
+                self.assertEqual(self.damage(struck), left)
+                self.undo_last()
+                self.next_turn()
+
+    def test_the_bound_is_the_column_s_on_the_production_database(self):
+        """SQLite stores more than the column's type says, so the bound is
+        held to Django's own table of what each type holds."""
+        ranges = BaseDatabaseOperations.integer_field_ranges
+        for model, most in (
+            (ExpeditionFigure, MAX_INT_FIELD_VALUE),
+            (Character, character_services.MAX_POOL_DAMAGE),
+        ):
+            for column in POOL_DAMAGE_FIELDS:
+                with self.subTest(model=model.__name__, column=column):
+                    field = model._meta.get_field(column)
+                    self.assertEqual(ranges[field.get_internal_type()][1], most)
 
 
 class RefusedTest(DamageSetTestCase):
@@ -820,22 +1028,27 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
 
     def test_the_control_sets_the_damage_and_the_party_row_shows_it(self):
         bench = self.resolved()
-        form = found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
-        self.assertNotRegex(form, r"<fieldset[^>]* disabled")
-        self.assertRegex(form, rf'name="fatigue" value="{BITE}"')
-        # Set waits, its reason beside it, until a box differs from the loss
-        # now (the page turns it on as one is typed in).
-        self.assertRegex(form, rf'data-fatigue="{BITE}" data-body="0"')
+        form = found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
+        # Folded away under its one line, named for the blow (issue #553).
+        action = self.expedition.events.filter(kind=KIND_ACTION).get()
         self.assertRegex(
             form,
-            r'id="expedition-workbench-set-button"[^>]* disabled '
-            r'aria-describedby="expedition-workbench-set-unchanged"',
+            r'<details class="expedition-control"[^>]*'
+            rf'data-expedition-details="workbench-set-{action.sequence}">\s*<summary',
         )
-        self.assertIn(escape(words().workbench.set_unchanged), form)
-        # The reason the page shows if it cannot read the form, as configured.
         self.assertIn(
-            f'data-unreadable="{escape(words().workbench.set_unreadable)}"', form
+            f">{escape(words().workbench.set_summary.format(target='Kael'))}</summary>",
+            form,
         )
+        for pool in ("fatigue", "body"):
+            self.assertIn(
+                f'data-focus-key="workbench-set-{pool}-{action.sequence}"', form
+            )
+        # The boxes hold what the blow took, 0 of a pool it took nothing
+        # from, and nothing is off, Set included.
+        self.assertRegex(form, rf'name="fatigue" value="{BITE}"')
+        self.assertRegex(form, r'name="body" value="0"')
+        self.assertNotIn("disabled", form)
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )
@@ -852,6 +1065,55 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
         )
         self.assertIn(KIND_DAMAGE_SET, self.kinds())
 
+    def set_form(self, bench: str) -> str:
+        return found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
+
+    def test_a_loss_past_the_whole_body_is_set_and_shown_true(self):
+        """Issue #552: the boxes carry no most, and the party row, the
+        combat card and the log show the pool as far below nothing as it
+        is."""
+        form = self.set_form(self.resolved())
+        self.assertNotRegex(form, r"\bmax=")
+        self.kael.refresh_from_db()
+        fatigue_maximum, body_maximum = self.kael.pools()
+        assert fatigue_maximum is not None and body_maximum is not None
+        loss = body_maximum * 4
+        answer = self.post(
+            "workbench_set_damage",
+            {**form_fields(form), "fatigue": "0", "body": str(loss)},
+        )
+        self.assertEqual(answer.status_code, 200)
+        panels = answer.json()["panels"]
+        self.assertIn(f">{body_maximum - loss}/{body_maximum}<", panels["party"])
+        self.assertIn(
+            escape(
+                words().log.damage_set_line.format(name="Kael", fatigue=0, body=loss)
+            ),
+            panels["log"],
+        )
+        self.assertRegex(
+            self.set_form(self.bench(panels["combat"])), rf'name="body" value="{loss}"'
+        )
+
+    def test_a_loss_the_boxes_cannot_mean_is_refused_in_words(self):
+        """What is no whole number from nothing up, and one past what the
+        record holds, however long: each a refusal in its own words."""
+        fields = form_fields(self.set_form(self.resolved()))
+        refusals = words().refusals
+        past = refusals.damage_set_past_record.format(target="Kael")
+        for body, reason in (
+            ("-1", refusals.damage_set_amount),
+            ("1.5", refusals.damage_set_amount),
+            ("", refusals.damage_set_amount),
+            (str(character_services.MAX_POOL_DAMAGE + 1), past),
+            (str(2**63), past),
+            ("9" * 5000, past),
+        ):
+            with self.subTest(body=body[:24]):
+                answer = self.post("workbench_set_damage", {**fields, "body": body})
+                self.assert_refused(answer, reason)
+        self.assertNotIn(KIND_DAMAGE_SET, self.kinds())
+
     def test_the_control_is_disabled_with_its_reason_beside_it(self):
         self.resolved()
         combat.set_stance(
@@ -862,7 +1124,7 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             True,
         )
         bench = self.bench()
-        form = found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
+        form = found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
         self.assertRegex(
             form,
             r'<fieldset[^>]* disabled aria-describedby="expedition-workbench-set-why-not"',
@@ -870,18 +1132,43 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
         reason = words().refusals.damage_set_later.format(
             attacker=self.wolf.display_name, target="Kael"
         )
-        self.assertIn(escape(reason), form)
-        # The fieldset gives the reason; Set says nothing of its own.
-        self.assertNotIn(escape(words().workbench.set_unchanged), form)
+        # Under the fold and not in it, so it is read while the fold is shut.
+        self.assertNotIn(escape(reason), form)
+        self.assertRegex(
+            bench,
+            r'</details>\s*<p class="control-why"'
+            rf' id="expedition-workbench-set-why-not">{re.escape(escape(reason))}</p>',
+        )
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )
         self.assert_refused(answer, reason)
 
+    def test_the_loss_the_blow_already_takes_is_answered_and_writes_nothing(self):
+        form = form_fields(self.set_form(self.resolved()))
+        kinds = self.kinds()
+        answer = self.post(
+            "workbench_set_damage", {**form, "fatigue": str(BITE), "body": "0"}
+        )
+        self.assertEqual(answer.status_code, 200)
+        told = answer.json()
+        self.assertIs(told["success"], True)
+        self.assertIs(told["unchanged"], True)
+        self.assertEqual(
+            told["said"],
+            words().workbench.set_same.format(target="Kael", fatigue=BITE, body=0),
+        )
+        # The place beside Set the page writes it in.
+        self.assertIn(
+            "data-expedition-unchanged",
+            self.set_form(self.bench(told["panels"]["combat"])),
+        )
+        self.assertEqual(self.kinds(), kinds)
+
     def test_a_post_from_a_page_showing_the_blow_before_is_refused_and_redrawn(self):
         bench = self.resolved()
         form = form_fields(
-            found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
+            found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
         )
         self.post("workbench_set_damage", {**form, "fatigue": "1", "body": "0"})
         answer = self.post(

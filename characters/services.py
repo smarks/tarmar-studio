@@ -1166,6 +1166,11 @@ def death_cause_refusal(cause: str) -> str:
     return too_long("Cause", cause, MAX_DEATH_CAUSE_LENGTH)
 
 
+#: The words of a character's line for a death by the Game Master's word that
+#: say what came of it, before its cause; the adventure log colours them.
+MARKED_DEAD = "marked dead"
+
+
 def apply_death(character: Character, cause: str) -> str:
     """Mark a living character dead, with the cause (a Game Master's call).
 
@@ -1187,7 +1192,7 @@ def apply_death(character: Character, cause: str) -> str:
         raise CharacterChangeError(refusal)
     character.is_alive = False
     character.death_cause = cause
-    return f"marked dead: {character.death_cause}"
+    return f"{MARKED_DEAD}: {character.death_cause}"
 
 
 def apply_revive(character: Character) -> str:
@@ -3431,6 +3436,12 @@ def survival_save_on_the_board(name: str) -> str:
 
 #: The history field a survival save is kept under.
 SURVIVAL_SAVE_FIELD = "survival save"
+#: How a survival save's line ends, by how it came out. The rest of the line
+#: is the engine's form for a roll that must come in at or under a number
+#: ("= 12 vs CON 12 (need 12 or less)"), which says what each outcome took
+#: (tarmar-studio #549).
+SURVIVAL_SAVE_MADE = "survives this turn"
+SURVIVAL_SAVE_FAILED = "fails, and dies"
 
 
 def release_survival_save(character: Character) -> None:
@@ -3577,7 +3588,7 @@ def apply_survival_save(
 
     Returns:
         ``(pools, line)``: the pools the save was rolled against, and the
-        save's line, dice, target and outcome.
+        save's line: the dice, what was needed, and the outcome.
 
     Raises:
         CharacterChangeError: :func:`survival_save_refusal`'s reason.
@@ -3594,8 +3605,8 @@ def apply_survival_save(
         f" {signed_term(penalty)}" if penalty else ""
     )
     survived = total <= target
-    line = f"survival save, {log} {'≤' if survived else '>'} {target} ({against}): " + (
-        "survives this turn" if survived else "fails, and dies"
+    line = f"survival save, {log} vs {against} (need {target} or less): " + (
+        SURVIVAL_SAVE_MADE if survived else SURVIVAL_SAVE_FAILED
     )
     append_dice_log(character, f"Survival save at {condition.pools}: {log}")
     # The record that holds a player to one save for these pools (#228).

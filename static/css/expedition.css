@@ -20,12 +20,14 @@
 
 /* The top bar (#526): the name, the facts a Game Master checks all the time
    (the party, the day, the terrain, the turn of a fight that is on) and, at
-   its far end, the expedition's own menu. It wraps where the page is narrow. */
+   its far end, what is pressed there. It wraps where the page is narrow. All
+   on one baseline, so the name stays where it was when End's question opens
+   a line under the buttons. */
 .expedition-top-bar {
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
     gap: 0.5rem 1.5rem;
     margin-bottom: 1rem;
     padding: 0.6rem 1rem;
@@ -59,13 +61,65 @@
     font-weight: 700;
 }
 
-/* The menu: its button at the bar's far end, and under the button what it
-   holds, over the page and not pushing it down. A disclosure, shut by its
-   button, by Escape, or by a press or the focus going anywhere else
-   (static/js/expedition-menu.js). */
+/* What is pressed in the bar, at its far end (#548): New expedition, the
+   menu, and End or Reopen, in that order in the page too. The menu stands
+   between the other two, so a thumb that misses one does not hit the other.
+   A grid of three columns, so the question End asks can cross them all on a
+   row of its own and add nothing to how wide they are. */
+.expedition-bar-actions {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    align-items: baseline;
+    gap: 0.5rem 0.75rem;
+    min-width: 0;
+    margin-left: auto;
+}
+
+.expedition-bar-actions > form {
+    margin: 0;
+}
+
+/* One size and one typeface for the three: a link, a summary and a submit,
+   which base.css and the browser would draw in two of each. */
+.expedition-bar-actions .expedition-bar-button {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.5rem 1rem;
+    font-family: inherit;
+    font-size: 0.875rem;
+}
+
+/* The question End or Reopen asks: on a row of its own under the three
+   buttons, in the page and not over it, so it covers none of them. It is as
+   wide as they are together and no wider (no width of its own, so opening it
+   moves nothing beside or above it). */
+.expedition-bar-actions > .notice-confirm {
+    grid-column: 1 / -1;
+    width: 0;
+    min-width: 100%;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+/* The menu: its button, and under the button what it holds, over the page
+   and not pushing it down. A disclosure, shut by its button, by Escape, or by
+   a press or the focus going anywhere else (static/js/expedition-menu.js). */
 .expedition-menu {
     position: relative;
-    margin-left: auto;
+}
+
+/* While End's question is open the menu is drawn under it and not over it:
+   both can be, when a name the server refused opens the menu again after End
+   was pressed. */
+.expedition-bar-actions:has(> .notice-confirm) {
+    position: relative;
+}
+
+.expedition-bar-actions:has(> .notice-confirm) > .expedition-menu {
+    position: static;
 }
 
 /* The disclosure's own marker is left out, and a mark that points down is
@@ -73,11 +127,6 @@
    screen reader reads the button's words and nothing more. Open, it points
    up. */
 .expedition-menu-button {
-    display: inline-flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 0.4rem;
-    margin: 0;
     list-style: none;
 }
 
@@ -115,7 +164,7 @@
     box-shadow: 0 4px 12px var(--colour-shadow);
 }
 
-/* One under the other, so the question each asks is drawn under its own
+/* One under the other, so the question Delete asks is drawn under its own
    button (data-confirm-beside puts it after the button's form). */
 .expedition-menu-actions {
     display: flex;
@@ -126,6 +175,46 @@
 
 .expedition-menu-actions form {
     margin: 0;
+}
+
+/* Every fold of the page but the menu: the line that opens it, all of which
+   is pressed, begins with a triangle that points right while it is shut and
+   down while it is open. The browser's own marker is left out, and the
+   triangle is a shape with no text in it, so a screen reader reads the
+   line's words and says itself whether it is open. :where() keeps the rule
+   lighter than a fold's own, for what one draws otherwise. */
+:where(.expedition-dashboard details:not(.expedition-menu)) > summary {
+    display: block;
+    list-style: none;
+    cursor: pointer;
+}
+
+:where(.expedition-dashboard details:not(.expedition-menu)) > summary::-webkit-details-marker {
+    display: none;
+}
+
+:where(.expedition-dashboard details:not(.expedition-menu)) > summary::before {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 0.6em;
+    height: 0.7em;
+    margin-right: 0.45em;
+    background-color: currentColor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+:where(.expedition-dashboard details[open]:not(.expedition-menu)) > summary::before {
+    transform: rotate(90deg);
+}
+
+/* Forced colours paint every ground alike, and the triangle is one: it takes
+   the reader's own colour for words instead. */
+@media (forced-colors: active) {
+    :where(.expedition-dashboard details:not(.expedition-menu)) > summary::before {
+        forced-color-adjust: none;
+        background-color: CanvasText;
+    }
 }
 
 .expedition-notice {
@@ -172,10 +261,6 @@
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-}
-
-.expedition-zone-fold > summary {
-    cursor: pointer;
 }
 
 .expedition-zone-field,
@@ -371,11 +456,21 @@
     margin: 0;
 }
 
-.expedition-control summary {
+/* A control folded away under one line that names it; its words wrap beside
+   its triangle, not under it. */
+.expedition-control > summary {
+    display: flex;
+    align-items: center;
     padding: 0.5rem 0;
-    cursor: pointer;
     color: var(--colour-ink);
     text-decoration: underline;
+}
+
+/* A line that is also a heading, for a reader who moves by them, is drawn
+   as every other is. */
+.expedition-panel .expedition-control-title {
+    margin: 0;
+    font: inherit;
 }
 
 .expedition-control-form {
@@ -393,6 +488,25 @@
     gap: 0.2rem;
     font-size: 0.85rem;
     color: var(--colour-ink-secondary);
+}
+
+/* The controls of a form that sets a value by hand, in one row, each box
+   beside its own name; a narrow screen wraps it. A fieldset, so one word
+   switches them all off, with no frame of its own. */
+.expedition-control-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    min-width: 0;
+    border: 0;
+}
+
+.expedition-control-row label {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
 }
 
 .expedition-control-form select {
@@ -436,11 +550,6 @@
     font-size: 0.8rem;
 }
 
-/* The encounters panel: a beast added by hand, under the roll. */
-.expedition-by-hand {
-    margin-top: 0.5rem;
-}
-
 /* One standing encounter, which folds away. */
 .expedition-encounter {
     padding: 0.5rem 0;
@@ -454,10 +563,9 @@
 
 .expedition-encounter > summary {
     padding: 0.25rem 0;
-    cursor: pointer;
 }
 
-/* A heading, on the summary's own line beside its marker. */
+/* A heading, on the summary's own line beside its triangle. */
 .expedition-panel .expedition-encounter-title {
     display: inline;
     margin: 0;
@@ -603,11 +711,9 @@
     font-size: 1.1rem;
 }
 
-/* The turn's order of movement, and under it the Game Master's own total
-   for one fighter. base.css takes the padding off every element: the list
-   gets back the room its numbers are written in, so they stand inside the
-   panel, and the form gets back a box round its three controls, each under
-   its own label. */
+/* The turn's order of movement. base.css takes the padding off every
+   element: the list gets back the room its numbers are written in, so they
+   stand inside the panel. */
 .expedition-initiative {
     margin: 0.5rem 0;
 }
@@ -619,45 +725,6 @@
 .expedition-initiative-order {
     margin: 0 0 0.5rem;
     padding-left: 1.75rem;
-}
-
-.expedition-initiative-set fieldset {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 0.5rem 0.75rem;
-    min-width: 0;
-    margin: 0;
-    padding: 0.35rem 0.5rem 0.5rem;
-    border: 1px solid var(--colour-hairline);
-}
-
-.expedition-initiative-set legend {
-    padding: 0 0.25rem;
-    font-size: 0.85rem;
-    color: var(--colour-ink-secondary);
-}
-
-.expedition-initiative-set label {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    min-width: 0;
-    font-size: 0.85rem;
-    color: var(--colour-ink-secondary);
-}
-
-.expedition-initiative-set select {
-    max-width: 100%;
-    padding: 0.4rem 0.5rem;
-    box-sizing: border-box;
-}
-
-.expedition-initiative-set input[type="number"] {
-    width: 5.5rem;
-    padding: 0.4rem 0.5rem;
-    box-sizing: border-box;
 }
 
 .expedition-combat-sides {
@@ -860,9 +927,11 @@
 }
 
 /* Add a character: a handful of those who may be added in view, the rest by
-   scrolling the box, which brings more as it reaches its end. */
+   scrolling the box, which brings more as it reaches its end. Tall enough
+   for three of them when their names each take three lines, as a name of some
+   thirty letters can here, and for five with short names (#556). */
 .expedition-addable {
-    max-height: 15rem;
+    max-height: 20rem;
     overflow-y: auto;
     border: 1px solid var(--colour-hairline);
     border-radius: 4px;
@@ -894,6 +963,21 @@
 .expedition-save-due .expedition-saves-note {
     margin: 0;
     font-weight: 600;
+}
+
+/* In the log, the words that say how a line came out, by what they mean for
+   the party (issue #551). Only the words, which are always there to read, so
+   the colour is never the only sign. */
+.expedition-outcome.is-good {
+    color: var(--colour-outcome-good);
+}
+
+.expedition-outcome.is-bad {
+    color: var(--colour-outcome-bad);
+}
+
+.expedition-outcome.is-neutral {
+    color: var(--colour-outcome-neutral);
 }
 
 /* Above the log: Undo, and what it would take back. */
@@ -931,7 +1015,6 @@
 
 .expedition-person-tables summary {
     padding: 0.35rem 0;
-    cursor: pointer;
     font-size: 0.85rem;
     color: var(--colour-ink-secondary);
 }
@@ -1149,9 +1232,10 @@
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     }
 
-    /* The fold's button keeps its marker, so it is made tall by its padding
-       and its least height, not by a flex box. */
-    .expedition-zone-fold > summary {
+    /* Each fold's line: as tall as a thumb needs. */
+    .expedition-zone-fold > summary,
+    .expedition-person-tables summary,
+    .expedition-encounter > summary {
         min-height: 44px;
         padding: 0.7rem 0;
         box-sizing: border-box;
@@ -1159,33 +1243,18 @@
 
     .expedition-dashboard .button,
     .expedition-member-name,
-    .expedition-control summary {
+    .expedition-control > summary {
         min-height: 44px;
         box-sizing: border-box;
     }
 
-    .expedition-member-name,
-    .expedition-control summary {
+    .expedition-member-name {
         display: inline-flex;
         align-items: center;
     }
 
-    .expedition-person-tables summary {
-        min-height: 44px;
-        padding: 0.7rem 0;
-        box-sizing: border-box;
-    }
-
     .expedition-stances .button {
         min-height: 44px;
-        box-sizing: border-box;
-    }
-
-    /* An encounter's heading keeps its marker, so it is made tall by its
-       padding and its least height, not by a flex box. */
-    .expedition-encounter > summary {
-        min-height: 44px;
-        padding: 0.7rem 0;
         box-sizing: border-box;
     }
 
@@ -1245,6 +1314,23 @@
 /* A phone: the drawer takes the whole screen. (The stage's panels are one
    column there, by the block below.) */
 @media (max-width: 43.6875em) {
+    /* The bar's buttons take its whole width: New expedition at one edge, the
+       menu at the other, where what it holds has the screen's width to be
+       drawn in, and End (or Reopen) under the menu, across from New. */
+    .expedition-bar-actions {
+        grid-template-columns: minmax(0, 1fr) auto;
+        width: 100%;
+    }
+
+    .expedition-bar-actions > a {
+        justify-self: start;
+    }
+
+    .expedition-bar-actions > form {
+        grid-column: 1 / -1;
+        justify-self: end;
+    }
+
     .expedition-drawer {
         width: 100%;
         border-left: none;
@@ -1256,6 +1342,21 @@
 
     .expedition-pool meter {
         width: 5rem;
+    }
+
+    /* The damage set by hand stays on one row: its boxes give up the room
+       it needs, and still show five digits. */
+    form[data-damage-set] .expedition-control-row {
+        gap: 0.5rem 0.4rem;
+    }
+
+    form[data-damage-set] .expedition-control-row label {
+        gap: 0.25rem;
+    }
+
+    form[data-damage-set] input[type="number"] {
+        width: 4rem;
+        padding: 0.4rem 0.3rem;
     }
 }
 

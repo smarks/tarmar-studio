@@ -763,7 +763,10 @@ class Workbench(models.Model):
             at nobody, or ``""``.
         letter: The engine's letter for the actor's option chosen, or ``""``.
         response: The target's response chosen: ``"none"``, or a stance by
-            the engine's field name; ``""`` while none is.
+            the engine's field name; ``""`` while none is, and again once
+            the target's stance changes by any later act
+            (:func:`expeditions.seating.keep_table_state`): the stance they
+            hold is then their response.
         arc: The arc of the target the actor is in.
         range_hexes: Null for a blow hand to hand; else how many hexes.
         modifier: The Game Master's own modifier to the actor's roll.

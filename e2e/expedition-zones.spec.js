@@ -3,8 +3,9 @@
  * top, and under it three parts.
  *
  * The bar says the expedition's name, its party, the day, the terrain and,
- * while a fight is on, its turn; its menu holds the name's box, End and
- * Delete. The parts are who is on the field, the stage (the days, the
+ * while a fight is on, its turn. New expedition, the menu (the name's box
+ * and Delete) and End, or Reopen once it has ended, are at its far end
+ * (#548). The parts are who is on the field, the stage (the days, the
  * encounters, the combat) and the log with the notes. With room they stand
  * side by side in that order; below the tablet's breakpoint they stack, the
  * log and the notes go under the stage where their title folds them away,
@@ -22,14 +23,16 @@ const {
 const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
 const {
-    PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, TOUCH_TARGET_HEIGHT, inEitherFont, expectTouchTarget,
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, TOUCH_TARGET_HEIGHT, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, startExpedition, openExpeditionMenu, addBeastNamed, daysCount, saveBox,
     daysThatMeetNothing, deleteExpeditionsNamed, onTheRecord, untilPainted, EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
-    fighterRef, inTheDatabase,
+    fighterRef, inTheDatabase, endExpedition, reopenExpedition,
+    NEW_EXPEDITION, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITIONS_PATH,
+    BY_HAND, openByHand,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
@@ -55,6 +58,14 @@ const DESK_SCREEN = { width: 1440, height: 900 };
 /** The narrowest window that still has the three parts side by side, and the one a pixel under it. */
 const NARROWEST_SIDE_BY_SIDE = { width: 1100, height: 800 };
 const WIDEST_STACKED = { width: 1099, height: 800 };
+/** What is pressed in the bar of an expedition under way, in the order it stands there. */
+const BAR_BUTTONS = [NEW_EXPEDITION, EXPEDITION_MENU_BUTTON, END_EXPEDITION];
+/** The question End or Reopen asks: in the bar, beside its button. */
+const BAR_QUESTION = `#expedition-bar-actions > ${CONFIRM_PANEL}`;
+/** The widths the bar is held to, and a phone smaller than any of them. */
+const BAR_SCREENS = [
+    { width: 1400, height: 900 }, NARROWEST_SIDE_BY_SIDE, TABLET_SCREEN, PHONE_SCREEN, SMALL_PHONE_SCREEN,
+];
 /** Everything that folds, in the bar and the parts. */
 const FOLDS = ':is(.expedition-top-bar, .expedition-zone) details';
 /** Everything that is pressed, chosen from, typed in or followed: in the bar, in the parts and in a notice over them. Every link, not only one drawn as a button. */
@@ -95,6 +106,49 @@ function controlsDrawn(page) {
             ].filter(Boolean).join(''),
             height: control.getBoundingClientRect().height,
         })));
+}
+
+/**
+ * Whether two boxes as drawn have any part of the screen in common.
+ * @param {{x: number, y: number, right: number, bottom: number}} one
+ * @param {{x: number, y: number, right: number, bottom: number}} other
+ */
+function overlap(one, other) {
+    return one.x < other.right && other.x < one.right && one.y < other.bottom && other.y < one.bottom;
+}
+
+/**
+ * Hold the bar's buttons, and the question one of them asks once it is open,
+ * to the screen: each inside it, none over another, the question under the
+ * button that asked it with its own words and both answers in view.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} buttons - in the order they stand in the bar
+ * @param {string} at - names the state in a failure
+ * @param {{asked?: string}} [options] - the button whose question is open
+ */
+async function expectBarFits(page, buttons, at, { asked } = {}) {
+    expect(await scrollsSideways(page), `the page scrolls sideways ${at}`).toBe(false);
+    const bar = await drawn(page, '#expedition-top-bar');
+    const parts = [...buttons, '#expedition-top-bar h1', '#expedition-facts'];
+    if (asked) parts.push(BAR_QUESTION);
+    const boxes = await Promise.all(parts.map((part) => drawn(page, part)));
+    boxes.forEach((box, index) => {
+        expect(box.x, `${parts[index]} starts in the bar ${at}`).toBeGreaterThanOrEqual(bar.x);
+        expect(box.right, `${parts[index]} ends in the bar ${at}`).toBeLessThanOrEqual(bar.right);
+        expect(box.bottom, `${parts[index]} is inside the bar ${at}`).toBeLessThanOrEqual(bar.bottom);
+        boxes.slice(index + 1).forEach((other, later) => {
+            expect(overlap(box, other), `${parts[index]} is over ${parts[index + 1 + later]} ${at}`).toBe(false);
+        });
+    });
+    if (!asked) return;
+    const question = page.locator(BAR_QUESTION);
+    const button = boxes[buttons.indexOf(asked)];
+    const box = boxes[boxes.length - 1];
+    expect(box.y, `the question is under its button ${at}`).toBeGreaterThanOrEqual(button.bottom);
+    expect(box.y - button.bottom, `the question is beside its button ${at}`).toBeLessThan(button.height);
+    expect(await question.evaluate((panel) => panel.scrollWidth <= panel.clientWidth
+        && panel.scrollHeight <= panel.clientHeight), `the question is not cut off ${at}`).toBe(true);
+    for (const answer of [CONFIRM_NO, CONFIRM_YES]) await expect(page.locator(answer)).toBeInViewport({ ratio: 1 });
 }
 
 /** Those of them too short for a thumb. */
@@ -198,13 +252,15 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
                 expect(side.right, `the log ends on the screen ${at}`).toBeLessThanOrEqual(screen.width);
                 expect(await scrollsSideways(page), `the page scrolls sideways ${at}`).toBe(false);
 
-                // The bar's button, what its menu holds, and the title that
+                // The bar's buttons, what its menu holds, and the title that
                 // folds the log away.
-                await expectTouchTarget(page.locator(EXPEDITION_MENU_BUTTON), `the menu's button ${at}`);
+                for (const button of BAR_BUTTONS) {
+                    await expectTouchTarget(page.locator(button), `${button} ${at}`);
+                }
                 await expectTouchTarget(page.locator(SIDE_TITLE), `the log's title ${at}`);
                 const held = page.locator(`${EXPEDITION_MENU_BODY} :is(input:not([type="hidden"]), button)`);
-                expect(await held.count(), `the menu holds the name, End and Delete ${at}`).toBe(3);
-                for (let index = 0; index < 3; index += 1) {
+                expect(await held.count(), `the menu holds the name and Delete ${at}`).toBe(2);
+                for (let index = 0; index < 2; index += 1) {
                     await expectTouchTarget(held.nth(index), `control ${index} of the menu ${at}`);
                     const box = await held.nth(index).boundingBox();
                     expect(box.x, `control ${index} of the menu starts on the screen ${at}`).toBeGreaterThanOrEqual(0);
@@ -250,6 +306,7 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
             actor: await fighterRef(partyCards(page).first()),
             target: await fighterRef(othersCards(page).first()),
         });
+        await openByHand(page, BY_HAND.initiative);
         await expect(page.locator('#expedition-initiative-fighter')).toBeVisible();
 
         await page.setViewportSize(TABLET_SCREEN);
@@ -368,6 +425,155 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
     });
 
+    test('ended with a fight on, the bar names no fight, and reopened it names the same one', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Ended In A Fight'));
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await expect(page.locator(FACT_COMBAT)).toHaveAttribute('data-turn', '1');
+
+        // Ended without End combat: the record keeps the turn, and the bar
+        // does not say a fight is on.
+        await endExpedition(page);
+        await expect(page.locator(FACT_DAY)).toBeVisible();
+        await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
+        expect(onTheRecord(dashboard).turn).toBe(1);
+
+        // Reopened, the fight goes on where it was.
+        await reopenExpedition(page);
+        await expect(page.locator(FACT_COMBAT)).toHaveAttribute('data-turn', '1');
+    });
+
+    test('New expedition is on the bar under way and ended, and leaves the expedition as it was', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Bar New'));
+        const under = onTheRecord(dashboard).kinds;
+        await page.click(NEW_EXPEDITION);
+        await page.waitForURL(`**${EXPEDITIONS_PATH}create/`);
+        expect(onTheRecord(dashboard).kinds).toEqual(under);
+
+        await page.goto(dashboard);
+        await expect(page.locator('#expedition-ended-notice')).toHaveCount(0);
+        await endExpedition(page);
+        const ended = onTheRecord(dashboard).kinds;
+        await page.click(NEW_EXPEDITION);
+        await page.waitForURL(`**${EXPEDITIONS_PATH}create/`);
+        expect(onTheRecord(dashboard).kinds).toEqual(ended);
+    });
+
+    test('End is on the bar and asks first, beside itself; ended, Reopen stands in its place and asks too', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Bar End'));
+        const menu = page.locator(EXPEDITION_MENU);
+        for (const [button, other, kind] of [
+            [END_EXPEDITION, REOPEN_EXPEDITION, 'ended'],
+            [REOPEN_EXPEDITION, END_EXPEDITION, 'reopened'],
+        ]) {
+            const before = onTheRecord(dashboard).kinds;
+            // In sight with the menu shut, and the only one of the two.
+            await expect(menu).not.toHaveAttribute('open', '');
+            await expect(page.locator(button)).toBeVisible();
+            await expect(page.locator(other)).toHaveCount(0);
+
+            // Pressed with the menu open: the menu shuts and does not open
+            // over the question. Cancel leaves the expedition as it was.
+            await openExpeditionMenu(page);
+            await page.click(button);
+            await expect(page.locator(BAR_QUESTION)).toBeVisible();
+            await expect(page.locator(CONFIRM_PANEL)).toHaveCount(1);
+            await expect(menu).not.toHaveAttribute('open', '');
+            await page.click(CONFIRM_NO);
+            await expect(page.locator(CONFIRM_PANEL)).toHaveCount(0);
+            expect(onTheRecord(dashboard).kinds).toEqual(before);
+
+            // Answered, the page is this expedition's own again.
+            await page.click(button);
+            await page.click(CONFIRM_YES);
+            await expect(page.locator(other)).toBeVisible();
+            expect(new URL(page.url()).pathname).toBe(dashboard);
+            expect(onTheRecord(dashboard).kinds).toEqual([...before, kind]);
+        }
+    });
+
+    test('a name refused as End is pressed opens the menu again under End\'s question, not over it', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        await startExpedition(page, named('E2E Bar Refused'));
+        await openExpeditionMenu(page);
+        await page.locator(NAME).fill('');
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click(END_EXPEDITION), { expectStatus: 400 });
+        await expect(page.locator(NAME_REFUSAL)).toBeVisible();
+        await expect(page.locator(BAR_QUESTION)).toBeVisible();
+        for (const screen of BAR_SCREENS) {
+            await page.setViewportSize(screen);
+            const at = `at ${screen.width}px`;
+            const held = await drawn(page, EXPEDITION_MENU_BODY);
+            for (const part of [END_EXPEDITION, BAR_QUESTION]) {
+                expect(overlap(held, await drawn(page, part)), `the menu is over ${part} ${at}`).toBe(false);
+            }
+            expect(held.x, `the menu starts on the screen ${at}`).toBeGreaterThanOrEqual(0);
+            expect(held.right, `the menu ends on the screen ${at}`).toBeLessThanOrEqual(screen.width);
+        }
+        // Both can still be answered.
+        await page.click(CONFIRM_NO);
+        await expect(page.locator(BAR_QUESTION)).toHaveCount(0);
+        await expect(page.locator(NAME_REFUSAL)).toBeVisible();
+    });
+
+    test('the bar fits every screen with a long name, its question open or not, and the keyboard goes through it as the eye does', async ({ page }) => {
+        test.setTimeout(150000);
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E The Long Road Over the Broken Hills to the Drowned Watchtower'));
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        // A fight on, so the bar says all it can.
+        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await expect(page.locator(FACT_COMBAT)).toBeVisible();
+
+        for (const last of [END_EXPEDITION, REOPEN_EXPEDITION]) {
+            const buttons = [NEW_EXPEDITION, EXPEDITION_MENU_BUTTON, last];
+            const state = last === END_EXPEDITION ? 'under way' : 'ended';
+            for (const screen of BAR_SCREENS) {
+                await page.setViewportSize(screen);
+                await page.goto(dashboard);
+                await inEitherFont(page, async (font) => {
+                    const at = `${state} at ${screen.width}px${font}`;
+                    await expectBarFits(page, buttons, at);
+                    // What the menu holds is on the screen too.
+                    await openExpeditionMenu(page);
+                    const held = await drawn(page, EXPEDITION_MENU_BODY);
+                    expect(held.x, `the menu starts on the screen ${at}`).toBeGreaterThanOrEqual(0);
+                    expect(held.right, `the menu ends on the screen ${at}`).toBeLessThanOrEqual(screen.width);
+                    await page.keyboard.press('Escape');
+
+                    // Asking moves none of the buttons in the bar. (The page
+                    // may scroll to show the question, on a small phone.)
+                    const inTheBar = async () => {
+                        const bar = await drawn(page, '#expedition-top-bar');
+                        const boxes = await Promise.all(buttons.map((button) => drawn(page, button)));
+                        return boxes.map((box) => [box.x - bar.x, box.y - bar.y].map(Math.round));
+                    };
+                    const before = await inTheBar();
+                    await page.click(last);
+                    await expectBarFits(page, buttons, `${at}, asked`, { asked: last });
+                    expect(await inTheBar(), `the buttons stay ${at}`).toEqual(before);
+                    await page.click(CONFIRM_NO);
+                });
+            }
+
+            // From New expedition the keyboard goes to the menu, then to End
+            // or Reopen, and then into its question's answers.
+            await page.click(last);
+            await page.locator(NEW_EXPEDITION).focus();
+            for (const next of [EXPEDITION_MENU_BUTTON, last, CONFIRM_NO, CONFIRM_YES]) {
+                await page.keyboard.press('Tab');
+                await expect(page.locator(next), `the focus is on ${next}`).toBeFocused();
+            }
+            await page.click(CONFIRM_NO);
+            if (last === END_EXPEDITION) await endExpedition(page);
+        }
+    });
+
     test('the menu is shut until its button is pressed, and Delete in it asks first, beside itself', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
         const name = named('E2E Menu');
@@ -376,7 +582,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         // Shut: what it holds is on the page and cannot be seen or pressed.
         const menu = page.locator(EXPEDITION_MENU);
         await expect(menu).not.toHaveAttribute('open', '');
-        for (const held of ['#expedition-name', '#expedition-end', '#expedition-delete']) {
+        for (const held of [NAME, '#expedition-delete']) {
             await expect(page.locator(`${EXPEDITION_MENU_BODY} ${held}`)).toHaveCount(1);
             await expect(page.locator(held)).toBeHidden();
         }
@@ -391,7 +597,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         expect(body.y).toBeGreaterThanOrEqual(button.bottom);
         expect(Math.abs(body.right - button.right)).toBeLessThan(LINED_UP);
         expect(await drawn(page, STAGE)).toEqual(stage);
-        for (const held of ['#expedition-name', '#expedition-end', '#expedition-delete']) {
+        for (const held of [NAME, '#expedition-delete']) {
             await expect(page.locator(held)).toBeVisible();
             await expect(page.locator(held)).toBeEnabled();
         }

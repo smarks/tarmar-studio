@@ -76,10 +76,20 @@ class Check:
     def encounter_faces(self) -> tuple[int, ...]:
         """Every face that means an encounter, lowest first; none for a
         check that never meets anything."""
+        return self._faces_that(meet=True)
+
+    @property
+    def no_encounter_faces(self) -> tuple[int, ...]:
+        """Every face that means none, lowest first; none for a check that
+        always meets something."""
+        return self._faces_that(meet=False)
+
+    def _faces_that(self, *, meet: bool) -> tuple[int, ...]:
+        """The die's faces that mean an encounter, or those that do not."""
         return tuple(
             face
             for face in range(1, self.table.die_sides + 1)
-            if self.table.row_for_face(face) == ENCOUNTER
+            if self.meets(face) == meet
         )
 
 

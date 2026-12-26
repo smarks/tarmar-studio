@@ -23,9 +23,10 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, daysCount, saveBox, addMember,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, END_EXPEDITION, REOPEN_EXPEDITION, startExpedition, openExpeditionMenu, endExpedition, reopenExpedition, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
-    PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing,
+    PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing, expectOutcome,
+    BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
 const MORE = '#expedition-days-more';
@@ -56,9 +57,14 @@ const ROAD_TAG = 'ROAD_DAY';
 /**
  * Dice for a day whose check by day meets something, found from the loaded
  * canon's own page of checks, with what the days panel says of the terrain's
- * checks and the line the check writes. The check is the first roll the
- * request makes, so it is the first draw of the pinned seed.
- * @returns {{terrain: string, seed: number, note: string, line: string}}
+ * checks and the line the check writes; and, read off the page's own table,
+ * what the die shows, its name, and the first and last of each run of faces
+ * that mean an encounter or mean none, all of which that line must say
+ * (#549). The check is the first roll the request makes, so it is the first
+ * draw of the pinned seed.
+ * @returns {{terrain: string, seed: number, note: string, line: string,
+ *     rolled: number, faces: string[], die: string, percentile: boolean,
+ *     percentile_words: string}}
  */
 function aDayThatMeets() {
     return readDjangoJson(`
@@ -69,13 +75,14 @@ from expeditions import days as day_count
 from expeditions.encounter_checks import load_checks
 from expeditions.models import Expedition
 from expeditions.wording import words
+from ruins.tables import face_runs
 
 def found():
-    said = words().day_encounters
     checks = load_checks() or {}
     for terrain in TERRAINS:
         here = checks.get(terrain)
-        if here is None or not here.by_day.encounter_faces:
+        # A die that can come out either way, so its line has both to say.
+        if here is None or not (here.by_day.encounter_faces and here.by_day.no_encounter_faces):
             continue
         for seed in range(1, 500):
             face = random.Random(seed).randint(1, here.by_day.table.die_sides)
@@ -84,9 +91,17 @@ def found():
                     "terrain": terrain,
                     "seed": seed,
                     "note": day_count.check_note(Expedition(terrain=terrain)),
-                    "line": said.log_encounter.format(
-                        day=1, check=said.check_by_day, dice=here.by_day.dice, roll=face
-                    ),
+                    "line": day_count.check_line(here.by_day, 1, face),
+                    "rolled": face,
+                    "faces": [
+                        str(end)
+                        for faces in (here.by_day.encounter_faces, here.by_day.no_encounter_faces)
+                        for run in face_runs(faces)
+                        for end in run
+                    ],
+                    "die": here.by_day.table.die,
+                    "percentile": here.by_day.table.die_sides == 100,
+                    "percentile_words": words().dice.percentile,
                 }
     raise SystemExit("the loaded canon checks no terrain by day")
 
@@ -310,9 +325,11 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(MORE)).toHaveCSS('cursor', 'not-allowed');
         expect(Number(await page.locator(MORE).evaluate((button) => getComputedStyle(button).opacity)))
             .toBeLessThan(0.6);
-        await expect(page.locator(SET_COUNT)).toBeFocused();
+        const setFold = foldOf(page, BY_HAND.daysCount);
+        await expect(setFold.locator('summary')).toBeFocused();
 
-        // Set outright.
+        // Set outright, the fold opened from the keyboard where it stands.
+        await page.keyboard.press('Enter');
         await page.fill(SET_COUNT, '14');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         await expect(daysCount(page)).toHaveText('14');
@@ -348,7 +365,16 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
         await expect(daysCount(page)).toHaveText('1');
         const day = page.locator(`${LOG_ENTRY}[data-event-kind="days"]`).first();
-        await expect(day.locator('.expedition-log-under > li').first()).toHaveText(meets.line);
+        const check = day.locator('.expedition-log-under > li').first();
+        await expect(check).toHaveText(meets.line);
+        // What came up, and which faces mean each outcome (#549), with a
+        // hundred-sided die called percentile dice; and that it met
+        // something, in the colour for what is bad for the party (#551).
+        await expectOutcome(check, 'bad');
+        const numbers = (await check.textContent()).replace(meets.die, '').match(/\d+/g);
+        for (const face of [String(meets.rolled), ...meets.faces]) expect(numbers).toContain(face);
+        await expect(check).toContainText(meets.percentile ? meets.percentile_words : meets.die);
+        if (meets.percentile) await expect(check).not.toContainText(meets.die);
         await expect.poll(() => page.locator(ENCOUNTER).count()).toBeGreaterThan(standing);
         const afterTheDay = await page.locator(ENCOUNTER).count();
         const record = onTheRecord(dashboard);
@@ -471,6 +497,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Day Refusal'));
         await pinQuietDays(page, { days: 3 });
+        await openByHand(page, BY_HAND.daysCount);
         await page.fill(SET_COUNT, '3');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         await expect(daysCount(page)).toHaveText('3');
@@ -525,6 +552,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // The box holds the count: Set is off, and says so beside it. Another
         // count turns it on; the count again turns it off.
+        await openByHand(page, BY_HAND.daysCount);
         await expect(page.locator(SET)).toBeDisabled();
         await expect(page.locator(SET_WHY)).toHaveText(fill(said.set_same, 'days', 0));
         await page.fill(SET_COUNT, '2');
@@ -623,6 +651,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(MORE_WHY)).toHaveText(said.no_terrain);
         await expect(page.locator(DAY_CHECK)).toHaveCount(0);
         // So is a count set higher; a count set lower may still be set.
+        await openByHand(page, BY_HAND.daysCount);
         await page.fill(SET_COUNT, '6');
         await expect(page.locator(SET)).toBeDisabled();
         await expect(page.locator(SET_WHY)).toHaveText(said.no_terrain);
@@ -735,7 +764,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // question is open. The question must still be there to answer.
         await openExpeditionMenu(page);
         await page.locator(NAME).fill(second);
-        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click('#expedition-end'));
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click(END_EXPEDITION));
         await expect(page.locator('h1')).toHaveText(second);
         await expect(page.locator(CONFIRM_YES)).toBeVisible();
         await page.click(CONFIRM_YES);
@@ -820,10 +849,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await pinQuietDays(page);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
         await saveBox(page, NOTES, 'Home by the north road.\n\nNobody lost.');
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
 
         await expect(daysCount(page)).toHaveText('1');
         await expect(page.locator('#expedition-notes-kept')).toContainText('Home by the north road.');
@@ -835,13 +861,9 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // The way back: reopened, it takes changes again, with everything
         // as it was left, and the log says it was reopened.
-        await openExpeditionMenu(page);
-        await page.click('#expedition-reopen');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toHaveCount(0);
-        await expect(page.locator('#expedition-reopen')).toHaveCount(0);
-        await openExpeditionMenu(page);
-        await expect(page.locator('#expedition-end')).toBeVisible();
+        await reopenExpedition(page);
+        await expect(page.locator(REOPEN_EXPEDITION)).toHaveCount(0);
+        await expect(page.locator(END_EXPEDITION)).toBeVisible();
         await expect(daysCount(page)).toHaveText('1');
         await expect(page.locator(NOTES)).toHaveValue('Home by the north road.\n\nNobody lost.');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
@@ -861,6 +883,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         for (const screen of [PHONE_SCREEN, TABLET_SCREEN]) {
             await page.setViewportSize(screen);
             await page.reload();
+            await openByHand(page, BY_HAND.daysCount);
             // The name's box is in the top bar's menu: open, it is measured too.
             await openExpeditionMenu(page);
             await inEitherFont(page, async (font) => {

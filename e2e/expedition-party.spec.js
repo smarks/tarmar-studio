@@ -14,13 +14,13 @@ const {
     test, expect, loginAs, logout, createNamedCharacter, TEST_ADMIN, TEST_USER,
     untilAnswered, scrollsSideways, searchPicker,
 } = require('./fixtures');
-const { uniqueName } = require('./unique-name');
+const { uniqueName, uniqueStamp } = require('./unique-name');
 const { runDjangoShell } = require('./django');
 const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, shutExpeditionMenu, memberRow, addMember,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, NEW_EXPEDITION, END_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, memberRow, addMember,
     setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
@@ -38,16 +38,49 @@ async function scrollForMore(list, rows) {
     await expect.poll(() => rows.count()).toBeGreaterThan(before);
 }
 
+/** Names for the Add list to be measured with: a short one, and two that take
+ *  three lines there, by their length and by their wide letters. */
+const SHORT_NAME = 'Mira Quickhand';
+const LONG_NAMES = ['Brother Aldwin of the Broken Hills', 'E2E Listed wwwwwwwwwwwww 12'];
+
+/**
+ * How many of the Add list's rows are in view at once when everybody in it is
+ * called `name`. A row is as tall as its name makes it, and a name made for a
+ * run is wide on one run and narrow on the next (#556), so the list is
+ * measured with a name that never changes: written over the rows' own and
+ * taken back in one step, which nothing else on the page sees.
+ * @param {import('@playwright/test').Locator} list
+ * @param {string} name
+ * @returns {Promise<number>}
+ */
+async function rowsInView(list, name) {
+    return list.evaluate((element, everybody) => {
+        const drawn = Array.from(element.querySelectorAll('li strong'));
+        const own = drawn.map((label) => label.textContent);
+        drawn.forEach((label) => { label.textContent = everybody; });
+        const rows = Array.from(element.querySelectorAll('li'));
+        const tallest = Math.max(...rows.map((row) => row.getBoundingClientRect().height));
+        const inView = element.clientHeight / tallest;
+        drawn.forEach((label, index) => { label.textContent = own[index]; });
+        return inView;
+    }, name);
+}
+
 /**
  * Every row the Add list has drawn, whoever made it, comes in the order the
  * database's own clock gives: newest first, the pk breaking a tie. Other
- * workers make and delete characters as the same admin meanwhile, so the
- * check is over the rows drawn, not over which they are: a row drawn twice
- * (one made between pages) counts once, and one deleted since is left out.
- * A row the paging skipped leaves the order as it was.
+ * workers make and delete characters meanwhile, so the check is over the rows
+ * drawn, not over which they are: a row drawn twice (one made between pages)
+ * counts once, and one deleted since is left out. A row the paging skipped
+ * leaves the order as it was. And when more are made between the two pages
+ * than a page holds, the second brings some of them: a row brought after the
+ * first page and made since that page was asked for is left out (#556).
  * @param {import('@playwright/test').Locator} rows
+ * @param {number} firstPage - how many rows were drawn before the list grew
+ * @param {number} askedAt - when the page was asked for, in seconds, by the
+ *   server's clock
  */
-async function drawnNewestFirst(rows) {
+async function drawnNewestFirst(rows, firstPage, askedAt) {
     const shownIds = await rows.locator('input[name="character_id"]').evaluateAll(
         (inputs) => [...new Set(inputs.map((input) => Number(input.value)))],
     );
@@ -56,10 +89,16 @@ import json
 from characters.models import Character
 shown = ${JSON.stringify(shownIds)}
 made = dict(Character.objects.filter(pk__in=shown).values_list("pk", "created_at"))
-still = [pk for pk in shown if pk in made]
+def age(pk):
+    return (made[pk], pk)
+first_page = set(shown[:${firstPage}])
+listed = [
+    pk for pk in shown
+    if pk in made and (pk in first_page or made[pk].timestamp() < ${askedAt})
+]
 print("ORDER " + json.dumps({
-    "shown": still,
-    "newest_first": sorted(still, key=lambda pk: (made[pk], pk), reverse=True),
+    "shown": listed,
+    "newest_first": sorted(listed, key=age, reverse=True),
 }))
 `, 'ORDER');
     expect(order.shown.length).toBeGreaterThan(1);
@@ -95,14 +134,18 @@ for name in ${JSON.stringify(names)}:
     create_character(owner, name=name)
 `);
         await loginAs(page, TEST_ADMIN);
+        const askedAt = readDjangoJson(`
+import json, time
+print("ASKED " + json.dumps(time.time()))
+`, 'ASKED');
         await startExpedition(page, named('E2E Listed Expedition'));
         const list = page.locator('#expedition-addable-list');
         const rows = list.locator('.party-addable-row');
         const status = page.locator('#expedition-character-picker [data-picker-status]');
         const search = page.locator(SEARCH);
 
-        // Nothing typed: the addable characters are listed, a handful of
-        // them in view. Other workers make and delete characters as the same
+        // Nothing typed: the addable characters are listed, the first page
+        // of them. Other workers make and delete characters as the same
         // admin while this runs, so which rows these are is not this test's
         // to know: that they come newest first is checked against the
         // database once the list has grown (drawnNewestFirst), and that its
@@ -116,12 +159,8 @@ for name in ${JSON.stringify(names)}:
         const box = await list.evaluate((element) => ({
             height: element.clientHeight,
             all: element.scrollHeight,
-            row: element.querySelector('li').getBoundingClientRect().height,
         }));
         expect(box.all).toBeGreaterThan(box.height);
-        const inView = box.height / box.row;
-        expect(inView).toBeGreaterThanOrEqual(3);
-        expect(inView).toBeLessThanOrEqual(7);
         // How many there are is a status, said as it changes.
         await expect(status).toHaveAttribute('role', 'status');
         expect(Number((await status.textContent()).match(/\d+/)[0])).toBeGreaterThanOrEqual(12);
@@ -131,7 +170,7 @@ for name in ${JSON.stringify(names)}:
         const firstShown = await rows.first().locator('input[name="character_id"]').inputValue();
         await scrollForMore(list, rows);
         await expect(rows.first().locator('input[name="character_id"]')).toHaveValue(firstShown);
-        await drawnNewestFirst(rows);
+        await drawnNewestFirst(rows, shownAtFirst, askedAt);
 
         // Typing narrows that same list, in place: to this test's twelve,
         // every one offered, newest first.
@@ -139,6 +178,16 @@ for name in ${JSON.stringify(names)}:
         await expect(list).toBeVisible();
         expect(Number((await status.textContent()).match(/\d+(?!.*\d)/)[0])).toBe(12);
         while (await rows.count() < names.length) await scrollForMore(list, rows);
+        await expect(rows.locator('strong')).toHaveText([...names].reverse());
+        // A handful of them are in view, however long their names. Measured
+        // on this test's own rows: one another spec left in a battle says so,
+        // and is taller for it.
+        await inEitherFont(page, async (font) => {
+            expect(await rowsInView(list, SHORT_NAME), `rows in view with short names${font}`).toBeLessThanOrEqual(7);
+            for (const name of [SHORT_NAME, ...LONG_NAMES]) {
+                expect(await rowsInView(list, name), `rows in view, each called ${name}${font}`).toBeGreaterThanOrEqual(3);
+            }
+        });
         await expect(rows.locator('strong')).toHaveText([...names].reverse());
         await searchPicker(page, SEARCH, names[2]);
         await expect(rows).toHaveCount(1);
@@ -174,8 +223,10 @@ for name in ${JSON.stringify(names)}:
 
     test('a Game Master runs the party from one page', async ({ page }) => {
         test.setTimeout(120000);
-        const first = uniqueName('E2E Pathfinder');
-        const second = uniqueName('E2E Rearguard');
+        // One stamp for the two, so one search finds both and nobody else's.
+        const stamp = uniqueStamp();
+        const first = `E2E Pathfinder ${stamp}`;
+        const second = `E2E Rearguard ${stamp}`;
         await loginAs(page, TEST_ADMIN);
         await createNamedCharacter(page, first);
         await createNamedCharacter(page, second);
@@ -209,11 +260,13 @@ for name in ${JSON.stringify(names)}:
         await expect(page.locator('.party-addable-row', { hasText: first })).toHaveCount(0);
         await expect(search).toBeFocused();
         await expect(search).toHaveValue('');
-        await searchPicker(page, SEARCH, 'E2E');
+        // The list narrowed to this test's own two: a character another spec
+        // left in a battle has a link to it before their Add button (#556).
+        await searchPicker(page, SEARCH, stamp);
         await expect(page.locator('#expedition-character-picker [data-picker-status]')).toHaveAttribute('role', 'status');
-        expect(await page.locator('.party-addable-row').count()).toBeGreaterThan(0);
         // An added character is no longer found; the other still is.
-        await expect(page.locator('.party-addable-row', { hasText: first })).toHaveCount(0);
+        await expect(page.locator('.party-addable-row')).toHaveCount(1);
+        await expect(page.locator('.party-addable-row')).toContainText(second);
         // By keyboard: from the box, Tab reaches the first result's Add button.
         await search.focus();
         await page.keyboard.press('Tab');
@@ -293,10 +346,7 @@ for name in ${JSON.stringify(names)}:
 
         // Ended, the expedition is a record: the sheet still opens, nothing changes.
         await page.goto(dashboard);
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
         await expect(page.locator('.expedition-member-controls')).toHaveCount(0);
         await expect(memberRow(page, second).locator('.expedition-member-name')).toBeVisible();
     });
@@ -513,7 +563,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await row.locator('details.expedition-control').first().locator('summary').click();
         // A search with a result, so its Add button is among what is measured.
         await searchPicker(page, SEARCH, spare);
-        // The top bar's menu open, so End and Delete in it are too. Opened
+        // The top bar's menu open, so Delete in it is too. Opened
         // last: on a phone it is drawn over the first of the party's cards.
         await openExpeditionMenu(page);
 
@@ -524,7 +574,8 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
             `${SEARCH}`,
             '.party-addable-row button',
             '#expedition-create-character',
-            '#expedition-end',
+            NEW_EXPEDITION,
+            END_EXPEDITION,
             '#expedition-delete',
         ].join(', '));
         await inEitherFont(page, async (font) => {

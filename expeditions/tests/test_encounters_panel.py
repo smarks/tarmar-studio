@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from html import unescape
+from html import escape, unescape
 from typing import Any
 
 from django.conf import settings
@@ -32,6 +32,7 @@ from expeditions.wording import words
 from gm.foe_people import FOE_NAME_MAX_LENGTH
 
 from .helpers import ControlsReading, nobody_standing, with_fixed_wording
+from .test_encounter_views import found
 
 #: Each Add's id, and the id of the line beside it that says why it is off.
 ADD_WHY = {
@@ -92,6 +93,40 @@ class EncountersPanelTest(ControlsReading):
             for panel in ("monsters", "days", "encounters")
         ]
         self.assertEqual(order, sorted(order))
+
+    def test_each_way_by_hand_is_folded_and_the_roll_is_not(self):
+        """Issue #553: each shut under a line of its own, its refusal inside
+        with its form."""
+        page = self.drawn_page()
+        said = words().encounters_panel
+        folds = {
+            form_id: found(
+                rf'<details[^>]*data-expedition-details="{name}".*?</details>', page
+            )
+            for form_id, name in (
+                (BY_NAME, "beast-by-name"),
+                (AT_RANDOM, "beast-at-random"),
+                (PEOPLE, "people-by-hand"),
+            )
+        }
+        for (form_id, fold), summary in zip(
+            folds.items(),
+            (said.by_hand_summary, said.random_summary, said.person_summary),
+            strict=True,
+        ):
+            with self.subTest(form=form_id):
+                opening = found(r"<details[^>]*>", fold)
+                self.assertNotIn(" open", opening)
+                self.assertIn("data-expedition-error-scope", opening)
+                # A heading, for a reader who moves by them.
+                self.assertRegex(
+                    fold,
+                    r"<summary[^>]*><h3[^>]*>"
+                    rf"{re.escape(escape(summary))}</h3></summary>",
+                )
+                self.assertIn("data-expedition-error-text", fold)
+                self.assertIn(f'id="{form_id}"', fold)
+                self.assertNotIn("expedition-encounter-roll", fold)
 
     def test_each_add_by_name_is_drawn_off_saying_why_and_carries_its_reasons(self):
         refusals = words().refusals

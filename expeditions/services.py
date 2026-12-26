@@ -26,7 +26,7 @@ from typing import Any
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from battle.models import Battle
@@ -58,9 +58,11 @@ from .models import (
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
+    Pairing,
     Seat,
 )
 from .panels import ACTION_PANELS
+from .seating import let_go_of_responses, member_ref, seat_ref
 from .wording import words
 
 #: The damage columns a pool set's payload records, before and after.
@@ -122,6 +124,55 @@ def live_party(expedition: Expedition) -> Party | None:
     if party is None or party.is_deleted:
         return None
     return party
+
+
+def places_in_the_party(expedition: Expedition) -> QuerySet[PartyMembership]:
+    """The living rows of the expedition's roster, in its order: each of a
+    character who has not been deleted, in a party that stands."""
+    party = live_party(expedition)
+    if party is None:
+        return PartyMembership.objects.none()
+    return party.memberships.filter(character__is_deleted=False)
+
+
+def standing_figures(expedition: Expedition) -> QuerySet[ExpeditionFigure]:
+    """Every figure standing in an encounter that has not been cleared."""
+    return expedition.figures.filter(encounter__cleared_at__isnull=True)
+
+
+def saved_seats_at_the_table(expedition: Expedition) -> QuerySet[Seat]:
+    """The saved seats of those at the table now: the one reading of them.
+
+    A member may leave on the party's own page, which the table hears
+    nothing of, and their seat and its pairings stand until the next change
+    takes them (:func:`expeditions.combat.clear_departed`). That change takes
+    them before it looks at anything else, so whatever draws a control, or
+    decides anything, from a seat reads it here, or from a pairing in
+    :func:`pairings_at_the_table`: read off ``expedition.seats`` it would
+    offer what every press then refuses.
+
+    A seat is made only for someone in the party, so one older than its
+    member's place in it is from before they left and were added again, and
+    is read as gone too.
+    """
+    return expedition.seats.filter(
+        Q(figure__in=standing_figures(expedition))
+        | Q(
+            Exists(
+                places_in_the_party(expedition).filter(
+                    character_id=OuterRef("member_id"),
+                    added_at__lte=OuterRef("created_at"),
+                )
+            )
+        )
+    )
+
+
+def pairings_at_the_table(expedition: Expedition) -> QuerySet[Pairing]:
+    """The pairings whose two are both at the table now
+    (:func:`saved_seats_at_the_table`)."""
+    here = saved_seats_at_the_table(expedition)
+    return expedition.pairings.filter(attacker__in=here, target__in=here)
 
 
 def roster_party(expedition: Expedition) -> Party | None:
@@ -397,12 +448,18 @@ def choose_party(expedition_id: int, actor: Any, party_id: int) -> ExpeditionEve
         ExpeditionRefusal: The expedition still has a party, or there is no
             such party that is not disbanded.
     """
+    # combat.py reads this module as it loads, so it is read here.
+    from .combat import clear_departed
+
     with locked(expedition_id, actor) as expedition:
         if expedition.party_id is not None:
             raise ExpeditionRefusal(words().refusals.has_party)
         party = live_parties().filter(pk=party_id).first()
         if party is None:
             raise ExpeditionRefusal(words().refusals.unknown_party)
+        # The party that is gone took its members from the table, though some
+        # of them may be in this one.
+        clear_departed(expedition, actor)
         expedition.party = party
         expedition.save(update_fields=["party", "updated_at"])
         return record_event(
@@ -414,7 +471,10 @@ def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     """End an expedition: it stays as a record and takes no more changes.
 
     Every fight still open on its table is closed first, each writing its
-    one line in its character's history.
+    one line in its character's history. The turn and the initiative stay as
+    they were left, so a fight under way goes on if the expedition is
+    reopened; until then none is on
+    (:func:`expeditions.initiative.fight_is_on`).
     """
     with locked(expedition_id, actor) as expedition:
         closed = close_fights(expedition, actor, open_fights(expedition))
@@ -590,6 +650,43 @@ def close_fights(
     return closed
 
 
+def leave_table(
+    expedition: Expedition,
+    actor: Any,
+    fighters: Collection[str],
+    *,
+    reason: str = "",
+) -> list[int]:
+    """Take some fighters from the combat table: the one way anyone leaves
+    it. Their open fights close, their seats go, with their pairings and the
+    stances they held, and every combat workbench aimed at one of them lets
+    go of the response chosen for them, so that one who comes back is asked
+    for it anew (issue #546).
+
+    Whoever takes a figure or a member away calls this first: deleting the
+    figure alone would take the seat and leave the rest.
+
+    Args:
+        expedition: The expedition, its row locked by the caller.
+        actor: The account whose change takes them away.
+        fighters: Who leaves, as the page names them
+            (:func:`expeditions.seating.seat_ref`); they may have no seat.
+        reason: Why their fights close (:func:`close_fights`).
+
+    Returns:
+        The characters whose fights were closed, in the seats' order.
+    """
+    seats = [
+        seat
+        for seat in expedition.seats.select_related("member", "figure__character")
+        if seat_ref(seat) in fighters
+    ]
+    closed = close_fights(expedition, actor, seats, reason=reason)
+    let_go_of_responses(expedition.pk, fighters)
+    expedition.seats.filter(pk__in=[seat.pk for seat in seats]).delete()
+    return closed
+
+
 def open_fights(expedition: Expedition) -> Any:
     """The seats of an expedition whose character has a fight open."""
     return expedition.seats.filter(started_pools__isnull=False).select_related(
@@ -611,9 +708,7 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
         close_fights(expedition, actor, open_fights(expedition))
         expedition.is_deleted = True
         expedition.deleted_at = timezone.now()
-        retired = retire_people(
-            expedition.figures.filter(encounter__cleared_at__isnull=True)
-        )
+        retired = retire_people(standing_figures(expedition))
         expedition.characters_deleted_with_it = [
             {TAKEN_CHARACTER: character_id, TAKEN_AT: deleted_at.isoformat()}
             for character_id, deleted_at in retired.items()
@@ -690,8 +785,14 @@ def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionE
             there is none.
         ExpeditionRefusal: No party, or the character is already in it.
     """
+    # combat.py reads this module as it loads, so it is read here.
+    from .combat import clear_departed
+
     with locked(expedition_id, actor) as expedition:
         party = party_to_change(expedition)
+        # Whoever left on another page leaves the table before they are back
+        # in the party, when nothing would say they had been gone.
+        clear_departed(expedition, actor)
         character, created = seat_character(party, character_id, by=actor)
         if not created:
             raise ExpeditionRefusal(
@@ -749,13 +850,9 @@ def take_off_roster(
         membership: The member's row in the expedition's party.
 
     Returns:
-        The characters whose fights were closed (:func:`close_fights`).
+        The characters whose fights were closed (:func:`leave_table`).
     """
-    seats = expedition.seats.filter(member_id=membership.character_id).select_related(
-        "member"
-    )
-    closed = close_fights(expedition, actor, seats)
-    seats.delete()
+    closed = leave_table(expedition, actor, [member_ref(membership.character_id)])
     membership.delete()
     return closed
 
@@ -1029,6 +1126,19 @@ class MovedOn(ExpeditionRefusal):
     def __init__(self, said: str, panels: tuple[str, ...]) -> None:
         super().__init__(said)
         self.panels = panels
+
+
+@dataclass(frozen=True)
+class Unchanged:
+    """A press that asked for what the record already holds: nothing is
+    written, and it is answered, not refused.
+
+    Attributes:
+        said: What the page says of it, beside the control pressed and in
+            its live status.
+    """
+
+    said: str
 
 
 @dataclass(frozen=True)

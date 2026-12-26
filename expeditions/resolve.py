@@ -81,6 +81,7 @@ from .seating import (
     TABLE_STATE_BEFORE,
     NotSeated,
     character_of,
+    keep_table_state,
     kept_after,
     seat_name,
     seated,
@@ -91,7 +92,13 @@ from .services import (
     STARTED_FATIGUE,
     ExpeditionRefusal,
 )
-from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD, play
+from .table import (
+    ENGINE_ACTOR,
+    ENGINE_EVENT_TYPE,
+    ENGINE_MESSAGE,
+    ENGINE_PAYLOAD,
+    play,
+)
 from .wording import words
 
 #: What an action's event keeps, beside the dice (``rolls``).
@@ -129,7 +136,7 @@ ROLL_STATED = "stated"
 PAYLOAD_ENGINE = "engine"
 ENGINE_EVENT_KEPT: tuple[str, ...] = (
     ENGINE_EVENT_TYPE,
-    "actor",
+    ENGINE_ACTOR,
     ENGINE_PAYLOAD,
     ENGINE_MESSAGE,
 )
@@ -287,9 +294,10 @@ def settle(
     if seat.member is not None:
         seat.member.refresh_from_db()
     fresh = seated(seat, side.figure.combatant_id, with_table_state=False)
-    seat.table_state = kept_after(side.figure, fresh)
     seat.ground_weapons = _lying_at(state, side.figure)
-    seat.save(update_fields=["table_state", "ground_weapons", "started_pools"])
+    keep_table_state(
+        seat, kept_after(side.figure, fresh), "ground_weapons", "started_pools"
+    )
     return {
         SEAT: seat.pk,
         SEAT_REF: seat_ref(seat),

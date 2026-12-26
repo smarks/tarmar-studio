@@ -58,6 +58,7 @@ ENGINE_PAYLOAD = "payload"
 #: And what kind of event it is (``battle.models.BattleEvent``'s kinds), and
 #: its sentence.
 ENGINE_EVENT_TYPE = "event_type"
+ENGINE_ACTOR = "actor"
 ENGINE_MESSAGE = "message"
 #: The key of the engine's payload on the line it writes before a quick
 #: archer's second shot of one MISSILE ATTACK (``TurnRunner.missile_attack``).

@@ -333,6 +333,8 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "can_change": expedition.is_under_way,
         "words": said,
         "top_bar_words": words().top_bar,
+        # The bar's New expedition is the list page's own button.
+        "list_words": words().list_page,
         # Whether the bar names the fight's turn, which may be turn 0.
         "fight_is_on": initiative.fight_is_on(expedition),
         # The question before Delete says what goes with it when people
@@ -528,7 +530,12 @@ def game_master_endpoint(
 
 
 def said_answer(
-    request: HttpRequest, pk: int, said: str, names: tuple[str, ...]
+    request: HttpRequest,
+    pk: int,
+    said: str,
+    names: tuple[str, ...],
+    *,
+    unchanged: bool = False,
 ) -> JsonResponse:
     """The answer to a change that may have written no log line: what the
     page says of it, and the panels it touched drawn again from the records.
@@ -538,10 +545,38 @@ def said_answer(
         pk: The expedition's primary key.
         said: What the page's live status says; ``""`` to say nothing.
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+        unchanged: Whether the press changed nothing, so the page writes
+            ``said`` beside the control pressed too: with no log line and no
+            figure moved, nothing else in view says the press was heard.
     """
-    return JsonResponse(
-        {"success": True, "said": said, "panels": _panels(request, pk, names)}
-    )
+    answer: dict[str, Any] = {
+        "success": True,
+        "said": said,
+        "panels": _panels(request, pk, names),
+    }
+    if unchanged:
+        answer["unchanged"] = True
+    return JsonResponse(answer)
+
+
+def set_answer(
+    request: HttpRequest,
+    pk: int,
+    outcome: ExpeditionEvent | services.Unchanged,
+    names: tuple[str, ...],
+) -> JsonResponse:
+    """The answer to a value set by hand: a change's (:func:`panels_answer`),
+    or, where the record already held the value, what the page says of it.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        outcome: The log line the change wrote, or that there was none.
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+    """
+    if isinstance(outcome, services.Unchanged):
+        return said_answer(request, pk, outcome.said, names, unchanged=True)
+    return panels_answer(request, pk, outcome, names)
 
 
 def panels_answer(

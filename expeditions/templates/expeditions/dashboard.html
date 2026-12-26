@@ -17,7 +17,7 @@
 {% block content %}
 {# data-update-url: where the boxes that save themselves post (the name, the notes); absent once the expedition has ended. #}
 <div class="expedition-dashboard" id="expedition-dashboard" data-request-failed="{{ words.request_failed }}" data-off-without-reason="{{ words.off_without_reason }}"{% if can_change %} data-update-url="{% url 'expeditions:update_field' expedition.pk %}"{% endif %}>
-    {# The top bar (#526): what the Game Master checks all the time, and the expedition's own menu. A div, not a header: base.css lays the site's own <header> out as a row. #}
+    {# The top bar (#526): what the Game Master checks all the time, then a new expedition, the menu, and End or Reopen. A div, not a header: base.css lays the site's own <header> out as a row. #}
     <div class="expedition-top-bar" id="expedition-top-bar">
         {# data-expedition-name: repainted when the name is saved (static/js/expedition.js). #}
         <h1 data-expedition-name>{{ expedition.name }}</h1>
@@ -30,41 +30,46 @@
                 {% include "expeditions/_top_bar_facts.html" %}
             </div>
         </div>
-        {# The expedition's own controls: its name, End or Reopen, and Delete. A disclosure: its button opens and shuts it with no script. static/js/expedition-menu.js shuts it as well on Escape and when a press or the focus goes elsewhere, and keeps it open while it shows a save it refused or a question it asked. Nothing in it is drawn again by a change. #}
-        <details class="expedition-menu" id="expedition-menu" data-expedition-menu>
-            <summary class="button secondary expedition-menu-button" id="expedition-menu-button">{{ top_bar_words.menu_button }}</summary>
-            <div class="expedition-menu-body" id="expedition-menu-body">
-                {% if can_change %}
-                <div class="expedition-field" data-field="name">
-                    <label class="party-field-label" for="expedition-name">{{ create_words.name_label }} <span class="field-required" title="{{ create_words.required_mark }}">*</span></label>
-                    <input type="text" id="expedition-name" class="autosave" maxlength="{{ name_max_length }}" value="{{ expedition.name }}" required aria-describedby="expedition-name-note">
-                </div>
-                <p class="expedition-saves-note" id="expedition-name-note">{{ words.saves_note }} {{ create_words.name_note }}</p>
-                {% endif %}
-                {# Each asks beside itself (data-confirm-beside): the question is drawn under its own button, inside the menu. #}
-                <div class="expedition-menu-actions">
-                    {% if expedition.is_under_way %}
-                    <form method="post" action="{% url 'expeditions:end' expedition.pk %}"
-                          data-confirm="{{ words.end_confirm }}" data-confirm-label="{{ words.end_button }}" data-confirm-beside="true">
-                        {% csrf_token %}
-                        <button type="submit" class="button secondary" id="expedition-end">{{ words.end_button }}</button>
-                    </form>
-                    {% else %}
-                    {# The way back from End: the expedition takes changes again, and the log says it was reopened. #}
-                    <form method="post" action="{% url 'expeditions:reopen' expedition.pk %}"
-                          data-confirm="{{ words.reopen_confirm }}" data-confirm-label="{{ words.reopen_button }}" data-confirm-beside="true">
-                        {% csrf_token %}
-                        <button type="submit" class="button" id="expedition-reopen">{{ words.reopen_button }}</button>
-                    </form>
+        {# What is pressed in the bar (#548), in the order the eye and the keyboard meet it: New expedition, the menu, End (or Reopen). The menu stands between New and End, so neither is pressed for the other, and End is last, so its question (data-confirm-beside) is drawn after it, on a line of its own under the three. None of it is drawn again by a change. #}
+        <div class="expedition-bar-actions" id="expedition-bar-actions">
+            {# Leaves this expedition as it is, under way or ended. #}
+            <a href="{% url 'expeditions:create' %}" class="button expedition-bar-button" id="expedition-new">{{ list_words.new_button }}</a>
+            {# The expedition's name, and Delete. A disclosure: its button opens and shuts it with no script. static/js/expedition-menu.js shuts it as well on Escape and when a press or the focus goes elsewhere, and keeps it open while it shows a save it refused or a question it asked. #}
+            <details class="expedition-menu" id="expedition-menu" data-expedition-menu>
+                <summary class="button secondary expedition-bar-button expedition-menu-button" id="expedition-menu-button">{{ top_bar_words.menu_button }}</summary>
+                <div class="expedition-menu-body" id="expedition-menu-body">
+                    {% if can_change %}
+                    <div class="expedition-field" data-field="name">
+                        <label class="party-field-label" for="expedition-name">{{ create_words.name_label }} <span class="field-required" title="{{ create_words.required_mark }}">*</span></label>
+                        <input type="text" id="expedition-name" class="autosave" maxlength="{{ name_max_length }}" value="{{ expedition.name }}" required aria-describedby="expedition-name-note">
+                    </div>
+                    <p class="expedition-saves-note" id="expedition-name-note">{{ words.saves_note }} {{ create_words.name_note }}</p>
                     {% endif %}
-                    <form method="post" action="{% url 'expeditions:delete' expedition.pk %}"
-                          data-confirm="{{ delete_question }}" data-confirm-label="{{ words.delete_button }}" data-confirm-danger="true" data-confirm-beside="true">
-                        {% csrf_token %}
-                        <button type="submit" class="button delete-btn" id="expedition-delete">{{ words.delete_button }}</button>
-                    </form>
+                    {# Asks beside itself: the question is drawn under its button, inside the menu. #}
+                    <div class="expedition-menu-actions">
+                        <form method="post" action="{% url 'expeditions:delete' expedition.pk %}"
+                              data-confirm="{{ delete_question }}" data-confirm-label="{{ words.delete_button }}" data-confirm-danger="true" data-confirm-beside="true">
+                            {% csrf_token %}
+                            <button type="submit" class="button delete-btn" id="expedition-delete">{{ words.delete_button }}</button>
+                        </form>
+                    </div>
                 </div>
-            </div>
-        </details>
+            </details>
+            {% if expedition.is_under_way %}
+            <form method="post" action="{% url 'expeditions:end' expedition.pk %}"
+                  data-confirm="{{ words.end_confirm }}" data-confirm-label="{{ words.end_button }}" data-confirm-beside="true">
+                {% csrf_token %}
+                <button type="submit" class="button secondary expedition-bar-button" id="expedition-end">{{ words.end_button }}</button>
+            </form>
+            {% else %}
+            {# The way back from End: the expedition takes changes again, and the log says it was reopened. #}
+            <form method="post" action="{% url 'expeditions:reopen' expedition.pk %}"
+                  data-confirm="{{ words.reopen_confirm }}" data-confirm-label="{{ words.reopen_button }}" data-confirm-beside="true">
+                {% csrf_token %}
+                <button type="submit" class="button secondary expedition-bar-button" id="expedition-reopen">{{ words.reopen_button }}</button>
+            </form>
+            {% endif %}
+        </div>
     </div>
 
     {% if not expedition.is_under_way %}

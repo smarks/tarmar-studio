@@ -68,6 +68,10 @@ const LOG_UNDER = '.expedition-log-under li';
  */
 const panel = (name) => `[data-expedition-panel="${name}"]`;
 const PARTY_PANEL = panel('party');
+/** New expedition on the top bar, and End, or Reopen once it has ended (#548). */
+const NEW_EXPEDITION = '#expedition-new';
+const END_EXPEDITION = '#expedition-end';
+const REOPEN_EXPEDITION = '#expedition-reopen';
 /** The top bar's menu, the button that opens and shuts it, and what it holds. */
 const EXPEDITION_MENU = '#expedition-menu';
 const EXPEDITION_MENU_BUTTON = '#expedition-menu-button';
@@ -277,6 +281,61 @@ async function typeAHit(page, end = 'min') {
     }
 }
 
+/** The control on the workbench that sets the damage of the blow last
+ *  resolved by hand, folded under its one line (issue #553). */
+const DAMAGE_SET = '#expedition-workbench-set';
+
+/**
+ * Open one of the dashboard's folds, if it is not open already.
+ * @param {import('@playwright/test').Locator} fold - its `details`
+ * @returns {Promise<import('@playwright/test').Locator>} the fold
+ */
+async function openFold(fold) {
+    if (!await fold.evaluate((details) => details.open)) {
+        await fold.locator(':scope > summary').click();
+    }
+    await expect(fold).toHaveAttribute('open', '');
+    return fold;
+}
+
+/** The dashboard's other values set by hand, each by its form's id: every
+ *  one is folded under a line of its own (issue #553). */
+const BY_HAND = {
+    initiative: '#expedition-initiative-set-form',
+    daysCount: '#expedition-days-set-form',
+    beastByName: '#expedition-beast-by-name',
+    beastAtRandom: '#expedition-beast-at-random',
+    people: '#expedition-people-by-hand',
+};
+
+/**
+ * The fold a form of the dashboard is kept in.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} form - the form's selector, one of BY_HAND
+ * @returns {import('@playwright/test').Locator} its `details`
+ */
+function foldOf(page, form) {
+    return page.locator(`details.expedition-control:has(> ${form})`);
+}
+
+/**
+ * Open the folds some of the values set by hand are kept in.
+ * @param {import('@playwright/test').Page} page
+ * @param {...string} forms - each one of BY_HAND
+ */
+async function openByHand(page, ...forms) {
+    for (const form of forms) await openFold(foldOf(page, form));
+}
+
+/**
+ * Open the control that sets the last blow's damage by hand.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Locator>} the control
+ */
+function openDamageSet(page) {
+    return openFold(page.locator(`${COMBAT} ${DAMAGE_SET}`));
+}
+
 /** The page's confirm panel (static/js/notify.js), and the buttons in it
  *  that say yes and no. */
 const CONFIRM_PANEL = '.notice-confirm';
@@ -323,8 +382,7 @@ async function choosePartyNamed(page, partyName) {
  */
 async function setFatigue(page, characterName, fatigue, options = {}) {
     const row = memberRow(page, characterName);
-    const pools = row.locator('details.expedition-control').first();
-    if (!await pools.evaluate((details) => details.open)) await pools.locator('summary').click();
+    await openFold(row.locator('details.expedition-control').first());
     await untilPainted(page, EXPEDITION_POSTS.pools, async () => {
         await row.locator('input[name="fatigue"]').fill(String(fatigue));
         await row.locator('form[action$="/pools/"] button[type="submit"]').click();
@@ -439,7 +497,8 @@ function figureCards(page) {
  *     form with its Add switched off
  */
 async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, ...options } = {}) {
-    const form = page.locator('#expedition-beast-by-name');
+    await openByHand(page, BY_HAND.beastByName);
+    const form = page.locator(BY_HAND.beastByName);
     await untilPainted(page, EXPEDITION_POSTS.beastsAdd, async () => {
         await form.locator('input[name="beast"]').fill(beastName);
         await form.locator('input[name="count"]').fill(String(count));
@@ -462,7 +521,8 @@ async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, .
  *     form with its Add switched off
  */
 async function addPeople(page, calling, count = 1, { sentAnyway = false, ...options } = {}) {
-    const form = page.locator('#expedition-people-by-hand');
+    await openByHand(page, BY_HAND.people);
+    const form = page.locator(BY_HAND.people);
     await untilPainted(page, EXPEDITION_POSTS.peopleAdd, async () => {
         await form.locator('input[name="person"]').fill(calling);
         await form.locator('input[name="count"]').fill(String(count));
@@ -482,10 +542,10 @@ function daysCount(page) {
 }
 
 /**
- * Open the top bar's menu (#526), which holds the expedition's name with End
- * (or Reopen) and Delete: shut as the page loads, it hides them. Pressed as
- * the Game Master presses it, and only when it is shut, so a spec may call
- * this before each thing it does in the menu.
+ * Open the top bar's menu (#526), which holds the expedition's name and
+ * Delete: shut as the page loads, it hides them. Pressed as the Game Master
+ * presses it, and only when it is shut, so a spec may call this before each
+ * thing it does in the menu.
  * @param {import('@playwright/test').Page} page - on the dashboard
  */
 async function openExpeditionMenu(page) {
@@ -504,6 +564,31 @@ async function shutExpeditionMenu(page) {
     const menu = page.locator(EXPEDITION_MENU);
     if (await menu.evaluate((details) => details.open)) await page.click(EXPEDITION_MENU_BUTTON);
     await expect(page.locator(EXPEDITION_MENU_BODY)).toBeHidden();
+}
+
+/** On an ended expedition's page alone: that it has ended. */
+const ENDED_NOTICE = '#expedition-ended-notice';
+
+/**
+ * End the expedition, as the Game Master does, and wait for its own page to
+ * come back as an ended one's.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ */
+async function endExpedition(page) {
+    await page.click(END_EXPEDITION);
+    await page.click(CONFIRM_YES);
+    await expect(page.locator(ENDED_NOTICE)).toBeVisible();
+}
+
+/**
+ * Reopen an ended expedition, and wait for its page to come back as one
+ * under way.
+ * @param {import('@playwright/test').Page} page - on the ended dashboard
+ */
+async function reopenExpedition(page) {
+    await page.click(REOPEN_EXPEDITION);
+    await page.click(CONFIRM_YES);
+    await expect(page.locator(ENDED_NOTICE)).toHaveCount(0);
 }
 
 /**
@@ -679,8 +764,10 @@ print("COMBAT_RECORD " + json.dumps({
     # What Select target sends for Nobody, the actor's own action.
     "nobody": workbench.NOBODY,
     "kinds": list(expedition.events.values_list("kind", flat=True)),
-    # The kind an action's line is written with, as the log marks it.
+    # The kinds an action's line and a setting of its damage are written
+    # with, as the log marks them.
     "kindAction": KIND_ACTION,
+    "kindDamageSet": KIND_DAMAGE_SET,
     "exchanges": [
         {
             "attacker": exchange.attacker,
@@ -783,7 +870,6 @@ print("COMBAT_RECORD " + json.dumps({
     "setting": {
         "fatigue": setting.fatigue,
         "body": setting.body,
-        "mostFatigue": setting.most_fatigue,
         "whyNot": setting.why_not,
     } if setting else None,
     "figures": [
@@ -818,6 +904,32 @@ print("COMBAT_RECORD " + json.dumps({
 `, 'COMBAT_RECORD');
 }
 
+/** In the log, the words that say how a line came out (#551). */
+const OUTCOME = '.expedition-outcome';
+
+/**
+ * That a line of the log has one outcome marked in it, and that the browser
+ * paints it the colour the sheets name for what it means for the party.
+ * @param {import('@playwright/test').Locator} line - a heading or a line under it
+ * @param {'good'|'bad'|'neutral'} tone
+ * @returns {Promise<string>} the colour painted
+ */
+async function expectOutcome(line, tone) {
+    const outcome = line.locator(OUTCOME);
+    await expect(outcome).toHaveCount(1);
+    await expect(outcome).toHaveClass(new RegExp(`\\bis-${tone}\\b`));
+    const { painted, named } = await outcome.evaluate((words, property) => {
+        const probe = document.createElement('span');
+        probe.style.color = `var(${property})`;
+        document.body.append(probe);
+        const colours = { painted: getComputedStyle(words).color, named: getComputedStyle(probe).color };
+        probe.remove();
+        return colours;
+    }, `--colour-outcome-${tone}`);
+    expect(painted).toBe(named);
+    return painted;
+}
+
 /** The first word of the line daysThatMeetNothing's read prints. */
 const QUIET_DAYS_TAG = 'QUIET_DAYS';
 
@@ -842,29 +954,27 @@ from common.rolling import Roller, pinned_dice
 from expeditions import days as day_count
 from expeditions.encounter_checks import load_checks
 from expeditions.models import STARTING_TERRAIN, Expedition
-from expeditions.wording import words
 
 def found(terrain, days):
-    said = words().day_encounters
     here = (load_checks() or {}).get(terrain)
     if here is None:
         raise SystemExit(f"the loaded canon does not check the {terrain}")
-    checks = ((here.by_day, said.check_by_day), (here.in_the_evening, said.check_in_the_evening))
+    checks = (here.by_day, here.in_the_evening)
     for seed in range(1, 5000):
         with pinned_dice(seed):
             faces = [
                 Roller().roll(check.dice, purpose=day_count.CHECK_PURPOSES[check.kind]).total
                 for _day in range(days)
-                for check, _name in checks
+                for check in checks
             ]
-        if not any(check.meets(face) for (check, _name), face in zip(checks * days, faces)):
+        if not any(check.meets(face) for check, face in zip(checks * days, faces)):
             return {
                 "terrain": terrain,
                 "seed": seed,
                 "note": day_count.check_note(Expedition(terrain=terrain)),
                 "lines": [
-                    said.log_none.format(day=1, check=name, dice=check.dice, roll=face)
-                    for (check, name), face in zip(checks, faces)
+                    day_count.check_line(check, 1, face)
+                    for check, face in zip(checks, faces)
                 ],
             }
     raise SystemExit(f"no seed under 5000 meets nothing for {days} days on the {terrain}")
@@ -874,6 +984,8 @@ print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain
 }
 
 module.exports = {
+    OUTCOME,
+    expectOutcome,
     daysThatMeetNothing,
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,
@@ -911,14 +1023,24 @@ module.exports = {
     choosePartyNamed,
     memberRow,
     addMember,
+    DAMAGE_SET,
+    BY_HAND,
+    foldOf,
+    openByHand,
+    openDamageSet,
     setFatigue,
     fatigueOf,
     daysCount,
+    NEW_EXPEDITION,
+    END_EXPEDITION,
+    REOPEN_EXPEDITION,
     EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON,
     EXPEDITION_MENU_BODY,
     openExpeditionMenu,
     shutExpeditionMenu,
+    endExpedition,
+    reopenExpedition,
     saveBox,
     figureCards,
     pinnedBand,

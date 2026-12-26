@@ -25,8 +25,9 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, figureCards, addBeastNamed, pinnedBand,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, figureCards, addBeastNamed, pinnedBand,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, MONSTERS_PANEL, LOG_UNDER,
+    BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
 const ROLL = '#expedition-encounter-roll';
@@ -437,14 +438,15 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         // Add is switched off for it (the encounters spec drives that), so
         // the form is sent past it, as a stale or scripted page would.
         await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
-        const byName = page.locator('.expedition-by-hand').first();
+        const byName = foldOf(page, BY_HAND.beastByName);
         await expect(byName.locator('[data-expedition-error]')).toBeVisible();
-        await expect(page.locator('.expedition-by-hand').nth(1).locator('[data-expedition-error]')).toBeHidden();
+        await openByHand(page, BY_HAND.beastAtRandom);
+        await expect(foldOf(page, BY_HAND.beastAtRandom).locator('[data-expedition-error]')).toBeHidden();
         await expect(figureCards(page)).toHaveCount(2);
         await byName.locator('[data-expedition-error-dismiss]').click();
 
         // One picked at random among a kind is of that kind.
-        const random = page.locator('#expedition-beast-at-random');
+        const random = page.locator(BY_HAND.beastAtRandom);
         await random.locator('select[name="category"]').selectOption(catalog.category);
         await untilAnswered(page, EXPEDITION_POSTS.beastsAddRandom, () => (
             random.locator('button[type="submit"]').click()
@@ -465,10 +467,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await loginAs(page, TEST_ADMIN);
         await startExpedition(page, named('E2E Ended Monsters'));
         await addBeastNamed(page, catalog.name, 2);
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
 
         await expect(figureCards(page)).toHaveCount(2);
         for (const gone of [
@@ -489,6 +488,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         for (const screen of [PHONE_SCREEN, TABLET_SCREEN]) {
             await page.setViewportSize(screen);
             await page.reload();
+            await openByHand(page, BY_HAND.beastByName, BY_HAND.beastAtRandom);
             const card = figureCards(page).first();
             for (const summary of await card.locator('details.expedition-control summary').all()) {
                 await summary.click();

@@ -27,12 +27,12 @@ const {
     PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, addMember, addBeastNamed,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
     PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
     stateOnTheWorkbench, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
-    daysThatMeetNothing, untilPainted, chooseAndPaint,
+    daysThatMeetNothing, untilPainted, chooseAndPaint, openDamageSet,
 } = require('./expedition');
 
 /** The numbers the workbench's line carries on the page. */
@@ -191,10 +191,9 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // The button pressed still has the focus, and now lets the stance go.
         await expect(beast.locator('[data-focus-key^="defending-"]')).toBeFocused();
         // Against a target who stands defending, the workbench prices the
-        // blow with the engine's defend bonus.
-        await chooseAndPaint(page, () => (
-            combat.locator('#expedition-workbench-responses input[value="defending"]').check()
-        ));
+        // blow with the engine's defend bonus: the stance taken on the card
+        // since None was chosen is the response shown (issue #546).
+        await expect(combat.locator('#expedition-workbench-responses input[value="defending"]')).toBeChecked();
         record = onTheRecord(dashboard);
         expect(record.bench.target_number - plain.target_number).toBe(record.defend_bonus);
         expect(await shown(page)).toEqual(read(record.bench));
@@ -301,6 +300,30 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
     });
 
+    test('End combat is off, saying why beside it, until there is a fight to end, and again once it is ended', async ({ page }) => {
+        await aTable(page, 'E2E Nothing To End');
+        const end = page.locator('#expedition-end-combat');
+        const why = page.locator('#expedition-end-combat-why');
+        // Figures stand and nobody is seated yet: nothing to end.
+        await expect(end).toBeDisabled();
+        await expect(why).toBeVisible();
+        await expect(why).not.toBeEmpty();
+        await expect(end).toHaveAttribute('aria-describedby', 'expedition-end-combat-why');
+
+        // A stance taken seats its fighter, and the same answer turns it on.
+        await untilPainted(page, EXPEDITION_POSTS.stance, () => partyCards(page).first().locator('.expedition-stances button').first().click());
+        await expect(end).toBeEnabled();
+        await expect(why).toBeHidden();
+
+        // Ended, it is off again with its reason, and the keyboard's focus,
+        // which it can no longer hold, is still in the combat panel.
+        await end.click();
+        await untilPainted(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));
+        await expect(end).toBeDisabled();
+        await expect(why).toBeVisible();
+        await expect(page.locator(`${COMBAT} :focus`)).toHaveCount(1);
+    });
+
     test('Undo asks first before it takes back figures it stood, and is one press for any other line', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard } = await aTable(page, 'E2E Undo Asks');
@@ -387,10 +410,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Combat Ended');
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => page.locator(`${COMBAT} #expedition-workbench-resolve`).click());
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
 
         const combat = page.locator(COMBAT);
         await expect(combat.locator(PAIRING)).toHaveCount(1);
@@ -450,7 +470,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
         }
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
-        await expect(combat.locator('#expedition-workbench-set-fatigue')).toBeVisible();
+        await expect((await openDamageSet(page)).locator('#expedition-workbench-set-fatigue')).toBeVisible();
         await thumbSized('the blow written');
     });
 });

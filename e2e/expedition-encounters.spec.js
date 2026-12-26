@@ -21,6 +21,7 @@ const { pinDice } = require('./dice');
 const {
     EXPEDITION_POSTS, startExpedition, figureCards, deleteExpeditionsNamed, expeditionIdOf,
     MONSTERS_PANEL,
+    BY_HAND, openByHand,
 } = require('./expedition');
 
 const GENERATE = '#expedition-encounter-roll';
@@ -33,9 +34,7 @@ const ENCOUNTER = '.expedition-encounter';
 const ROLL_ADDRESS = '**/encounters/roll/';
 /** The end of the path of the check whether a person can be built. */
 const PERSON_CHECK = '/encounters/person-check/';
-const BY_NAME = '#expedition-beast-by-name';
-const AT_RANDOM = '#expedition-beast-at-random';
-const PEOPLE = '#expedition-people-by-hand';
+const { beastByName: BY_NAME, beastAtRandom: AT_RANDOM, people: PEOPLE } = BY_HAND;
 /** Each Add, and the line beside it that says why it is off. */
 const BEAST_ADD = '#expedition-beast-add';
 const BEAST_WHY = '#expedition-beast-add-why';
@@ -237,6 +236,7 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Adds Switched'));
         const byName = page.locator(BY_NAME);
+        await openByHand(page, BY_NAME, AT_RANDOM, PEOPLE);
 
         // Nothing written: a beast's Add and a person's are off, and say so.
         await expect(page.locator(BEAST_ADD)).toBeDisabled();

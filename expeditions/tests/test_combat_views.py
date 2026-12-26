@@ -54,6 +54,7 @@ from parties.models import PartyMembership
 from .helpers import (
     pair,
     survival_save_showing,
+    without_colour,
 )
 from .test_combat import TableTestCase
 from .test_encounter_views import found
@@ -762,7 +763,7 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         self.assertNotEqual(entry.heading, line.message)
         self.assertTrue(entry.details)
         for drawn in (entry.heading, *(detail.text for detail in entry.details)):
-            self.assertIn(escape(drawn), answer["panels"][PANEL_LOG])
+            self.assertIn(escape(drawn), without_colour(answer["panels"][PANEL_LOG]))
         # The party panel is the record's: whatever the dice came to.
         kael = Character.objects.get(pk=self.kael.pk)
         party = words().party_panel
@@ -1074,6 +1075,33 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
             box, r'<input type="number" name="total" id="expedition-workbench-stated"'
         )
         self.assertNotIn("<label", box)
+
+    def typed_for(self, bench: str, form_id: str) -> str:
+        form = found(rf'<form[^>]*id="{form_id}"[^>]*>', bench)
+        return found(r'(?<=data-expedition-typed-for=")[^"]*', form)
+
+    def test_what_is_typed_is_for_the_turn_the_pair_and_the_roll(self):
+        """Issue #553: the page puts back what was typed and not sent only
+        where these are what they were."""
+        choices, die = "expedition-workbench-form", "expedition-workbench-state"
+        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
+        turn = self.fresh(self.mine).expedition.turn
+        pair_mark = f"{turn},{self.kael_ref},{self.wolf_ref}"
+        self.assertEqual(self.typed_for(bench, choices), pair_mark)
+        first = read_exchange(self.fresh(self.mine))
+        self.assertEqual(
+            self.typed_for(bench, die), escape(f"{pair_mark},,{first.asked_mark}")
+        )
+        answer = self.state({**self.box(bench), "total": first.face})
+        self.assertEqual(answer.status_code, 200)
+        bench = self.bench(answer.json()["panels"]["combat"])
+        second = read_exchange(self.fresh(self.mine))
+        self.assertNotEqual(second.asked_mark, first.asked_mark)
+        self.assertEqual(self.typed_for(bench, choices), pair_mark)
+        self.assertEqual(
+            self.typed_for(bench, die),
+            escape(f"{pair_mark},{first.face},{second.asked_mark}"),
+        )
 
     def test_a_total_from_a_page_the_dice_have_left_behind_is_refused(self):
         """The box as drawn says the draft, how many dice it shows as held
@@ -1569,7 +1597,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         line = self.expedition.events.get(kind="survival_save")
         self.assertEqual(answer["said"], line.message)
         for under in line.lines:
-            self.assertIn(escape(under), answer["panels"][PANEL_LOG])
+            self.assertIn(escape(under), without_colour(answer["panels"][PANEL_LOG]))
         self.assertFalse(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
 
     def test_a_save_failed_draws_the_dead_with_revive_and_no_way_to_pair_them(self):

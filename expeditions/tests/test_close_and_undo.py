@@ -810,6 +810,19 @@ class UndoEveryKindTest(FightTestCase):
             self.expedition.pk, self.game_master, card.ref, card.ready.seen
         )
 
+    def damage_set_by_hand(self, missed: ExpeditionEvent) -> ExpeditionEvent:
+        """A blow that missed, set to take 1 Fatigue."""
+        line = damage_set.set_damage(
+            self.expedition.pk,
+            self.game_master,
+            missed.sequence,
+            missed.sequence,
+            1,
+            0,
+        )
+        assert isinstance(line, ExpeditionEvent)
+        return line
+
     def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
         """One line of every kind Undo takes back in one press, by kind,
         oldest first."""
@@ -827,14 +840,7 @@ class UndoEveryKindTest(FightTestCase):
             ),
             (missed := self.act(A_MISS)),
             # The miss's damage set by hand, before Kael is touched again.
-            damage_set.set_damage(
-                self.expedition.pk,
-                self.game_master,
-                missed.sequence,
-                missed.sequence,
-                1,
-                0,
-            ),
+            self.damage_set_by_hand(missed),
             self.kael_made_ready(),
             self.roll_initiative_as_shown(),
             self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),

@@ -13,9 +13,11 @@
  *   here, and what the change did not touch is not drawn again. A form that
  *   also carries `data-expedition-confirm` asks first.
  * - What the reader has typed and not sent stays typed: a box is drawn over
- *   only by the answer to its own form.
+ *   only by the answer to its own form, or by one that draws it for another
+ *   fighter, pair, roll or turn (`data-expedition-typed-for`).
  * - A panel drawn again leaves each disclosure as it was, open or shut
- *   (`data-expedition-details`), and gives the keyboard focus back: to the
+ *   (`data-expedition-details`), but for one a refusal is written in, which
+ *   is opened so it is read, and gives the keyboard focus back: to the
  *   same control (`data-focus-key`) if it is still there; if not, to the card
  *   it was on (`data-expedition-card`: a member's, a monster's), to the next
  *   card when that one is gone, or to its panel's search box a result was
@@ -81,6 +83,8 @@ if (typeof module !== 'undefined' && module.exports) {
   /** A box whose value the reader may have typed and not yet sent. It has a
    *  focus key, which names it across a redraw. */
   const TYPED = 'input[data-focus-key], select[data-focus-key], textarea[data-focus-key]';
+  /** What the boxes inside it are typed for, where their keys do not say. */
+  const TYPED_FOR = '[data-expedition-typed-for]';
   const SHEET_CONTROL = '[data-expedition-sheet]';
   /** A searchable picker and its search box (picker.js). */
   const PICKER = '[data-picker]';
@@ -96,10 +100,6 @@ if (typeof module !== 'undefined' && module.exports) {
   /** What the edit panel fires on the document when a member's sheet was
    *  saved (expedition-edit-panel.js reads it from the api below). */
   const CHARACTER_SAVED_EVENT = 'expedition:character-saved';
-  /** What paint fires on the document once a change's answer is drawn and
-   *  what was typed is put back (expedition-combat.js reads it from the api
-   *  below, to work out again what a box's value decides). */
-  const PAINTED_EVENT = 'expedition:painted';
   /** A member's card and the address it is drawn again from. */
   const REPAINTED_CARD = '[data-expedition-repaint]';
   /** The sheet drawer's id (expedition-menu.js reads it from the api below,
@@ -107,6 +107,9 @@ if (typeof module !== 'undefined' && module.exports) {
   const DRAWER_ID = 'expedition-sheet-drawer';
   const DRAWER_BODY = '[data-expedition-drawer-body]';
   const DRAWER_CLOSE = '[data-expedition-drawer-close]';
+  /** Where a form says, beside its controls, that pressing it changed
+   *  nothing (an answer marked `unchanged`). */
+  const UNCHANGED = '[data-expedition-unchanged]';
   /** What Tab moves between. A hidden input is a value a form carries,
    *  not a control. */
   const FOCUSABLE = [
@@ -478,6 +481,35 @@ if (typeof module !== 'undefined' && module.exports) {
     if (form.dataset.personCheck) schedulePersonCheck(form);
   }
 
+  /* The initiative total set by hand (#553): its box holds the total of the
+   * fighter its list shows, so what is typed is typed over what they have.
+   * The server draws it so for the first of them; each option carries its
+   * fighter's (_combat_panel.html). */
+  const INITIATIVE_FIGHTER = 'select[data-expedition-initiative-fighter]';
+
+  /**
+   * Fill the total's box for the fighter chosen in its list; any other
+   * control is let be. The total is written as the box's drawn value too, so
+   * a redraw does not take it for something typed and put back a total the
+   * fighter no longer has.
+   * @param {Element} control
+   */
+  function fillInitiativeTotal(control) {
+    if (!control.matches(INITIATIVE_FIGHTER)) return;
+    const box = control.form.elements.namedItem('total');
+    const [chosen] = control.selectedOptions;
+    box.defaultValue = chosen.dataset.total;
+    box.value = chosen.dataset.total;
+  }
+
+  /**
+   * A list chosen from.
+   * @param {Event} event
+   */
+  function onInitiativeFighterChanged(event) {
+    if (event.target instanceof root.Element) fillInitiativeTotal(event.target);
+  }
+
   /** What the page says when a request got no answer it could read. */
   function requestFailedWords() {
     const page = dashboard();
@@ -530,6 +562,11 @@ if (typeof module !== 'undefined' && module.exports) {
     const text = element.querySelector(ERROR_TEXT) || element;
     text.textContent = message;
     element.hidden = false;
+    // Never written where it cannot be read: a fold it is in, shut while the
+    // answer was awaited, is opened.
+    for (let fold = element.closest('details'); fold; fold = fold.parentElement.closest('details')) {
+      fold.open = true;
+    }
     if (element.scrollIntoView) element.scrollIntoView({ block: 'nearest' });
   }
 
@@ -647,20 +684,67 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * What a box's value is typed for, where its focus key alone does not say:
+   * the key stays the same from one roll, pair or turn to the next, so the
+   * focus passes on, and this does not, so what was typed does not.
+   * @param {Element} control
+   * @returns {string}
+   */
+  function typedFor(control) {
+    const named = control.closest(TYPED_FOR);
+    return named ? named.dataset.expeditionTypedFor : '';
+  }
+
+  /**
    * What the reader has typed and not sent: each named box whose value is no
    * longer the one the server drew. The form just sent is left out, since
-   * its answer is what is about to be drawn.
+   * its answer is what is about to be drawn. The fighter an initiative total
+   * was typed for goes with it, even the one the list was drawn on: drawn
+   * again, the list may begin with another.
    * @param {HTMLElement} page
    * @param {HTMLFormElement} [sent]
-   * @returns {Map<string, string>} Each such box's value, by its focus key.
+   * @returns {Map<string, {value: string, typedFor: string}>} Each such
+   *     box's value and what it was typed for, by its focus key.
    */
   function typedAndNotSent(page, sent) {
     const typed = new Map();
+    const changed = (control) => control.value !== drawnValue(control);
     page.querySelectorAll(TYPED).forEach((control) => {
       if (sent && sent.contains(control)) return;
-      if (control.value !== drawnValue(control)) typed.set(control.dataset.focusKey, control.value);
+      const choosesFor = control.matches(INITIATIVE_FIGHTER)
+        && Array.from(control.form.querySelectorAll(TYPED)).some(changed);
+      if (choosesFor || changed(control)) {
+        typed.set(control.dataset.focusKey, { value: control.value, typedFor: typedFor(control) });
+      }
     });
     return typed;
+  }
+
+  /**
+   * Put what was typed and not sent back in the boxes drawn again, each only
+   * where the box is still for what it was typed for (typedFor). Where a
+   * list no longer offers what was chosen in it (a fighter fallen since),
+   * its whole form is left as it was drawn: what was typed beside the choice
+   * was meant for it, not for whichever the list shows now.
+   * @param {HTMLElement} page
+   * @param {Map<string, {value: string, typedFor: string}>} typed - As
+   *     typedAndNotSent gives it, in the order the page holds the boxes.
+   * @param {HTMLFormElement} [sent] - The form whose answer was drawn.
+   */
+  function putBack(page, typed, sent) {
+    const boxes = Array.from(typed)
+      .map(([key, was]) => ({ ...was, control: elementByFocusKey(page, key) }))
+      .filter(({ control, typedFor: meant }) => control && !control.disabled
+        && !(sent && sent.contains(control)) && typedFor(control) === meant);
+    const left = new Set(boxes
+      .filter(({ control, value }) => control.tagName === 'SELECT'
+        && !Array.from(control.options).some((option) => option.value === value))
+      .map(({ control }) => control.form || control));
+    boxes.forEach(({ control, value }) => {
+      if (left.has(control.form || control)) return;
+      control.value = value;
+      fillInitiativeTotal(control);
+    });
   }
 
   /**
@@ -675,8 +759,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * on one card when another member is removed) is put back afterwards.
    *
    * @param {{panels?: Object<string, string>, cards?: Object<string, string>,
-   *     said?: string}} answer - Markup by panel name and by card name, and
-   *     the line the change wrote.
+   *     said?: string, unchanged?: boolean}} answer - Markup by panel name
+   *     and by card name, the line the change wrote, and whether the press
+   *     changed nothing.
    * @param {HTMLFormElement} [sent] - The form whose answer this is.
    */
   function paint(answer, sent) {
@@ -710,15 +795,28 @@ if (typeof module !== 'undefined' && module.exports) {
       const name = details.dataset.expeditionDetails;
       if (left.has(name)) details.open = left.get(name);
     });
-    typed.forEach((value, key) => {
-      const control = elementByFocusKey(page, key);
-      if (control && !control.disabled && !(sent && sent.contains(control))) control.value = value;
-    });
+    putBack(page, typed, sent);
     refreshDaysControls(page);
     refreshEncounterAdds(page);
     restoreFocus(page, before);
+    if (answer.unchanged) sayUnchanged(sent, answer.said);
     say(page, answer.said);
-    root.document.dispatchEvent(new root.CustomEvent(PAINTED_EVENT));
+  }
+
+  /**
+   * Say beside a form's controls that pressing it changed nothing: no log
+   * line and no figure moved, so nothing else in view would show the press
+   * was heard. The form is found again by its id, its panel having been
+   * drawn anew, and the words stay until it is drawn again.
+   * @param {HTMLFormElement} [sent] - The form as it was when it was sent.
+   * @param {string} said
+   */
+  function sayUnchanged(sent, said) {
+    const form = sent && sent.id ? root.document.getElementById(sent.id) : null;
+    const place = form ? form.querySelector(UNCHANGED) : null;
+    if (!place) return;
+    place.textContent = said;
+    place.hidden = false;
   }
 
   /**
@@ -1046,6 +1144,7 @@ if (typeof module !== 'undefined' && module.exports) {
     refreshEncounterAdds(page);
     page.addEventListener('input', onEncounterAddChanged);
     page.addEventListener('change', onEncounterAddChanged);
+    page.addEventListener('change', onInitiativeFighterChanged);
     page.addEventListener('submit', (event) => {
       const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
       if (submitted && submitted.matches(CHOOSE_PARTY)) {
@@ -1084,7 +1183,7 @@ if (typeof module !== 'undefined' && module.exports) {
   const api = {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
-    CHARACTER_SAVED_EVENT, PAINTED_EVENT, DRAWER_ID, repaintMember,
+    CHARACTER_SAVED_EVENT, DRAWER_ID, repaintMember,
     whyCountIsOff, whyTerrainIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,
   };
   if (typeof module !== 'undefined' && module.exports) {

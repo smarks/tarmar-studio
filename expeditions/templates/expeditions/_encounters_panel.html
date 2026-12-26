@@ -8,7 +8,8 @@ own until another is chosen, a one-off that leaves the expedition's terrain
 as it was), a beast added by
 hand is the bestiary's own, by name or picked at random among a kind and a
 difficulty, and a person added by hand is a character the site's generator
-rolls for the calling named. Each is a POST that writes a log line; the
+rolls for the calling named. The three ways by hand are each folded away
+under a line of their own (#553). Each is a POST that writes a log line; the
 figures appear in the monsters panel. Rendered for the dashboard and again in the answer to a roll
 or an add, so the name typed is cleared for the next.
 
@@ -45,8 +46,8 @@ dashboard.html), drawn once.
     <button type="submit" class="button" id="expedition-encounter-roll" data-focus-key="encounter-roll">{{ encounters_words.roll_button }}</button>
 </form>
 
-<div class="expedition-by-hand" data-expedition-error-scope>
-    <h3 id="expedition-by-name-heading">{{ encounters_words.by_hand_heading }}</h3>
+<details class="expedition-control" data-expedition-details="beast-by-name" data-expedition-error-scope>
+    <summary data-focus-key="beast-by-name-summary"><h3 class="expedition-control-title">{{ encounters_words.by_hand_summary }}</h3></summary>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:beasts_add' expedition.pk %}" class="expedition-control-form" id="expedition-beast-by-name" data-expedition-action
           data-expedition-add data-list-only data-why-empty="{{ refusal_words.beast_name_required }}" data-why-unknown="{{ refusal_words.unknown_beast }}" data-why-count="{{ why_count }}">
@@ -59,10 +60,10 @@ dashboard.html), drawn once.
         <button type="submit" class="button secondary" id="expedition-beast-add" data-focus-key="beast-add" aria-describedby="expedition-beast-add-why" disabled>{{ encounters_words.add_button }}</button>
         <p class="control-why" id="expedition-beast-add-why">{{ refusal_words.beast_name_required }}</p>
     </form>
-</div>
+</details>
 
-<div class="expedition-by-hand" data-expedition-error-scope>
-    <h3 id="expedition-at-random-heading">{{ encounters_words.random_heading }}</h3>
+<details class="expedition-control" data-expedition-details="beast-at-random" data-expedition-error-scope>
+    <summary data-focus-key="beast-at-random-summary"><h3 class="expedition-control-title">{{ encounters_words.random_summary }}</h3></summary>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:beasts_add_random' expedition.pk %}" class="expedition-control-form" id="expedition-beast-at-random" data-expedition-action
           data-expedition-add data-why-count="{{ why_count }}" data-random-picks="{{ random_picks }}" data-why-no-beast="{{ refusal_words.no_beast_matches }}" data-why-unreadable="{{ encounters_words.picks_unreadable }}">
@@ -88,10 +89,10 @@ dashboard.html), drawn once.
         <button type="submit" class="button secondary" id="expedition-random-add" data-focus-key="random-add" aria-describedby="expedition-random-add-why">{{ encounters_words.random_button }}</button>
         <p class="control-why" id="expedition-random-add-why" hidden></p>
     </form>
-</div>
+</details>
 
-<div class="expedition-by-hand" data-expedition-error-scope>
-    <h3 id="expedition-person-heading">{{ encounters_words.person_heading }}</h3>
+<details class="expedition-control" data-expedition-details="people-by-hand" data-expedition-error-scope>
+    <summary data-focus-key="people-by-hand-summary"><h3 class="expedition-control-title">{{ encounters_words.person_summary }}</h3></summary>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:people_add' expedition.pk %}" class="expedition-control-form" id="expedition-people-by-hand" data-expedition-action
           data-expedition-add data-why-empty="{{ refusal_words.person_required }}" data-why-count="{{ why_count }}"
@@ -105,7 +106,7 @@ dashboard.html), drawn once.
         <button type="submit" class="button secondary" id="expedition-person-add" data-focus-key="person-add" aria-describedby="expedition-person-add-why" disabled>{{ encounters_words.person_button }}</button>
         <p class="control-why" id="expedition-person-add-why">{{ refusal_words.person_required }}</p>
     </form>
-</div>
+</details>
 {% else %}
 <p class="party-none" id="expedition-encounters-ended">{{ encounters_words.ended }}</p>
 {% endif %}

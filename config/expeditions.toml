@@ -215,8 +215,6 @@ initiative_not_in_order = "That fighter has not rolled for initiative this turn.
 initiative_set_fallen = "{name} cannot act ({state}): only a fighter who can act is ordered."
 # {lowest}, {highest}: the band a total set by hand is held to.
 initiative_total_out_of_range = "An initiative total is a whole number from {lowest} to {highest}."
-# {name}: the fighter. {total}: the total they have.
-initiative_total_unchanged = "{name}'s initiative is already {total}."
 # A choice on the combat workbench from a page another tab has moved on
 # since: the workbench is drawn again as it now stands.
 workbench_moved_on = "The workbench changed in another tab or window; here it is as it now stands. Choose again."
@@ -238,15 +236,16 @@ damage_set_parted = "{attacker} is no longer set against {target}, so the blow c
 # someone beside them, or the pair's facts, have changed since.
 damage_set_replay = "The table around this blow has changed since, and it no longer plays out as it did: its damage cannot be set by hand."
 damage_set_not_aimed = "This action was aimed at nobody: there is no damage of it to set."
-# {fatigue}, {body}: the most each pool can lose.
-damage_set_amount = "Set each loss to a whole number from 0 up to {target}'s most: {fatigue} Fatigue and {body} Body."
-damage_set_same = "{target} already takes {fatigue} Fatigue and {body} Body from this blow."
+damage_set_amount = "Set each loss to a whole number, 0 or more."
+# Far past any pool: more than the column that keeps the wounds can hold.
+damage_set_past_record = "That is more damage than {target}'s record can hold. Set a smaller loss."
 # Set from a page that showed the blow as it stood before another change
 # to it (another tab's setting, or an undo).
 damage_set_moved_on = "This blow has changed since the page was drawn; here it is as it now stands. Set the damage again."
 
 [list_page]
 title = "Adventure dashboard"
+# On the list page, and on the bar across the top of every dashboard.
 new_button = "New expedition"
 none = "No expeditions yet. Start the first one."
 name_column = "Expedition"
@@ -296,8 +295,9 @@ choose_party_confirm = "Use {party} for this expedition? Members added or remove
 party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
 end_button = "End the expedition"
-# Neither question names the expedition: its name is the page's heading, and
-# it can be changed in the box above these buttons while a question is open.
+# Neither question, End's or Delete's, names the expedition: its name is the
+# page's heading, and it can be changed in the top bar's menu while a question
+# is open.
 end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
 delete_button = "Delete the expedition"
 delete_confirm = "Delete this expedition? You can restore it from the list."
@@ -323,16 +323,19 @@ dismiss_refusal = "Dismiss"
 
 [top_bar]
 # The bar across the top of the dashboard (issue #526): the expedition's name,
-# its party (dashboard.party_line), then these facts, and the menu that holds
-# the name's box with End (or Reopen) and Delete.
+# its party (dashboard.party_line), then these facts, and what is pressed
+# there: New expedition (list_page.new_button), the menu that holds the name's
+# box and Delete, and End or, once it has ended, Reopen (dashboard.end_button,
+# dashboard.reopen_button).
 # The count of days in the wilderness. {day}: the count.
 day = "Day {day}"
 # The terrain the party is in. {terrain}: it, with a capital.
 terrain = "Terrain: {terrain}"
 # In its place while the expedition has no terrain.
 no_terrain = "No terrain set"
-# Shown only while a fight is on. {turn}: the turn the table is in, 0 from the
-# fight's first initiative until its first Next turn.
+# Shown only while a fight is on, and never once the expedition has ended.
+# {turn}: the turn the table is in, 0 from the fight's first initiative until
+# its first Next turn.
 in_combat = "In combat: turn {turn}"
 # The button that opens and closes the menu. The mark that says it opens
 # something is drawn beside these words by the page, so a screen reader reads
@@ -406,18 +409,18 @@ heading = "Encounters"
 # tables for the terrain chosen, which starts at the expedition's own.
 generate_label = "Generate for"
 roll_button = "Generate encounter"
-by_hand_heading = "Add a beast by name"
+by_hand_summary = "Add a beast by name"
 beast_label = "Beast"
 count_label = "How many"
 add_button = "Add"
-random_heading = "Add a beast at random"
+random_summary = "Add a beast at random"
 kind_label = "Kind"
 # The first choice of each list, and what the log calls it.
 any_kind = "Any kind"
 difficulty_label = "Difficulty"
 any_difficulty = "any difficulty"
 random_button = "Add at random"
-person_heading = "Add a person"
+person_summary = "Add a person"
 person_label = "Who"
 person_button = "Add"
 # Beside a person's Add, which stays off while the server is asked whether
@@ -500,7 +503,8 @@ tables_roll_button = "Roll {page}"
 tables_roll_again_button = "Roll {page} again"
 # {name}: the person.
 tables_roll_again_confirm = "Roll {page} again for {name}? What was rolled before is replaced."
-# Beside each table's result. {die}: the die. {face}: what came up.
+# Beside each table's result. {die}: the die, as "d8" or as [dice] below
+# names it. {face}: what came up.
 tables_die = "{die}: {face}"
 
 [combat_panel]
@@ -524,10 +528,13 @@ roll_joined_button = "Roll for those who joined"
 # Beside a fighter in the order who has fallen since they rolled. {state}: unconscious or dead.
 initiative_fallen = "({state} since)"
 # The Game Master's own total for one fighter, over the dice.
-set_initiative_legend = "Set a total by hand"
+set_initiative_summary = "Set a total by hand"
 set_initiative_fighter_label = "Fighter"
 set_initiative_total_label = "Total"
 set_initiative_button = "Set total"
+# Said when Set total is pressed with the total the fighter has. {name}: the
+# fighter. {total}: it.
+initiative_total_same = "{name}'s initiative is already {total}."
 # {roll}: the workbench's roll_button; {state}: state_button below.
 no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: “{roll}” rolls them here, or type what their player's dice showed on the workbench and press “{state}”."
 party_heading = "The party"
@@ -639,7 +646,9 @@ option = "{letter}: {line}"
 option_cost = "costs {cost}"
 end_combat_button = "End combat"
 end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
-# Said when End combat finds nobody at the table and no turn counted.
+# Beside End combat, which is off, while there is nothing to end: nobody is
+# seated, no turn is counted and no initiative is rolled. Said too when a page
+# drawn before the fight ended asks for it.
 no_combat_to_end = "There is no fight to end"
 # Said when a stance asked for is the stance already held, or let go of one
 # not held: nothing changed.
@@ -689,7 +698,9 @@ ended = "The expedition has ended: the table is as it was left."
 [days_panel]
 heading = "Days in the wilderness"
 more_button = "+1 day"
-set_label = "Set the count"
+# The count set outright: the line it is folded under, its box and its button.
+set_summary = "Set the count by hand"
+set_label = "Days"
 set_button = "Set"
 # Said, not refused, when the count is set to what it is. {days}: the count.
 already = "The count is already {days}"
@@ -721,6 +732,12 @@ terrain_same = "The party is in the {terrain} already: choose another to set it"
 # "Set terrain" while the list shows no terrain at all.
 terrain_choose = "Choose a terrain to set it"
 
+# How the dashboard and its log name dice. A die goes by its number of faces,
+# "1d10", as the rules write it; these are the dice with a name of their own.
+[dice]
+# One die of a hundred faces, 1d100.
+percentile = "percentile dice"
+
 # The day checks: each day added to the count is checked for an encounter by
 # day and in the evening, and after an encounter there is a follow-up check.
 # Each encounter met is rolled on the wilderness tables as "Generate
@@ -733,12 +750,14 @@ step_unknown = "The day count goes up one day at a time, or is set outright"
 # {by_day}, {in_the_evening}, {follow_up}: each check, worded by "odds" or
 # "odds_never" below.
 checked = "Each day added is checked for the {terrain}: by day {by_day}; in the evening {in_the_evening}; after an encounter, a follow-up {follow_up}"
-# One check in that sentence. {dice}: the die, as "1d10". {faces}: the faces
-# that mean an encounter.
+# One check in that sentence. {dice}: the die, as "1d10" or as [dice] above
+# names it. {faces}: the faces that mean an encounter, as below.
 odds = "{dice}, an encounter on {faces}"
-# Faces in a row in that sentence, as "1–3" rather than "1, 2, 3".
+# Faces in a row, there and in the log, as "1–3" rather than "1, 2, 3".
 # {first}, {last}: the run's first and last face.
 faces_run = "{first}–{last}"
+# Before the last of several runs of faces: "1–3, 5 or 9–10".
+faces_or_word = "or"
 # The same for a check none of whose faces means an encounter.
 odds_never = "{dice}, never an encounter"
 # Under the count, and under a day's line in the log, while no day is
@@ -757,8 +776,19 @@ check_in_the_evening = "evening"
 check_follow_up = "follow-up"
 # Under a day's line, one for each check rolled, in order. {day}: the day.
 # {check}: which check, as named above. {dice}: the die. {roll}: what came up.
-log_encounter = "Day {day}, {check} check, {dice}: {roll}, an encounter"
-log_none = "Day {day}, {check} check, {dice}: {roll}, no encounter"
+# {needed}: which faces mean each outcome, worded by one of the three below.
+log_encounter = "Day {day}, {check} check, {dice}: rolled {roll}, an encounter ({needed})"
+log_none = "Day {day}, {check} check, {dice}: rolled {roll}, no encounter ({needed})"
+# The words in those two that say how the check came out, which the log
+# colours where they first stand in the line: a line without them is drawn
+# plain, so reword the two together.
+encounter_outcome = "an encounter"
+none_outcome = "no encounter"
+# {encounter}: the faces that mean an encounter. {none}: those that do not.
+needed = "an encounter on {encounter}; none on {none}"
+# For a check every face of which means an encounter, and one none of whose does.
+needed_always = "every roll is an encounter"
+needed_never = "no roll is an encounter"
 # Days set past the count all at once, more than may each be checked in one
 # go. {maximum}: that most.
 too_many = "No more than {maximum} days can be added at once while each is checked for an encounter"
@@ -938,10 +968,16 @@ stated_faces = "{total} stated at the table"
 # for the roll are under it. A character's line is their sheet's own.
 save_made = "survival save made"
 save_failed = "survival save failed, and dies"
+# The words in those two that say how it came out, which the log colours: a
+# line without them is drawn plain, so reword the two together.
+save_made_outcome = "made"
+save_failed_outcome = "failed, and dies"
 # The line a character's history gains when Undo takes back a save.
 save_taken_back = "taken back by the {game_master} on the adventure dashboard"
 # After a monster's name when the Game Master marks it dead. {cause}: his words.
 marked_dead = "marked dead: {cause}"
+# The words in it the log colours. A character's line is their sheet's own.
+marked_dead_outcome = "marked dead"
 monster_revived = "brought back to life, as hurt as it was"
 # A stated roll's line when the rules' own line lists no faces to replace.
 # {line}: the rules' line. {stated}: the words above.
@@ -1096,12 +1132,9 @@ outcome_took = "{name} took {fatigue} Fatigue and {body} Body."
 outcome_unhurt = "Nobody is hurt."
 # Under a blow resolved: the {game_master}'s override of its damage.
 # {target}: who it struck.
-set_legend = "Set the damage to {target} by hand"
+set_summary = "Set the damage to {target} by hand"
 set_fatigue_label = "Fatigue"
 set_body_label = "Body"
 set_button = "Set"
-# Beside Set while both boxes hold what the blow takes now.
-set_unchanged = "Change the Fatigue or the Body from what the blow takes now to set it."
-# Beside Set, kept off, when the page cannot tell the loss the blow takes
-# now (a part of the form missing): set by the page's script, never drawn.
-set_unreadable = "This page cannot tell the loss the blow takes now: reload it to set the damage."
+# Said when Set is pressed with what the blow already takes.
+set_same = "{target} already takes {fatigue} Fatigue and {body} Body from this blow."

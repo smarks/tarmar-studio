@@ -446,7 +446,11 @@ def of_turn(expedition: Expedition) -> list[dict[str, Any]] | None:
 def fight_is_on(expedition: Expedition) -> bool:
     """Whether a fight is on: a turn has been counted, or initiative has
     been rolled for the turn the table is in, which may be turn 0 (issue
-    #540).
+    #540), on an expedition that has not ended.
+
+    Ending an expedition keeps the turn and the initiative as they were
+    left, so none is on while it is ended and reopening it resumes the fight
+    (issue #543).
 
     The one test of it, read off the expedition's own row alone, with no
     query. The turn cannot say it by itself: the fight's first roll is made
@@ -454,7 +458,9 @@ def fight_is_on(expedition: Expedition) -> bool:
     keeps the lines of rolls taken back and of fights ended: End combat and
     the undo of a roll each let the initiative kept go.
     """
-    return expedition.turn > 0 or of_turn(expedition) is not None
+    return expedition.is_under_way and (
+        expedition.turn > 0 or of_turn(expedition) is not None
+    )
 
 
 @dataclass(frozen=True)

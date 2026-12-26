@@ -23,6 +23,9 @@
  * is listed and cannot be chosen, the battle linked, and the turn passes
  * over them (issue #522). The stance a target holds already is shown as
  * their response and kept by a Resolve that touched none (issue #539).
+ * The response shown is the last thing done about it, on the card or on the
+ * workbench (issue #546); a target who leaves the table takes it with them,
+ * and the workbench goes on.
  *
  * A blow whose result a test depends on is typed, or bounded so that no
  * throw could fell its target: a felled target reads as not chosen, which
@@ -43,7 +46,7 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter, searchPicker,
 } = require('./fixtures');
 const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
@@ -51,7 +54,8 @@ const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
-    WORKBENCH_LINE, chooseThePricedAttack, inTheDatabase, memberRow,
+    WORKBENCH_LINE, chooseThePricedAttack, setOnTheWorkbench, inTheDatabase, memberRow, LOG_ENTRY,
+    CONFIRM_YES, DAMAGE_SET, openDamageSet,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -71,6 +75,34 @@ async function aTable(page, name) {
     const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
     await addBeastNamed(page, beast, 1);
     return { dashboard, member, bench: page.locator(COMBAT).locator(BENCH) };
+}
+
+/**
+ * Take the party's one member out on the party's own page, in another tab,
+ * and draw the dashboard again: it hears of it from nobody.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {import('@playwright/test').BrowserContext} context
+ * @param {string} member - the member's name
+ * @param {string} dashboard - its address
+ * @param {{andBackIn?: boolean}} [options] - andBackIn: added again there
+ */
+async function outOnThePartyPage(page, context, member, dashboard, { andBackIn = false } = {}) {
+    const partyPage = await context.newPage();
+    await partyPage.goto(await page.locator('#expedition-party-line a').getAttribute('href'));
+    await partyPage.locator('form[action$="/remove-member/"] button').click();
+    await Promise.all([
+        partyPage.waitForNavigation(),
+        partyPage.click(CONFIRM_YES),
+    ]);
+    const seated = partyPage.locator('.party-member', { hasText: member });
+    await expect(seated).toHaveCount(0);
+    if (andBackIn) {
+        await searchPicker(partyPage, '#party-character-filter', member);
+        await partyPage.locator('.party-addable-row', { hasText: member }).locator('button').click();
+        await expect(seated).toBeVisible();
+    }
+    await partyPage.close();
+    await page.goto(dashboard);
 }
 
 /**
@@ -438,7 +470,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(last.locator('.expedition-workbench-outcome-heading')).toHaveText(record.lastBlow.heading);
         await expect(last.locator('.expedition-workbench-outcome-summary')).toHaveText(record.lastBlow.summary);
         await expect(last.locator(LAST_BLOW_DETAILS)).toHaveText(record.lastBlow.details);
-        await expect(last.locator('#expedition-workbench-set')).toBeVisible();
+        await expect(last.locator(DAMAGE_SET)).toBeVisible();
         await expect(bench.locator(WORKBENCH_OUTCOME)).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-next-actor')).toHaveCount(1);
 
@@ -462,7 +494,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         test.setTimeout(180000);
         const name = uniqueName('E2E Workbench damage');
         expeditionNames.push(name);
-        const { dashboard, bench } = await aTable(page, name);
+        const { dashboard, member, bench } = await aTable(page, name);
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
@@ -484,34 +516,80 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         record = onTheRecord(dashboard);
         const rules = record.setting;
         expect(rules.whyNot).toBe('');
-        const control = bench.locator('#expedition-workbench-set');
+        const control = bench.locator(DAMAGE_SET);
+        const fatigue = control.locator('input[name="fatigue"]');
+        const body = control.locator('input[name="body"]');
+        const setButton = control.locator('button[type="submit"]');
+
+        // Folded under one line that names it until it is opened (issue
+        // #553); then the boxes and Set on one row, on.
+        await expect(control.locator('summary')).toHaveText(`Set the damage to ${member} by hand`);
+        await expect(fatigue).toBeHidden();
+        await openDamageSet(page);
         await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
-        await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
-        await expect(control.locator('input[name="fatigue"]')).toHaveAttribute('max', String(rules.mostFatigue));
+        await expect(fatigue).toHaveValue(String(rules.fatigue));
+        await expect(body).toHaveValue(String(rules.body));
+        await expect(setButton).toBeEnabled();
+        // A phone's width too, each as tall as a thumb needs there and the
+        // boxes still showing five digits.
+        const window = page.viewportSize();
+        for (const width of [window.width, 390]) {
+            await page.setViewportSize({ width, height: window.height });
+            const boxes = [];
+            for (const part of [fatigue, body, setButton]) boxes.push(await part.boundingBox());
+            const middles = boxes.map((box) => box.y + box.height / 2);
+            expect(Math.max(...middles) - Math.min(...middles), `one row at ${width}`).toBeLessThan(3);
+            if (width !== 390) continue;
+            for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(44);
+            for (const typed of [fatigue, body]) {
+                const room = await typed.evaluate((box) => {
+                    const drawn = getComputedStyle(box);
+                    const ruler = document.createElement('canvas').getContext('2d');
+                    ruler.font = drawn.font;
+                    return box.clientWidth - parseFloat(drawn.paddingLeft) - parseFloat(drawn.paddingRight)
+                        - ruler.measureText('32767').width;
+                });
+                expect(room, 'room for five digits').toBeGreaterThanOrEqual(0);
+            }
+        }
+        await page.setViewportSize(window);
+
+        // Set with what the blow already takes: said beside Set as an
+        // answer, and nothing written.
+        const settle = () => untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => setButton.click());
+        await settle();
+        const note = control.locator('[data-expedition-unchanged]');
+        await expect(note).toBeVisible();
+        await expect(note).toContainText(member);
+        await expect(page.locator(`${COMBAT} [data-expedition-error]:visible`)).toHaveCount(0);
+        expect(onTheRecord(dashboard)).toMatchObject({ settings: 0, actions: 1, memberFatigue: unhurt - rules.fatigue });
 
         // Set to a loss the rules did not give: the record and the party
-        // row hold it.
-        // Set waits, its reason beside it, until a box differs from the
-        // loss now, and waits again when the box is put back.
-        const setButton = control.locator('button[type="submit"]');
-        const unchanged = control.locator('#expedition-workbench-set-unchanged');
-        await expect(setButton).toBeDisabled();
-        await expect(unchanged).toBeVisible();
+        // row hold it, and the control stays open.
         const set = rules.fatigue === 2 ? 3 : 2;
-        await control.locator('input[name="fatigue"]').fill(String(set));
-        await expect(setButton).toBeEnabled();
-        await expect(unchanged).toBeHidden();
-        await control.locator('input[name="fatigue"]').fill(String(rules.fatigue));
-        await expect(setButton).toBeDisabled();
-        await expect(unchanged).toBeVisible();
-        await control.locator('input[name="fatigue"]').fill(String(set));
-        await control.locator('input[name="body"]').fill('0');
-        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
+        await fatigue.fill(String(set));
+        await body.fill('0');
+        await settle();
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ settings: 1, actions: 1, memberFatigue: unhurt - set });
         expect(record.setting).toMatchObject({ fatigue: set, body: 0, whyNot: '' });
         await expect(fatigueBox).toHaveValue(String(unhurt - set));
-        await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(set));
+        await expect(fatigue).toHaveValue(String(set));
+        await expect(note).toBeHidden();
+
+        // A box is never left empty: emptied, it goes to 0 when it is left;
+        // and one still empty when Enter is pressed in it is sent as 0.
+        await body.fill('');
+        await fatigue.focus();
+        await expect(body).toHaveValue('0');
+        await fatigue.fill('');
+        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => fatigue.press('Enter'));
+        record = onTheRecord(dashboard);
+        expect(record.memberFatigue).toBe(unhurt);
+        expect(record.setting).toMatchObject({ fatigue: 0, body: 0 });
+        await expect(fatigue).toHaveValue('0');
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(fatigue).toHaveValue(String(set));
 
         // Undo takes the setting back, and the bite stands as the rules gave it.
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
@@ -519,6 +597,129 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ settings: 0, actions: 1, memberFatigue: unhurt - rules.fatigue });
         await expect(fatigueBox).toHaveValue(String(unhurt - rules.fatigue));
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
+        await expect(control).toHaveAttribute('open', '');
+
+        // The next blow resolved is another: its control starts folded.
+        await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
+        await typeAHit(page);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        expect(onTheRecord(dashboard)).toMatchObject({ actions: 2 });
+        await expect(control).toBeVisible();
+        await expect(control).not.toHaveAttribute('open', '');
+        await expect(fatigue).toBeHidden();
+    });
+
+    test('damage typed for one blow and not set is not in the next blow\'s boxes', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench typed for a blow');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const refOf = (list, kind) => bench.locator(`${list} option[value^="${kind}-"]:not([disabled])`).first().getAttribute('value');
+        const resolve = async (choices) => {
+            await chooseThePricedAttack(page, dashboard, choices);
+            await typeAHit(page);
+            await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        };
+        const beastRef = await refOf(ACTOR, 'figure');
+        const memberRef = await refOf(ACTOR, 'member');
+        await resolve({ actor: beastRef, target: memberRef });
+        const control = await openDamageSet(page);
+        const fatigue = control.locator('input[name="fatigue"]');
+        const body = control.locator('input[name="body"]');
+        await fatigue.fill('50');
+        await body.fill('60');
+
+        // Kept while that blow is the last one, through each choice's redraw.
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
+        await expect(fatigue).toHaveValue('50');
+        await resolve({ actor: memberRef, target: beastRef });
+        const { setting } = onTheRecord(dashboard);
+        await expect(fatigue).toHaveValue(String(setting.fatigue));
+        await expect(body).toHaveValue(String(setting.body));
+        await expect(control).not.toHaveAttribute('open', '');
+    });
+
+    test('a loss past the target\'s whole Body is set, shown on the card and in the log, and Undo takes it back', async ({ page }) => {
+        // Issue #552: the box stopped at the target's maximum Body.
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench past the pool');
+        expeditionNames.push(name);
+        const { dashboard, member, bench } = await aTable(page, name);
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
+        const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        // Unhurt, the row's Body reads its maximum on both sides.
+        const body = memberRow(page, member).locator('.expedition-pool-body .expedition-pool-figure');
+        const most = Number((await body.textContent()).split('/')[1]);
+        await expect(body).toHaveText(`${most}/${most}`);
+        await typeAHit(page);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        let record = onTheRecord(dashboard);
+        const rules = record.setting;
+        expect(rules.whyNot).toBe('');
+        const afterTheBlow = await body.textContent();
+
+        // Three times the whole Body: the box takes it, Set is on, and the
+        // card and the log say the true numbers.
+        const loss = most * 3;
+        const control = await openDamageSet(page);
+        const bodyBox = control.locator('input[name="body"]');
+        await expect(control.locator('input[max]')).toHaveCount(0);
+        await bodyBox.fill(String(loss));
+        expect(await bodyBox.evaluate((box) => box.validity.valid)).toBe(true);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ settings: 1, actions: 1 });
+        expect(record.setting).toMatchObject({ fatigue: rules.fatigue, body: loss, whyNot: '' });
+        expect(record.members[0].body_damage).toBe(loss);
+        await expect(body).toHaveText(`${most - loss}/${most}`);
+        await expect(bodyBox).toHaveValue(String(loss));
+        const line = page.locator(`${LOG_ENTRY}[data-event-kind="${record.kindDamageSet}"]`);
+        await expect(line).toHaveCount(1);
+        await expect(line.locator('.expedition-log-line')).toHaveText(record.lastBlow.summary);
+        await expect(line.locator('.expedition-log-line')).toContainText(String(loss));
+
+        // Undo puts back what the blow had left.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ settings: 0, actions: 1 });
+        expect(record.members[0]).toMatchObject({ fatigue_damage: rules.fatigue, body_damage: rules.body });
+        await expect(body).toHaveText(afterTheBlow);
+        await expect(bodyBox).toHaveValue(String(rules.body));
+    });
+
+    test('the damage of a blow is not set by hand once its target has left the party and come back on its own page (#558)', async ({ page, context }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench damage gone');
+        expeditionNames.push(name);
+        const { dashboard, member, bench } = await aTable(page, name);
+        await chooseThePricedAttack(page, dashboard, {
+            actor: await bench.locator(`${ACTOR} option[value^="figure-"]`).getAttribute('value'),
+            target: await bench.locator(`${ACTOR} option[value^="member-"]`).getAttribute('value'),
+        });
+        await typeAHit(page);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        const control = await openDamageSet(page);
+        const fields = control.locator('fieldset');
+        await expect(fields).not.toHaveAttribute('disabled', '');
+
+        // The blow is still shown, with its target named, and the control is
+        // off with the reason a press would be refused in.
+        await outOnThePartyPage(page, context, member, dashboard, { andBackIn: true });
+        await expect(fields).toHaveAttribute('disabled', '');
+        await expect(control.locator('summary')).toContainText(member);
+        const { whyNot } = onTheRecord(dashboard).setting;
+        expect(whyNot).not.toBe('');
+        // Read with the fold shut, as the page drawn anew has it, and open.
+        const reason = bench.locator('#expedition-workbench-set-why-not');
+        await expect(control).not.toHaveAttribute('open', '');
+        await expect(reason).toBeVisible();
+        await expect(reason).toHaveText(whyNot);
+        await openDamageSet(page);
+        await expect(reason).toBeVisible();
     });
 
     test('a blow that fells its target keeps its outcome and the control, and the damage set lower stands the target up chosen', async ({ page }) => {
@@ -554,7 +755,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const rules = record.setting;
         expect(rules.whyNot).toBe('');
         expect(rules.fatigue).toBeGreaterThan(0);
-        const control = bench.locator('#expedition-workbench-set');
+        const control = await openDamageSet(page);
         await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
 
@@ -683,5 +884,118 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1 });
         expect(record.cards[beastRef].chips).toContain(record.defendingWord);
+    });
+
+    test('the response follows the target\'s card and the workbench, whichever was last, and Resolve keeps what is shown (#546)', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench last act');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const memberRef = await bench.locator(`${ACTOR} option[value^="member-"]`).getAttribute('value');
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]`).getAttribute('value');
+        /** Press the beast's own button for a stance: takes it, or lets it go. */
+        const onTheCard = (stance) => untilPainted(page, EXPEDITION_POSTS.stance, () => page.locator(
+            `${COMBAT} li.expedition-fighter[data-fighter="${beastRef}"] form:has(input[name="stance"][value="${stance}"]) button`,
+        ).click());
+        const responses = bench.locator('#expedition-workbench-responses');
+        const response = (value) => responses.locator(`input[value="${value}"]`);
+        const resolve = bench.locator('#expedition-workbench-resolve');
+
+        // Defending on its card, the beast is shown defending. The modifier
+        // changed sends the form whole, and chooses no response by it.
+        await onTheCard('defending');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(beastRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
+        await setOnTheWorkbench(page, 'modifier', '1');
+        await expect(response('defending')).toBeChecked();
+
+        // Stop defending, on the card: no response is shown chosen, and
+        // Resolve waits for one, saying so.
+        await onTheCard('defending');
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        await expect(resolve).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-dice-why-not')).toHaveText(onTheRecord(dashboard).benchWhyNot);
+
+        // None chosen on the workbench, and then a Dodge taken on the card:
+        // the Dodge is the later.
+        await chooseAndPaint(page, () => response('none').check());
+        await onTheCard('dodging');
+        await expect(response('dodging')).toBeChecked();
+
+        // None chosen again is the later now, and the modifier changed
+        // after it leaves it chosen.
+        await chooseAndPaint(page, () => response('none').check());
+        await setOnTheWorkbench(page, 'modifier', '0');
+        await expect(response('none')).toBeChecked();
+
+        // Defending once more, on the card. Typed one short of what hits
+        // and resolved, the beast defends still: what was shown is kept.
+        await onTheCard('defending');
+        await expect(response('defending')).toBeChecked();
+        await expect(resolve).toBeEnabled();
+        const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
+        expect(face, 'a total that misses without a natural 1').toBeGreaterThan(2);
+        await stateOnTheWorkbench(page, face - 1);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        const record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 1 });
+        expect(record.cards[beastRef].chips).toContain(record.defendingWord);
+    });
+
+    test('a target who leaves the party on its own page, defending, does not stop the workbench, and comes back with no response chosen (#546)', async ({ page, context }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench target gone');
+        expeditionNames.push(name);
+        const { dashboard, member, bench } = await aTable(page, name);
+        const memberRef = await bench.locator(`${ACTOR} option[value^="member-"]`).getAttribute('value');
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]`).getAttribute('value');
+        const responses = bench.locator('#expedition-workbench-responses');
+        const aimAtTheMember = async () => {
+            await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
+            await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+            await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
+        };
+
+        const defend = () => untilPainted(page, EXPEDITION_POSTS.stance, () => page.locator(
+            `${COMBAT} li.expedition-fighter[data-fighter="${memberRef}"] form:has(input[name="stance"][value="defending"]) button`,
+        ).click());
+
+        await defend();
+        await aimAtTheMember();
+        await expect(responses.locator('input[value="defending"]')).toBeChecked();
+
+        // The dashboard, drawn again, shows no target. The actor let go of
+        // and chosen again are each taken.
+        await outOnThePartyPage(page, context, member, dashboard);
+        await expect(bench.locator(`${TARGET} option[value="${memberRef}"]`)).toHaveCount(0);
+        await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(''));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
+        await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
+
+        // Back, with a response chosen this time, and taken out here: added
+        // again, they are asked for it anew.
+        await addMember(page, member);
+        await aimAtTheMember();
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
+        await memberRow(page, member).locator('form[action$="/remove/"] button').click();
+        await untilPainted(page, EXPEDITION_POSTS.remove, () => page.click(CONFIRM_YES));
+        await addMember(page, member);
+        await expect(bench.locator(TARGET)).toHaveValue(memberRef);
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        await expect(bench.locator('#expedition-workbench-resolve')).toBeDisabled();
+
+        // The same with the stance held, None chosen against it, and nothing
+        // pressed at the table between going and coming back.
+        await defend();
+        await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
+        await outOnThePartyPage(page, context, member, dashboard);
+        await addMember(page, member);
+        await expect(bench.locator(TARGET)).toHaveValue(memberRef);
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        expect(onTheRecord(dashboard).cards[memberRef].chips).toEqual([]);
+        await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
     });
 });
