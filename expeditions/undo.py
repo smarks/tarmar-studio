@@ -244,43 +244,36 @@ class Offer:
     last_stands: str = ""
 
 
-def offer(expedition: Expedition, fights: Mapping[int, Battle] | None = None) -> Offer:
+def offer(expedition: Expedition) -> Offer:
     """What Undo would do now, for the page to say (:func:`next_undo`).
 
     Reads only.
-
-    Args:
-        expedition: The expedition.
-        fights: The live battles holding those at the table, when the caller
-            has read them already (:func:`expeditions.services.live_fights`).
     """
     event, why_not = next_undo(expedition)
     return Offer(
         event,
-        why_not if event is None else _held_by_a_battle(event, fights or {}),
+        why_not if event is None else _held_by_a_battle(event),
         _question(expedition, event),
         _last_stands(expedition, event),
     )
 
 
-def _held_by_a_battle(event: ExpeditionEvent, fights: Mapping[int, Battle]) -> str:
+def _held_by_a_battle(event: ExpeditionEvent) -> str:
     """Why the undo of a line waits for a live battle, in the words it would
     be refused with; ``""`` when it does not. The check is the undo's own
     (:func:`_living`). A line it would set aside instead is not waiting: a
     press passes over it, so Undo stays on for that.
 
-    One query: who the line writes to when a battle of ``fights`` holds one
-    of them, or else whether any battle does, since a line can be about
-    somebody who has left the table, whom ``fights`` does not cover. Only for
-    such a one, held, is there a second.
+    Everybody the line writes to is asked about in one query, not only those
+    at the table: a line can be about somebody who has left it since. Their
+    records are read, a second query, only while a battle holds one of them.
     """
     written = _writes_to(event)
-    held = {pk: fights[pk] for pk in written if pk in fights}
-    held = held or character_services.live_fights_of(written)
-    if not held:
+    fights = character_services.live_fights_of(written)
+    if not fights:
         return ""
     try:
-        _living(written, held)
+        _living(written, fights)
     except SetAside:
         return ""
     except ExpeditionRefusal as waits:

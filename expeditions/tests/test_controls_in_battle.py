@@ -18,15 +18,25 @@ from django.utils.html import escape
 from battle.models import Battle
 from characters import services as character_services
 from characters.models import Character
-from expeditions import services, undo, workbench
-from expeditions.models import Expedition
+from expeditions import damage_set, services, undo, workbench
+from expeditions.models import Expedition, ExpeditionEvent
+from expeditions.resolve import FATIGUE_LOST, PAYLOAD_SEATS
 from expeditions.seating import figure_ref, member_ref
 from expeditions.services import ExpeditionRefusal, set_member_pools
 from expeditions.wording import words
+from parties.models import PartyMembership
 
-from .helpers import LiveBoard, pair
+from .helpers import (
+    LiveBoard,
+    pair,
+    resolve_pairing,
+    roll_member_save,
+    survival_save_showing,
+)
+from .test_close_and_undo import A_BLOW
 from .test_encounter_views import found
 from .test_refine import form_fields
+from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 
 #: What a box drawn empty is sent with: a name, a cause or a number.
@@ -52,10 +62,10 @@ class ControlsInBattleTestCase(LiveBoard, WorkbenchPanelTestCase):
                 fatigue_damage=character.pools()[0] * 2
             )
 
-    def pools_set(self, character: Character) -> None:
+    def pools_set(self, character: Character) -> ExpeditionEvent:
         """A member's pools set on the dashboard: a line Undo offers."""
         fatigue, body = character.pools()
-        set_member_pools(
+        return set_member_pools(
             self.expedition.pk,
             self.game_master,
             character.pk,
@@ -129,6 +139,18 @@ class TheSaveIsTheBattlesTest(ControlsInBattleTestCase):
                 self.assertNotIn(" disabled", self.button(card))
                 self.assertNotIn("aria-describedby", self.button(card))
 
+    def test_each_is_on_again_at_the_next_draw_once_the_battle_has_finished(self):
+        self.on_a_live_board(self.mira, self.character)
+        self.dying(self.mira, self.character)
+        for name, (card, _who) in self.cards().items():
+            with self.subTest(card=name, battle="live"):
+                self.assertIn(" disabled", self.button(card))
+        Battle.objects.update(status=Battle.STATUS_FINISHED)
+        for name, (card, _who) in self.cards().items():
+            with self.subTest(card=name, battle="finished"):
+                self.assertNotIn(" disabled", self.button(card))
+                self.assertNotIn("aria-describedby", self.button(card))
+
     def test_the_person_s_card_links_the_battle(self):
         battle = self.on_a_live_board(self.character)
         card, _who = self.cards()["person's card"]
@@ -137,31 +159,109 @@ class TheSaveIsTheBattlesTest(ControlsInBattleTestCase):
 
 
 class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
-    def test_it_is_off_with_the_reason_undo_refuses_with(self):
-        self.pools_set(self.mira)
-        self.assertEqual(self.offered().why_not, "")
-        self.on_a_live_board(self.mira)
-        offered = self.offered()
+    def a_blow(self) -> ExpeditionEvent:
+        """The wolf's bite on Kael, which hurts him."""
+        at_kael = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        return resolve_pairing(
+            self.expedition.pk,
+            self.game_master,
+            at_kael.pk,
+            None,
+            roller=Named(*A_BLOW),
+        )
+
+    def a_set_damage(self) -> ExpeditionEvent:
+        """That bite's damage set by hand, to more than it took."""
+        blow = self.a_blow()
+        shown = damage_set.setting(Expedition.objects.get(pk=self.expedition.pk), blow)
+        return damage_set.set_damage(
+            self.expedition.pk,
+            self.game_master,
+            blow.sequence,
+            shown.seen,
+            shown.fatigue + 1,
+            shown.body,
+        )
+
+    def a_made_save(self) -> ExpeditionEvent:
+        """Kael, dying, makes his survival save."""
+        self.dying(self.kael)
+        with survival_save_showing(1, 1, 1):
+            return roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
+
+    def undo_button(self, content: str) -> str:
+        """Undo's button, its opening tag."""
+        return found(r'<button[^>]*id="expedition-undo"[^>]*>', content)
+
+    def assert_page_says(self, why_not: str, content: str) -> None:
+        """The page gives this as why Undo is stopped."""
+        self.assertIn(
+            escape(words().log.undo_cannot.format(reason=why_not)),
+            found(r'<[^>]*id="expedition-undo-stopped".*?</', content),
+        )
+
+    def refused_with(self, offered: undo.Offer) -> str:
+        """What a press of the Undo offered is refused with."""
         assert offered.event is not None
         with self.assertRaises(ExpeditionRefusal) as refused:
             undo.undo(self.expedition.pk, self.game_master, offered.event.sequence)
-        self.assertEqual(offered.why_not, str(refused.exception))
-        self.assertEqual(offered.why_not, self.refusal_of("Mira"))
-        log = self.content()
-        button = found(r'<button[^>]*id="expedition-undo"[^>]*>', log)
-        self.assertIn(' disabled aria-describedby="expedition-undo-stopped"', button)
-        reason = found(r'<[^>]*id="expedition-undo-stopped".*?</', log)
-        self.assertIn(
-            escape(words().log.undo_cannot.format(reason=offered.why_not)), reason
-        )
+        self.assertNotIsInstance(refused.exception, undo.SetAside)
+        return str(refused.exception)
 
-    def test_it_is_on_again_once_the_battle_lets_them_go(self):
-        self.pools_set(self.mira)
-        self.on_a_live_board(self.mira)
+    def assert_waits_for_the_battle(self, line: ExpeditionEvent) -> None:
+        """Undo of the newest line, which wrote to Kael, is off with its
+        refusal beside it while a battle holds him, and on again after."""
+        self.assertEqual((self.offered().event, self.offered().why_not), (line, ""))
+        self.on_a_live_board(self.kael)
+        offered = self.offered()
+        self.assertEqual(offered.event, line)
+        self.assertEqual(offered.why_not, self.refusal_of("Kael"))
+        self.assertEqual(offered.why_not, self.refused_with(offered))
+        content = self.content()
+        self.assertIn(
+            ' disabled aria-describedby="expedition-undo-stopped"',
+            self.undo_button(content),
+        )
+        self.assert_page_says(offered.why_not, content)
         Battle.objects.update(status=Battle.STATUS_FINISHED)
-        self.assertEqual(self.offered().why_not, "")
-        button = found(r'<button[^>]*id="expedition-undo"[^>]*>', self.content())
-        self.assertNotIn(" disabled", button)
+        self.assertEqual((self.offered().event, self.offered().why_not), (line, ""))
+        content = self.content()
+        self.assertNotIn(" disabled", self.undo_button(content))
+        self.assertNotIn("expedition-undo-stopped", content)
+
+    def test_pools_set(self):
+        self.assert_waits_for_the_battle(self.pools_set(self.kael))
+
+    def test_a_blow(self):
+        self.assert_waits_for_the_battle(self.a_blow())
+
+    def test_a_set_damage(self):
+        self.assert_waits_for_the_battle(self.a_set_damage())
+
+    def test_a_made_save(self):
+        self.assert_waits_for_the_battle(self.a_made_save())
+
+    def test_two_held_one_away_from_the_table_are_named_as_undo_names_them(self):
+        """A line that hurt two, both held since, the first of them out of
+        the party: the page names the one the undo stops at."""
+        at_person = pair(self.expedition.pk, self.kael_ref, self.person_ref)
+        line = resolve_pairing(
+            self.expedition.pk,
+            self.game_master,
+            at_person.pk,
+            None,
+            roller=Named(*A_BLOW),
+        )
+        for side in line.payload[PAYLOAD_SEATS]:
+            side[FATIGUE_LOST] = 1
+        line.save(update_fields=["payload"])
+        PartyMembership.objects.filter(character=self.kael).delete()
+        self.on_a_live_board(self.kael, self.character)
+        expedition = Expedition.objects.get(pk=self.expedition.pk)
+        self.assertEqual(set(services.live_fights(expedition)), {self.character.pk})
+        refused = self.refused_with(self.offered())
+        self.assertEqual(refused, self.refusal_of("Kael"))
+        self.assert_page_says(refused, self.content())
 
     def test_a_line_an_undo_would_set_aside_stays_on(self):
         """One dead since on a live board: a press passes over the line, so
@@ -181,20 +281,21 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         self.on_a_live_board(self.mira)
         self.assertEqual(self.offered().why_not, "")
 
-    def test_the_offer_reads_one_query_more_whether_they_are_held_or_not(self):
+    def test_the_offer_reads_one_query_more_and_a_second_only_for_one_held(self):
+        """Whether a battle holds anybody the line writes to; and, when one
+        does, their records, for who the undo would stop at."""
         self.pools_set(self.mira)
         expedition = Expedition.objects.get(pk=self.expedition.pk)
-        for held in (False, True):
+        for held, more in ((False, 1), (True, 2)):
             with self.subTest(held=held):
                 if held:
                     self.on_a_live_board(self.mira)
-                fights = services.live_fights(expedition)
                 with CaptureQueriesContext(connection) as alone:
                     event, _why = undo.next_undo(expedition)
                     undo._question(expedition, event)
                     undo._last_stands(expedition, event)
-                with self.assertNumQueries(len(alone) + 1):
-                    undo.offer(expedition, fights)
+                with self.assertNumQueries(len(alone) + more):
+                    undo.offer(expedition)
 
 
 class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):

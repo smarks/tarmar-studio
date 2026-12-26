@@ -1028,7 +1028,8 @@ actor_has_acted = "{name} has taken their action this turn: {next_actor} moves o
 actor_has_acted_last = "{name} has taken their action this turn, and everyone else has acted or cannot act: {next_turn} begins the next turn."
 # In place of the choices when nobody is chosen and nobody is left to choose,
 # as late in a turn as at its start: everyone has acted or cannot act (fallen,
-# or held by a battle on the hex board). {next_turn}: the combat panel's next_turn_button.
+# or held by a battle on the hex board). {next_turn}: the combat panel's
+# next_turn_button.
 turn_over = "Everyone in the turn's order has acted this turn or cannot act: {next_turn} begins the next turn."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
