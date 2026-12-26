@@ -1361,7 +1361,9 @@ def _last_blow(
             said.outcome_took,
         ),
         written=True,
-        setting=damage_set.setting(expedition, line),
+        setting=damage_set.setting(
+            expedition, line, {ref: card.name for ref, card in cards.items()}
+        ),
     )
 
 

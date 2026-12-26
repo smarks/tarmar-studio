@@ -421,24 +421,29 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
                     self.assertEqual(str(refused.exception), now.why_not)
 
     def test_an_encounter_cleared_ends_the_fight_whoever_else_has_left(self):
-        """Mira, set against a figure of another encounter, holds nobody's
-        fight open once she has left."""
+        """Mira, set against a figure of another encounter or it against her,
+        holds nobody's fight open once she has left."""
         (other,) = self.stand()
         pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
-        pair(self.expedition.pk, self.mira_ref, seating.figure_ref(other.pk))
         Seat.objects.filter(member=self.kael).update(
             started_pools={services.STARTED_FATIGUE: 1, services.STARTED_BODY: 1}
         )
         kael = Seat.objects.get(member=self.kael)
-        for gone in (lambda: None, *self.ways_to_be_gone()):
-            with self.taken_back():
-                gone()
-                encounters.clear_encounter(
-                    self.expedition.pk, self.game_master, self.wolf.encounter_id
-                )
-                kael.refresh_from_db()
-                still_here = gone not in self.ways_to_be_gone()
-                self.assertEqual(kael.started_pools is not None, still_here)
+        mira_and_other = (self.mira_ref, seating.figure_ref(other.pk))
+        for attacker, target in (mira_and_other, mira_and_other[::-1]):
+            for gone in (lambda: None, *self.ways_to_be_gone()):
+                with (
+                    self.subTest(attacker=attacker, gone=gone.__name__),
+                    self.taken_back(),
+                ):
+                    pair(self.expedition.pk, attacker, target)
+                    gone()
+                    encounters.clear_encounter(
+                        self.expedition.pk, self.game_master, self.wolf.encounter_id
+                    )
+                    kael.refresh_from_db()
+                    still_here = gone not in self.ways_to_be_gone()
+                    self.assertEqual(kael.started_pools is not None, still_here)
 
 
 class OnlyFightersLeaveTest(MiraIsTheTargetTestCase):
@@ -624,6 +629,7 @@ TAKES_A_SEAT_WITH_IT = {
 ASKS_A_QUERY = {
     *("objects", "all", "filter", "exclude", "get", "first", "last"),
     *("order_by", "distinct", "select_related", "select_for_update"),
+    *("iterator", "reverse", "prefetch_related", "annotate", "only", "defer"),
 }
 
 
@@ -747,7 +753,8 @@ def ways_around(source: str) -> list[str]:
     * a name of any other kind that the function last gave one of those by
       ``=``, or by a ``for`` or a comprehension that goes through it.
 
-    What is defined inside a function is read as part of it. Every other
+    A name the function gives more than one thing is read as only one of
+    them. What is defined inside a function is read as part of it. Every other
     shape is unseen: a name handed in or unpacked, what another function
     returns, a delete under another name, raw SQL, code outside a function.
     """
@@ -816,6 +823,7 @@ class OneWayToWriteAndOneToLeaveTest(SimpleTestCase):
             "expedition.seats.first().delete()",
             "expedition.seats.all()[0].delete()",
             "for one in expedition.seats.all(): one.delete()",
+            "for one in expedition.seats.all().iterator(): one.delete()",
             "[one.delete() for one in expedition.seats.all()]",
             "def inner(): seat.delete()",
         ):

@@ -661,10 +661,21 @@ def blow_losses(
     ]
 
 
-def setting(expedition: Expedition, action: ExpeditionEvent) -> Setting:
+def setting(
+    expedition: Expedition,
+    action: ExpeditionEvent,
+    names: Mapping[str, str] | None = None,
+) -> Setting:
     """The control for setting a blow's damage by hand, as the page shows
     it: what the blow takes from its target now, and why that cannot be set,
-    if it cannot. Reads only."""
+    if it cannot. Reads only.
+
+    Args:
+        expedition: The expedition.
+        action: The line of the action that dealt the blow.
+        names: The name of everyone at the table by their page's name, when
+            the caller has read the table; read here when not given.
+    """
     standing = standing_on(expedition, action)
     if not aimed(action):
         return Setting(
@@ -677,7 +688,10 @@ def setting(expedition: Expedition, action: ExpeditionEvent) -> Setting:
         )
     struck, fatigue, body = blow_losses(expedition, action)[1]
     # By the page's name, not the seat: one back in the party has no seat yet.
-    names = {seat_ref(seat): seat_name(seat) for seat in seats_at_the_table(expedition)}
+    if names is None:
+        names = {
+            seat_ref(seat): seat_name(seat) for seat in seats_at_the_table(expedition)
+        }
     shown = Setting(
         action=action.sequence,
         seen=standing.sequence,
