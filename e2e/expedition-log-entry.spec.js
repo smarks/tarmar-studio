@@ -17,7 +17,7 @@ const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     expeditionIdOf, LOG_ENTRY, COMBAT, WORKBENCH_OUTCOME, partyCards, othersCards, fighterRef,
-    chooseThePricedAttack,
+    chooseThePricedAttack, typeAHit,
 } = require('./expedition');
 
 /** A phone's screen, as the mobile preset of the browser pane has it. */
@@ -76,6 +76,9 @@ test.describe('The adventure dashboard: an action in the log', () => {
             actor: await fighterRef(othersCards(page).first()),
             target: await fighterRef(partyCards(page).first()),
         });
+        // The hit typed, each die the least it can show: the same blow on
+        // every run, where dice the site rolled could miss or fumble (#527).
+        await typeAHit(page);
         await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
             page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
         ));
