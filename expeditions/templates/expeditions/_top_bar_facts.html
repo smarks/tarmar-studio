@@ -6,10 +6,10 @@ one the days panel and the combat panel draw, and the template works none
 out: a fight is on from its first turn until End combat, which sets the turn
 back to nothing.
 
-Rendered for the dashboard and again in the answer to every change that
-draws a panel (expeditions.panels.with_top_bar), so the bar never says a day,
-a terrain or a turn the page has moved on from. It holds nothing to press and
-nothing to type in. Takes expedition and top_bar_words.
+Rendered for the dashboard and again in every answer that draws a panel the
+bar repeats (expeditions.panels.drawn), so the bar never says a day, a terrain
+or a turn the page has moved on from. It holds nothing to press and nothing to
+type in. Takes expedition and top_bar_words.
 {% endcomment %}
 {% load wording %}
 <span class="expedition-fact" id="expedition-fact-day" data-day="{{ expedition.days_in_wilderness }}">{% filled top_bar_words.day day=expedition.days_in_wilderness %}</span>

@@ -25,13 +25,13 @@
             {% if party %}
             <p class="party-meta expedition-fact" id="expedition-party-line">{{ party_line }}</p>
             {% endif %}
-            {# Drawn again with every panel a change draws (expeditions.panels.with_top_bar), so the day, the terrain and the turn are the records' own. #}
+            {# Drawn again with every panel a change draws (expeditions.panels.drawn), so the day, the terrain and the turn are the records' own. #}
             <div class="expedition-facts-drawn" data-expedition-panel="top-bar">
                 {% include "expeditions/_top_bar_facts.html" %}
             </div>
         </div>
-        {# The expedition's own controls: its name, End or Reopen, and Delete. A disclosure, so it stays open until its button is pressed again, and nothing in it is drawn again by a change. #}
-        <details class="expedition-menu" id="expedition-menu">
+        {# The expedition's own controls: its name, End or Reopen, and Delete. A disclosure: its button opens and shuts it with no script. static/js/expedition-menu.js shuts it as well on Escape and when a press or the focus goes elsewhere, and keeps it open while it shows a save it refused or a question it asked. Nothing in it is drawn again by a change. #}
+        <details class="expedition-menu" id="expedition-menu" data-expedition-menu>
             <summary class="button secondary expedition-menu-button" id="expedition-menu-button">{{ top_bar_words.menu_button }}</summary>
             <div class="expedition-menu-body" id="expedition-menu-body">
                 {% if can_change %}
@@ -209,4 +209,6 @@
 <script src="{% static 'js/expedition.js' %}"></script>
 {# The combat workbench sends each choice as it is made (after expedition.js, which posts it). #}
 <script src="{% static 'js/expedition-combat.js' %}"></script>
+{# The top bar's menu shuts on Escape and on a press elsewhere (after expedition.js, which names the sheet drawer). #}
+<script src="{% static 'js/expedition-menu.js' %}"></script>
 {% endblock %}

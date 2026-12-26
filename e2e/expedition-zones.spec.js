@@ -17,22 +17,25 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, scrollsSideways,
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, scrollsSideways, createNamedCharacter,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
 const {
-    PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
+    PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, TOUCH_TARGET_HEIGHT, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, addBeastNamed, daysCount, saveBox,
     daysThatMeetNothing, deleteExpeditionsNamed, onTheRecord, untilPainted, EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
-    LOG_ENTRY,
+    LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
+    fighterRef,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
 const STAGE = '#expedition-zone-stage';
+/** The stage's title: words only, so a press on it presses nothing. */
+const STAGE_TITLE = '#expedition-zone-stage-title';
 const SIDE = '#expedition-zone-side';
 const SIDE_FOLD = '#expedition-zone-side-fold';
 const SIDE_TITLE = '#expedition-zone-side-title';
@@ -43,6 +46,10 @@ const FACT_DAY = '#expedition-fact-day';
 const FACT_TERRAIN = '#expedition-fact-terrain';
 const FACT_COMBAT = '#expedition-fact-combat';
 const DAYS_TERRAIN = '#expedition-days-terrain';
+/** The name's field in the menu, and the reason written under it when a save is refused. */
+const NAME = '#expedition-name';
+const NAME_FIELD = `${EXPEDITION_MENU_BODY} [data-field="name"]`;
+const NAME_REFUSAL = `${NAME_FIELD} .autosave-error`;
 /** The button that says no in the page's confirm panel. */
 const CONFIRM_NO = '.notice-confirm .confirm-actions button.secondary';
 /** A wide desk, the widest the page is laid out for. */
@@ -50,6 +57,9 @@ const DESK_SCREEN = { width: 1440, height: 900 };
 /** The narrowest window that still has the three parts side by side, and the one a pixel under it. */
 const NARROWEST_SIDE_BY_SIDE = { width: 1100, height: 800 };
 const WIDEST_STACKED = { width: 1099, height: 800 };
+/** Everything that folds, in the bar and the parts, and everything there that is pressed, chosen from or typed in. */
+const FOLDS = ':is(.expedition-top-bar, .expedition-zone) details';
+const CONTROLS = ':is(.expedition-top-bar, .expedition-zone) :is(button, input:not([type="hidden"]), select, textarea, summary, a.button)';
 /** How far two edges that should line up may differ: less than a pixel. */
 const LINED_UP = 1;
 
@@ -194,6 +204,56 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
         await expect(page.locator(NOTES)).toBeVisible();
     });
 
+    test('on a tablet a thumb can hit every control of the bar and the parts, with all that folds open and a fight on', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('E2E Thumb Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        await startExpedition(page, named('E2E Thumb'));
+        // Someone on every kind of card, a fight on with its order rolled,
+        // and the workbench with an actor and a target, so each panel draws
+        // all it has: the cards' forms, the order's own, the options, the dice.
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 2);
+        await addPeople(page, 'guard', 1);
+        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await chooseOnTheWorkbench(page, {
+            actor: await fighterRef(partyCards(page).first()),
+            target: await fighterRef(othersCards(page).first()),
+        });
+        await expect(page.locator('#expedition-initiative-fighter')).toBeVisible();
+
+        await page.setViewportSize(TABLET_SCREEN);
+        await page.reload();
+        // All that folds is opened at once, not pressed one by one as a Game
+        // Master would: what is held to account here is how tall each control
+        // is drawn, and the menu shuts when anything else is pressed.
+        await page.locator(FOLDS).evaluateAll((folds) => folds.forEach((fold) => { fold.open = true; }));
+        await expect(page.locator('#expedition-initiative-total')).toBeVisible();
+        await expect(page.locator('#expedition-name')).toBeVisible();
+        await inEitherFont(page, async (font) => {
+            const controls = await page.locator(CONTROLS).evaluateAll((all) => all
+                .filter((control) => control.checkVisibility())
+                .map((control) => ({
+                    control: [
+                        control.tagName.toLowerCase(),
+                        control.id && `#${control.id}`,
+                        control.getAttribute('name') && `[name=${control.getAttribute('name')}]`,
+                        control.className && `.${control.className}`,
+                    ].filter(Boolean).join(''),
+                    height: control.getBoundingClientRect().height,
+                })));
+            // The cards' forms, the order's, the workbench's and the menu's
+            // are all among them.
+            expect(controls.length, `controls measured${font}`).toBeGreaterThan(40);
+            const short = controls.filter(({ height }) => height < TOUCH_TARGET_HEIGHT);
+            expect(short, `controls too short to touch at ${TABLET_SCREEN.width}px${font}`).toEqual([]);
+            expect(await scrollsSideways(page), `the page scrolls sideways${font}`).toBe(false);
+        });
+    });
+
     test('the bar says the day, the terrain and the turn of a fight, and each is drawn again as it changes', async ({ page }) => {
         test.setTimeout(90000);
         await loginAs(page, TEST_ADMIN);
@@ -308,5 +368,105 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
         await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
         await page.reload();
         await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
+    });
+
+    test('Escape shuts the menu, and so does a press or the focus going elsewhere, but not while it asks a question', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Menu Shut'));
+        const menu = page.locator(EXPEDITION_MENU);
+
+        // Escape, and the focus is on the menu's button after.
+        await openExpeditionMenu(page);
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toHaveAttribute('open', '');
+        await expect(page.locator(EXPEDITION_MENU_BUTTON)).toBeFocused();
+
+        // A press on the page outside it.
+        await openExpeditionMenu(page);
+        await page.click(STAGE_TITLE);
+        await expect(menu).not.toHaveAttribute('open', '');
+
+        // Tab past the last thing it holds: the focus leaves it.
+        await openExpeditionMenu(page);
+        await page.locator('#expedition-delete').focus();
+        await expect(menu).toHaveAttribute('open', '');
+        await page.keyboard.press('Tab');
+        await expect(menu).not.toHaveAttribute('open', '');
+
+        // Escape from the name's box leaves the box, so what was typed in it
+        // is saved and not hidden in a shut menu.
+        const renamed = named('E2E Menu Shut Renamed');
+        await openExpeditionMenu(page);
+        await page.fill(NAME, renamed);
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.keyboard.press('Escape'));
+        await expect(menu).not.toHaveAttribute('open', '');
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
+
+        // A question it asked keeps it open, whatever is pressed, until the
+        // question is answered.
+        await openExpeditionMenu(page);
+        await page.click('#expedition-delete');
+        const question = page.locator(`${EXPEDITION_MENU_BODY} .notice-confirm`);
+        await expect(question).toBeVisible();
+        await page.click(STAGE_TITLE);
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveAttribute('open', '');
+        await expect(question).toBeVisible();
+        await page.click(CONFIRM_NO);
+        await expect(question).toHaveCount(0);
+        await expect(menu).toHaveAttribute('open', '');
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toHaveAttribute('open', '');
+        expect(new URL(page.url()).pathname).toBe(dashboard);
+    });
+
+    test('a name the server refuses is said in the menu, which stays open, or opens again, to say it', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const name = named('E2E Menu Refused');
+        await startExpedition(page, name);
+        const menu = page.locator(EXPEDITION_MENU);
+        const refusal = page.locator(NAME_REFUSAL);
+
+        // Left for something else in the menu: the refusal is under the box.
+        await openExpeditionMenu(page);
+        await page.fill(NAME, '   ');
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.keyboard.press('Tab'), { expectStatus: 400 });
+        await expect(menu).toHaveAttribute('open', '');
+        await expect(page.locator(NAME_FIELD)).toHaveClass(/error/);
+        await expect(refusal).toBeVisible();
+        await expect(refusal).not.toBeEmpty();
+
+        // While it shows, Escape and a press elsewhere leave the menu open;
+        // its own button still shuts it.
+        await page.keyboard.press('Escape');
+        await page.click(STAGE_TITLE);
+        await expect(menu).toHaveAttribute('open', '');
+        await expect(refusal).toBeVisible();
+        await page.click(EXPEDITION_MENU_BUTTON);
+        await expect(menu).not.toHaveAttribute('open', '');
+
+        // Back in the box the refusal is cleared, as on any self-saving box.
+        await openExpeditionMenu(page);
+        await page.locator(NAME).focus();
+        await expect(refusal).toHaveCount(0);
+
+        // Left by a press outside the menu: the press shuts the menu and
+        // sends the name, and the refusal that comes back opens the menu
+        // again, so the reason is in view and not in a shut menu.
+        await page.fill(NAME, '   ');
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click(STAGE_TITLE), { expectStatus: 400 });
+        await expect(menu).toHaveAttribute('open', '');
+        await expect(refusal).toBeVisible();
+        await expect(refusal).toBeInViewport();
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(name);
+
+        // Dealt with (the box gone back to, and left as it was), the menu
+        // shuts on Escape as before.
+        await page.locator(NAME).focus();
+        await expect(refusal).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toHaveAttribute('open', '');
+        await page.reload();
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(name);
     });
 });

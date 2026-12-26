@@ -646,6 +646,10 @@ def _rendered(
 ) -> dict[str, str]:
     """The named panels' markup, drawn from a context already read.
 
+    Every panel an answer carries is drawn here and nowhere else, so this is
+    where the top bar is added to those it repeats (:func:`drawn`): no caller
+    can draw the days panel or the combat panel and leave the bar stale.
+
     Args:
         request: The request, for who is looking.
         context: The dashboard's context (:func:`dashboard_context`).
@@ -653,7 +657,7 @@ def _rendered(
     """
     return {
         name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
-        for name in names
+        for name in drawn(*names)
     }
 
 

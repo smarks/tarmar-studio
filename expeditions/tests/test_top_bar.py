@@ -20,6 +20,8 @@ import re
 from html import unescape
 from typing import Any
 
+from django.templatetags.static import static
+from django.test import RequestFactory
 from django.utils.html import escape
 
 import expeditions
@@ -94,10 +96,39 @@ class DrawnTest(ExpeditionTestCase):
             with self.subTest(names=names):
                 self.assertEqual(drawn(*names), names)
 
-    def test_every_set_of_panels_an_answer_names_is_built_by_the_rule(self):
-        """A set written as a bare tuple, with the days panel or the combat
-        panel in it and no bar, would leave the bar saying what the panel
+    def test_naming_the_bar_twice_changes_nothing(self):
+        """The sets are built by the rule and the rule is applied again where
+        the panels are drawn, so it has to leave its own answer alone."""
+        for names in ((PANEL_DAYS,), (PANEL_PARTY, PANEL_COMBAT, PANEL_LOG)):
+            with self.subTest(names=names):
+                once = drawn(*names)
+                self.assertEqual(drawn(*once), once)
+        self.assertEqual(drawn(PANEL_TOP_BAR), (PANEL_TOP_BAR,))
+
+    def test_the_bar_is_drawn_with_a_panel_it_repeats_whatever_names_are_handed(
+        self,
+    ):
+        """Where the panels are drawn is where the rule is applied, so a bare
+        tuple handed to it, by a view written tomorrow or a refusal that
+        names its own panels, cannot leave the bar saying what the panel
         under it no longer does."""
+        request = RequestFactory().get(self.url("dashboard"))
+        request.user = self.game_master
+        for names in ((PANEL_DAYS,), (PANEL_COMBAT, PANEL_LOG)):
+            with self.subTest(names=names):
+                answer = views._panels(request, self.expedition.pk, names)
+                self.assertEqual(tuple(answer), (*names, PANEL_TOP_BAR))
+                self.assertIn(element_id("expedition-fact-day"), answer[PANEL_TOP_BAR])
+        self.assertEqual(
+            tuple(views._panels(request, self.expedition.pk, (PANEL_LOG,))),
+            (PANEL_LOG,),
+        )
+
+    def test_every_set_of_panels_an_answer_names_is_built_by_the_rule(self):
+        """Each set says what the answer it is handed to carries, the bar
+        included: tests all over the app compare an answer's panels with its
+        set, and a set written as a bare tuple would name fewer panels than
+        the answer holds."""
         sets = every_panel_set()
         # The reading finds the sets where they are defined: one of each
         # module that defines any.
@@ -208,8 +239,11 @@ class TopBarPageTest(ExpeditionTestCase):
             rf' id="expedition-menu-button">{re.escape(words().top_bar.menu_button)}'
             r"</summary>",
         )
-        # Shut until its button is pressed.
-        self.assertNotRegex(menu, r"<details[^>]*\bopen\b")
+        # Shut until its button is pressed, and marked for the script that
+        # shuts it on Escape and on a press elsewhere.
+        opening = menu[: menu.index(">") + 1]
+        self.assertNotRegex(opening, r"\bopen\b")
+        self.assertIn(" data-expedition-menu", opening)
         places = [
             menu.index(mark)
             for mark in (
@@ -224,6 +258,15 @@ class TopBarPageTest(ExpeditionTestCase):
         ]
         self.assertEqual(places, sorted(places))
         self.assertNotIn(self.url("reopen"), menu)
+
+    def test_the_page_loads_the_menu_s_script_after_the_dashboard_s(self):
+        """The menu's script asks the dashboard's for the sheet drawer's id."""
+        content = self.content()
+        scripts = [
+            content.index(f'<script src="{static(script)}"></script>')
+            for script in ("js/expedition.js", "js/expedition-menu.js")
+        ]
+        self.assertEqual(scripts, sorted(scripts))
 
     def test_each_of_the_menu_s_controls_is_on_the_page_once_and_in_the_menu(self):
         """Moved, not copied: the panel that held them at the foot of the
@@ -331,6 +374,20 @@ class TopBarPageTest(ExpeditionTestCase):
         for name in views.PANEL_TEMPLATES:
             with self.subTest(panel=name):
                 self.assertEqual(content.count(panel_mark(name)), 1)
+
+
+class TopBarWordsTest(ExpeditionTestCase):
+    """The words as the repository's configuration has them."""
+
+    def test_the_menu_s_button_is_words_alone(self):
+        """The mark that says the button opens something is drawn by the page
+        (static/css/expedition.css), so a screen reader is not read a symbol
+        out of the label."""
+        label = words().top_bar.menu_button
+        self.assertTrue(label.strip())
+        self.assertTrue(
+            all(letter.isalpha() or letter == " " for letter in label), label
+        )
 
 
 @with_fixed_wording

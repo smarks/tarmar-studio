@@ -33,8 +33,14 @@ def drawn(*names: str) -> tuple[str, ...]:
     answer that draws the days panel or the combat panel: the change's own,
     or a refusal of a press from a page gone stale. So the bar goes with
     every one of them, by this one rule, and never says what the panel under
-    it no longer does. Every set of panels an answer names is built here
-    (``expeditions/tests/test_top_bar.py`` holds each ``*_PANELS`` to it).
+    it no longer does.
+
+    The rule is applied where the panels are drawn (``expeditions.views``'s
+    ``_rendered``, the one place that is), so no answer can leave the bar
+    out, whatever names it was handed. Each ``*_PANELS`` set is built here as
+    well, so the set says what the answer carries: tests compare the two, and
+    ``expeditions/tests/test_top_bar.py`` holds every set to the rule. Naming
+    the bar twice changes nothing.
 
     Args:
         *names: The panels the change touched.
@@ -42,7 +48,7 @@ def drawn(*names: str) -> tuple[str, ...]:
     Returns:
         The panels to draw, in the order named, the top bar last.
     """
-    if TOP_BAR_REPEATS.isdisjoint(names):
+    if PANEL_TOP_BAR in names or TOP_BAR_REPEATS.isdisjoint(names):
         return names
     return (*names, PANEL_TOP_BAR)
 

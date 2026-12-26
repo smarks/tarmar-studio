@@ -333,8 +333,10 @@ terrain = "Terrain: {terrain}"
 no_terrain = "No terrain set"
 # Shown only while a fight is on. {turn}: the turn the table is in.
 in_combat = "In combat: turn {turn}"
-# The button that opens and closes the menu.
-menu_button = "Expedition ▾"
+# The button that opens and closes the menu. The mark that says it opens
+# something is drawn beside these words by the page, so a screen reader reads
+# the words alone.
+menu_button = "Expedition"
 # The three parts of the page under the bar, each written over its part. The
 # last is also the button that folds the log and the notes away.
 field_zone = "On the field"

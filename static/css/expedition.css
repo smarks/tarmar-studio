@@ -60,22 +60,43 @@
 }
 
 /* The menu: its button at the bar's far end, and under the button what it
-   holds, over the page and not pushing it down. A disclosure: it stays open
-   until its button is pressed again. */
+   holds, over the page and not pushing it down. A disclosure, shut by its
+   button, by Escape, or by a press or the focus going anywhere else
+   (static/js/expedition-menu.js). */
 .expedition-menu {
     position: relative;
     margin-left: auto;
 }
 
-/* The button says it opens something in its own words, so the disclosure's
-   marker is left out. */
+/* The disclosure's own marker is left out, and a mark that points down is
+   drawn after the words: a shape made of borders, with no text in it, so a
+   screen reader reads the button's words and nothing more. Open, it points
+   up. */
 .expedition-menu-button {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
     margin: 0;
     list-style: none;
 }
 
 .expedition-menu-button::-webkit-details-marker {
     display: none;
+}
+
+.expedition-menu-button::after {
+    content: "";
+    border: 0.3em solid transparent;
+    border-top-color: currentColor;
+    border-bottom-width: 0;
+}
+
+.expedition-menu[open] > .expedition-menu-button::after {
+    border-top-width: 0;
+    border-top-color: transparent;
+    border-bottom-width: 0.3em;
+    border-bottom-color: currentColor;
 }
 
 /* Never wider than the screen leaves it: on the smallest phone the bar's
@@ -580,6 +601,63 @@
     align-items: center;
     gap: 0.75rem;
     font-size: 1.1rem;
+}
+
+/* The turn's order of movement, and under it the Game Master's own total
+   for one fighter. base.css takes the padding off every element: the list
+   gets back the room its numbers are written in, so they stand inside the
+   panel, and the form gets back a box round its three controls, each under
+   its own label. */
+.expedition-initiative {
+    margin: 0.5rem 0;
+}
+
+.expedition-initiative-heading {
+    margin: 0 0 0.25rem;
+}
+
+.expedition-initiative-order {
+    margin: 0 0 0.5rem;
+    padding-left: 1.75rem;
+}
+
+.expedition-initiative-set fieldset {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem 0.75rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0.35rem 0.5rem 0.5rem;
+    border: 1px solid var(--colour-hairline);
+}
+
+.expedition-initiative-set legend {
+    padding: 0 0.25rem;
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-initiative-set label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+    font-size: 0.85rem;
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-initiative-set select {
+    max-width: 100%;
+    padding: 0.4rem 0.5rem;
+    box-sizing: border-box;
+}
+
+.expedition-initiative-set input[type="number"] {
+    width: 5.5rem;
+    padding: 0.4rem 0.5rem;
+    box-sizing: border-box;
 }
 
 .expedition-combat-sides {
@@ -1088,14 +1166,23 @@
         box-sizing: border-box;
     }
 
-    .expedition-workbench select,
-    .expedition-workbench input[type="number"],
     .expedition-workbench-option,
-    .expedition-workbench-response,
-    .expedition-control-form select,
-    .expedition-control-form input,
-    .expedition-field input,
-    .expedition-party .picker-search {
+    .expedition-workbench-response {
+        min-height: 44px;
+        box-sizing: border-box;
+    }
+
+    /* Every box and every list of the page: in the three parts, in the
+       top bar's menu and in a notice over them. Said once for them all, so
+       one added to a panel later is tall enough the day it is written. The
+       tick boxes and the radios are not boxes to type in: the radios' lines
+       are made tall just below. */
+    .expedition-zone input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+    .expedition-zone select,
+    .expedition-menu-body input:not([type="hidden"]),
+    .expedition-notice input:not([type="hidden"]),
+    .expedition-notice select,
+    .expedition-notice button {
         min-height: 44px;
         box-sizing: border-box;
     }

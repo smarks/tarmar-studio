@@ -17,7 +17,7 @@ const {
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell } = require('./django');
 const {
-    PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, shutExpeditionMenu, memberRow, addMember,
@@ -473,6 +473,17 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await page.goto(dashboard);
         await expect(page.locator('#expedition-no-party')).toBeVisible();
         await expect(page.locator(LOG_ENTRY)).toHaveCount(2);
+        // On a tablet a thumb can hit what chooses the party: the search, the
+        // list and the button (#526).
+        const desk = page.viewportSize();
+        await page.setViewportSize(TABLET_SCREEN);
+        const choosing = page.locator('.expedition-choose-party :is(input:not([type="hidden"]), select, button):visible');
+        const count = await choosing.count();
+        expect(count).toBeGreaterThanOrEqual(3);
+        for (let index = 0; index < count; index += 1) {
+            await expectTouchTarget(choosing.nth(index), `control ${index} of the party chooser`);
+        }
+        await page.setViewportSize(desk);
         await choosePartyNamed(page, otherParty);
         // Asked first, by the party's name; a no changes nothing.
         await page.click('.expedition-choose-party button[type="submit"]');

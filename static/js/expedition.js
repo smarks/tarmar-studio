@@ -99,6 +99,8 @@ if (typeof module !== 'undefined' && module.exports) {
   const PAINTED_EVENT = 'expedition:painted';
   /** A member's card and the address it is drawn again from. */
   const REPAINTED_CARD = '[data-expedition-repaint]';
+  /** The sheet drawer's id (expedition-menu.js reads it from the api below,
+   *  so Escape with the drawer open closes the drawer and not the menu). */
   const DRAWER_ID = 'expedition-sheet-drawer';
   const DRAWER_BODY = '[data-expedition-drawer-body]';
   const DRAWER_CLOSE = '[data-expedition-drawer-close]';
@@ -1079,7 +1081,7 @@ if (typeof module !== 'undefined' && module.exports) {
   const api = {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
-    CHARACTER_SAVED_EVENT, PAINTED_EVENT, repaintMember,
+    CHARACTER_SAVED_EVENT, PAINTED_EVENT, DRAWER_ID, repaintMember,
     whyCountIsOff, whyTerrainIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,
   };
   if (typeof module !== 'undefined' && module.exports) {

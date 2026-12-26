@@ -58,6 +58,7 @@ module.exports = {
     SMALL_PHONE_SCREEN,
     TABLET_SCREEN,
     LAPTOP_SCREEN,
+    TOUCH_TARGET_HEIGHT,
     inEitherFont,
     expectTouchTarget,
 };
