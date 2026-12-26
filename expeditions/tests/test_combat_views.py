@@ -160,7 +160,15 @@ class ThePanelTest(CombatPanelTestCase):
         said = words().combat_panel
         self.assertIn(escape(said.none), panel)
         self.assertIn(escape(said.turn.format(turn=0)), panel)
-        self.assertIn(escape(said.no_dice_note), panel)
+        # The note names the buttons by their configured words (#519).
+        self.assertIn(
+            escape(
+                said.no_dice_note.format(
+                    roll=words().workbench.roll_button, state=said.state_button
+                )
+            ),
+            panel,
+        )
         self.assertIn(f'action="{self.url("next_turn")}"', panel)
 
     def test_a_card_shows_the_fighter_as_the_engine_would_seat_them(self):
@@ -249,11 +257,11 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertIn(f'max="{MAX_RANGE_HEXES}"', bench)
         self.assertIn(f'max="{combat.MAX_SITUATIONAL}"', bench)
         self.assertIn(f'min="-{combat.MAX_SITUATIONAL}"', bench)
-        # Every option the workbench offers, each one way or the other.
+        # Every option the workbench can take, and none it cannot (#518).
         self.expedition.refresh_from_db()
-        offered = workbench.reading(self.expedition, self.game_master).options
-        self.assertEqual(bench.count("data-option="), len(offered))
-        self.assertIn('data-option-where="table"', bench)
+        read = workbench.reading(self.expedition, self.game_master)
+        self.assertEqual(bench.count("data-option="), len(read.shown_options))
+        self.assertLess(len(read.shown_options), len(read.options))
         # The pair chosen, its Select says so and cannot be pressed again.
         entry = self.entry(pairing, self.panel())
         self.assertIn(escape(words().workbench.pairing_chosen), entry)
@@ -775,7 +783,8 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
     def test_an_action_of_the_actor_s_own_is_resolved_with_nobody_the_target(self):
         """Defend is aimed at nobody: chosen with Nobody the target, Resolve
         takes it with no die and no pairing, and the page drawn after shows
-        the stance, the line and the actor as having acted."""
+        the stance and the line above the choices, the workbench moved on to
+        the next actor (issue #520)."""
         bench = self.choose(self.bench(), actor=self.wolf_ref)
         bench = self.choose(bench, target=workbench.NOBODY)
         bench = self.choose(bench, letter="k")
@@ -799,11 +808,21 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         panel = answer["panels"][PANEL_COMBAT]
         self.assertIn(escape(words().combat_panel.defending), panel)
         drawn = self.bench(panel)
-        self.assertIn('id="expedition-workbench-outcome" data-written="true"', drawn)
+        last = 'id="expedition-workbench-last-blow" data-written="true"'
+        self.assertIn(last, drawn)
+        self.assertIn(
+            escape(
+                words().workbench.last_own_heading.format(actor=self.wolf.display_name)
+            ),
+            drawn,
+        )
         self.assertNotIn('id="expedition-workbench-set"', drawn)
         self.assertNotIn('class="expedition-workbench-loss"', drawn)
+        self.assertNotEqual(
+            workbench.reading(self.expedition, self.game_master).actor, self.wolf_ref
+        )
         # The whole page draws after it, as a reload would.
-        self.assertIn('id="expedition-workbench-outcome"', self.bench())
+        self.assertIn(last, self.bench())
 
     def test_a_body_that_is_not_json_is_refused_and_nothing_is_rolled(self):
         response = self.client.post(
@@ -1033,6 +1052,28 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
 
     def state(self, fields: Mapping[str, object]):
         return self.post_json(self.url("workbench_state"), fields)
+
+    def test_the_box_is_named_by_its_label_above_the_row(self):
+        """The label stands above the row of dice controls, outside the
+        box's form so the box sits on one line with the buttons (#519), and
+        still names the box."""
+        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
+        owed = read_exchange(self.fresh(self.mine)).owed
+        assert owed is not None
+        said = words().combat_panel.state_label.format(
+            dice=owed.dice,
+            purpose=owed.purpose,
+            minimum=owed.minimum,
+            maximum=owed.maximum,
+        )
+        label = found(r'<label class="expedition-workbench-state-label"[^>]*>', bench)
+        self.assertIn('for="expedition-workbench-stated"', label)
+        self.assertIn(f"{label}{escape(said)}</label>", bench)
+        box = found(r'<form[^>]*id="expedition-workbench-state".*?</form>', bench)
+        self.assertRegex(
+            box, r'<input type="number" name="total" id="expedition-workbench-stated"'
+        )
+        self.assertNotIn("<label", box)
 
     def test_a_total_from_a_page_the_dice_have_left_behind_is_refused(self):
         """The box as drawn says the draft, how many dice it shows as held

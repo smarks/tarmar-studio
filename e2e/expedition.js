@@ -42,7 +42,6 @@ const EXPEDITION_POSTS = {
     setInitiative: '/combat/set-initiative/',
     workbenchChoose: '/combat/workbench/',
     workbenchNextActor: '/combat/workbench/next-actor/',
-    workbenchActAgain: '/combat/workbench/act-again/',
     workbenchState: '/combat/workbench/state/',
     workbenchRoll: '/combat/workbench/roll/',
     workbenchResolve: '/combat/workbench/resolve/',
@@ -77,8 +76,9 @@ const DAYS_PANEL = panel('days');
 const MONSTERS_PANEL = panel('monsters');
 /**
  * The combat panel; in it the list of who is set against whom, and the
- * workbench with its line, its box for a die thrown at the table, and its
- * outcome.
+ * workbench with its line, its box for a die thrown at the table, the
+ * outcome of the dice held before Resolve, and the action last resolved,
+ * kept above the choices as the workbench moves on (issue #520).
  */
 const COMBAT = panel('combat');
 const PAIRING = '.expedition-pairing';
@@ -86,6 +86,7 @@ const WORKBENCH = '#expedition-workbench';
 const WORKBENCH_LINE = '#expedition-workbench-line';
 const WORKBENCH_STATE = '#expedition-workbench-state';
 const WORKBENCH_OUTCOME = '#expedition-workbench-outcome';
+const WORKBENCH_LAST_BLOW = '#expedition-workbench-last-blow';
 /**
  * The combat panel's two sides, the party's cards and everyone else's, and a
  * fighter's card.
@@ -638,9 +639,9 @@ const faceNeeded = (exchange) => Math.min(20, Math.max(2, exchange.target_number
  * What the server reads for each pairing of the expedition a dashboard path
  * names (with the engine's name for the attack each priced row resolves),
  * each fighter's card, what the engine says each fact is worth, and the
- * Game Master's workbench: the draft, its reasons, what its actions, leaves
- * and settings wrote, and the newest action's damage as the control that
- * sets it by hand reads it.
+ * Game Master's workbench: the draft, its reasons, what its actions and
+ * settings wrote, and the newest action's damage as the control that sets
+ * it by hand reads it.
  * @param {string} dashboard - the dashboard's path
  */
 function onTheRecord(dashboard) {
@@ -651,7 +652,7 @@ from tarmar_engine import hexes
 from tarmar_engine.actions import ENGAGED_OPTIONS
 from expeditions.combat import combat_table, members_at_the_table, read_exchange
 from expeditions import damage_set, workbench
-from expeditions.models import KIND_ACT_AGAIN, KIND_ACTION, KIND_DAMAGE_SET, KIND_DICE_SET_ASIDE, Expedition, Seat
+from expeditions.models import KIND_ACTION, KIND_DAMAGE_SET, KIND_DICE_SET_ASIDE, Expedition, Seat
 from expeditions.resolve import PAYLOAD_PAIRING, PAYLOAD_SEATS, ROLLS
 from expeditions.seating import DEFENDING
 from expeditions.wording import words
@@ -739,8 +740,15 @@ print("COMBAT_RECORD " + json.dumps({
     "letter": bench.letter if bench else "",
     "response": bench.response if bench else "",
     "resolveWhyNot": bench.resolve_why_not if bench else "",
+    # The action last resolved, shown above the choices (issue #520): whose
+    # it was, then drawn as the log draws it, the summary and the lines
+    # under it (issue #521).
+    "lastBlow": {
+        "heading": bench.last_blow.heading,
+        "summary": bench.last_blow.entry.heading,
+        "details": [detail.text for detail in bench.last_blow.entry.details],
+    } if bench and bench.last_blow else None,
     "nextActorWhyNot": bench.next_actor_why_not if bench else "",
-    "actAgainWhyNot": bench.act_again_why_not if bench else "",
     # Why the actor or target the draft names reads as not chosen: felled
     # since, or dead.
     "unchosenWhyNot": bench.unchosen_why_not if bench else "",
@@ -750,7 +758,6 @@ print("COMBAT_RECORD " + json.dumps({
     "actions": expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).count(),
     "setAside": expedition.events.filter(kind=KIND_DICE_SET_ASIDE).count(),
     "settings": expedition.events.filter(kind=KIND_DAMAGE_SET, undone_at__isnull=True).count(),
-    "leaves": expedition.events.filter(kind=KIND_ACT_AGAIN, undone_at__isnull=True).count(),
     # The newest action's line: the pairing it was for, its sides and rolls.
     "newestPairing": action.payload.get(PAYLOAD_PAIRING) if action else None,
     "newestSides": len(action.payload.get(PAYLOAD_SEATS, [])) if action else 0,
@@ -864,6 +871,7 @@ module.exports = {
     WORKBENCH_LINE,
     WORKBENCH_STATE,
     WORKBENCH_OUTCOME,
+    WORKBENCH_LAST_BLOW,
     PARTY_SIDE,
     partyCards,
     othersCards,

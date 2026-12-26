@@ -29,7 +29,7 @@ const {
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
-    PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_OUTCOME, PARTY_SIDE, OTHERS_SIDE,
+    PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
     stateOnTheWorkbench, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
     daysThatMeetNothing, untilPainted, chooseAndPaint,
@@ -151,9 +151,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(await shown(page)).toEqual(read(modified));
 
         // A sword set at a range has no shot, and its charge is moved at
-        // the table: no option is offered here, and no line is priced.
+        // the table: no option is listed here (issue #518), one line says
+        // so, and no line is priced.
         await setOnTheWorkbench(page, 'range', '6');
-        await expect(combat.locator('#expedition-workbench-options input[name="letter"]:not([disabled])')).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-options input[name="letter"]')).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-options-why-not')).toBeVisible();
         await expect(combat.locator(WORKBENCH_LINE)).toHaveCount(0);
         await setOnTheWorkbench(page, 'range', '');
         await chooseThePricedAttack(page, dashboard, atTheBeast);
@@ -366,7 +368,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         }
         expect(damageRolls).toBe(2);
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
-        await expect(combat.locator(WORKBENCH_OUTCOME)).toHaveAttribute('data-written', 'true');
+        await expect(combat.locator(WORKBENCH_LAST_BLOW)).toHaveAttribute('data-written', 'true');
         const record = onTheRecord(dashboard);
         expect(record.newest_action_rolls.map((roll) => roll.purpose)).toEqual(['attack', 'confirm', 'damage', 'damage']);
         expect(record.newest_action_rolls.every((roll) => roll.stated)).toBe(true);
@@ -402,10 +404,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const combat = page.locator(COMBAT);
         // Every control of the panel, the workbench's included: its lists,
         // its options and responses (their radios as well as their lines),
-        // its numbers, the box for a die, Start over, act again and Next
-        // actor; and once the blow is written, the boxes that set its
-        // damage by hand. The 44px rule holds across the tablet band, the
-        // phone's included, so both are measured.
+        // its numbers, the box for a die, Start over and Next actor; and
+        // once the blow is written, the boxes that set its damage by hand.
+        // The 44px rule holds across the tablet band, the phone's included,
+        // so both are measured.
         const controls = combat.locator(':is(button, select, input, summary):visible');
         const thumbSized = async (state) => {
             for (const screen of [PHONE_SCREEN, TABLET_SCREEN]) {
@@ -433,8 +435,8 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await thumbSized('a die held');
 
         // The rest of the dice typed, each the least it can show, and the
-        // blow written: its outcome, the damage set by hand beside it, and
-        // act again on. Rolled, a confirmed natural 20 could fell the beast
+        // blow written: its outcome, and the damage set by hand beside it.
+        // Rolled, a confirmed natural 20 could fell the beast
         // on some throws and not others; the least each die shows cannot.
         const owed = combat.locator(WORKBENCH_STATE);
         while (await owed.count()) {
@@ -442,7 +444,6 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         }
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         await expect(combat.locator('#expedition-workbench-set-fatigue')).toBeVisible();
-        await expect(combat.locator('#expedition-workbench-act-again')).toBeEnabled();
         await thumbSized('the blow written');
     });
 });

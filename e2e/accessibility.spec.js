@@ -278,7 +278,7 @@ dead.save(update_fields=["is_dead"])
         }
     });
 
-    test('the combat workbench has no axe violations as a blow is chosen, rolled and written, and the actor let act again', async ({ page }) => {
+    test('the combat workbench has no axe violations as a blow is chosen, rolled and written', async ({ page }) => {
         test.setTimeout(150000);
         const member = uniqueName('Axe Member');
         await loginAs(page, TEST_ADMIN);
@@ -290,7 +290,6 @@ dead.save(update_fields=["is_dead"])
         const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, firstBeast, 1);
         const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
-        const actAgain = bench.locator('#expedition-workbench-act-again');
         const outcome = bench.locator('#expedition-workbench-outcome');
 
         /** The workbench, as it stands, held to zero at each width. */
@@ -303,15 +302,12 @@ dead.save(update_fields=["is_dead"])
         };
 
         // The member's blow at the beast chosen, no response: the boxes,
-        // the options and responses, the dice and Resolve on, and act again
-        // off with its reason beside it.
+        // the options and responses, the dice and Resolve on.
         const memberRef = await fighterRef(partyCards(page).first());
         await chooseThePricedAttack(page, dashboard, {
             actor: memberRef,
             target: await fighterRef(othersCards(page).first()),
         });
-        await expect(actAgain).toBeDisabled();
-        await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
         await atEveryWidth('a blow chosen');
 
         // Every die typed and held: the choices locked with the reason
@@ -327,23 +323,16 @@ dead.save(update_fields=["is_dead"])
         await expect(outcome).toHaveAttribute('data-written', 'false');
         await atEveryWidth('its dice held');
 
-        // Resolved: the outcome written, the damage set by hand beside it,
-        // and act again on.
+        // Resolved: the outcome written above the choices, the damage set
+        // by hand beside it, as the workbench moves on (issue #520).
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
-        await expect(outcome).toHaveAttribute('data-written', 'true');
+        await expect(bench.locator('#expedition-workbench-last-blow')).toHaveAttribute('data-written', 'true');
+        await expect(outcome).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-set')).toBeVisible();
-        await expect(actAgain).toBeEnabled();
         await atEveryWidth('its outcome written');
 
-        // The leave given: act again off again, saying it is given, and
-        // Resolve on for one more action.
-        await untilPainted(page, EXPEDITION_POSTS.workbenchActAgain, () => actAgain.click());
-        await expect(actAgain).toBeDisabled();
-        await expect(bench.locator('#expedition-workbench-act-again-why-not')).toBeVisible();
-        await atEveryWidth('the actor let act again');
-
-        // Nobody the target: the actor's own options, and the responses off
-        // with their reason in their place.
+        // Nobody the target for whoever the workbench is on: their own
+        // options, and the responses off with their reason in their place.
         const { nobody } = onTheRecord(dashboard);
         await chooseAndPaint(page, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
         await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();

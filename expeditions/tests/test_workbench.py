@@ -25,6 +25,7 @@ from expeditions.wording import words
 from .helpers import pair, resolve_pairing
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
+from .test_encounter_views import found
 from .test_resolve import Named
 
 
@@ -113,20 +114,53 @@ class ReadingWritesNothingTest(WorkbenchTestCase):
 
 
 class ActorsTest(WorkbenchTestCase):
-    def test_the_actors_run_in_the_actions_order_with_each_initiative(self):
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=17)
-        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
-        read = self.read()
-        refs = [choice.ref for choice in read.actors]
+    def actions_order(self) -> list[str]:
+        """Everyone at the table by the engine's Actions order key."""
         seats = combat.seats_at_the_table(self.expedition)
         figures = {
             seat_ref(seat): seated(seat, index + 1) for index, seat in enumerate(seats)
         }
-        self.assertEqual(
-            refs, sorted(figures, key=lambda ref: action_order_key(figures[ref]))
-        )
+        return sorted(figures, key=lambda ref: action_order_key(figures[ref]))
+
+    def movement_order(self) -> list[str]:
+        """The turn's initiative as kept: the order the log prints."""
+        self.expedition.refresh_from_db()
+        order = initiative.of_turn(self.expedition)
+        assert order is not None
+        return [entry[initiative.REF] for entry in order]
+
+    def initiative_against_adj_dex(self) -> list[str]:
+        """Roll initiative, then set the totals so the turn's movement order
+        runs the Actions order backwards: the lowest adjDEX moves first."""
+        Character.objects.filter(pk=self.mira.pk).update(dexterity=17)
+        Character.objects.filter(pk=self.kael.pk).update(dexterity=14)
+        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
+        by_adj_dex = self.actions_order()
+        for total, ref in enumerate(by_adj_dex, start=30):
+            self.set_initiative_as_shown(ref, total)
+        moving = self.movement_order()
+        self.assertEqual(moving, by_adj_dex[::-1])
+        return moving
+
+    def test_before_initiative_the_actors_run_in_the_actions_order(self):
+        Character.objects.filter(pk=self.mira.pk).update(dexterity=17)
+        refs = [choice.ref for choice in self.read().actors]
+        self.assertEqual(refs, self.actions_order())
         self.assertEqual(refs[0], self.mira_ref)
-        totals = initiative.reading(self.expedition, seats)
+        for choice in self.read().actors:
+            with self.subTest(fighter=choice.ref):
+                self.assertIn(words().workbench.initiative_not_rolled, choice.words)
+
+    def test_once_rolled_the_actors_run_in_the_movement_order(self):
+        """Issue #517: Select actor follows the rolled initiative, the order
+        the engine kept, not adjDEX, each fighter's total beside them."""
+        moving = self.initiative_against_adj_dex()
+        read = self.read()
+        self.assertEqual([choice.ref for choice in read.actors], moving)
+        self.assertNotEqual(moving, self.actions_order())
+        totals = initiative.reading(
+            self.expedition, combat.seats_at_the_table(self.expedition)
+        )
         for choice in read.actors:
             with self.subTest(fighter=choice.ref):
                 self.assertIn(
@@ -136,45 +170,27 @@ class ActorsTest(WorkbenchTestCase):
                     choice.words,
                 )
 
-    def test_the_order_is_pinned_by_the_adj_dex_each_had_when_they_rolled(self):
-        """Design item 8: a newcomer joins after another's adjDEX changed,
-        and the adjDEX kept at the roll decides where that one stands."""
-        Character.objects.filter(pk=self.kael.pk).update(dexterity=16)
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=10)
-        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
-        # Mira's adjDEX rises past Kael's mid-turn; a second wolf joins.
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=18)
+    def test_a_tie_in_initiative_falls_as_the_movement_order_breaks_it(self):
+        """Kael and Mira tie on their totals; the engine breaks it (the
+        higher adjDEX), and Select actor keeps the engine's order."""
+        self.initiative_against_adj_dex()
+        self.set_initiative_as_shown(self.kael_ref, 40)
+        self.set_initiative_as_shown(self.mira_ref, 40)
+        refs = [choice.ref for choice in self.read().actors]
+        moving = self.movement_order()
+        self.assertEqual(refs, moving)
+        self.assertEqual(moving[:2], [self.mira_ref, self.kael_ref])
+
+    def test_one_who_has_not_rolled_follows_those_who_have(self):
+        moving = self.initiative_against_adj_dex()
         (newcomer,) = self.stand()
+        refs = [choice.ref for choice in self.read().actors]
+        self.assertEqual(refs, [*moving, figure_ref(newcomer.pk)])
+        # Once they roll, the engine places them, and Select actor with it.
         self.roll_initiative_as_shown(Named((4,)))
-        refs = [choice.ref for choice in self.read().actors]
-        self.assertLess(refs.index(self.kael_ref), refs.index(self.mira_ref))
-        self.assertIn(figure_ref(newcomer.pk), refs)
-        kept = {
-            entry[initiative.REF]: entry[initiative.ADJ_DEX]
-            for entry in self.expedition.initiative[initiative.ORDER]
-        }
-        mira = seated(Seat(expedition=self.expedition, member=self.mira), 1)
-        self.assertLess(kept[self.mira_ref], mira.adjusted_dexterity)
-
-    def test_a_tie_on_the_pinned_adj_dex_is_not_broken_by_adj_dex_now(self):
-        """A tie on the pinned adjDEX is not broken by adjDEX now: Mira,
-        listed after Kael, ties him on the adjDEX kept at the roll and has
-        risen past him since, and still acts after him.
-
-        It cannot tell the engine's key (the lower combatant id) from the
-        place in the list that broke the tie before: on the scratch table
-        the ids follow the list, so the two always agree.
-        """
-        Character.objects.filter(pk__in=[self.kael.pk, self.mira.pk]).update(
-            dexterity=12
+        self.assertEqual(
+            [choice.ref for choice in self.read().actors], self.movement_order()
         )
-        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
-        Character.objects.filter(pk=self.mira.pk).update(dexterity=18)
-        refs = [choice.ref for choice in self.read().actors]
-        seats = combat.seats_at_the_table(self.expedition)
-        listed = [seat_ref(seat) for seat in seats]
-        self.assertLess(listed.index(self.kael_ref), listed.index(self.mira_ref))
-        self.assertLess(refs.index(self.kael_ref), refs.index(self.mira_ref))
 
     def test_who_cannot_act_is_listed_disabled_and_cannot_be_chosen(self):
         Character.objects.filter(pk=self.mira.pk).update(
@@ -189,30 +205,78 @@ class ActorsTest(WorkbenchTestCase):
         self.assertEqual(str(refused.exception), mira.why_not)
         self.assertFalse(Workbench.objects.exists())
 
+    def next_actor(self) -> workbench.WorkbenchReading:
+        return workbench.next_actor(
+            self.expedition.pk, self.game_master, self.read().mark
+        )
+
     def test_next_actor_moves_down_the_order_past_who_cannot_act(self):
+        """Down the order, past the wolf, felled; from the last, round to
+        the top of the order (issue #520), nobody having acted."""
         Character.objects.filter(pk=self.kael.pk).update(dexterity=17)
         Character.objects.filter(pk=self.mira.pk).update(dexterity=14)
         order = [choice.ref for choice in self.read().actors]
         self.assertEqual(order[0], self.kael_ref)
-        mark = self.read().mark
-        read = workbench.next_actor(self.expedition.pk, self.game_master, mark)
+        read = self.next_actor()
         self.assertEqual(read.actor, order[0])
         self.choose(actor=order[0])
         self.choose(actor=order[0], target=self.wolf_ref)
         self.wolf.fatigue_damage = self.wolf.fatigue_maximum
         self.wolf.save(update_fields=["fatigue_damage"])
         after = [ref for ref in order[1:] if ref != self.wolf_ref]
-        read = workbench.next_actor(
-            self.expedition.pk, self.game_master, self.read().mark
-        )
+        read = self.next_actor()
         self.assertEqual((read.actor, read.target, read.letter), (after[0], "", ""))
-        while read.next_actor:
-            read = workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
-        self.assertEqual(read.actor, after[-1])
+        walked = [read.actor]
+        for _ in after[1:]:
+            walked.append(self.next_actor().actor)
+        self.assertEqual(walked, after)
+        self.assertEqual(self.read().next_actor, order[0])
+
+    def test_with_everyone_else_unable_to_act_next_actor_is_off(self):
+        Character.objects.filter(pk=self.mira.pk).update(
+            is_alive=False, death_cause="a fall"
+        )
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        read = self.choose(actor=self.kael_ref)
+        self.assertEqual(read.next_actor, "")
         self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
         with self.assertRaises(ExpeditionRefusal) as refused:
-            workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
+            self.next_actor()
         self.assertEqual(str(refused.exception), words().workbench.next_actor_none)
+
+    def test_next_actor_walks_the_movement_order(self):
+        """Issue #517: Next actor steps through the rolled initiative, the
+        same order Select actor lists, not adjDEX; from the last it goes
+        round to the first (issue #520)."""
+        moving = self.initiative_against_adj_dex()
+        walked = [self.next_actor().actor]
+        for _ in moving[1:]:
+            walked.append(self.next_actor().actor)
+        self.assertEqual(walked, moving)
+        self.assertEqual(self.read().next_actor, moving[0])
+
+    def test_next_actor_counts_from_a_chosen_actor_since_felled(self):
+        """The draft names an actor who has since fallen: they read as not
+        chosen, but Next actor goes to the fighter after them in the order,
+        not back to the top (issue #520, so that a Resolve that leaves its
+        own actor down moves on past them)."""
+        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
+        for ref, total in (
+            (self.kael_ref, 50),
+            (self.wolf_ref, 40),
+            (self.mira_ref, 30),
+        ):
+            self.set_initiative_as_shown(ref, total)
+        self.assertEqual(
+            self.movement_order(), [self.kael_ref, self.wolf_ref, self.mira_ref]
+        )
+        self.choose(actor=self.wolf_ref)
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        read = self.read()
+        self.assertEqual(read.actor, "")
+        self.assertEqual(read.next_actor, self.mira_ref)
 
 
 class ChoicesTest(WorkbenchTestCase):
@@ -538,10 +602,144 @@ class ResponsesTest(WorkbenchTestCase):
         # turn ends.
         self.assertEqual(self.shown_undo(), offered_before)
         self.next_turn()
+        # The new turn's initiative orders the workbench (issue #517): pin
+        # Kael ahead of the wolf, whatever the dice gave.
+        self.set_initiative_as_shown(self.kael_ref, 50)
         self.assertEqual(
             self.read().order_note,
             said.target_acts_later.format(name=self.wolf.display_name, actor="Kael"),
         )
+
+
+class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
+    """Issue #518: the page lists only what can be chosen, and the attack
+    reads as an attack; the services still refuse the rest with why."""
+
+    def parts_of(self, line: str) -> dict[str, str]:
+        """The weapon, what it needs and what a hit does, read back out of
+        the panel's line by its configured sentence."""
+        pattern = re.escape(words().combat_panel.line)
+        for name in ("weapon", "needs", "damage"):
+            pattern = pattern.replace(re.escape(f"{{{name}}}"), f"(?P<{name}>.+?)", 1)
+        matched = re.fullmatch(pattern, line)
+        assert matched is not None, line
+        return matched.groupdict()
+
+    def the_listed_attack(
+        self, read: workbench.WorkbenchReading
+    ) -> tuple[workbench.OptionChoice, dict[str, str]]:
+        exchange = read.exchange
+        assert exchange is not None and exchange.line
+        attacks = [option for option in read.shown_options if option.attack]
+        self.assertEqual(len(attacks), 1)
+        self.assertEqual(attacks[0].letter, exchange.priced_letter)
+        return attacks[0], self.parts_of(exchange.line)
+
+    def test_the_attack_reads_as_an_attack_with_its_numbers(self):
+        attack, parts = self.the_listed_attack(self.kael_at_the_wolf())
+        self.assertEqual(parts["weapon"], "Broadsword")
+        self.assertEqual(
+            attack.line, words().combat_panel.attack_option.format(**parts)
+        )
+
+    def test_an_attack_the_rules_name_reads_as_an_attack_by_that_name(self):
+        """From the rear, the engine's blow is its CHARGE ATTACK."""
+        self.kael_at_the_wolf()
+        read = self.choose(actor=self.kael_ref, target=self.wolf_ref, arc="rear")
+        attack, parts = self.the_listed_attack(read)
+        self.assertNotEqual(parts["weapon"], "Broadsword")
+        self.assertEqual(
+            attack.line, words().combat_panel.attack_option_named.format(**parts)
+        )
+
+    def test_with_a_fighter_the_target_only_options_aimed_at_them_are_listed(self):
+        read = self.kael_at_the_wolf()
+        self.assertTrue(read.shown_options)
+        self.assertTrue(all(option.aimed for option in read.shown_options))
+        self.assertTrue(all(not option.why_not for option in read.shown_options))
+        self.assertTrue(any(option.why_not for option in read.options))
+        self.assertEqual(read.options_note, "")
+
+    def test_with_nobody_the_target_its_options_are_listed(self):
+        self.choose(actor=self.kael_ref)
+        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        self.assertTrue(read.shown_options)
+        self.assertFalse(any(option.aimed for option in read.shown_options))
+        self.assertEqual(
+            read.shown_options,
+            tuple(option for option in read.options if not option.why_not),
+        )
+
+    def test_with_nothing_the_workbench_can_take_one_line_says_so(self):
+        """A blow from three hexes is a charge, moved at the table, and the
+        options aimed at nobody wait for Nobody as the target: nothing is
+        left to list."""
+        self.kael_at_the_wolf()
+        read = self.choose(actor=self.kael_ref, target=self.wolf_ref, range="3")
+        self.assertTrue(read.options)
+        self.assertEqual(read.shown_options, ())
+        self.assertEqual(read.options_note, words().workbench.options_none)
+
+    def test_the_line_in_place_of_the_options_fits_why_none_is_left(self):
+        """Issue #518 review: with Nobody the target the advice is to choose
+        a target; with every option aimed at nobody, to choose Nobody; else
+        to play it at the table or choose another target."""
+        said = words().workbench
+
+        def option(why_not: str) -> workbench.OptionChoice:
+            return workbench.OptionChoice(
+                letter="a", line="", cost="", aimed=False, why_not=why_not
+            )
+
+        cases = {
+            "nobody the target": (
+                workbench.NOBODY,
+                (option(said.played_at_the_table),),
+                said.options_none_alone,
+            ),
+            "every option aimed at nobody": (
+                self.wolf_ref,
+                (option(said.aimed_at_nobody), option(said.aimed_at_nobody)),
+                said.options_none_for_nobody,
+            ),
+            "some played at the table": (
+                self.wolf_ref,
+                (option(said.aimed_at_nobody), option(said.played_at_the_table)),
+                said.options_none,
+            ),
+        }
+        for case, (target, options, line) in cases.items():
+            with self.subTest(case=case):
+                choice = workbench.Choice(ref=target, words="", chosen=True)
+                read = workbench.WorkbenchReading(
+                    mark="", targets=(choice,), options=options
+                )
+                self.assertEqual(read.target, target)
+                self.assertEqual(read.options_note, line)
+
+    def test_a_response_the_target_cannot_take_is_not_listed(self):
+        read = self.kael_at_the_wolf()
+        letter = self.the_attack(read).letter
+        read = self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
+        listed = [response.value for response in read.shown_responses]
+        self.assertIn(workbench.RESPONSE_NONE, listed)
+        # The engine offers a wolf hand to hand no Dodge.
+        self.assertNotIn(DODGING, listed)
+        self.assertIn(DODGING, [response.value for response in read.responses])
+
+    def test_a_fallen_fighter_is_not_listed_as_a_target(self):
+        self.choose(actor=self.kael_ref)
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        read = self.read()
+        self.assertNotIn(self.wolf_ref, [choice.ref for choice in read.shown_targets])
+        wolf = next(choice for choice in read.targets if choice.ref == self.wolf_ref)
+        self.assertTrue(wolf.why_not)
+        self.assertIn(workbench.NOBODY, [choice.ref for choice in read.shown_targets])
+        # The fallen stay in Select actor, disabled, their place in the
+        # order and why beside them.
+        actor = next(choice for choice in read.actors if choice.ref == self.wolf_ref)
+        self.assertTrue(actor.why_not)
 
 
 class TurnAndFightTest(WorkbenchTestCase):
@@ -598,22 +796,75 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertIn('name="letter"', bench)
         self.assertIn('name="arc"', bench)
-        # An option played at the table, or aimed at nobody, is disabled,
-        # its reason tied to it.
+        # Issue #518: only the options that can be chosen are listed, none
+        # disabled; one played at the table, or aimed at nobody, is left out.
         said = words().workbench
-        tied = re.findall(
-            r'name="letter" value="([^"]+)"[^>]* disabled aria-describedby="([^"]+)"',
+        self.expedition.refresh_from_db()
+        read = workbench.reading(self.expedition, self.game_master)
+        listed = re.findall(r'name="letter" value="([^"]+)"', bench)
+        self.assertEqual(listed, [option.letter for option in read.shown_options])
+        self.assertTrue(listed)
+        withheld = {option.letter: option.why_not for option in read.options}
+        self.assertEqual(withheld["k"], said.aimed_at_nobody)
+        self.assertIn(said.played_at_the_table, withheld.values())
+        for letter in [letter for letter, why in withheld.items() if why]:
+            with self.subTest(option=letter):
+                self.assertNotIn(f'name="letter" value="{letter}"', bench)
+        self.assertNotRegex(bench, r'name="letter"[^>]* disabled')
+        self.assertNotIn(escape(said.played_at_the_table), bench)
+        self.assertNotIn(escape(said.aimed_at_nobody), bench)
+
+    def test_the_page_draws_only_what_can_be_chosen(self):
+        """Issue #518 on the page: the attack reads as an attack, no option
+        or response is drawn disabled, and with nothing the workbench can
+        take one line says so in place of the options."""
+        said = words().workbench
+        bench = self.bench()
+        answer = self.post(
+            "workbench_choose", {**self.form(bench), "actor": self.kael_ref}
+        )
+        bench = self.bench(answer.json()["panels"]["combat"])
+        answer = self.post(
+            "workbench_choose", {**self.form(bench), "target": self.wolf_ref}
+        )
+        bench = self.bench(answer.json()["panels"]["combat"])
+        attack = found(r"<label[^>]*data-option-attack>.*?</label>", bench)
+        self.assertIn(escape(words().combat_panel.attack_option.split("{")[0]), attack)
+        letter = re.search(r'name="letter" value="([^"]+)"', attack)
+        assert letter is not None
+        answer = self.post(
+            "workbench_choose", {**self.form(bench), "letter": letter.group(1)}
+        )
+        bench = self.bench(answer.json()["panels"]["combat"])
+        self.assertIn('data-response="none"', bench)
+        self.assertNotIn(f'data-response="{DODGING}"', bench)
+        self.assertNotRegex(bench, r'name="(letter|response)"[^>]* disabled')
+        # From three hexes the blow is a charge, moved at the table.
+        answer = self.post(
+            "workbench_choose", {**self.form(bench), "letter": "", "range": "3"}
+        )
+        bench = self.bench(answer.json()["panels"]["combat"])
+        self.assertNotIn('name="letter"', bench)
+        self.assertRegex(
+            bench, r'<fieldset[^>]*id="expedition-workbench-options"[^>]* disabled'
+        )
+        self.assertIn(
+            f'id="expedition-workbench-options-why-not">{escape(said.options_none)}<',
             bench,
         )
-        self.assertTrue(tied)
-        reasons = {}
-        for letter, described in tied:
-            with self.subTest(option=letter):
-                reason = re.search(rf'id="{described}">([^<]*)<', bench)
-                assert reason is not None
-                reasons[letter] = reason.group(1)
-        self.assertEqual(reasons["k"], escape(said.aimed_at_nobody))
-        self.assertIn(escape(said.played_at_the_table), reasons.values())
+
+    def test_a_fallen_fighter_is_not_drawn_in_select_target(self):
+        self.post(
+            "workbench_choose", {**self.form(self.bench()), "actor": self.kael_ref}
+        )
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        bench = self.bench()
+        targets = found(r'<select name="target".*?</select>', bench)
+        self.assertNotIn(f'value="{self.wolf_ref}"', targets)
+        self.assertNotIn(" disabled>", targets)
+        actors = found(r'<select name="actor".*?</select>', bench)
+        self.assertRegex(actors, rf'<option value="{self.wolf_ref}"[^>]* disabled>')
 
     def test_a_stale_choice_is_refused_and_the_panel_drawn_again(self):
         fields = self.form(self.bench())

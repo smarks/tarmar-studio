@@ -17,15 +17,18 @@ What is kept is the turn it was rolled for and each fighter's die and total
 in the engine's order (:data:`ROLLED_FOR`, :data:`ORDER`), on
 ``Expedition.initiative``. For any other turn it is no roll.
 
-Initiative orders the moves. The blows are struck in the Actions order,
-adjDEX high to low, which nobody rolls for (Spencer's ruling of 2026-12-24:
-the actor list runs in that order, each fighter's initiative beside them).
+The workbench's Select actor and Next actor follow the turn's movement order
+once it is rolled (Spencer's direction of 2026-12-25, issue #517, replacing
+his ruling of 2026-12-24 that they follow the Actions order): the order kept
+here, which the log prints as the movement order (:func:`turn_order`).
+Before it is rolled they follow the Actions order, adjDEX high to low
+(:func:`actions_order`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from tarmar_engine import combat_math, hexes
@@ -52,9 +55,6 @@ NAME = "name"
 DICE = "dice"
 FACE = "face"
 TOTAL = "total"
-#: And their adjDEX when they rolled, which pins their place in the turn's
-#: Actions order (:func:`actions_order`).
-ADJ_DEX = "adj_dex"
 #: The band a total set by hand is held to: far past any the dice can give
 #: (a 1d6 and an adjDEX step), so it is no rule, only what keeps a mistyped
 #: figure off the page.
@@ -216,7 +216,6 @@ def _ordered(
             DICE: record.specification,
             FACE: record.faces[0],
             TOTAL: record.total,
-            ADJ_DEX: figure.adjusted_dexterity,
         }
 
     # The engine's roll lines, one a fighter in the same order: those for a
@@ -395,34 +394,44 @@ def mark(order: Sequence[dict[str, Any]] | None) -> str:
     )
 
 
-def actions_order(seats: Sequence[Seat], reading: InitiativeReading) -> list[Seat]:
-    """Everyone at the table in the turn's Actions order, the order the
-    blows are struck in, by the engine's own key
+def actions_order(seats: Sequence[Seat]) -> list[Seat]:
+    """Everyone at the table in the Actions order, by the engine's own key
     (``combat_math.action_order_key``): adjDEX high to low, a tie to the
     lower combatant id, which on the scratch table (:func:`_laid`) is the
-    place in the list written before the fight.
+    place in the list written before the fight. A seat whose fighter cannot
+    be seated has no place on the scratch table, and is listed after
+    everyone who has, in the table's order.
 
-    The order is pinned for the turn: each fighter who rolled initiative is
-    placed by the adjDEX they had then, substituted for their adjDEX in the
-    engine's key, so a weapon dropped or a sheet changed mid-turn does not
-    reshuffle Select actor. One who has not rolled (joined since, or rolled
-    before adjDEX was kept) is placed by their adjDEX now. A seat whose
-    fighter cannot be seated has no place on the scratch table, and is
-    listed after everyone who has, in the table's order.
+    Args:
+        seats: Those at the table, in the list written before the fight.
+    """
+    figures, by_id = _laid(seats)
+    ordered = [
+        by_id[figure.combatant_id]
+        for figure in sorted(figures, key=combat_math.action_order_key)
+    ]
+    return ordered + [seat for seat in seats if seat not in ordered]
+
+
+def turn_order(seats: Sequence[Seat], reading: InitiativeReading) -> list[Seat]:
+    """Everyone at the table in the order the workbench walks them this turn
+    (Select actor, Next actor).
+
+    Once initiative is rolled for the turn, those who rolled come in the
+    movement order as kept (:attr:`InitiativeReading.entries`, the order the
+    engine gave and the log prints), its ties broken as the engine broke
+    them, with any who have fallen since in their place in it. Anyone who
+    has not rolled (joined since, or down when it was rolled) follows, in
+    the Actions order. Before it is rolled, everyone is in the Actions order
+    (:func:`actions_order`).
 
     Args:
         seats: Those at the table, in the list written before the fight.
         reading: The turn's initiative (:func:`reading`).
     """
-    figures, by_id = _laid(seats)
-
-    def key(figure: CombatantState) -> tuple[int, int]:
-        adjusted, combatant_id = combat_math.action_order_key(figure)
-        pinned = reading.adj_dex.get(seat_ref(by_id[figure.combatant_id]))
-        return (adjusted if pinned is None else -pinned), combatant_id
-
-    ordered = [by_id[figure.combatant_id] for figure in sorted(figures, key=key)]
-    return ordered + [seat for seat in seats if seat not in ordered]
+    by_ref = {seat_ref(seat): seat for seat in seats}
+    moved = [by_ref[entry.ref] for entry in reading.entries]
+    return moved + [seat for seat in actions_order(seats) if seat not in moved]
 
 
 def of_turn(expedition: Expedition) -> list[dict[str, Any]] | None:
@@ -475,8 +484,6 @@ class InitiativeReading:
             has, those who joined since. They may roll now.
         why_not: Why it cannot be rolled now, or ``""`` when it can.
         mark: The order as a change to it sends back (:func:`mark`).
-        adj_dex: Each fighter's adjDEX when they rolled, by how the page
-            names them, for those it was kept for (:func:`actions_order`).
     """
 
     rolled: bool
@@ -484,7 +491,14 @@ class InitiativeReading:
     joined: tuple[Joined, ...] = ()
     why_not: str = ""
     mark: str = ""
-    adj_dex: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def settable(self) -> tuple[InitiativeEntry, ...]:
+        """The entries a total can be set for by hand: those who can act.
+        One fallen since they rolled is struck through in the strip and
+        not offered (issue #518), as the engine orders only those who can
+        act (:func:`expeditions.combat.set_initiative` refuses them)."""
+        return tuple(entry for entry in self.entries if not entry.down)
 
     def total_of(self, ref: str) -> int | None:
         """What a fighter rolled this turn, or ``None`` if they did not."""
@@ -547,5 +561,4 @@ def reading(expedition: Expedition, seats: Sequence[Seat]) -> InitiativeReading:
         joined=not_rolled,
         why_not=why_not,
         mark=mark(order),
-        adj_dex={entry[REF]: entry[ADJ_DEX] for entry in order if ADJ_DEX in entry},
     )

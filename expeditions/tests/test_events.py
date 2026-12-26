@@ -14,7 +14,6 @@ from expeditions.events import (
 )
 from expeditions.models import (
     EVENT_KINDS,
-    KIND_ACT_AGAIN,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
@@ -177,10 +176,6 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # hand, which holds what each figure's seat and record held
                 # before and after, as an action does.
                 KIND_DAMAGE_SET,
-                # The Game Master's leave for a fighter to act again this
-                # turn: it changes nothing at the table, so its undo only
-                # takes the leave back.
-                KIND_ACT_AGAIN,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.

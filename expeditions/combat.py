@@ -449,14 +449,6 @@ SETUP_REVERSE_RANGE = "reverse_range"
 SETUP_STANCE = "stance"
 SETUP_SEATS = SEATS
 SETUP_LEFT = "left"
-#: Under an action's setup: the lines of the Game Master's leave to act again
-#: (``KIND_ACT_AGAIN``) that the action used, by their sequence, so that its
-#: undo takes the leave back with it.
-SETUP_LIFTED = "lifted"
-#: What a line of the Game Master's leave to act again keeps: the fighter, as
-#: :func:`expeditions.seating.seat_ref` writes them, and their name.
-ACT_AGAIN_SEAT = "seat"
-ACT_AGAIN_NAME = "name"
 
 
 def left_as_is_said(
@@ -1574,6 +1566,8 @@ class Exchange:
         target_ref: And the target.
         line: What the attacker needs and what a hit does, in words; ``""``
             when there is no attack to price.
+        attack_option: The same attack as the workbench lists it among the
+            attacker's options, reading as an attack; ``""`` with no line.
         target_number: The Target Number, or ``None`` with no attack.
         bonus: The whole bonus to the d20, or ``None``.
         face: The lowest face of the d20 that hits, or ``None``.
@@ -1622,6 +1616,7 @@ class Exchange:
     attacker_ref: str
     target_ref: str
     line: str = ""
+    attack_option: str = ""
     target_number: int | None = None
     bonus: int | None = None
     face: int | None = None
@@ -2154,7 +2149,7 @@ def read_exchange(
     if chosen is not None and chosen.target_id == TARGET_ID:
         attack = chosen
     position = position_of(attacker, target)
-    line = why_not = breakdown = ""
+    line = attack_option = why_not = breakdown = ""
     target_number = bonus = face = None
     forecast = getattr(attack, "forecast", None)
     if attack is None or forecast is None:
@@ -2167,11 +2162,17 @@ def read_exchange(
         target_number = forecast.target_number
         bonus = forecast.bonus + pairing.modifier
         face, needs = _needs(target_number, bonus)
-        line = said.line.format(
-            weapon=_named(attack.name, attacker.weapon.name, came_from(position)),
-            needs=needs,
-            damage=_damage(forecast.damage_expression, forecast.armour_stops),
-        )
+        parts = {
+            "weapon": _named(attack.name, attacker.weapon.name, came_from(position)),
+            "needs": needs,
+            "damage": _damage(forecast.damage_expression, forecast.armour_stops),
+        }
+        line = said.line.format(**parts)
+        attack_option = (
+            said.attack_option
+            if attack.name in NAMED_BY_WEAPON
+            else said.attack_option_named
+        ).format(**parts)
         # The bonus by where it comes from: the attacker's position, the
         # Game Master's modifier, and the rest as the engine counts it.
         breakdown = said.breakdown.format(
@@ -2219,6 +2220,7 @@ def read_exchange(
         stated_note=stale,
         table_mark=mark,
         line=line,
+        attack_option=attack_option,
         target_number=target_number,
         bonus=bonus,
         face=face,
