@@ -61,6 +61,7 @@ from .helpers import (
     pair,
     survival_save_showing,
     with_fixed_wording,
+    without_colour,
 )
 from .test_encounter_views import found as found_in
 from .test_refine import form_fields
@@ -968,7 +969,10 @@ class EndpointTest(ExpeditionTestCase):
                 answer = response.json()
                 self.assertEqual(set(answer["cards"]), {mira})
                 self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
-                self.assertIn(escape(answer["said"]), answer["panels"][PANEL_LOG])
+                self.assertIn(
+                    escape(answer["said"]),
+                    without_colour(answer["panels"][PANEL_LOG]),
+                )
 
     def test_a_change_to_the_roster_answers_with_the_party_panel_and_the_log(self):
         tarn = create_character(self.player, name="Tarn")

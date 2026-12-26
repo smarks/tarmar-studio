@@ -54,6 +54,7 @@ from parties.models import PartyMembership
 from .helpers import (
     pair,
     survival_save_showing,
+    without_colour,
 )
 from .test_combat import TableTestCase
 from .test_encounter_views import found
@@ -762,7 +763,7 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         self.assertNotEqual(entry.heading, line.message)
         self.assertTrue(entry.details)
         for drawn in (entry.heading, *(detail.text for detail in entry.details)):
-            self.assertIn(escape(drawn), answer["panels"][PANEL_LOG])
+            self.assertIn(escape(drawn), without_colour(answer["panels"][PANEL_LOG]))
         # The party panel is the record's: whatever the dice came to.
         kael = Character.objects.get(pk=self.kael.pk)
         party = words().party_panel
@@ -1569,7 +1570,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         line = self.expedition.events.get(kind="survival_save")
         self.assertEqual(answer["said"], line.message)
         for under in line.lines:
-            self.assertIn(escape(under), answer["panels"][PANEL_LOG])
+            self.assertIn(escape(under), without_colour(answer["panels"][PANEL_LOG]))
         self.assertFalse(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
 
     def test_a_save_failed_draws_the_dead_with_revive_and_no_way_to_pair_them(self):

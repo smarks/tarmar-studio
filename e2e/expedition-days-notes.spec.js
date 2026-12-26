@@ -25,7 +25,7 @@ const {
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
-    PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing,
+    PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing, expectOutcome,
 } = require('./expedition');
 
 const MORE = '#expedition-days-more';
@@ -365,7 +365,9 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         const check = day.locator('.expedition-log-under > li').first();
         await expect(check).toHaveText(meets.line);
         // What came up, and which faces mean each outcome (#549), with a
-        // hundred-sided die called percentile dice.
+        // hundred-sided die called percentile dice; and that it met
+        // something, in the colour for what is bad for the party (#551).
+        await expectOutcome(check, 'bad');
         const numbers = (await check.textContent()).replace(meets.die, '').match(/\d+/g);
         for (const face of [String(meets.rolled), ...meets.faces]) expect(numbers).toContain(face);
         await expect(check).toContainText(meets.percentile ? meets.percentile_words : meets.die);

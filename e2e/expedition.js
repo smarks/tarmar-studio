@@ -818,6 +818,32 @@ print("COMBAT_RECORD " + json.dumps({
 `, 'COMBAT_RECORD');
 }
 
+/** In the log, the words that say how a line came out (#551). */
+const OUTCOME = '.expedition-outcome';
+
+/**
+ * That a line of the log has one outcome marked in it, and that the browser
+ * paints it the colour the sheets name for what it means for the party.
+ * @param {import('@playwright/test').Locator} line - a heading or a line under it
+ * @param {'good'|'bad'|'neutral'} tone
+ * @returns {Promise<string>} the colour painted
+ */
+async function expectOutcome(line, tone) {
+    const outcome = line.locator(OUTCOME);
+    await expect(outcome).toHaveCount(1);
+    await expect(outcome).toHaveClass(new RegExp(`\\bis-${tone}\\b`));
+    const { painted, named } = await outcome.evaluate((words, property) => {
+        const probe = document.createElement('span');
+        probe.style.color = `var(${property})`;
+        document.body.append(probe);
+        const colours = { painted: getComputedStyle(words).color, named: getComputedStyle(probe).color };
+        probe.remove();
+        return colours;
+    }, `--colour-outcome-${tone}`);
+    expect(painted).toBe(named);
+    return painted;
+}
+
 /** The first word of the line daysThatMeetNothing's read prints. */
 const QUIET_DAYS_TAG = 'QUIET_DAYS';
 
@@ -872,6 +898,8 @@ print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain
 }
 
 module.exports = {
+    OUTCOME,
+    expectOutcome,
     daysThatMeetNothing,
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,

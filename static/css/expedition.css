@@ -896,6 +896,21 @@
     font-weight: 600;
 }
 
+/* In the log, the words that say how a line came out, by what they mean for
+   the party (issue #551). Only the words, which are always there to read, so
+   the colour is never the only sign. */
+.expedition-outcome.is-good {
+    color: var(--colour-outcome-good);
+}
+
+.expedition-outcome.is-bad {
+    color: var(--colour-outcome-bad);
+}
+
+.expedition-outcome.is-neutral {
+    color: var(--colour-outcome-neutral);
+}
+
 /* Above the log: Undo, and what it would take back. */
 .expedition-undo {
     display: flex;

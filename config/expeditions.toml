@@ -769,6 +769,11 @@ check_follow_up = "follow-up"
 # {needed}: which faces mean each outcome, worded by one of the three below.
 log_encounter = "Day {day}, {check} check, {dice}: rolled {roll}, an encounter ({needed})"
 log_none = "Day {day}, {check} check, {dice}: rolled {roll}, no encounter ({needed})"
+# The words in those two that say how the check came out, which the log
+# colours where they first stand in the line: a line without them is drawn
+# plain, so reword the two together.
+encounter_outcome = "an encounter"
+none_outcome = "no encounter"
 # {encounter}: the faces that mean an encounter. {none}: those that do not.
 needed = "an encounter on {encounter}; none on {none}"
 # For a check every face of which means an encounter, and one none of whose does.
@@ -953,10 +958,16 @@ stated_faces = "{total} stated at the table"
 # for the roll are under it. A character's line is their sheet's own.
 save_made = "survival save made"
 save_failed = "survival save failed, and dies"
+# The words in those two that say how it came out, which the log colours: a
+# line without them is drawn plain, so reword the two together.
+save_made_outcome = "made"
+save_failed_outcome = "failed, and dies"
 # The line a character's history gains when Undo takes back a save.
 save_taken_back = "taken back by the {game_master} on the adventure dashboard"
 # After a monster's name when the Game Master marks it dead. {cause}: his words.
 marked_dead = "marked dead: {cause}"
+# The words in it the log colours, and in a character's own line for a death.
+marked_dead_outcome = "marked dead"
 monster_revived = "brought back to life, as hurt as it was"
 # A stated roll's line when the rules' own line lists no faces to replace.
 # {line}: the rules' line. {stated}: the words above.

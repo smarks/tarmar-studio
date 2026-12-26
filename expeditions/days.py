@@ -91,6 +91,8 @@ CHECK_PURPOSES: dict[str, str] = {
 #: The key of a count's line that holds the encounter lines its checks
 #: wrote, by their primary keys, for Undo to take back with it.
 PAYLOAD_STOOD = "stood"
+#: And the key that says of each roll, in order, whether it met something.
+PAYLOAD_MET = "met"
 
 
 def _faces_in_words(faces: Iterable[int], said: DayEncountersWords) -> str:
@@ -334,12 +336,14 @@ def _write_days(
         rolls: list[RollRecord] = []
         roller = Roller(on_roll=rolls.append)
         stood: list[int] = []
+        came_to: list[bool] = []
 
         def met(check: Check, day: int) -> bool:
             """Roll one check, write its line, and stand what it meets."""
             face = roller.roll(check.dice, purpose=CHECK_PURPOSES[check.kind]).total
             lines.append(check_line(check, day, face))
             meets = check.meets(face)
+            came_to.append(meets)
             if meets:
                 stood.append(
                     roll_encounter_on(expedition, actor, expedition.terrain).pk
@@ -354,6 +358,7 @@ def _write_days(
                     met(checks.follow_up, day)
         payload[PAYLOAD_ROLLS] = roll_payload(rolls)
         payload[PAYLOAD_STOOD] = stood
+        payload[PAYLOAD_MET] = came_to
     expedition.days_in_wilderness = after
     expedition.save(update_fields=["days_in_wilderness", "updated_at"])
     return record_event(
@@ -364,6 +369,30 @@ def _write_days(
         lines=lines,
         before=before,
         after=after,
+    )
+
+
+def checks_met(event: ExpeditionEvent) -> tuple[bool | None, ...]:
+    """Whether each check a count's line rolled met something, in the order
+    they were rolled; ``None`` for one the line does not say of, and nothing
+    for a line that rolled none.
+
+    A line written before it kept this (#551) still says most of it. A day's
+    two checks are each followed by a follow-up if they met something, and
+    only then. The encounters left over are the follow-ups', which says how
+    each came out when none did or all did.
+    """
+    rolls = event.payload.get(PAYLOAD_ROLLS) or []
+    if PAYLOAD_MET in event.payload:
+        return tuple(event.payload[PAYLOAD_MET])
+    follow_ups = [roll["purpose"] == CHECK_PURPOSES[FOLLOW_UP] for roll in rolls]
+    by_follow_ups = len(event.payload.get(PAYLOAD_STOOD) or []) - sum(follow_ups)
+    follow_up_met = {0: False, sum(follow_ups): True}.get(by_follow_ups)
+    return tuple(
+        follow_up_met if is_follow_up else followed
+        for is_follow_up, followed in zip(
+            follow_ups, [*follow_ups[1:], False], strict=False
+        )
     )
 
 
