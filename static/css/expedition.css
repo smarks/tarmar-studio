@@ -18,8 +18,93 @@
     box-sizing: border-box;
 }
 
-.expedition-header h1 {
-    margin-bottom: 0.25rem;
+/* The top bar (#526): the name, the facts a Game Master checks all the time
+   (the party, the day, the terrain, the turn of a fight that is on) and, at
+   its far end, the expedition's own menu. It wraps where the page is narrow. */
+.expedition-top-bar {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    margin-bottom: 1rem;
+    padding: 0.6rem 1rem;
+    border: 1px solid var(--colour-border-soft);
+    border-radius: 6px;
+    background: var(--colour-surface);
+}
+
+.expedition-top-bar h1 {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.expedition-facts,
+.expedition-facts-drawn {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 1.25rem;
+    min-width: 0;
+}
+
+.expedition-fact {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.expedition-fact-combat {
+    font-weight: 700;
+}
+
+/* The menu: its button at the bar's far end, and under the button what it
+   holds, over the page and not pushing it down. A disclosure: it stays open
+   until its button is pressed again. */
+.expedition-menu {
+    position: relative;
+    margin-left: auto;
+}
+
+/* The button says it opens something in its own words, so the disclosure's
+   marker is left out. */
+.expedition-menu-button {
+    margin: 0;
+    list-style: none;
+}
+
+.expedition-menu-button::-webkit-details-marker {
+    display: none;
+}
+
+/* Never wider than the screen leaves it: on the smallest phone the bar's
+   edge is 2.25rem in from each side. Under the sheet drawer, which is 20. */
+.expedition-menu-body {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    right: 0;
+    z-index: 10;
+    width: min(22rem, calc(100vw - 4.5rem));
+    padding: 0.75rem 1rem;
+    box-sizing: border-box;
+    border: 1px solid var(--colour-border-soft);
+    border-radius: 6px;
+    background: var(--colour-surface);
+    box-shadow: 0 4px 12px var(--colour-shadow);
+}
+
+/* One under the other, so the question each asks is drawn under its own
+   button (data-confirm-beside puts it after the button's form). */
+.expedition-menu-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+}
+
+.expedition-menu-actions form {
+    margin: 0;
 }
 
 .expedition-notice {
@@ -35,34 +120,71 @@
     margin: 0 0 0.5rem;
 }
 
-/* The panels. Named areas, so a narrower layout only says where each goes:
-   later panels (combat, the AI box) take their own names beside these.
-   The party is on top. Under it, in a row (#490): the day count, what to
-   generate an encounter for beside it, and beside that the encounters
-   standing, the widest, since a pack is many cards. Then the notes, the
-   combat, and the log and the expedition's own controls last. The page
-   holds the panels in this order too (dashboard.html). */
+/* Three parts side by side (#526): on the field (the party, and the
+   monsters and people standing), the stage (the days, the encounters and the
+   combat) and the log with the notes. Named areas, so a narrower layout only
+   says where each goes. The page holds the parts, and each part its panels,
+   in this order too (dashboard.html). The parts at the sides are no narrower
+   than the smallest phone's screen leaves a card (18rem), which every card
+   is held to already. */
 .expedition-grid {
     display: grid;
     gap: 1rem;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
-    grid-template-areas:
-        "party party party"
-        "days encounters monsters"
-        "notes notes notes"
-        "combat combat combat"
-        "log log manage";
+    grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) minmax(0, 18rem);
+    grid-template-areas: "field stage side";
     align-items: start;
 }
 
-.expedition-party { grid-area: party; }
-.expedition-combat { grid-area: combat; }
-.expedition-log-panel { grid-area: log; }
-.expedition-manage { grid-area: manage; }
+.expedition-zone {
+    min-width: 0;
+}
+
+.expedition-zone-field { grid-area: field; }
+.expedition-zone-stage { grid-area: stage; }
+.expedition-zone-side { grid-area: side; }
+
+/* What each part is called, over it. The log's is the button of its fold. */
+.expedition-zone-title {
+    margin: 0 0 0.5rem;
+    color: var(--colour-ink-secondary);
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.expedition-zone-fold > summary {
+    cursor: pointer;
+}
+
+.expedition-zone-field,
+.expedition-zone-panels {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+/* A flex column spaces its title as it does its panels; the title keeps its
+   own, smaller space. */
+.expedition-zone-field > .expedition-zone-title {
+    margin-bottom: -0.5rem;
+}
+
+/* The stage's panels: the day count beside what to generate an encounter
+   for (#490), and the combat under both. */
+.expedition-stage-panels {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+        "days encounters"
+        "combat combat";
+    align-items: start;
+}
+
 .expedition-days { grid-area: days; }
 .expedition-encounters { grid-area: encounters; }
-.expedition-monsters { grid-area: monsters; }
-.expedition-notes { grid-area: notes; }
+.expedition-combat { grid-area: combat; }
 
 .expedition-panel {
     padding: 0.75rem 1rem;
@@ -816,16 +938,6 @@
     overflow-wrap: anywhere;
 }
 
-.expedition-manage-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-}
-
-.expedition-manage-actions form {
-    margin: 0;
-}
-
 /* The sheet drawer: over the right of the page, and it stays until closed. */
 .expedition-drawer {
     position: fixed;
@@ -919,21 +1031,29 @@
     border: none;
 }
 
-/* A tablet at the table: the party across the top, the day count beside
-   what to generate an encounter for under it, the encounters standing across
-   the width, and controls a thumb can hit. */
+/* A tablet at the table (#526): the three parts one under the other, who is
+   on the field, then the stage, then the log and the notes, which fold away
+   under it; the day count beside what to generate an encounter for; and
+   controls a thumb can hit. */
 @media (max-width: 68.6875em) {
     .expedition-grid {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-        grid-template-rows: auto;
+        grid-template-columns: minmax(0, 1fr);
         grid-template-areas:
-            "party party"
-            "days encounters"
-            "monsters monsters"
-            "notes notes"
-            "combat combat"
-            "log log"
-            "manage manage";
+            "field"
+            "stage"
+            "side";
+    }
+
+    .expedition-stage-panels {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
+
+    /* The fold's button keeps its marker, so it is made tall by its padding
+       and its least height, not by a flex box. */
+    .expedition-zone-fold > summary {
+        min-height: 44px;
+        padding: 0.7rem 0;
+        box-sizing: border-box;
     }
 
     .expedition-dashboard .button,
@@ -999,21 +1119,9 @@
     }
 }
 
-/* A phone: one column of panels, and the drawer takes the whole screen. */
+/* A phone: the drawer takes the whole screen. (The stage's panels are one
+   column there, by the block below.) */
 @media (max-width: 43.6875em) {
-    .expedition-grid {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-areas:
-            "party"
-            "days"
-            "encounters"
-            "monsters"
-            "notes"
-            "combat"
-            "log"
-            "manage";
-    }
-
     .expedition-drawer {
         width: 100%;
         border-left: none;
@@ -1026,12 +1134,26 @@
     .expedition-pool meter {
         width: 5rem;
     }
+}
 
-    /* The two sides one under the other. */
-    .expedition-combat-sides {
+/* A narrow stage: its panels are one column, the combat's two sides one
+   under the other, and the workbench's lists and boxes too. That is a phone,
+   and it is also a window just wide enough for the three parts side by side:
+   there the stage is 42rem narrower than the window (the page's 2rem at each
+   edge, the 18rem part at each side and the two 1rem gaps: .expedition-grid
+   above, which this goes with), so under 78em of window it has less than
+   36em, less than the two columns were ever given on a tablet. After the
+   blocks above, so it outranks the tablet's two columns. */
+@media (max-width: 43.6875em), (min-width: 68.75em) and (max-width: 77.9375em) {
+    .expedition-stage-panels {
         grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "days"
+            "encounters"
+            "combat";
     }
 
+    .expedition-combat-sides,
     .expedition-workbench-selects,
     .expedition-workbench-boxes {
         grid-template-columns: minmax(0, 1fr);

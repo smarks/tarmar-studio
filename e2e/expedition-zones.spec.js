@@ -1,0 +1,312 @@
+/**
+ * The adventure dashboard's skeleton (tarmar-studio #526): a bar across the
+ * top, and under it three parts.
+ *
+ * The bar says the expedition's name, its party, the day, the terrain and,
+ * while a fight is on, its turn; its menu holds the name's box, End and
+ * Delete. The parts are who is on the field, the stage (the days, the
+ * encounters, the combat) and the log with the notes. With room they stand
+ * side by side in that order; below the tablet's breakpoint they stack, the
+ * log and the notes go under the stage where their title folds them away,
+ * and every control is tall enough for a thumb.
+ *
+ * No control is found by what it says: the dashboard's words are
+ * configuration (config/expeditions.toml). No number of any canon is this
+ * file's: the day, the terrain and the turn the bar shows are held to what
+ * the panels under it show and to the record.
+ */
+
+const {
+    test, expect, loginAs, TEST_ADMIN, scrollsSideways,
+} = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+const { pinDice } = require('./dice');
+const {
+    PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
+} = require('./phone-layout');
+const {
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, addBeastNamed, daysCount, saveBox,
+    daysThatMeetNothing, deleteExpeditionsNamed, onTheRecord, untilPainted, EXPEDITION_MENU,
+    EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
+    LOG_ENTRY,
+} = require('./expedition');
+
+const FIELD = '#expedition-zone-field';
+const STAGE = '#expedition-zone-stage';
+const SIDE = '#expedition-zone-side';
+const SIDE_FOLD = '#expedition-zone-side-fold';
+const SIDE_TITLE = '#expedition-zone-side-title';
+const ENCOUNTERS_PANEL = '[data-expedition-panel="encounters"]';
+const LOG_PANEL = '[data-expedition-panel="log"]';
+const NOTES = '#expedition-notes';
+const FACT_DAY = '#expedition-fact-day';
+const FACT_TERRAIN = '#expedition-fact-terrain';
+const FACT_COMBAT = '#expedition-fact-combat';
+const DAYS_TERRAIN = '#expedition-days-terrain';
+/** The button that says no in the page's confirm panel. */
+const CONFIRM_NO = '.notice-confirm .confirm-actions button.secondary';
+/** A wide desk, the widest the page is laid out for. */
+const DESK_SCREEN = { width: 1440, height: 900 };
+/** The narrowest window that still has the three parts side by side, and the one a pixel under it. */
+const NARROWEST_SIDE_BY_SIDE = { width: 1100, height: 800 };
+const WIDEST_STACKED = { width: 1099, height: 800 };
+/** How far two edges that should line up may differ: less than a pixel. */
+const LINED_UP = 1;
+
+/**
+ * Where a part or a panel is drawn.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} selector
+ * @returns {Promise<{x: number, y: number, width: number, height: number, right: number, bottom: number}>}
+ */
+async function drawn(page, selector) {
+    const box = await page.locator(selector).boundingBox();
+    expect(box, `${selector} is not drawn`).not.toBeNull();
+    return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+}
+
+/** The three parts, as drawn. */
+async function theParts(page) {
+    return { field: await drawn(page, FIELD), stage: await drawn(page, STAGE), side: await drawn(page, SIDE) };
+}
+
+test.describe('The adventure dashboard: the top bar and the three parts', () => {
+    /** The expeditions each test starts, deleted when the test is over. */
+    let expeditionNames = [];
+
+    function named(prefix) {
+        const name = uniqueName(prefix);
+        expeditionNames.push(name);
+        return name;
+    }
+
+    test.afterEach(() => {
+        expeditionNames.forEach(deleteExpeditionsNamed);
+        expeditionNames = [];
+    });
+
+    test('each panel is in its part, whatever the width', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        await startExpedition(page, named('E2E Parts'));
+        for (const [part, panels] of [
+            [FIELD, [PARTY_PANEL, MONSTERS_PANEL]],
+            [STAGE, [DAYS_PANEL, ENCOUNTERS_PANEL, COMBAT]],
+            [SIDE, [LOG_PANEL, NOTES]],
+        ]) {
+            for (const panel of panels) {
+                await expect(page.locator(panel), `${panel} is on the page once`).toHaveCount(1);
+                await expect(page.locator(`${part} ${panel}`), `${panel} is in ${part}`).toHaveCount(1);
+            }
+            // Each part is a region named by the title written over it.
+            const title = await page.locator(part).getAttribute('aria-labelledby');
+            await expect(page.locator(`${part} #${title}`)).not.toBeEmpty();
+        }
+        // The panel the menu's controls used to be in is gone.
+        await expect(page.locator('#expedition-manage-heading')).toHaveCount(0);
+    });
+
+    test('with room the three parts stand side by side: the field, the stage, the log and notes', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        await startExpedition(page, named('E2E Side By Side'));
+        for (const screen of [DESK_SCREEN, LAPTOP_SCREEN, NARROWEST_SIDE_BY_SIDE]) {
+            await page.setViewportSize(screen);
+            await inEitherFont(page, async (font) => {
+                const at = `at ${screen.width}px${font}`;
+                const { field, stage, side } = await theParts(page);
+                expect(field.right, `the field ends before the stage ${at}`).toBeLessThanOrEqual(stage.x);
+                expect(stage.right, `the stage ends before the log ${at}`).toBeLessThanOrEqual(side.x);
+                expect(Math.abs(stage.y - field.y), `the stage starts level with the field ${at}`).toBeLessThan(LINED_UP);
+                expect(Math.abs(side.y - field.y), `the log starts level with the field ${at}`).toBeLessThan(LINED_UP);
+                // The stage is the widest: it is where the play is.
+                expect(stage.width, `the stage is wider than the field ${at}`).toBeGreaterThan(field.width);
+                expect(stage.width, `the stage is wider than the log ${at}`).toBeGreaterThan(side.width);
+                expect(side.right, `the log ends on the screen ${at}`).toBeLessThanOrEqual(screen.width);
+                expect(await scrollsSideways(page), `the page scrolls sideways ${at}`).toBe(false);
+                // The bar is over all three.
+                const bar = await drawn(page, '#expedition-top-bar');
+                expect(bar.bottom, `the bar is above the parts ${at}`).toBeLessThanOrEqual(field.y);
+                expect(bar.x, `the bar starts where the field does ${at}`).toBeLessThanOrEqual(field.x + LINED_UP);
+                expect(bar.right, `the bar ends where the log does ${at}`).toBeGreaterThanOrEqual(side.right - LINED_UP);
+                // On the stage the combat is under the days.
+                const days = await drawn(page, '.expedition-days');
+                const combat = await drawn(page, '.expedition-combat');
+                expect(days.bottom, `the combat is under the days ${at}`).toBeLessThanOrEqual(combat.y);
+            });
+        }
+        // On the wide desk the days have the encounters beside them.
+        await page.setViewportSize(DESK_SCREEN);
+        const days = await drawn(page, '.expedition-days');
+        const encounters = await drawn(page, '.expedition-encounters');
+        expect(days.right).toBeLessThanOrEqual(encounters.x);
+        expect(Math.abs(encounters.y - days.y)).toBeLessThan(LINED_UP);
+    });
+
+    test('below the tablet breakpoint the parts stack, the log folds under the stage, and a thumb can hit every control', async ({ page }) => {
+        test.setTimeout(90000);
+        await loginAs(page, TEST_ADMIN);
+        await startExpedition(page, named('E2E Stacked'));
+        for (const screen of [WIDEST_STACKED, TABLET_SCREEN, PHONE_SCREEN]) {
+            await page.setViewportSize(screen);
+            await page.reload();
+            await openExpeditionMenu(page);
+            await inEitherFont(page, async (font) => {
+                const at = `at ${screen.width}px${font}`;
+                const { field, stage, side } = await theParts(page);
+                expect(field.bottom, `the stage is under the field ${at}`).toBeLessThanOrEqual(stage.y);
+                expect(stage.bottom, `the log is under the stage ${at}`).toBeLessThanOrEqual(side.y);
+                for (const [name, part] of [['the stage', stage], ['the log', side]]) {
+                    expect(Math.abs(part.x - field.x), `${name} starts where the field does ${at}`).toBeLessThan(LINED_UP);
+                    expect(Math.abs(part.width - field.width), `${name} is as wide as the field ${at}`).toBeLessThan(LINED_UP);
+                }
+                expect(side.right, `the log ends on the screen ${at}`).toBeLessThanOrEqual(screen.width);
+                expect(await scrollsSideways(page), `the page scrolls sideways ${at}`).toBe(false);
+
+                // The bar's button, what its menu holds, and the title that
+                // folds the log away.
+                await expectTouchTarget(page.locator(EXPEDITION_MENU_BUTTON), `the menu's button ${at}`);
+                await expectTouchTarget(page.locator(SIDE_TITLE), `the log's title ${at}`);
+                const held = page.locator(`${EXPEDITION_MENU_BODY} :is(input:not([type="hidden"]), button)`);
+                expect(await held.count(), `the menu holds the name, End and Delete ${at}`).toBe(3);
+                for (let index = 0; index < 3; index += 1) {
+                    await expectTouchTarget(held.nth(index), `control ${index} of the menu ${at}`);
+                    const box = await held.nth(index).boundingBox();
+                    expect(box.x, `control ${index} of the menu starts on the screen ${at}`).toBeGreaterThanOrEqual(0);
+                    expect(box.x + box.width, `control ${index} of the menu ends on the screen ${at}`)
+                        .toBeLessThanOrEqual(screen.width);
+                }
+            });
+        }
+
+        // On the tablet the title folds the log and the notes away, and
+        // brings them back.
+        await page.setViewportSize(TABLET_SCREEN);
+        await page.reload();
+        await expect(page.locator(SIDE_FOLD)).toHaveAttribute('open', '');
+        await expect(page.locator(LOG_ENTRY).first()).toBeVisible();
+        await expect(page.locator(NOTES)).toBeVisible();
+        await page.click(SIDE_TITLE);
+        await expect(page.locator(SIDE_FOLD)).not.toHaveAttribute('open', '');
+        await expect(page.locator(LOG_ENTRY).first()).toBeHidden();
+        await expect(page.locator(NOTES)).toBeHidden();
+        await expect(page.locator(SIDE_TITLE)).toBeVisible();
+        await page.click(SIDE_TITLE);
+        await expect(page.locator(LOG_ENTRY).first()).toBeVisible();
+        await expect(page.locator(NOTES)).toBeVisible();
+    });
+
+    test('the bar says the day, the terrain and the turn of a fight, and each is drawn again as it changes', async ({ page }) => {
+        test.setTimeout(90000);
+        await loginAs(page, TEST_ADMIN);
+        const name = named('E2E Top Bar');
+        const dashboard = await startExpedition(page, name);
+
+        // As it starts: the name, the party, no day yet, the terrain the
+        // days panel shows, and no fight.
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(name);
+        await expect(page.locator('#expedition-party-line a')).toBeVisible();
+        const started = await page.locator(DAYS_TERRAIN).inputValue();
+        await expect(page.locator(FACT_DAY)).toHaveAttribute('data-day', '0');
+        await expect(page.locator(FACT_TERRAIN)).toHaveAttribute('data-terrain', started);
+        await expect(page.locator(FACT_TERRAIN)).not.toBeEmpty();
+        await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
+
+        // A day more, whose checks meet nothing: the bar counts it with the
+        // days panel.
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+        await expect(daysCount(page)).toHaveText('1');
+        await expect(page.locator(FACT_DAY)).toHaveAttribute('data-day', '1');
+        await expect(page.locator(FACT_DAY)).toContainText('1');
+
+        // Another terrain set: the bar names it.
+        const terrain = await page.locator(`${DAYS_TERRAIN} option:not([value="${started}"])`).first().getAttribute('value');
+        const before = (await page.locator(FACT_TERRAIN).textContent()).trim();
+        await page.selectOption(DAYS_TERRAIN, terrain);
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-terrain-set'));
+        await expect(page.locator(FACT_TERRAIN)).toHaveAttribute('data-terrain', terrain);
+        await expect(page.locator(FACT_TERRAIN)).not.toHaveText(before);
+        await expect(page.locator(FACT_DAY)).toHaveAttribute('data-day', '1');
+
+        // Undo takes back the newest line, the terrain's: the bar says the
+        // terrain the expedition started on again.
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(page.locator(FACT_TERRAIN)).toHaveAttribute('data-terrain', started);
+        await expect(page.locator(FACT_TERRAIN)).toHaveText(before);
+
+        // A fight: its turn comes into the bar with the first turn, counts
+        // with the combat panel, and leaves when the fight is ended.
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
+        for (const turn of ['1', '2']) {
+            await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+            await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', turn);
+            await expect(page.locator(FACT_COMBAT)).toHaveAttribute('data-turn', turn);
+            await expect(page.locator(FACT_COMBAT)).toContainText(turn);
+        }
+        expect(onTheRecord(dashboard).turn).toBe(2);
+        await page.click('#expedition-end-combat');
+        await untilPainted(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));
+        await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
+        expect(onTheRecord(dashboard).turn).toBe(0);
+
+        // Loaded again, the bar says what it said.
+        await page.reload();
+        await expect(page.locator(FACT_DAY)).toHaveAttribute('data-day', '1');
+        await expect(page.locator(FACT_TERRAIN)).toHaveAttribute('data-terrain', started);
+        await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
+    });
+
+    test('the menu is shut until its button is pressed, and Delete in it asks first, beside itself', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const name = named('E2E Menu');
+        const dashboard = await startExpedition(page, name);
+
+        // Shut: what it holds is on the page and cannot be seen or pressed.
+        const menu = page.locator(EXPEDITION_MENU);
+        await expect(menu).not.toHaveAttribute('open', '');
+        for (const held of ['#expedition-name', '#expedition-end', '#expedition-delete']) {
+            await expect(page.locator(`${EXPEDITION_MENU_BODY} ${held}`)).toHaveCount(1);
+            await expect(page.locator(held)).toBeHidden();
+        }
+
+        // Open, it is drawn under its button and over the page, which does
+        // not move for it.
+        const stage = await drawn(page, STAGE);
+        await openExpeditionMenu(page);
+        await expect(menu).toHaveAttribute('open', '');
+        const button = await drawn(page, EXPEDITION_MENU_BUTTON);
+        const body = await drawn(page, EXPEDITION_MENU_BODY);
+        expect(body.y).toBeGreaterThanOrEqual(button.bottom);
+        expect(Math.abs(body.right - button.right)).toBeLessThan(LINED_UP);
+        expect(await drawn(page, STAGE)).toEqual(stage);
+        for (const held of ['#expedition-name', '#expedition-end', '#expedition-delete']) {
+            await expect(page.locator(held)).toBeVisible();
+            await expect(page.locator(held)).toBeEnabled();
+        }
+
+        // Delete asks in the menu, beside its own button; No leaves the
+        // expedition as it was.
+        await page.click('#expedition-delete');
+        const question = page.locator(`${EXPEDITION_MENU_BODY} .notice-confirm`);
+        await expect(question).toBeVisible();
+        await expect(page.locator('.notice-confirm')).toHaveCount(1);
+        await page.click(CONFIRM_NO);
+        await expect(page.locator('.notice-confirm')).toHaveCount(0);
+        expect(new URL(page.url()).pathname).toBe(dashboard);
+        await expect(page.locator('#expedition-delete')).toBeVisible();
+
+        // Pressed again, the button shuts it.
+        await page.click(EXPEDITION_MENU_BUTTON);
+        await expect(menu).not.toHaveAttribute('open', '');
+        await expect(page.locator('#expedition-delete')).toBeHidden();
+
+        // A name saved from the menu is the bar's name at once.
+        const renamed = named('E2E Menu Renamed');
+        await openExpeditionMenu(page);
+        await saveBox(page, '#expedition-name', renamed);
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
+        await page.reload();
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
+    });
+});

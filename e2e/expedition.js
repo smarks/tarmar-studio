@@ -69,6 +69,10 @@ const LOG_UNDER = '.expedition-log-under li';
  */
 const panel = (name) => `[data-expedition-panel="${name}"]`;
 const PARTY_PANEL = panel('party');
+/** The top bar's menu, the button that opens and shuts it, and what it holds. */
+const EXPEDITION_MENU = '#expedition-menu';
+const EXPEDITION_MENU_BUTTON = '#expedition-menu-button';
+const EXPEDITION_MENU_BODY = '#expedition-menu-body';
 const DAYS_PANEL = panel('days');
 const MONSTERS_PANEL = panel('monsters');
 /**
@@ -455,10 +459,36 @@ function daysCount(page) {
 }
 
 /**
+ * Open the top bar's menu (#526), which holds the expedition's name with End
+ * (or Reopen) and Delete: shut as the page loads, it hides them. Pressed as
+ * the Game Master presses it, and only when it is shut, so a spec may call
+ * this before each thing it does in the menu.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ */
+async function openExpeditionMenu(page) {
+    const menu = page.locator(EXPEDITION_MENU);
+    if (!(await menu.evaluate((details) => details.open))) await page.click(EXPEDITION_MENU_BUTTON);
+    await expect(page.locator(EXPEDITION_MENU_BODY)).toBeVisible();
+}
+
+/**
+ * Shut the top bar's menu, as the Game Master does: by its button. Open, it
+ * is drawn over the page under it, and on a narrow screen that is the first
+ * of the party's cards, so a spec shuts it before it presses anything there.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ */
+async function shutExpeditionMenu(page) {
+    const menu = page.locator(EXPEDITION_MENU);
+    if (await menu.evaluate((details) => details.open)) await page.click(EXPEDITION_MENU_BUTTON);
+    await expect(page.locator(EXPEDITION_MENU_BODY)).toBeHidden();
+}
+
+/**
  * Type in one of the dashboard's self-saving boxes and leave it, coming back
  * once the server has answered the save.
  * @param {import('@playwright/test').Page} page - on the dashboard
- * @param {string} box - the box's selector: '#expedition-notes' or '#expedition-name'
+ * @param {string} box - the box's selector: '#expedition-notes', or
+ *     '#expedition-name' once openExpeditionMenu has shown it
  * @param {string} text
  * @param {{expectStatus?: number}} [options] - the status a refusal under
  *     test answers with
@@ -836,6 +866,11 @@ module.exports = {
     setFatigue,
     fatigueOf,
     daysCount,
+    EXPEDITION_MENU,
+    EXPEDITION_MENU_BUTTON,
+    EXPEDITION_MENU_BODY,
+    openExpeditionMenu,
+    shutExpeditionMenu,
     saveBox,
     figureCards,
     pinnedBand,

@@ -295,10 +295,9 @@ choose_party_confirm = "Use {party} for this expedition? Members added or remove
 # {party}: the disbanded party's name.
 party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
-manage_heading = "This expedition"
 end_button = "End the expedition"
 # Neither question names the expedition: its name is the page's heading, and
-# it can be changed in the box beside these buttons while a question is open.
+# it can be changed in the box above these buttons while a question is open.
 end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
 delete_button = "Delete the expedition"
 delete_confirm = "Delete this expedition? You can restore it from the list."
@@ -321,6 +320,26 @@ off_without_reason = "This control is off, and the page could not say why. Reloa
 # The accessible name of the button that puts a refusal away. A refusal stays
 # on the card it answers until this is pressed or the card is drawn again.
 dismiss_refusal = "Dismiss"
+
+[top_bar]
+# The bar across the top of the dashboard (issue #526): the expedition's name,
+# its party (dashboard.party_line), then these facts, and the menu that holds
+# the name's box with End (or Reopen) and Delete.
+# The count of days in the wilderness. {day}: the count.
+day = "Day {day}"
+# The terrain the party is in. {terrain}: it, with a capital.
+terrain = "Terrain: {terrain}"
+# In its place while the expedition has no terrain.
+no_terrain = "No terrain set"
+# Shown only while a fight is on. {turn}: the turn the table is in.
+in_combat = "In combat: turn {turn}"
+# The button that opens and closes the menu.
+menu_button = "Expedition ▾"
+# The three parts of the page under the bar, each written over its part. The
+# last is also the button that folds the log and the notes away.
+field_zone = "On the field"
+stage_zone = "The stage"
+side_zone = "Log and notes"
 
 [party_panel]
 no_members = "No members yet. Add the first one below."

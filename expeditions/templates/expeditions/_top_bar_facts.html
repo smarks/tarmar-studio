@@ -1,0 +1,17 @@
+{% comment %}
+The facts in the bar across the top of the dashboard (issue #526): the count
+of days in the wilderness, the terrain the party is in, and, while a fight is
+on, the turn the table is in. Each is the expedition's own record, the same
+one the days panel and the combat panel draw, and the template works none
+out: a fight is on from its first turn until End combat, which sets the turn
+back to nothing.
+
+Rendered for the dashboard and again in the answer to every change that
+draws a panel (expeditions.panels.with_top_bar), so the bar never says a day,
+a terrain or a turn the page has moved on from. It holds nothing to press and
+nothing to type in. Takes expedition and top_bar_words.
+{% endcomment %}
+{% load wording %}
+<span class="expedition-fact" id="expedition-fact-day" data-day="{{ expedition.days_in_wilderness }}">{% filled top_bar_words.day day=expedition.days_in_wilderness %}</span>
+<span class="expedition-fact" id="expedition-fact-terrain" data-terrain="{{ expedition.terrain }}">{% if expedition.terrain %}{% filled top_bar_words.terrain terrain=expedition.terrain|capfirst %}{% else %}{{ top_bar_words.no_terrain }}{% endif %}</span>
+{% if expedition.turn %}<span class="expedition-fact expedition-fact-combat" id="expedition-fact-combat" data-turn="{{ expedition.turn }}">{% filled top_bar_words.in_combat turn=expedition.turn %}</span>{% endif %}

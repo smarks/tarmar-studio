@@ -57,7 +57,7 @@ from expeditions.models import (
     Expedition,
     ExpeditionEvent,
 )
-from expeditions.panels import PANEL_DAYS
+from expeditions.panels import PANEL_DAYS, PANEL_TOP_BAR
 from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
 from expeditions.wording import words
 from reference.leak_rules import find_leaks, load_forbidden_terms
@@ -903,7 +903,7 @@ class StaleTerrainTest(CheckedDays):
             with self.subTest(seen=seen), self.assertRaises(kind) as refused:
                 day_count.step_days(self.expedition.pk, self.game_master, 1, **seen)
             self.assertIsInstance(refused.exception, services.MovedOn)
-            self.assertEqual(refused.exception.panels, (PANEL_DAYS,))
+            self.assertEqual(refused.exception.panels, (PANEL_DAYS, PANEL_TOP_BAR))
         with self.assertRaises(ExpeditionRefusal) as refused:
             day_count.step_days(
                 self.expedition.pk,
@@ -1314,7 +1314,9 @@ class TerrainEndpointTest(ChecksPage, ExpeditionTestCase):
             response.json()["said"],
             words().days_panel.terrain_already.format(terrain=TERRAIN),
         )
-        self.assertEqual(set(response.json()["panels"]), {views.PANEL_DAYS})
+        self.assertEqual(
+            set(response.json()["panels"]), {views.PANEL_DAYS, PANEL_TOP_BAR}
+        )
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_TERRAIN_SET])
 
     def test_an_unknown_terrain_is_refused_in_words(self):
