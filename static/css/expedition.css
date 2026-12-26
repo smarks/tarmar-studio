@@ -635,6 +635,14 @@
     margin: 0;
 }
 
+/* The action last resolved, above the choices while the workbench moves on
+   to the next actor (issue #520). */
+#expedition-workbench-last-blow {
+    margin: 0 0 0.5rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--colour-hairline);
+}
+
 /* The box for a die: its label on a line of its own above the row, and
    the box, Use this roll and what the roll adds kept together in it. */
 .expedition-workbench-state-label {

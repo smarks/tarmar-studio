@@ -47,7 +47,7 @@ from django.utils import timezone
 from characters import services as character_services
 from characters.models import Character
 
-from . import initiative
+from . import initiative, workbench
 from .combat import (
     SETUP_SEATS,
     hand_back_seats,
@@ -773,6 +773,9 @@ def _undo_action(
     saved, handed back only while it holds nothing else
     (:func:`expeditions.combat.hand_back_seats`).
 
+    Last, the Game Master's workbench goes back to the action's actor and
+    target, to take it again (:func:`expeditions.workbench.return_to`).
+
     Returns:
         The lines of :func:`_hand_back_sides`, and one for a pairing the
         workbench set up that is left as it is.
@@ -794,6 +797,7 @@ def _undo_action(
                 pairing_kept=back.pairing_kept,
             )
         )
+    workbench.return_to(expedition, actor, event)
     return lines
 
 

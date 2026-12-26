@@ -16,6 +16,12 @@ in its text, as their place in the turn's order.
 While dice are held for the pair the choices are locked, and the dice
 (_workbench_dice.html) say what is held, what is owed and how to let go.
 
+A Resolve moves the workbench on to the next actor in the turn's order,
+nothing chosen for them, and the action it wrote is shown above the
+choices, with the control that sets its damage, until the next is resolved
+or Undo takes it back, which puts the workbench back on its actor and
+target (issue #520).
+
 Takes bench (a WorkbenchReading), expedition, arcs, max_range,
 max_modifier, combat_words, workbench_words, edit_panel_words, party_words
 and words.
@@ -24,6 +30,8 @@ and words.
 <section class="expedition-workbench" id="expedition-workbench" aria-labelledby="expedition-workbench-heading" data-expedition-error-scope>
     <h3 id="expedition-workbench-heading">{{ workbench_words.heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
+    {# The action last resolved, above the choices: it stays as the workbench moves on to the next actor, until the next is resolved or it is undone (issue #520). #}
+    {% if bench.last_blow %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.last_blow outcome_id="expedition-workbench-last-blow" %}{% endif %}
     <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" id="expedition-workbench-form" class="expedition-workbench-form" data-expedition-action data-workbench-form>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         {% if bench.held %}<p class="expedition-saves-note" id="expedition-workbench-held">{{ bench.held }}</p>{% endif %}

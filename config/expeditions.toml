@@ -1038,10 +1038,14 @@ resolve_button = "Resolve the attack"
 # {resolve}: resolve_button; {dice}: the dice to throw; {purpose}: what they
 # are for.
 resolve_waits = "“{resolve}” waits for the die still owed: {dice} for {purpose}."
-# Under the dice: what every die held would do, nothing written yet; and,
-# once resolved, the action as its line was written.
+# Under the dice: what every die held would do, nothing written yet.
 outcome_before_heading = "If resolved now:"
-outcome_written_heading = "Resolved:"
+# Above the choices once an action is resolved, as its line was written,
+# while the workbench moves on to the next actor: until the next action is
+# resolved or this one undone. {actor}, {target}: whose it was, and at whom;
+# the second for an action of the actor's own, aimed at nobody.
+last_blow_heading = "Last resolved: {actor} against {target}."
+last_own_heading = "Last resolved: {actor}'s own action."
 # What the action takes from a figure it hurts. {name}: who.
 outcome_would_take = "{name} would take {fatigue} Fatigue and {body} Body."
 outcome_took = "{name} took {fatigue} Fatigue and {body} Body."

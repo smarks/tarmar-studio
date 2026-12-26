@@ -778,7 +778,8 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
     def test_an_action_of_the_actor_s_own_is_resolved_with_nobody_the_target(self):
         """Defend is aimed at nobody: chosen with Nobody the target, Resolve
         takes it with no die and no pairing, and the page drawn after shows
-        the stance, the line and the actor as having acted."""
+        the stance and the line above the choices, the workbench moved on to
+        the next actor (issue #520)."""
         bench = self.choose(self.bench(), actor=self.wolf_ref)
         bench = self.choose(bench, target=workbench.NOBODY)
         bench = self.choose(bench, letter="k")
@@ -801,11 +802,21 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         panel = answer["panels"][PANEL_COMBAT]
         self.assertIn(escape(words().combat_panel.defending), panel)
         drawn = self.bench(panel)
-        self.assertIn('id="expedition-workbench-outcome" data-written="true"', drawn)
+        last = 'id="expedition-workbench-last-blow" data-written="true"'
+        self.assertIn(last, drawn)
+        self.assertIn(
+            escape(
+                words().workbench.last_own_heading.format(actor=self.wolf.display_name)
+            ),
+            drawn,
+        )
         self.assertNotIn('id="expedition-workbench-set"', drawn)
         self.assertNotIn('class="expedition-workbench-loss"', drawn)
+        self.assertNotEqual(
+            workbench.reading(self.expedition, self.game_master).actor, self.wolf_ref
+        )
         # The whole page draws after it, as a reload would.
-        self.assertIn('id="expedition-workbench-outcome"', self.bench())
+        self.assertIn(last, self.bench())
 
     def test_a_body_that_is_not_json_is_refused_and_nothing_is_rolled(self):
         response = self.client.post(

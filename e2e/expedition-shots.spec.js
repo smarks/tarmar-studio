@@ -23,7 +23,7 @@ const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, addPeople, deleteExpeditionsNamed,
     armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE, WORKBENCH_STATE,
-    WORKBENCH_OUTCOME, partyCards, othersCards, fighterRef, chooseThePricedAttack,
+    WORKBENCH_LAST_BLOW, partyCards, othersCards, fighterRef, chooseThePricedAttack,
     stateOnTheWorkbench, LOG_UNDER, untilPainted,
 } = require('./expedition');
 
@@ -66,7 +66,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => (
             page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
         ));
-        await expect(page.locator(`${COMBAT} ${WORKBENCH_OUTCOME}`)).toHaveAttribute('data-written', 'true');
+        await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
     }
 
     test('a person\'s shot from a stated range is priced as the engine prices it and resolved with the server\'s dice', async ({ page }) => {

@@ -12,12 +12,19 @@
  * it: the target's stance and the engagement. The damage of a blow resolved
  * is set by hand beside its outcome, and Undo takes the setting back. An
  * option aimed at nobody, the actor's own action, is taken with Nobody the
- * target: no die, no pairing, and Undo hands it back. A blow that fells its target keeps its outcome and the control that sets its
+ * target: no die, no pairing, and Undo hands it back. A Resolve moves the
+ * workbench on to the next actor in the turn's order, nothing chosen for
+ * them, the action it wrote kept above the choices until the next Resolve
+ * or Undo, and Undo puts the workbench back on its actor and target (issue
+ * #520). A blow that fells its target keeps its outcome and the control that sets its
  * damage, and the target set back on their feet is chosen again.
  *
  * A blow whose result a test depends on is typed, or bounded so that no
  * throw could fell its target: a felled target reads as not chosen, which
- * would change what the rest of such a test sees.
+ * would change what the rest of such a test sees. With one member and one
+ * beast, whether a Resolve moves the workbench on depends on which of them
+ * comes first in the turn's order; a test that depends on it acts first
+ * with the first, and the others hold the page to what the server reads.
  *
  * A group of choices is disabled by its fieldset, and an entry of a list
  * by its option, neither of which Playwright's toBeDisabled reads, so the
@@ -36,7 +43,7 @@ const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
-    untilPainted, chooseAndPaint,
+    untilPainted, chooseAndPaint, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -220,33 +227,43 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // Every die held: what they would do is shown, nothing written.
         await untilPainted(page, EXPEDITION_POSTS.workbenchRoll, () => bench.locator('#expedition-workbench-roll').click());
-        const outcome = bench.locator('#expedition-workbench-outcome');
+        const outcome = bench.locator(WORKBENCH_OUTCOME);
         await expect(outcome).toHaveAttribute('data-written', 'false');
         const lines = await outcome.locator('li').allInnerTexts();
         expect(lines.length).toBeGreaterThan(0);
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 0, pairings: 1, memberDefends: true });
 
-        // Resolve writes what was shown, and the stance and the engagement stand.
+        // Resolve writes what was shown, kept above the choices, and the
+        // stance and the engagement stand: the member's card says Defending.
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
-        await expect(outcome).toHaveAttribute('data-written', 'true');
-        await expect(outcome.locator('li')).toHaveText(lines);
+        const last = bench.locator(WORKBENCH_LAST_BLOW);
+        await expect(last).toHaveAttribute('data-written', 'true');
+        await expect(last.locator('li')).toHaveText(lines);
+        await expect(outcome).toHaveCount(0);
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1, pairings: 1, held: [[]], memberDefends: true });
         await expect(page.locator(COMBAT).locator('.expedition-pairing')).toHaveCount(1);
-        await expect(bench.locator('#expedition-workbench-target-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(1);
+        const memberCard = page.locator(COMBAT).locator(`li.expedition-fighter[data-fighter="${memberRef}"]`);
+        await expect(memberCard.locator('.expedition-chip', { hasText: record.defendingWord })).toHaveCount(1);
 
         // Undo: the blow, the stance and the engagement are gone, on the
-        // page and on the record.
+        // page and on the record, and the workbench is back on the beast and
+        // the member, the option to choose anew.
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
         record = onTheRecord(dashboard);
-        expect(record).toMatchObject({ actions: 0, pairings: 0, seats: 0, memberDefends: false });
+        expect(record).toMatchObject({
+            actions: 0, pairings: 0, seats: 0, memberDefends: false, actor: beastRef, target: memberRef, letter: '',
+        });
         await expect(page.locator(COMBAT).locator('.expedition-pairing')).toHaveCount(0);
+        await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
+        await expect(bench.locator(TARGET)).toHaveValue(memberRef);
         await expect(bench.locator('#expedition-workbench-target-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(0);
-        await expect(bench.locator('#expedition-workbench-outcome')).toHaveCount(0);
+        await expect(last).toHaveCount(0);
+        await expect(outcome).toHaveCount(0);
     });
 
-    test('Resolve waits for a die still owed, resolves in one press, and is then off until Next actor', async ({ page }) => {
+    test('Resolve waits for a die still owed, resolves in one press, and is then off for the actor the workbench is on', async ({ page }) => {
         test.setTimeout(180000);
         const name = uniqueName('E2E Workbench one press');
         expeditionNames.push(name);
@@ -275,14 +292,16 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // No die held: one press rolls every die and writes the line.
         await expect(resolve).toBeEnabled();
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
-        await expect(bench.locator('#expedition-workbench-outcome')).toHaveAttribute('data-written', 'true');
+        await expect(bench.locator(WORKBENCH_LAST_BLOW)).toHaveAttribute('data-written', 'true');
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1, pairings: 1, held: [[]] });
 
-        // The actor has taken their action: Resolve and the dice are off,
-        // the reason beside them as the server reads it (pointing to Next
-        // actor, or to Next turn when nobody after can act), and Next actor
-        // as the server reads it.
+        // The workbench is on the next actor, nothing chosen for them, or
+        // still on the beast when nobody after it can act: either way
+        // Resolve and the dice are off, the reason beside them as the
+        // server reads it (a target to choose, or the action taken, which
+        // points to Next turn), and Next actor as the server reads it.
+        await expect(bench.locator(ACTOR)).toHaveValue(record.actor);
         expect(record.resolveWhyNot).not.toBe('');
         await expect(resolve).toBeDisabled();
         await expect(resolve).toHaveAttribute('aria-describedby', 'expedition-workbench-dice-why-not');
@@ -332,18 +351,73 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({
             actions: 2, pairings: 1, memberDefends: true, newestPairing: null, newestSides: 1, newestRolls: 0,
         });
-        await expect(bench.locator('#expedition-workbench-outcome')).toHaveAttribute('data-written', 'true');
-        await expect(bench.locator('#expedition-workbench-actor-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(1);
-        // Their action taken, Resolve is off with the reason beside it.
+        await expect(bench.locator(WORKBENCH_LAST_BLOW)).toHaveAttribute('data-written', 'true');
+        const memberCard = page.locator(COMBAT).locator(`li.expedition-fighter[data-fighter="${memberRef}"]`);
+        await expect(memberCard.locator('.expedition-chip', { hasText: record.defendingWord })).toHaveCount(1);
+        // The workbench moved on, or stayed on the member with their action
+        // taken: Resolve is off with the reason beside it.
         await expect(resolve).toBeDisabled();
         expect(record.resolveWhyNot).not.toBe('');
 
-        // Undo: the stance goes, the beast's blow and its pairing stay.
+        // Undo: the stance goes, the beast's blow and its pairing stay, and
+        // the workbench is back on the member, Nobody the target, Defend to
+        // choose again.
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
         record = onTheRecord(dashboard);
-        expect(record).toMatchObject({ actions: 1, pairings: 1, memberDefends: false });
-        await expect(bench.locator('#expedition-workbench-actor-box .expedition-chip', { hasText: record.defendingWord })).toHaveCount(0);
-        await expect(resolve).toBeEnabled();
+        expect(record).toMatchObject({
+            actions: 1, pairings: 1, memberDefends: false, actor: memberRef, target: record.nobody, letter: '',
+        });
+        await expect(memberCard.locator('.expedition-chip', { hasText: record.defendingWord })).toHaveCount(0);
+        await expect(defend).toBeEnabled();
+        await expect(defend).not.toBeChecked();
+    });
+
+    test('a Resolve moves the workbench to the next actor, the blow kept above the choices, and Undo returns it to its actor and target', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench moves on');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        // The first in the turn's order strikes the other, so that someone
+        // comes after them; every die typed, the damage the least it shows.
+        const firstRef = await bench.locator(`${ACTOR} option[value]:not([value=""]):not([disabled])`).first().getAttribute('value');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(firstRef));
+        const otherRef = await bench.locator(`${TARGET} option:is([value^="member-"], [value^="figure-"])`).first().getAttribute('value');
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(otherRef));
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
+        await typeAHit(page, bench);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+
+        // On the other now, nothing chosen for them; the blow above the
+        // choices as the server reads it, with the control that sets its
+        // damage, and Next actor still there to press by hand.
+        let record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 1, actor: otherRef, target: '', letter: '', response: '' });
+        await expect(bench.locator(ACTOR)).toHaveValue(otherRef);
+        await expect(bench.locator(TARGET)).toHaveValue('');
+        await expect(bench.locator('#expedition-workbench-options input[name="letter"]')).toHaveCount(0);
+        const last = bench.locator(WORKBENCH_LAST_BLOW);
+        await expect(last).toHaveAttribute('data-written', 'true');
+        await expect(last.locator('.expedition-workbench-outcome-heading')).toHaveText(record.lastBlow.heading);
+        await expect(last.locator('li')).toHaveText(record.lastBlow.lines);
+        await expect(last.locator('#expedition-workbench-set')).toBeVisible();
+        await expect(bench.locator(WORKBENCH_OUTCOME)).toHaveCount(0);
+        await expect(bench.locator('#expedition-workbench-next-actor')).toHaveCount(1);
+
+        // A choice for the new actor leaves the blow shown.
+        await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(firstRef));
+        await expect(last.locator('li')).toHaveText(record.lastBlow.lines);
+
+        // Undo takes the blow back: nothing above the choices, and the
+        // workbench is on the first and the other again, the option to
+        // choose anew.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 0, actor: firstRef, target: otherRef, letter: '', lastBlow: null });
+        await expect(bench.locator(ACTOR)).toHaveValue(firstRef);
+        await expect(bench.locator(TARGET)).toHaveValue(otherRef);
+        await expect(last).toHaveCount(0);
+        await expect(bench.locator('#expedition-workbench-options input[name="letter"]').first()).not.toBeChecked();
     });
 
     test('the damage of a blow resolved set by hand, the party row repainted, and Undo takes it back', async ({ page }) => {
@@ -434,7 +508,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator(TARGET)).toHaveValue('');
         await expect(bench.locator(`${TARGET} option[value="${memberRef}"]`)).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-options-why-not')).toHaveText(record.unchosenWhyNot);
-        const outcome = bench.locator('#expedition-workbench-outcome');
+        const outcome = bench.locator(WORKBENCH_LAST_BLOW);
         await expect(outcome).toHaveAttribute('data-written', 'true');
         const rules = record.setting;
         expect(rules.whyNot).toBe('');

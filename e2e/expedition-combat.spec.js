@@ -29,7 +29,7 @@ const {
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
-    PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_OUTCOME, PARTY_SIDE, OTHERS_SIDE,
+    PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
     stateOnTheWorkbench, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
     daysThatMeetNothing, untilPainted, chooseAndPaint,
@@ -368,7 +368,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         }
         expect(damageRolls).toBe(2);
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
-        await expect(combat.locator(WORKBENCH_OUTCOME)).toHaveAttribute('data-written', 'true');
+        await expect(combat.locator(WORKBENCH_LAST_BLOW)).toHaveAttribute('data-written', 'true');
         const record = onTheRecord(dashboard);
         expect(record.newest_action_rolls.map((roll) => roll.purpose)).toEqual(['attack', 'confirm', 'damage', 'damage']);
         expect(record.newest_action_rolls.every((roll) => roll.stated)).toBe(true);

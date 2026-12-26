@@ -72,8 +72,9 @@ const DAYS_PANEL = panel('days');
 const MONSTERS_PANEL = panel('monsters');
 /**
  * The combat panel; in it the list of who is set against whom, and the
- * workbench with its line, its box for a die thrown at the table, and its
- * outcome.
+ * workbench with its line, its box for a die thrown at the table, the
+ * outcome of the dice held before Resolve, and the action last resolved,
+ * kept above the choices as the workbench moves on (issue #520).
  */
 const COMBAT = panel('combat');
 const PAIRING = '.expedition-pairing';
@@ -81,6 +82,7 @@ const WORKBENCH = '#expedition-workbench';
 const WORKBENCH_LINE = '#expedition-workbench-line';
 const WORKBENCH_STATE = '#expedition-workbench-state';
 const WORKBENCH_OUTCOME = '#expedition-workbench-outcome';
+const WORKBENCH_LAST_BLOW = '#expedition-workbench-last-blow';
 /**
  * The combat panel's two sides, the party's cards and everyone else's, and a
  * fighter's card.
@@ -685,6 +687,11 @@ print("COMBAT_RECORD " + json.dumps({
     "letter": bench.letter if bench else "",
     "response": bench.response if bench else "",
     "resolveWhyNot": bench.resolve_why_not if bench else "",
+    # The action last resolved, shown above the choices (issue #520).
+    "lastBlow": {
+        "heading": bench.last_blow.heading,
+        "lines": list(bench.last_blow.lines),
+    } if bench and bench.last_blow else None,
     "nextActorWhyNot": bench.next_actor_why_not if bench else "",
     # Why the actor or target the draft names reads as not chosen: felled
     # since, or dead.
@@ -808,6 +815,7 @@ module.exports = {
     WORKBENCH_LINE,
     WORKBENCH_STATE,
     WORKBENCH_OUTCOME,
+    WORKBENCH_LAST_BLOW,
     PARTY_SIDE,
     partyCards,
     othersCards,

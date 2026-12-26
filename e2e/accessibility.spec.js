@@ -316,15 +316,16 @@ dead.save(update_fields=["is_dead"])
         await expect(outcome).toHaveAttribute('data-written', 'false');
         await atEveryWidth('its dice held');
 
-        // Resolved: the outcome written, and the damage set by hand beside
-        // it.
+        // Resolved: the outcome written above the choices, the damage set
+        // by hand beside it, as the workbench moves on (issue #520).
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
-        await expect(outcome).toHaveAttribute('data-written', 'true');
+        await expect(bench.locator('#expedition-workbench-last-blow')).toHaveAttribute('data-written', 'true');
+        await expect(outcome).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-set')).toBeVisible();
         await atEveryWidth('its outcome written');
 
-        // Nobody the target: the actor's own options, and the responses off
-        // with their reason in their place.
+        // Nobody the target for whoever the workbench is on: their own
+        // options, and the responses off with their reason in their place.
         const { nobody } = onTheRecord(dashboard);
         await chooseAndPaint(page, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
         await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();

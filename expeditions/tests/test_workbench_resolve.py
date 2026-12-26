@@ -22,6 +22,7 @@ from expeditions.events import record_event
 from expeditions.models import (
     KIND_ACTION,
     KIND_STANCE,
+    ExpeditionEvent,
     Pairing,
     Seat,
     Workbench,
@@ -70,7 +71,8 @@ class TheOutcomeBeforeResolveTest(ResolveTestCase):
         self.assertEqual(self.kinds(), kinds)
         event = self.resolve_now()
         self.assertEqual(tuple(event.lines), before.lines)
-        after = self.read().outcome
+        # Written, it is the last blow, kept as the workbench moves on.
+        after = self.read().last_blow
         assert after is not None
         self.assertTrue(after.written)
         self.assertEqual(after.lines, before.lines)
@@ -119,7 +121,8 @@ class TheOutcomeBeforeResolveTest(ResolveTestCase):
 class ResolveTest(ResolveTestCase):
     def test_rolled_dice_are_written_as_thrown_with_the_setup(self):
         self.chosen(DEFENDING)
-        self.roll(Named((self.hit(),), (DAMAGE_FACE,)))
+        hit = self.hit()
+        self.roll(Named((hit,), (DAMAGE_FACE,)))
         setup = dict(self.pairing().held_setup)
         event = self.resolve_now()
         self.assertEqual(event.kind, KIND_ACTION)
@@ -127,7 +130,7 @@ class ResolveTest(ResolveTestCase):
         self.assertTrue(event.payload[ROLLS])
         self.assertFalse(any(roll[ROLL_STATED] for roll in event.payload[ROLLS]))
         self.assertFalse(event.message.endswith(words().log.action_stated))
-        self.assertTrue(any(f"[{self.hit()}]" in line for line in event.lines))
+        self.assertTrue(any(f"[{hit}]" in line for line in event.lines))
         # The dice are let go; the engagement and the stance stay until the
         # line is undone.
         pairing = self.pairing()
@@ -301,19 +304,20 @@ class OneActionATurnTest(ResolveTestCase):
         blow: its mark holds the actor's action this turn, and is refused."""
         self.chosen()
         stale = self.shown()
-        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        hit = self.hit()
+        self.resolve_now(Named((hit,), (DAMAGE_FACE,)))
         for press in (
             lambda: workbench.resolve_chosen(
                 self.expedition.pk,
                 self.game_master,
                 *stale,
-                roller=Named((self.hit(),), (DAMAGE_FACE,)),
+                roller=Named((hit,), (DAMAGE_FACE,)),
             ),
             lambda: workbench.roll_dice(
                 self.expedition.pk,
                 self.game_master,
                 *stale,
-                roller=Named((self.hit(),), (DAMAGE_FACE,)),
+                roller=Named((hit,), (DAMAGE_FACE,)),
             ),
         ):
             with self.subTest(press=press), self.assertRaises(MovedOn):
@@ -321,9 +325,18 @@ class OneActionATurnTest(ResolveTestCase):
         self.assertEqual(self.kinds().count(KIND_ACTION), 1)
 
     def test_the_page_drawn_after_says_the_actor_has_acted(self):
-        self.chosen()
+        letter = self.chosen()
         self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
-        read = self.read()
+        # The workbench has moved on (issue #520); the wolf chosen again
+        # for the same blow has acted.
+        self.assertNotEqual(self.read().actor, self.wolf_ref)
+        self.choose(actor=self.wolf_ref, target=self.kael_ref, letter=letter)
+        read = self.choose(
+            actor=self.wolf_ref,
+            target=self.kael_ref,
+            letter=letter,
+            response=workbench.RESPONSE_NONE,
+        )
         self.assertEqual(read.resolve_why_not, self.acted_words())
         self.assertEqual(read.dice_why_not, self.acted_words())
         self.assertEqual(read.next_actor_why_not, "")
@@ -331,9 +344,12 @@ class OneActionATurnTest(ResolveTestCase):
             self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         self.assertEqual(str(refused.exception), self.acted_words())
         self.assertEqual(self.kinds().count(KIND_ACTION), 1)
-        # Undone, the blow was never taken: the actor may act again.
+        # Undone, the blow was never taken: the actor may act again, the
+        # workbench back on the wolf and Kael.
         self.undo_last()
-        self.assertEqual(self.read().resolve_why_not, "")
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
+        self.assertEqual(read.actor_acted, "")
 
     def test_the_last_who_can_act_is_pointed_to_next_turn(self):
         """With nobody after the actor able to act, Next actor is off; the
@@ -359,6 +375,8 @@ class OneActionATurnTest(ResolveTestCase):
         name = read.actor_box.card.name
         self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         read = self.read()
+        # Nobody to move on to: the workbench stays on Kael (issue #520).
+        self.assertEqual((read.actor, read.target), (self.kael_ref, self.wolf_ref))
         self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
         self.assertEqual(
             read.resolve_why_not,
@@ -366,6 +384,151 @@ class OneActionATurnTest(ResolveTestCase):
                 name=name, next_turn=words().combat_panel.next_turn_button
             ),
         )
+
+
+class AResolveMovesOnTest(ResolveTestCase):
+    """Issue #520: a Resolve that writes its line moves the workbench to the
+    next fighter in the turn's order who can act, as Next actor does, with
+    nothing chosen for them. The action stays shown above the choices, its
+    damage control with it, until the next Resolve or Undo; Undo puts the
+    workbench back on its actor and target."""
+
+    def blow(self, modifier: int = 0) -> ExpeditionEvent:
+        """The wolf's bite on Kael, typed so that it hits and leaves him
+        standing, at the modifier given."""
+        letter = self.chosen()
+        if modifier:
+            self.choose(
+                actor=self.wolf_ref,
+                target=self.kael_ref,
+                letter=letter,
+                response=workbench.RESPONSE_NONE,
+                modifier=modifier,
+            )
+        return self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+
+    def test_the_next_actor_is_chosen_with_nothing_chosen_for_them(self):
+        self.chosen()
+        expected = self.read().next_actor
+        self.assertNotIn(expected, ("", self.wolf_ref))
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        read = self.read()
+        self.assertEqual(read.actor, expected)
+        self.assertEqual((read.target, read.letter, read.response), ("", "", ""))
+        self.assertEqual(read.target_why_not, "")
+        self.assertEqual(read.options_why_not, words().workbench.choose_target_first)
+        draft = self.draft()
+        self.assertEqual(
+            (draft.arc, draft.range_hexes, draft.modifier),
+            (workbench.ARC_FRONT, None, 0),
+        )
+
+    def test_the_blow_stays_shown_until_the_next_resolve(self):
+        event = self.blow()
+        read = self.read()
+        last = read.last_blow
+        assert last is not None and last.setting is not None
+        self.assertEqual(
+            last.heading,
+            words().workbench.last_blow_heading.format(
+                actor=self.wolf.display_name, target=self.kael.name
+            ),
+        )
+        self.assertEqual(last.lines, tuple(event.lines))
+        self.assertEqual(last.setting.action, event.sequence)
+        self.assertIsNone(read.outcome)
+        # A choice for the next actor leaves it shown.
+        nxt = read.actor
+        read = self.choose(actor=nxt, target=workbench.NOBODY)
+        self.assertEqual(read.last_blow, last)
+        letter = next(option.letter for option in read.options if not option.why_not)
+        read = self.choose(actor=nxt, target=workbench.NOBODY, letter=letter)
+        assert read.actor_box is not None
+        name = read.actor_box.card.name
+        # Their own action resolved: it is the last blow now.
+        own = workbench.resolve_chosen(
+            self.expedition.pk, self.game_master, read.mark, 0, ""
+        )
+        last = self.read().last_blow
+        assert last is not None
+        self.assertEqual(
+            last.heading, words().workbench.last_own_heading.format(actor=name)
+        )
+        self.assertEqual(last.lines, tuple(own.lines))
+
+    def test_undo_takes_back_the_blow_and_returns_to_its_actor_and_target(self):
+        """Undo of the blow: nothing is shown above the choices, not even an
+        earlier action of the turn, and the workbench is back on the wolf and
+        Kael with the facts chosen for them, the option chosen anew."""
+        event = self.blow(modifier=2)
+        self.assertNotEqual(self.read().actor, self.wolf_ref)
+        self.undo_last()
+        self.assertIsNotNone(ExpeditionEvent.objects.get(pk=event.pk).undone_at)
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
+        self.assertEqual((read.letter, read.response), ("", ""))
+        self.assertEqual(read.modifier, 2)
+        self.assertEqual(read.actor_acted, "")
+        self.assertIsNone(read.last_blow)
+
+    def test_an_earlier_action_is_not_shown_once_the_last_is_undone(self):
+        self.blow()
+        nxt = self.read().actor
+        self.choose(actor=nxt, target=workbench.NOBODY)
+        read = self.read()
+        letter = next(option.letter for option in read.options if not option.why_not)
+        read = self.choose(actor=nxt, target=workbench.NOBODY, letter=letter)
+        workbench.resolve_chosen(self.expedition.pk, self.game_master, read.mark, 0, "")
+        self.undo_last()
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (nxt, workbench.NOBODY))
+        self.assertIsNone(read.last_blow)
+
+    def test_undo_of_a_damage_setting_keeps_the_blow_shown(self):
+        """Undo takes back the newest line: the blow's damage set by hand,
+        not the blow. The blow stays shown, its damage as the rules left
+        it, and the workbench stays where it moved on to."""
+        event = self.blow()
+        moved_to = self.read().actor
+        setting = damage_set.setting(self.expedition, event)
+        damage_set.set_damage(
+            self.expedition.pk,
+            self.game_master,
+            event.sequence,
+            setting.seen,
+            setting.fatigue + 1,
+            setting.body,
+        )
+        self.undo_last()
+        read = self.read()
+        assert read.last_blow is not None and read.last_blow.setting is not None
+        self.assertEqual(read.last_blow.setting.fatigue, setting.fatigue)
+        self.assertEqual(read.actor, moved_to)
+
+    def test_undo_leaves_the_workbench_on_a_pair_holding_dice(self):
+        """Dice held for the next actor's pair lock the workbench on it, as
+        they lock Next actor: an Undo of the blow before takes the blow
+        back but leaves the workbench where the dice are."""
+        self.blow()
+        nxt = self.read().actor
+        target = self.wolf_ref if nxt != self.wolf_ref else self.kael_ref
+        read = self.choose(actor=nxt, target=target)
+        letter = self.the_attack(read).letter
+        self.choose(actor=nxt, target=target, letter=letter)
+        self.choose(
+            actor=nxt, target=target, letter=letter, response=workbench.RESPONSE_NONE
+        )
+        self.state(self.hit())
+        self.assertNotEqual(self.read().held, "")
+        self.undo_last()
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (nxt, target))
+        self.assertNotEqual(read.held, "")
+
+    def test_a_new_turn_shows_no_blow(self):
+        self.blow()
+        self.next_turn()
+        self.assertIsNone(self.read().last_blow)
 
 
 class AResponseIsTheDefendersActionTest(ResolveTestCase):
@@ -697,11 +860,18 @@ class OwnActionTest(ResolveTestCase):
                 self.assertEqual(
                     list(Seat.objects.filter(figure=self.wolf).values()), wolf_before
                 )
-                # One action a turn: his is taken.
-                self.assertTrue(self.read().actor_acted)
+                # One action a turn: his is taken, and the workbench has
+                # moved on from him (issue #520).
+                self.assertNotEqual(self.read().actor, self.kael_ref)
+                self.assertTrue(workbench._has_acted(self.expedition, self.kael_ref))
                 undo.undo(self.expedition.pk, self.game_master, event.sequence)
                 self.assertEqual(
                     Seat.objects.filter(member=self.kael).values()[0], kael_before
+                )
+                # Undone, the workbench is back on Kael, acting alone.
+                read = self.read()
+                self.assertEqual(
+                    (read.actor, read.target), (self.kael_ref, workbench.NOBODY)
                 )
         defended = self.own(self.kael_ref, "k")
         self.assertEqual(defended.resolve_why_not, "")
@@ -814,12 +984,16 @@ class OwnActionTest(ResolveTestCase):
                 0,
             )
         self.assertEqual(str(refused.exception), refusal)
-        outcome = self.read().outcome
+        outcome = self.read().last_blow
         assert outcome is not None
         self.assertEqual(
             (outcome.written, outcome.losses, outcome.setting), (True, (), None)
         )
         self.assertEqual(outcome.lines, tuple(event.lines))
+        self.assertEqual(
+            outcome.heading,
+            words().workbench.last_own_heading.format(actor=self.kael.name),
+        )
 
 
 class ResolvePanelTest(HeldDicePanelTestCase):
@@ -840,22 +1014,35 @@ class ResolvePanelTest(HeldDicePanelTestCase):
             1,
         )
         bench = self.bench(answer.json()["panels"]["combat"])
-        self.assertIn('id="expedition-workbench-outcome" data-written="true"', bench)
-        self.assertIn(escape(words().workbench.outcome_written_heading), bench)
-        # The actor has acted: Resolve is off, and says to move on.
+        # The blow is drawn above the choices, with its damage control, and
+        # the workbench has moved on to the next actor, nothing chosen for
+        # them (issue #520).
         said = words().workbench
-        acted = said.actor_has_acted.format(
-            name=self.wolf.display_name, next_actor=said.next_actor_button
+        last = found(
+            r'<div class="expedition-workbench-outcome" '
+            r'id="expedition-workbench-last-blow" data-written="true">.*?'
+            r'id="expedition-workbench-form"',
+            bench,
         )
+        self.assertIn(
+            escape(
+                said.last_blow_heading.format(
+                    actor=self.wolf.display_name, target=self.kael.name
+                )
+            ),
+            last,
+        )
+        self.assertIn('id="expedition-workbench-set"', last)
+        self.assertNotIn('id="expedition-workbench-outcome"', bench)
+        read = workbench.reading(self.expedition, self.game_master)
+        self.assertNotIn(read.actor, ("", self.wolf_ref))
+        self.assertEqual((read.target, read.letter, read.response), ("", "", ""))
         self.assertRegex(
             bench,
             r'id="expedition-workbench-resolve"[^>]* disabled '
             r'aria-describedby="expedition-workbench-dice-why-not"',
         )
-        self.assertIn(escape(acted), bench)
-        self.assertNotRegex(
-            bench, r'id="expedition-workbench-next-actor"[^>]* disabled'
-        )
+        self.assertIn(escape(said.choose_target_first), bench)
 
     def test_an_aimed_option_played_at_the_table_is_not_listed_and_is_refused(self):
         """Issue #518: the page lists only what can be chosen; a page that
