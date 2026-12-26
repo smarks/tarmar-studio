@@ -1611,6 +1611,7 @@ class Exchange:
             asked about (:func:`read_exchange`); else empty.
         priced_letter: The engine's letter for the attack the line prices,
             or ``""``.
+        priced_attack: The engine's name for that attack, or ``""``.
         complete: Whether the dice held are every die the attack rolls, as
             the combat workbench holds them until Resolve.
     """
@@ -1640,6 +1641,7 @@ class Exchange:
     table_mark: str = ""
     target_offers: frozenset[str] = frozenset()
     priced_letter: str = ""
+    priced_attack: str = ""
     complete: bool = False
 
     @property
@@ -2243,6 +2245,7 @@ def read_exchange(
         table_note=table_note,
         target_offers=offers,
         priced_letter=getattr(attack, "letter", ""),
+        priced_attack=getattr(attack, "name", ""),
         complete=complete,
     )
 

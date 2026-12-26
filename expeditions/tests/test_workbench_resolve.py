@@ -222,6 +222,35 @@ class OneReadingOfALetterTest(ResolveTestCase):
         self.assertTrue(aimed)
         return aimed
 
+    def test_the_attack_priced_is_named_by_the_option_chosen(self):
+        pairing = self.kael_at_the_wolf_saved()
+        attacker = seated(pairing.attacker, combat.ATTACKER_ID)
+        target = seated(pairing.target, combat.TARGET_ID)
+        menu = combat.menu_for(combat.lay_pairing(pairing, attacker, target), attacker)
+        paired = combat.paired_attack(pairing, menu)
+        assert paired is not None
+        unchosen = combat.read_exchange(pairing)
+        self.assertEqual(
+            (unchosen.priced_letter, unchosen.priced_attack),
+            (paired.letter, paired.name),
+        )
+        aimed = [option for option in unchosen.options if option.on_dashboard]
+        meant = [
+            chosen
+            for chosen in (
+                combat.option_meant(pairing, menu, option.letter) for option in aimed
+            )
+            if chosen is not None and chosen.target_id == combat.TARGET_ID
+        ]
+        self.assertTrue(meant)
+        for chosen in meant:
+            with self.subTest(letter=chosen.letter):
+                read = combat.read_exchange(pairing, letter=chosen.letter)
+                self.assertEqual(
+                    (read.priced_letter, read.priced_attack),
+                    (chosen.letter, chosen.name),
+                )
+
     def test_whether_an_option_is_offered_does_not_depend_on_which_is_chosen(self):
         pairing = self.kael_at_the_wolf_saved()
         offered = {

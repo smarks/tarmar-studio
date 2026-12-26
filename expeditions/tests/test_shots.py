@@ -608,6 +608,12 @@ class OneLastShotTest(ShotsTestCase):
     def last_shot(self):
         return self.act(A_MISS, self.at_kael, letter="l")
 
+    def test_chosen_the_line_prices_it_by_its_own_name(self):
+        """The last shot chosen, the row names the attack it prices as the
+        engine names it, beside its letter."""
+        read = read_exchange(self.at_kael, letter="l")
+        self.assertEqual((read.priced_letter, read.priced_attack), ("l", ONE_LAST_SHOT))
+
     def test_spent_it_is_not_offered_until_a_turn_begins_disengaged(self):
         self.last_shot()
         self.assertTrue(self.archer_seat().table_state[LAST_SHOT_SPENT])

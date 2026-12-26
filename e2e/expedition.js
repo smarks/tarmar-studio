@@ -619,11 +619,11 @@ function onTheRecord(dashboard) {
 import json
 from tarmar_engine import hexes
 from tarmar_engine.actions import ENGAGED_OPTIONS
-from expeditions.combat import ATTACKER_ID, TARGET_ID, combat_table, lay_pairing, members_at_the_table, menu_for, paired_attack, read_exchange
+from expeditions.combat import combat_table, members_at_the_table, read_exchange
 from expeditions import damage_set, workbench
 from expeditions.models import KIND_ACT_AGAIN, KIND_ACTION, KIND_DAMAGE_SET, KIND_DICE_SET_ASIDE, Expedition, Seat
 from expeditions.resolve import PAYLOAD_PAIRING, PAYLOAD_SEATS, ROLLS
-from expeditions.seating import DEFENDING, seated
+from expeditions.seating import DEFENDING
 from expeditions.wording import words
 
 expedition = Expedition.objects.get(pk=${id})
@@ -635,11 +635,6 @@ member = next(iter(members_at_the_table(expedition)), None)
 action = expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).order_by("-sequence").first()
 setting = damage_set.setting(expedition, action) if action else None
 
-def attack_named(pairing):
-    """The engine's name for the attack a priced row resolves."""
-    attacker = seated(pairing.attacker, ATTACKER_ID)
-    laid = lay_pairing(pairing, attacker, seated(pairing.target, TARGET_ID))
-    return paired_attack(pairing, menu_for(laid, attacker)).name
 print("COMBAT_RECORD " + json.dumps({
     "turn": table.turn,
     # What Select target sends for Nobody, the actor's own action.
@@ -656,7 +651,7 @@ print("COMBAT_RECORD " + json.dumps({
             "modifier": exchange.pairing.modifier,
             "line": exchange.line,
             # A priced row has both its fighters seated.
-            "attack": attack_named(exchange.pairing) if exchange.line else None,
+            "attack": exchange.priced_attack if exchange.line else None,
             "why_not": exchange.why_not,
             "face": exchange.face,
             "target_number": exchange.target_number,
@@ -674,7 +669,7 @@ print("COMBAT_RECORD " + json.dumps({
         "line": bench.exchange.line,
         # The engine's name for the attack the line prices, before anything
         # is thrown: a throw can change it (a fumble that drops the weapon).
-        "attack": attack_named(bench.exchange.pairing) if bench.exchange.line else None,
+        "attack": bench.exchange.priced_attack if bench.exchange.line else None,
         "face": bench.exchange.face,
         "target_number": bench.exchange.target_number,
         "bonus": bench.exchange.bonus,
