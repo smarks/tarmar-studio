@@ -23,7 +23,7 @@ A character that has been soft-deleted is not seated at all.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -368,16 +368,16 @@ def keep_table_state(
     seat.table_state = kept
     seat.save(update_fields=["table_state", *also])
     if stance_held(seat) != held:
-        let_go_of_responses(seat, answer)
+        let_go_of_responses(seat.expedition_id, [seat_ref(seat)], answer)
 
 
-def let_go_of_responses(seat: Seat, answer: Answer | None = None) -> None:
-    """Have every combat workbench aimed at a seat's fighter let go of the
-    response chosen for them, but for one that chose ``answer``
-    (:func:`keep_table_state`)."""
-    drafts = Workbench.objects.filter(
-        expedition_id=seat.expedition_id, target=seat_ref(seat)
-    )
+def let_go_of_responses(
+    expedition_id: int, fighters: Collection[str], answer: Answer | None = None
+) -> None:
+    """Have every combat workbench aimed at one of some fighters, as the
+    page names them, let go of the response chosen for them, but for one
+    that chose ``answer`` (:func:`keep_table_state`)."""
+    drafts = Workbench.objects.filter(expedition_id=expedition_id, target__in=fighters)
     if answer is not None:
         drafts = drafts.exclude(actor=answer.attacker, response=answer.response)
     drafts.update(response="")

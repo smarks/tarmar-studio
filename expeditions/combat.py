@@ -99,11 +99,9 @@ from .seating import (
     fall_of,
     keep_table_state,
     kept_after,
-    let_go_of_responses,
     seat_name,
     seat_ref,
     seated,
-    stance_held,
     weapon_held,
 )
 
@@ -114,12 +112,11 @@ from .services import (
     PAYLOAD_CLOSED,
     ExpeditionRefusal,
     NotAMember,
-    close_fights,
+    leave_table,
     live_fights,
     live_party,
     locked,
     member_character,
-    open_fights,
     refuse_unless_seen,
     save_why_not,
     saves_seen_of,
@@ -272,23 +269,26 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
 
     A member may leave on another page (the party's own, or by withdrawing
     their character), and the dashboard hears nothing. So every change to
-    the table calls this first, with the expedition's row locked: the fight
-    of each who has left is closed, with its line in their history and in
-    the log, and their seat and pairings go. Drawing the page never calls
-    it, and shows only those still here.
+    the table calls this first, with the expedition's row locked, and they
+    leave it (:func:`expeditions.services.leave_table`), the fight of each
+    closed with its line in their history and in the log. One with no seat
+    may still be a workbench's target, and leaves it the same way. Drawing
+    the page never calls it, and shows only those still here: a mark read
+    there of what this changes must read as if they had left already
+    (:func:`expeditions.workbench.page_mark`), or every change sent from
+    that page would be refused.
     """
-    members = [character.pk for character in members_at_the_table(expedition)]
-    standing = [figure.pk for figure in figures_at_the_table(expedition)]
-    gone = expedition.seats.filter(
-        Q(member__isnull=False) & ~Q(member__in=members)
-        | Q(figure__isnull=False) & ~Q(figure__in=standing)
-    ).select_related("member", "figure__character")
-    close_fights(expedition, actor, list(gone), reason=words().combat_panel.closed_left)
-    for seat in gone:
-        if stance_held(seat):
-            # Should they come back, it is without the stance.
-            let_go_of_responses(seat)
-    gone.delete()
+    here = {seat_ref(seat) for seat in seats_at_the_table(expedition)}
+    seated_here = {seat_ref(seat) for seat in expedition.seats.all()}
+    aimed_at = set(
+        Workbench.objects.filter(expedition=expedition).values_list("target", flat=True)
+    )
+    leave_table(
+        expedition,
+        actor,
+        (seated_here | aimed_at) - here,
+        reason=words().combat_panel.closed_left,
+    )
 
 
 def reverse_of(pairing: Pairing) -> Pairing | None:
@@ -625,9 +625,10 @@ def hand_back_seats(seat_ids: Iterable[int]) -> None:
     """Delete the seats the combat workbench saved for the first time to
     take an action, each only while it holds nothing else: no pairing
     either way (so none whose dice are held), no table state, no fight
-    begun through it and no weapon on the ground. Called with the
-    expedition's row locked, by :func:`hand_back_setup` and by the undo of a
-    fighter's own action.
+    begun through it and no weapon on the ground. Their fighters stay at the
+    table, as they were before they had a seat. Called with the expedition's
+    row locked, by :func:`hand_back_setup`, by the undo of a fighter's own
+    action, and by a stance pressed that changed nothing.
     """
     for seat in Seat.objects.filter(pk__in=list(seat_ids)):
         if (
@@ -919,7 +920,7 @@ def set_stance(
         if kept == seat.table_state:
             if seat_made:
                 # Nothing changed, so not even a seat is left behind.
-                seat.delete()
+                hand_back_seats([seat.pk])
             return None
         keep_table_state(seat, kept)
         return record_event(
@@ -1404,8 +1405,9 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         turn = expedition.turn
         if not initiative.fight_is_on(expedition) and not expedition.seats.exists():
             return None
-        closed = close_fights(expedition, actor, open_fights(expedition))
-        expedition.seats.all().delete()
+        closed = leave_table(
+            expedition, actor, [seat_ref(seat) for seat in expedition.seats.all()]
+        )
         expedition.turn = 0
         expedition.initiative = {}
         expedition.save(update_fields=["turn", "initiative", "updated_at"])

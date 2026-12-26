@@ -88,6 +88,7 @@ from .services import (
     ExpeditionRefusal,
     close_fights,
     damage_columns,
+    leave_table,
     live_fights,
     locked,
     open_fights,
@@ -752,11 +753,11 @@ def clear_encounter(
         encounter = expedition.encounters.get(pk=encounter_id, cleared_at__isnull=True)
         # Its people's fights close while their characters are there to
         # take the line, and its figures' places at the table go with it.
-        seats = expedition.seats.filter(figure__encounter=encounter).select_related(
-            "figure__character"
+        closed = leave_table(
+            expedition,
+            actor,
+            [figure_ref(figure.pk) for figure in encounter.figures.all()],
         )
-        closed = close_fights(expedition, actor, list(seats))
-        seats.delete()
         encounter.cleared_at = timezone.now()
         encounter.save(update_fields=["cleared_at"])
         if not expedition.pairings.exists():
@@ -1053,11 +1054,7 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
         removed, name = figure.pk, figure.display_name
         character_id = figure.character_id
         # A person's fight closes before their character can be retired.
-        closed = close_fights(
-            expedition,
-            actor,
-            expedition.seats.filter(figure=figure).select_related("figure__character"),
-        )
+        closed = leave_table(expedition, actor, [figure_ref(figure.pk)])
         figure.delete()
         payload: dict[str, Any] = {PAYLOAD_FIGURE: removed, PAYLOAD_CLOSED: closed}
         if character_id is not None:

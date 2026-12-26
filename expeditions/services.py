@@ -61,6 +61,7 @@ from .models import (
     Seat,
 )
 from .panels import ACTION_PANELS
+from .seating import let_go_of_responses, member_ref, seat_ref
 from .wording import words
 
 #: The damage columns a pool set's payload records, before and after.
@@ -590,6 +591,43 @@ def close_fights(
     return closed
 
 
+def leave_table(
+    expedition: Expedition,
+    actor: Any,
+    fighters: Collection[str],
+    *,
+    reason: str = "",
+) -> list[int]:
+    """Take some fighters from the combat table: the one way anyone leaves
+    it. Their open fights close, their seats go, with their pairings and the
+    stances they held, and every combat workbench aimed at one of them lets
+    go of the response chosen for them, so that one who comes back is asked
+    for it anew (issue #546).
+
+    Whoever takes a figure or a member away calls this first: deleting the
+    figure alone would take the seat and leave the rest.
+
+    Args:
+        expedition: The expedition, its row locked by the caller.
+        actor: The account whose change takes them away.
+        fighters: Who leaves, as the page names them
+            (:func:`expeditions.seating.seat_ref`); they may have no seat.
+        reason: Why their fights close (:func:`close_fights`).
+
+    Returns:
+        The characters whose fights were closed, in the seats' order.
+    """
+    seats = [
+        seat
+        for seat in expedition.seats.select_related("member", "figure__character")
+        if seat_ref(seat) in fighters
+    ]
+    closed = close_fights(expedition, actor, seats, reason=reason)
+    let_go_of_responses(expedition.pk, fighters)
+    expedition.seats.filter(pk__in=[seat.pk for seat in seats]).delete()
+    return closed
+
+
 def open_fights(expedition: Expedition) -> Any:
     """The seats of an expedition whose character has a fight open."""
     return expedition.seats.filter(started_pools__isnull=False).select_related(
@@ -749,13 +787,9 @@ def take_off_roster(
         membership: The member's row in the expedition's party.
 
     Returns:
-        The characters whose fights were closed (:func:`close_fights`).
+        The characters whose fights were closed (:func:`leave_table`).
     """
-    seats = expedition.seats.filter(member_id=membership.character_id).select_related(
-        "member"
-    )
-    closed = close_fights(expedition, actor, seats)
-    seats.delete()
+    closed = leave_table(expedition, actor, [member_ref(membership.character_id)])
     membership.delete()
     return closed
 

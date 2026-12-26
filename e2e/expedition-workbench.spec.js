@@ -24,7 +24,8 @@
  * over them (issue #522). The stance a target holds already is shown as
  * their response and kept by a Resolve that touched none (issue #539).
  * The response shown is the last thing done about it, on the card or on the
- * workbench (issue #546).
+ * workbench (issue #546); a target who leaves the table takes it with them,
+ * and the workbench goes on.
  *
  * A blow whose result a test depends on is typed, or bounded so that no
  * throw could fell its target: a felled target reads as not chosen, which
@@ -54,6 +55,7 @@ const {
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
     WORKBENCH_LINE, chooseThePricedAttack, setOnTheWorkbench, inTheDatabase, memberRow,
+    CONFIRM_YES,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -742,5 +744,59 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1 });
         expect(record.cards[beastRef].chips).toContain(record.defendingWord);
+    });
+
+    test('a target who leaves the party on its own page, defending, does not stop the workbench, and comes back with no response chosen (#546)', async ({ page, context }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench target gone');
+        expeditionNames.push(name);
+        const { dashboard, member, bench } = await aTable(page, name);
+        const memberRef = await bench.locator(`${ACTOR} option[value^="member-"]`).getAttribute('value');
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]`).getAttribute('value');
+        const responses = bench.locator('#expedition-workbench-responses');
+        const aimAtTheMember = async () => {
+            await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
+            await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
+            await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
+        };
+
+        await untilPainted(page, EXPEDITION_POSTS.stance, () => page.locator(
+            `${COMBAT} li.expedition-fighter[data-fighter="${memberRef}"] form:has(input[name="stance"][value="defending"]) button`,
+        ).click());
+        await aimAtTheMember();
+        await expect(responses.locator('input[value="defending"]')).toBeChecked();
+
+        // Out of the party on the party's own page, in another tab.
+        const partyPage = await context.newPage();
+        await partyPage.goto(await page.locator('#expedition-party-line a').getAttribute('href'));
+        await partyPage.locator('form[action$="/remove-member/"] button').click();
+        await Promise.all([
+            partyPage.waitForNavigation(),
+            partyPage.click(CONFIRM_YES),
+        ]);
+        await expect(partyPage.locator('.party-member', { hasText: member })).toHaveCount(0);
+        await partyPage.close();
+
+        // The dashboard, drawn again, shows no target. The actor let go of
+        // and chosen again are each taken.
+        await page.goto(dashboard);
+        await expect(bench.locator(`${TARGET} option[value="${memberRef}"]`)).toHaveCount(0);
+        await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(''));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
+        await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
+
+        // Back, with a response chosen this time, and taken out here: added
+        // again, they are asked for it anew.
+        await addMember(page, member);
+        await aimAtTheMember();
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
+        await memberRow(page, member).locator('form[action$="/remove/"] button').click();
+        await untilPainted(page, EXPEDITION_POSTS.remove, () => page.click(CONFIRM_YES));
+        await addMember(page, member);
+        await expect(bench.locator(TARGET)).toHaveValue(memberRef);
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        await expect(bench.locator('#expedition-workbench-resolve')).toBeDisabled();
     });
 });

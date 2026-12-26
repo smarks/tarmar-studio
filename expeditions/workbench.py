@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -175,12 +175,40 @@ def _response_meant(draft: Workbench, target: Seat | None) -> str:
     """The response the workbench means for the draft's target: the one
     chosen, or, with none chosen since the target's stance last changed
     (:func:`expeditions.seating.keep_table_state`), the stance they hold;
-    ``""`` for neither. The one reading of it, for what is shown, what a
-    page sends back unchosen and what is committed."""
-    return draft.response or ("" if target is None else stance_held(target))
+    ``""`` for neither, and for a target who is not at the table, whatever
+    the draft still keeps of one. The one reading of it, for what is shown,
+    what a page sends back unchosen and what is committed."""
+    return "" if target is None else draft.response or stance_held(target)
 
 
-def page_mark(expedition: Expedition, draft: Workbench) -> str:
+def _draft_as_shown(
+    expedition: Expedition, actor: Any, seen: object, redraw: tuple[str, ...]
+) -> Workbench:
+    """The Game Master's draft, for a change made from a page: whoever has
+    left the table is taken off it, and the page must have shown the draft
+    as it is. Called first, with the expedition's row locked.
+
+    Args:
+        expedition: The expedition.
+        actor: The Game Master whose draft it is.
+        seen: The draft as the page showed it (:func:`page_mark`).
+        redraw: The panels to draw again when it did not.
+
+    Raises:
+        MovedOn: The page showed another draft.
+    """
+    clear_departed(expedition, actor)
+    draft = draft_of(expedition, actor)
+    refuse_unless_seen(
+        seen,
+        page_mark(expedition, draft, seats_at_the_table(expedition)),
+        words().refusals.workbench_moved_on,
+        redraw,
+    )
+    return draft
+
+
+def page_mark(expedition: Expedition, draft: Workbench, seats: Iterable[Seat]) -> str:
     """The draft as a page shows it, with the action its actor has taken
     this turn (:func:`_turn_so_far`), which every choice sends back: a
     choice from a page drawn before another tab changed the draft is
@@ -188,16 +216,20 @@ def page_mark(expedition: Expedition, draft: Workbench) -> str:
     so is a Resolve from a page drawn before the actor acted, which would
     write a second action unseen. The response is marked as shown
     (:func:`_response_meant`), so a page that showed a stance the target has
-    let go of since neither commits nor chooses another in its place."""
+    let go of since neither commits nor chooses another in its place.
+
+    A target who has left the table has none: a page is drawn before their
+    seat and the response are let go, the change it sends is marked after
+    (:func:`expeditions.combat.clear_departed`), and the two must agree.
+
+    Args:
+        expedition: The expedition.
+        draft: The draft.
+        seats: Those at the table
+            (:func:`expeditions.combat.seats_at_the_table`).
+    """
     so_far = _turn_so_far(expedition, draft.actor) if draft.actor else None
-    target = (
-        next(
-            (seat for seat in expedition.seats.all() if seat_ref(seat) == draft.target),
-            None,
-        )
-        if draft.target
-        else None
-    )
+    target = next((seat for seat in seats if seat_ref(seat) == draft.target), None)
     shown = {field: getattr(draft, field) for field in DRAFT_FIELDS}
     shown[RESPONSE] = _response_meant(draft, target)
     acted = None if so_far is None else so_far.acted_at
@@ -873,8 +905,8 @@ def _read(
             (:func:`expeditions.services.live_fights`).
     """
     said = words().workbench
-    mark = page_mark(expedition, draft)
     seats = seats_at_the_table(expedition)
+    mark = page_mark(expedition, draft, seats)
     cards = {seat_ref(seat): card_of(expedition, seat, fights) for seat in seats}
     by_ref = {seat_ref(seat): seat for seat in seats}
     order = initiative.reading(expedition, seats)
@@ -1391,14 +1423,7 @@ def choose(
     refusals = words().refusals
     chosen = ""
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition, actor)
-        draft = draft_of(expedition, actor)
-        refuse_unless_seen(
-            seen,
-            page_mark(expedition, draft),
-            refusals.workbench_moved_on,
-            ARRANGED_PANELS,
-        )
+        draft = _draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
         seats = seats_at_the_table(expedition)
         by_ref = {seat_ref(seat): seat for seat in seats}
         fights = live_fights(expedition)
@@ -1583,14 +1608,7 @@ def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading
             for the pair, or everyone else has acted or cannot act.
     """
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition, actor)
-        draft = draft_of(expedition, actor)
-        refuse_unless_seen(
-            seen,
-            page_mark(expedition, draft),
-            words().refusals.workbench_moved_on,
-            ARRANGED_PANELS,
-        )
+        draft = _draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
         fights = live_fights(expedition)
         read = reading(expedition, actor, draft, fights=fights)
         if read.next_actor_why_not:
@@ -1716,14 +1734,7 @@ def _hold(
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition, actor)
-        draft = draft_of(expedition, actor)
-        refuse_unless_seen(
-            seen,
-            page_mark(expedition, draft),
-            refusals.workbench_moved_on,
-            ARRANGED_PANELS,
-        )
+        draft = _draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
         read = reading(expedition, actor, draft)
         if read.dice_why_not:
             raise ExpeditionRefusal(read.dice_why_not)
@@ -1832,14 +1843,7 @@ def resolve_chosen(
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition, actor)
-        draft = draft_of(expedition, actor)
-        refuse_unless_seen(
-            seen,
-            page_mark(expedition, draft),
-            refusals.workbench_moved_on,
-            ACTION_PANELS,
-        )
+        draft = _draft_as_shown(expedition, actor, seen, ACTION_PANELS)
         read = reading(expedition, actor, draft)
         if read.resolve_why_not:
             raise ExpeditionRefusal(read.resolve_why_not)

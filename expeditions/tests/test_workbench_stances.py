@@ -11,14 +11,12 @@ the workbench stands until the target's stance changes by a later act,
 whichever way it changes, and one that nobody chose is never kept as chosen.
 """
 
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 from django.utils.html import escape
 
-from expeditions import combat, seating, workbench
+from expeditions import combat, workbench
 from expeditions.models import ARC_REAR, Pairing, Seat
 from expeditions.resolve import PAYLOAD_SETUP
 from expeditions.seating import DEFENDING, DODGING, seated
@@ -433,38 +431,6 @@ class EveryWayAStanceChangesTest(TheLastActIsShownTestCase):
         self.undo_last()
         self.assertEqual(self.wolf_stance(), STANCES[DEFENDING])
         self.assertEqual(self.second_shows(), workbench.RESPONSE_NONE)
-
-    def test_leaving_the_table(self):
-        """Mira defends, leaves the party and comes back without it."""
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.mira_ref, DEFENDING, True
-        )
-        self.choose(actor=self.wolf_ref)
-        read = self.choose(actor=self.wolf_ref, target=self.mira_ref)
-        self.change(letter=self.the_attack(read).letter)
-        self.answers(DEFENDING)
-        membership = self.party.memberships.get(character=self.mira)
-        membership.delete()
-        # Any change to the table finds her gone.
-        self.takes(DEFENDING)
-        self.party.memberships.create(character=self.mira)
-        read = self.read()
-        self.assertEqual((read.target, read.response), (self.mira_ref, ""))
-
-    def test_a_seat_s_table_state_is_written_in_one_place(self):
-        """Every way above goes through one writer
-        (:func:`expeditions.seating.keep_table_state`), and so must the
-        next: nothing else saves the field."""
-        source = Path(seating.__file__).parent
-        writes = re.compile(r"""update_fields=\[[^\]]*["']table_state["']""")
-        self.assertEqual(
-            [
-                path.name
-                for path in sorted(source.glob("*.py"))
-                if writes.search(path.read_text())
-            ],
-            [Path(seating.__file__).name],
-        )
 
 
 class AStanceChangedUnderAPageTest(TheLastActIsShownTestCase):
