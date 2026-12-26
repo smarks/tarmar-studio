@@ -6,6 +6,7 @@ from django import template
 
 from characters.models import Character
 
+from ..dice import dice_in_words
 from ..log_entries import LogEntry, entry_of, heading_of
 from ..models import ExpeditionEvent
 from ..pickers import AddableRow, with_battles
@@ -32,6 +33,13 @@ def heading_of_filter(event: ExpeditionEvent) -> str:
     """How a line is named wherever it is quoted
     (:func:`expeditions.log_entries.heading_of`)."""
     return heading_of(event)
+
+
+@register.filter(name="dice_in_words")
+def dice_in_words_filter(specification: str) -> str:
+    """Dice as the dashboard names them
+    (:func:`expeditions.dice.dice_in_words`)."""
+    return dice_in_words(specification)
 
 
 @register.filter(name="with_battles")

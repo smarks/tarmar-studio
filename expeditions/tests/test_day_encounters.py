@@ -62,6 +62,7 @@ from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusa
 from expeditions.wording import words
 from reference.leak_rules import find_leaks, load_forbidden_terms
 from reference.paths import DEFAULT_CANON_DIR, GM_TOOLS_DIR
+from ruins.tables import parse_tables
 
 from .helpers import ExpeditionTestCase, with_fixed_wording
 
@@ -115,6 +116,13 @@ A section with no dice table is no terrain either.
 
 #: The tests' own checks, as the reader reads them from the page above.
 TEST_CHECKS = parse_checks(PAGE)[TERRAIN]
+#: Which faces of each of them mean an encounter and which mean none, as runs:
+#: the page above, read by eye.
+TEST_FACES: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {
+    BY_DAY: ((1, 1), (2, 4)),
+    IN_THE_EVENING: ((7, 8), (1, 6)),
+    FOLLOW_UP: ((12, 12), (1, 11)),
+}
 #: How many seeds a test looks through for the dice it needs.
 SEEDS_SEARCHED = 5000
 
@@ -219,6 +227,13 @@ class ChecksPage:
         (self.tools / f"{CHECKS_PAGE_SLUG}.md").write_text(page, encoding="utf-8")
 
 
+def run_said(first: int, last: int) -> str:
+    """A run of faces as a sentence names it; a lone face is its number."""
+    if first == last:
+        return str(first)
+    return words().day_encounters.faces_run.format(first=first, last=last)
+
+
 class ReadTest(SimpleTestCase):
     """The page's tables, read as the checks they are."""
 
@@ -253,6 +268,7 @@ class ReadTest(SimpleTestCase):
     def test_a_check_meets_on_its_encounter_faces_and_no_other(self):
         evening = TEST_CHECKS.in_the_evening
         self.assertEqual([face for face in range(1, 9) if evening.meets(face)], [7, 8])
+        self.assertEqual(evening.no_encounter_faces, (1, 2, 3, 4, 5, 6))
         with self.assertRaises(ValueError):
             evening.meets(9)
 
@@ -567,7 +583,16 @@ class CheckedDays(ChecksPage, ExpeditionTestCase):
             IN_THE_EVENING: said.check_in_the_evening,
             FOLLOW_UP: said.check_follow_up,
         }[shown.check.kind]
-        return line.format(day=day, check=name, dice=shown.check.dice, roll=shown.face)
+        encounter, none = TEST_FACES[shown.check.kind]
+        return line.format(
+            day=day,
+            check=name,
+            dice=shown.check.dice,
+            roll=shown.face,
+            needed=said.needed.format(
+                encounter=run_said(*encounter), none=run_said(*none)
+            ),
+        )
 
     def days(self) -> int:
         self.expedition.refresh_from_db()
@@ -606,14 +631,18 @@ class DayCheckTest(CheckedDays):
                 said.log_none.format(
                     day=1,
                     check=said.check_by_day,
-                    dice=TEST_CHECKS.by_day.dice,
+                    dice="1d4",
                     roll=shown[0].face,
+                    needed=said.needed.format(encounter="1", none=run_said(2, 4)),
                 ),
                 said.log_none.format(
                     day=1,
                     check=said.check_in_the_evening,
-                    dice=TEST_CHECKS.in_the_evening.dice,
+                    dice="1d8",
                     roll=shown[1].face,
+                    needed=said.needed.format(
+                        encounter=run_said(7, 8), none=run_said(1, 6)
+                    ),
                 ),
             ],
         )
@@ -1120,7 +1149,7 @@ class DaysEndpointTest(CheckedDays):
         self.assertEqual(
             day_count._odds(evening, said),
             said.odds.format(
-                dice="1d8", faces=f"{said.faces_run.format(first=1, last=3)}, 7"
+                dice="1d8", faces=f"{run_said(1, 3)} {said.faces_or_word} 7"
             ),
         )
 
@@ -1148,6 +1177,106 @@ class DaysEndpointTest(CheckedDays):
         (self.tools / f"{CHECKS_PAGE_SLUG}.md").unlink()
         content = self.client.get(self.url("dashboard")).content.decode()
         self.assertIn(words().day_encounters.no_table, content)
+
+
+def one_check(die: int, encounters_on: set[int]) -> Check:
+    """A check by day on a die of ``die`` faces, an encounter on these."""
+    title = f"{TERRAIN.title()}{TITLE_JOIN}{BY_DAY}"
+    rows = "".join(
+        f"| {face} | {ENCOUNTER if face in encounters_on else NO_ENCOUNTER} |\n"
+        for face in range(1, die + 1)
+    )
+    page = f"## {TERRAIN.title()}\n\n| d{die} | {title} |\n| --- | --- |\n{rows}"
+    (table,) = parse_tables(page).values()
+    return Check(kind=BY_DAY, table=table)
+
+
+@with_fixed_wording
+class CheckLineTest(SimpleTestCase):
+    """A check's line says the die, what it showed, how that came out, and
+    which faces mean each outcome (#549), whatever the page's odds."""
+
+    def assert_said(self, check: Check, face: int, *, dice: str, needed: str) -> None:
+        said = words().day_encounters
+        line = said.log_encounter if check.meets(face) else said.log_none
+        self.assertEqual(
+            day_count.check_line(check, 5, face),
+            line.format(
+                day=5, check=said.check_by_day, dice=dice, roll=face, needed=needed
+            ),
+        )
+
+    def test_a_run_of_faces_each_way_whichever_came_up(self):
+        said = words().day_encounters
+        check = one_check(10, {1, 2})
+        needed = said.needed.format(encounter=run_said(1, 2), none=run_said(3, 10))
+        self.assertTrue(check.meets(2))
+        self.assert_said(check, 2, dice="1d10", needed=needed)
+        self.assertFalse(check.meets(3))
+        self.assert_said(check, 3, dice="1d10", needed=needed)
+
+    def test_one_face_each_way_is_named_alone(self):
+        said = words().day_encounters
+        self.assert_said(
+            one_check(2, {2}),
+            2,
+            dice="1d2",
+            needed=said.needed.format(encounter="2", none="1"),
+        )
+
+    def test_several_runs_are_all_named(self):
+        said = words().day_encounters
+        self.assert_said(
+            one_check(10, {1, 2, 3, 5, 9, 10}),
+            4,
+            dice="1d10",
+            needed=said.needed.format(
+                encounter=f"{run_said(1, 3)}, 5 {said.faces_or_word} {run_said(9, 10)}",
+                none=f"4 {said.faces_or_word} {run_said(6, 8)}",
+            ),
+        )
+
+    def test_a_check_that_never_meets_anything_says_no_roll_does(self):
+        self.assert_said(
+            one_check(6, set()),
+            3,
+            dice="1d6",
+            needed=words().day_encounters.needed_never,
+        )
+
+    def test_a_check_that_always_meets_something_says_every_roll_does(self):
+        self.assert_said(
+            one_check(6, set(range(1, 7))),
+            3,
+            dice="1d6",
+            needed=words().day_encounters.needed_always,
+        )
+
+    def test_a_hundred_sided_die_is_percentile_dice_on_the_line_and_the_panel(self):
+        said = words().day_encounters
+        check = one_check(100, set(range(41, 53)))
+        percentile = words().dice.percentile
+        self.assert_said(
+            check,
+            40,
+            dice=percentile,
+            needed=said.needed.format(
+                encounter=run_said(41, 52),
+                none=f"{run_said(1, 40)} {said.faces_or_word} {run_said(53, 100)}",
+            ),
+        )
+        self.assertEqual(
+            day_count._odds(check, said),
+            said.odds.format(dice=percentile, faces=run_said(41, 52)),
+        )
+        self.assertEqual(
+            day_count._odds(one_check(100, set()), said),
+            said.odds_never.format(dice=percentile),
+        )
+
+    def test_a_face_the_die_has_not_is_refused(self):
+        with self.assertRaises(ValueError):
+            day_count.check_line(one_check(6, {1}), 1, 7)
 
 
 #: A road, and a page on which each day on it meets something by day and

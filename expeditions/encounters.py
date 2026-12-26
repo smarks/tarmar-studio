@@ -47,6 +47,7 @@ from common.rolling import Roller, RollerDraws, RollRecord, roll_payload
 from encounters.generation import TERRAINS, GeneratedEncounter, generate_encounter
 from gm.foe_people import FOE_NAME_MAX_LENGTH, PersonFoe, person_foe
 
+from .dice import dice_in_words
 from .events import record_event
 from .figures import (
     ARMOUR_TIER,
@@ -138,7 +139,7 @@ def chain_lines(rolled: GeneratedEncounter) -> list[str]:
     lines = [
         said.table_roll.format(
             table=_capitalised(step.table),
-            dice=record.specification,
+            dice=dice_in_words(record.specification),
             roll=record.total,
             entry=step.entry_name,
         )
@@ -147,7 +148,7 @@ def chain_lines(rolled: GeneratedEncounter) -> list[str]:
     for record in rolled.rolls[len(rolled.steps) :]:
         lines.append(
             said.count_roll.format(
-                dice=record.specification,
+                dice=dice_in_words(record.specification),
                 faces=", ".join(str(face) for face in record.faces),
                 total=record.total,
             )
@@ -210,7 +211,7 @@ def group_lines(composition: GroupComposition) -> list[str]:
     leader, *others = composition.members
     lines = [
         said.group_strength.format(
-            dice=strength_roll.specification,
+            dice=dice_in_words(strength_roll.specification),
             roll=strength_roll.total,
             strength=composition.strength,
             leader=leader.role,
@@ -218,7 +219,9 @@ def group_lines(composition: GroupComposition) -> list[str]:
     ]
     lines += [
         said.group_member.format(
-            dice=record.specification, roll=record.total, role=member.role
+            dice=dice_in_words(record.specification),
+            roll=record.total,
+            role=member.role,
         )
         for record, member in zip(member_rolls, others, strict=True)
     ]

@@ -500,7 +500,8 @@ tables_roll_button = "Roll {page}"
 tables_roll_again_button = "Roll {page} again"
 # {name}: the person.
 tables_roll_again_confirm = "Roll {page} again for {name}? What was rolled before is replaced."
-# Beside each table's result. {die}: the die. {face}: what came up.
+# Beside each table's result. {die}: the die, as "d8" or as [dice] below
+# names it. {face}: what came up.
 tables_die = "{die}: {face}"
 
 [combat_panel]
@@ -721,6 +722,12 @@ terrain_same = "The party is in the {terrain} already: choose another to set it"
 # "Set terrain" while the list shows no terrain at all.
 terrain_choose = "Choose a terrain to set it"
 
+# How the dashboard and its log name dice. A die goes by its number of faces,
+# "1d10", as the rules write it; these are the dice with a name of their own.
+[dice]
+# One die of a hundred faces, 1d100.
+percentile = "percentile dice"
+
 # The day checks: each day added to the count is checked for an encounter by
 # day and in the evening, and after an encounter there is a follow-up check.
 # Each encounter met is rolled on the wilderness tables as "Generate
@@ -733,12 +740,14 @@ step_unknown = "The day count goes up one day at a time, or is set outright"
 # {by_day}, {in_the_evening}, {follow_up}: each check, worded by "odds" or
 # "odds_never" below.
 checked = "Each day added is checked for the {terrain}: by day {by_day}; in the evening {in_the_evening}; after an encounter, a follow-up {follow_up}"
-# One check in that sentence. {dice}: the die, as "1d10". {faces}: the faces
-# that mean an encounter.
+# One check in that sentence. {dice}: the die, as "1d10" or as [dice] above
+# names it. {faces}: the faces that mean an encounter, as below.
 odds = "{dice}, an encounter on {faces}"
-# Faces in a row in that sentence, as "1–3" rather than "1, 2, 3".
+# Faces in a row, there and in the log, as "1–3" rather than "1, 2, 3".
 # {first}, {last}: the run's first and last face.
 faces_run = "{first}–{last}"
+# Before the last of several runs of faces: "1–3, 5 or 9–10".
+faces_or_word = "or"
 # The same for a check none of whose faces means an encounter.
 odds_never = "{dice}, never an encounter"
 # Under the count, and under a day's line in the log, while no day is
@@ -757,8 +766,14 @@ check_in_the_evening = "evening"
 check_follow_up = "follow-up"
 # Under a day's line, one for each check rolled, in order. {day}: the day.
 # {check}: which check, as named above. {dice}: the die. {roll}: what came up.
-log_encounter = "Day {day}, {check} check, {dice}: {roll}, an encounter"
-log_none = "Day {day}, {check} check, {dice}: {roll}, no encounter"
+# {needed}: which faces mean each outcome, worded by one of the three below.
+log_encounter = "Day {day}, {check} check, {dice}: rolled {roll}, an encounter ({needed})"
+log_none = "Day {day}, {check} check, {dice}: rolled {roll}, no encounter ({needed})"
+# {encounter}: the faces that mean an encounter. {none}: those that do not.
+needed = "an encounter on {encounter}; none on {none}"
+# For a check every face of which means an encounter, and one none of whose does.
+needed_always = "every roll is an encounter"
+needed_never = "no roll is an encounter"
 # Days set past the count all at once, more than may each be checked in one
 # go. {maximum}: that most.
 too_many = "No more than {maximum} days can be added at once while each is checked for an encounter"

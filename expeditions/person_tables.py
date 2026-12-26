@@ -29,6 +29,7 @@ from ruins.table_rolls import (
     roll_table_page,
 )
 
+from .dice import dice_in_words
 from .encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS, standing_figure
 from .events import record_event
 from .models import KIND_PERSON_TABLES_ROLLED, ExpeditionEvent
@@ -98,7 +99,7 @@ def _roll_lines(rolled: TablePageRoll) -> list[str]:
         lines.append(
             said.table_roll.format(
                 table=one.table.title,
-                dice=one.roll.record.specification,
+                dice=dice_in_words(one.roll.record.specification),
                 roll=one.roll.face,
                 entry=first,
             )

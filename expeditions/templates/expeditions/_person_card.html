@@ -19,7 +19,7 @@ monsters_words, party_words and words. A refusal is written on
 this card (data-expedition-error-scope); each control names itself
 (data-focus-key) and each disclosure too (data-expedition-details).
 {% endcomment %}
-{% load wording %}
+{% load expeditions wording %}
 {% with figure=card.figure person=card.person %}
 <li class="expedition-figure expedition-person{% if not person.shown %} expedition-member-gone{% endif %}" data-figure-id="{{ figure.pk }}" data-expedition-card="figure-{{ figure.pk }}" data-expedition-error-scope>
     <div class="expedition-member-head">
@@ -46,7 +46,7 @@ this card (data-expedition-error-scope); each control names itself
         <summary data-focus-key="figure-tables-{{ figure.pk }}">{{ figure.person_tables.title }}</summary>
         <dl class="expedition-person-rolls">
             {% for roll in figure.person_tables.rolls %}{% for cell in roll.cells %}
-            <div><dt>{{ cell.0 }}</dt><dd>{{ cell.1 }}{% if forloop.first %} <span class="party-member-detail">{% filled monsters_words.tables_die die=roll.die face=roll.face %}</span>{% endif %}</dd></div>
+            <div><dt>{{ cell.0 }}</dt><dd>{{ cell.1 }}{% if forloop.first %} <span class="party-member-detail">{% filled monsters_words.tables_die die=roll.die|dice_in_words face=roll.face %}</span>{% endif %}</dd></div>
             {% endfor %}{% endfor %}
         </dl>
     </details>
