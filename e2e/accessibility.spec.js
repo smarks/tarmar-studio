@@ -35,7 +35,7 @@ const { violations, describe } = require('./axe');
 const { renameElsewhereAndAwaitPoll, seedDownedFight, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, shutExpeditionMenu, addMember, memberRow, saveBox,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, REOPEN_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
@@ -220,13 +220,14 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         }
 
         await page.goto(dashboard);
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
+        await endExpedition(page);
         await expect(page.locator('#expedition-notes-kept')).toBeVisible();
-        // The menu opened, so what an ended expedition offers in it is read too.
+        // Reopen's question asked and the menu opened, so what an ended
+        // expedition offers in both is read too.
+        await page.click(REOPEN_EXPEDITION);
         await openExpeditionMenu(page);
-        await expect(page.locator('#expedition-reopen')).toBeVisible();
+        await expect(page.locator(CONFIRM_YES)).toBeVisible();
+        await expect(page.locator('#expedition-delete')).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             const ended = await violations(page);

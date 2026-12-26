@@ -333,6 +333,8 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "can_change": expedition.is_under_way,
         "words": said,
         "top_bar_words": words().top_bar,
+        # The bar's New expedition is the list page's own button.
+        "list_words": words().list_page,
         # Whether the bar names the fight's turn, which may be turn 0.
         "fight_is_on": initiative.fight_is_on(expedition),
         # The question before Delete says what goes with it when people

@@ -27,7 +27,7 @@ const {
     PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, addMember, addBeastNamed,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
     PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
@@ -411,10 +411,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Combat Ended');
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => page.locator(`${COMBAT} #expedition-workbench-resolve`).click());
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
 
         const combat = page.locator(COMBAT);
         await expect(combat.locator(PAIRING)).toHaveCount(1);

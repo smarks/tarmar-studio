@@ -20,7 +20,7 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, shutExpeditionMenu, memberRow, addMember,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, NEW_EXPEDITION, END_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, memberRow, addMember,
     setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
@@ -293,10 +293,7 @@ for name in ${JSON.stringify(names)}:
 
         // Ended, the expedition is a record: the sheet still opens, nothing changes.
         await page.goto(dashboard);
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
         await expect(page.locator('.expedition-member-controls')).toHaveCount(0);
         await expect(memberRow(page, second).locator('.expedition-member-name')).toBeVisible();
     });
@@ -513,7 +510,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await row.locator('details.expedition-control').first().locator('summary').click();
         // A search with a result, so its Add button is among what is measured.
         await searchPicker(page, SEARCH, spare);
-        // The top bar's menu open, so End and Delete in it are too. Opened
+        // The top bar's menu open, so Delete in it is too. Opened
         // last: on a phone it is drawn over the first of the party's cards.
         await openExpeditionMenu(page);
 
@@ -524,7 +521,8 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
             `${SEARCH}`,
             '.party-addable-row button',
             '#expedition-create-character',
-            '#expedition-end',
+            NEW_EXPEDITION,
+            END_EXPEDITION,
             '#expedition-delete',
         ].join(', '));
         await inEitherFont(page, async (font) => {

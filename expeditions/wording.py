@@ -205,8 +205,11 @@ class DashboardWords:
 
 @dataclass(frozen=True)
 class TopBarWords:
-    """The bar across the top of the dashboard, its menu, and the names of
-    the three parts of the page under it (issue #526)."""
+    """The facts in the bar across the top of the dashboard, the button of
+    its menu, and the names of the three parts of the page under it (issue
+    #526). What else is pressed in the bar is worded where it always was:
+    New expedition with the list page's words, End and Reopen with the
+    dashboard's."""
 
     day: str = sentence("day")
     terrain: str = sentence("terrain")

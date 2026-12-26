@@ -247,6 +247,7 @@ damage_set_moved_on = "This blow has changed since the page was drawn; here it i
 
 [list_page]
 title = "Adventure dashboard"
+# On the list page, and on the bar across the top of every dashboard.
 new_button = "New expedition"
 none = "No expeditions yet. Start the first one."
 name_column = "Expedition"
@@ -296,8 +297,9 @@ choose_party_confirm = "Use {party} for this expedition? Members added or remove
 party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
 end_button = "End the expedition"
-# Neither question names the expedition: its name is the page's heading, and
-# it can be changed in the box above these buttons while a question is open.
+# Neither question, End's or Delete's, names the expedition: its name is the
+# page's heading, and it can be changed in the top bar's menu while a question
+# is open.
 end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
 delete_button = "Delete the expedition"
 delete_confirm = "Delete this expedition? You can restore it from the list."
@@ -323,8 +325,10 @@ dismiss_refusal = "Dismiss"
 
 [top_bar]
 # The bar across the top of the dashboard (issue #526): the expedition's name,
-# its party (dashboard.party_line), then these facts, and the menu that holds
-# the name's box with End (or Reopen) and Delete.
+# its party (dashboard.party_line), then these facts, and what is pressed
+# there: New expedition (list_page.new_button), the menu that holds the name's
+# box and Delete, and End or, once it has ended, Reopen (dashboard.end_button,
+# dashboard.reopen_button).
 # The count of days in the wilderness. {day}: the count.
 day = "Day {day}"
 # The terrain the party is in. {terrain}: it, with a capital.

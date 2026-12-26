@@ -1,8 +1,9 @@
 """The dashboard's skeleton (issue #526): the top bar, its menu, the three parts.
 
 The bar across the top says the expedition's name, its party, the day, the
-terrain and the turn of a fight that is on; its menu holds the name's box,
-End (or Reopen) and Delete, which used to be a panel at the foot of the page.
+terrain and the turn of a fight that is on. What is pressed there is New
+expedition, the menu that holds the name's box and Delete, and End or, once
+the expedition has ended, Reopen (issue #548).
 Under it the panels sit in three parts: who is on the field, the stage, and
 the log with the notes.
 
@@ -22,6 +23,7 @@ from typing import Any
 
 from django.templatetags.static import static
 from django.test import RequestFactory
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -167,12 +169,15 @@ class TopBarPageTest(ExpeditionTestCase):
         Expedition.objects.filter(pk=self.expedition.pk).update(**fields)
 
     def top_bar(self, content: str | None = None) -> str:
-        """The top bar's element, whole: the menu is the last thing in it."""
+        """The top bar's element, whole."""
         page = self.content() if content is None else content
         start = page.index('<div class="expedition-top-bar"')
-        menu_end = page.index("</details>", start)
-        closing = "</div>"
-        return page[start : page.index(closing, menu_end) + len(closing)]
+        open_divs = 0
+        for tag in re.finditer(r"<div\b|</div>", page[start:]):
+            open_divs += -1 if tag.group(0) == "</div>" else 1
+            if not open_divs:
+                return page[start : start + tag.end()]
+        raise AssertionError("the top bar is never closed")
 
     def menu(self, content: str | None = None) -> str:
         """The menu's markup, from its opening tag to its closing one."""
@@ -273,11 +278,12 @@ class TopBarPageTest(ExpeditionTestCase):
         self.assertLess(bar.index("data-expedition-name"), drawn_into)
         self.assertLess(bar.index(element_id("expedition-party-line")), drawn_into)
 
-    def test_the_menu_holds_the_name_then_end_then_delete(self):
+    def test_the_menu_holds_the_name_then_delete(self):
         menu = self.menu()
         self.assertRegex(
             menu,
-            r'<summary class="button secondary expedition-menu-button"'
+            r'<summary class="button secondary expedition-bar-button'
+            r' expedition-menu-button"'
             rf' id="expedition-menu-button">{re.escape(words().top_bar.menu_button)}'
             r"</summary>",
         )
@@ -292,14 +298,67 @@ class TopBarPageTest(ExpeditionTestCase):
                 'data-field="name"',
                 element_id("expedition-name"),
                 element_id("expedition-name-note"),
-                f'action="{self.url("end")}"',
-                element_id("expedition-end"),
                 f'action="{self.url("delete")}"',
                 element_id("expedition-delete"),
             )
         ]
         self.assertEqual(places, sorted(places))
-        self.assertNotIn(self.url("reopen"), menu)
+        for elsewhere in ("end", "reopen", "create"):
+            with self.subTest(elsewhere=elsewhere):
+                self.assertNotIn(self.address(elsewhere), menu)
+
+    def address(self, name: str) -> str:
+        """An address of this expedition's, or the page that creates one,
+        which is no expedition's."""
+        if name == "create":
+            return reverse("expeditions:create")
+        return self.url(name)
+
+    def assert_the_bar_s_buttons_are(self, way: str, not_offered: str) -> None:
+        """New expedition, the menu, then ``way`` (End or Reopen), each once
+        on the page and in the order the eye meets them, and not the other."""
+        content = self.content()
+        bar = self.top_bar(content)
+        marks = (
+            element_id("expedition-new"),
+            element_id("expedition-menu-button"),
+            element_id("expedition-delete"),
+            f'action="{self.url(way)}"',
+            element_id(f"expedition-{way}"),
+        )
+        places = [bar.index(mark) for mark in marks]
+        self.assertEqual(places, sorted(places))
+        for mark in marks:
+            with self.subTest(mark=mark):
+                self.assertEqual(content.count(mark), 1)
+        self.assertNotIn(self.url(not_offered), content)
+        # A link, which changes nothing here, in the list page's own words.
+        self.assertInHTML(
+            f'<a href="{self.address("create")}"'
+            ' class="button expedition-bar-button" id="expedition-new">'
+            f"{escape(words().list_page.new_button)}</a>",
+            bar,
+        )
+        # The way out is outlined and never the solid button of the two.
+        self.assertRegex(
+            bar,
+            r'<button type="submit" class="button secondary expedition-bar-button"'
+            rf' id="expedition-{way}">',
+        )
+
+    def test_the_bar_offers_a_new_expedition_and_end(self):
+        self.assert_the_bar_s_buttons_are("end", not_offered="reopen")
+
+    def test_ended_the_bar_offers_a_new_expedition_and_reopen(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        self.assert_the_bar_s_buttons_are("reopen", not_offered="end")
+
+    def test_new_expedition_s_page_leaves_this_expedition_as_it_was(self):
+        kinds = self.kinds()
+        self.assertEqual(self.client.get(self.address("create")).status_code, 200)
+        self.expedition.refresh_from_db()
+        self.assertTrue(self.expedition.is_under_way)
+        self.assertEqual(self.kinds(), kinds)
 
     def test_the_page_loads_the_menu_s_script_after_the_dashboard_s(self):
         """The menu's script asks the dashboard's for the sheet drawer's id."""
@@ -317,9 +376,7 @@ class TopBarPageTest(ExpeditionTestCase):
         menu = self.menu(content)
         for control in (
             element_id("expedition-name"),
-            element_id("expedition-end"),
             element_id("expedition-delete"),
-            f'action="{self.url("end")}"',
             f'action="{self.url("delete")}"',
         ):
             with self.subTest(control=control):
@@ -327,37 +384,36 @@ class TopBarPageTest(ExpeditionTestCase):
                 self.assertIn(control, menu)
         self.assertNotIn("expedition-manage", content)
 
-    def test_delete_asks_first_beside_itself_and_end_does_too(self):
-        said = words().dashboard
-        menu = unescape(self.menu())
-        for address, question, label, danger in (
-            (self.url("end"), said.end_confirm, said.end_button, False),
-            (self.url("delete"), said.delete_confirm, said.delete_button, True),
-        ):
-            with self.subTest(address=address):
-                form = re.search(rf'<form[^>]*action="{address}"[^>]*>', menu, re.S)
-                assert form is not None
-                self.assertIn(f'data-confirm="{question}"', form.group(0))
-                self.assertIn(f'data-confirm-label="{label}"', form.group(0))
-                self.assertIn('data-confirm-beside="true"', form.group(0))
-                self.assertEqual('data-confirm-danger="true"' in form.group(0), danger)
+    def assert_asks_first(
+        self, name: str, question: str, label: str, *, danger: bool = False
+    ) -> None:
+        """The bar's form for one change asks before it posts, beside itself."""
+        form = re.search(
+            rf'<form[^>]*action="{self.url(name)}"[^>]*>',
+            unescape(self.top_bar()),
+            re.S,
+        )
+        assert form is not None, name
+        self.assertIn(f'data-confirm="{question}"', form.group(0))
+        self.assertIn(f'data-confirm-label="{label}"', form.group(0))
+        self.assertIn('data-confirm-beside="true"', form.group(0))
+        self.assertEqual('data-confirm-danger="true"' in form.group(0), danger)
 
-    def test_an_ended_expedition_s_menu_offers_reopen_and_delete_and_no_name(self):
+    def test_end_reopen_and_delete_each_ask_first_beside_themselves(self):
+        said = words().dashboard
+        self.assert_asks_first("end", said.end_confirm, said.end_button)
+        self.assert_asks_first(
+            "delete", said.delete_confirm, said.delete_button, danger=True
+        )
+        services.end_expedition(self.expedition.pk, self.game_master)
+        self.assert_asks_first("reopen", said.reopen_confirm, said.reopen_button)
+
+    def test_an_ended_expedition_s_menu_offers_delete_and_no_name(self):
         services.end_expedition(self.expedition.pk, self.game_master)
         menu = self.menu()
-        places = [
-            menu.index(mark)
-            for mark in (
-                f'action="{self.url("reopen")}"',
-                element_id("expedition-reopen"),
-                f'action="{self.url("delete")}"',
-                element_id("expedition-delete"),
-            )
-        ]
-        self.assertEqual(places, sorted(places))
-        for gone in (element_id("expedition-name"), self.url("end")):
-            with self.subTest(gone=gone):
-                self.assertNotIn(gone, menu)
+        self.assertIn(f'action="{self.url("delete")}"', menu)
+        self.assertIn(element_id("expedition-delete"), menu)
+        self.assertNotIn(element_id("expedition-name"), menu)
 
     def test_the_three_parts_hold_the_panels_in_the_order_they_are_laid_out(self):
         content = self.content()
