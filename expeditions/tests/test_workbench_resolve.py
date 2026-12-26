@@ -352,17 +352,18 @@ class OneActionATurnTest(ResolveTestCase):
         self.assertEqual(read.actor_acted, "")
 
     def test_the_last_who_can_act_is_pointed_to_next_turn(self):
-        """With nobody after the actor able to act, Next actor is off; the
-        reason points to Next turn instead. Kael acts after the wolf and
-        before Mira, who is dead."""
+        """With everyone else acted or unable to act, Next actor is off; the
+        reason points to Next turn instead. Mira is dead and the wolf has
+        bitten Kael, so a Resolve moves the workbench to Kael; once he has
+        struck the wolf there is nobody left, and it stays on him."""
         Character.objects.filter(pk=self.mira.pk).update(
             is_alive=False, death_cause="a fall"
         )
-        self.assertEqual(
-            [actor.ref for actor in self.read().actors][-2:],
-            [self.kael_ref, self.mira_ref],
-        )
-        read = self.kael_at_the_wolf()
+        self.chosen()
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        read = self.read()
+        self.assertEqual(read.actor, self.kael_ref)
+        read = self.choose(actor=self.kael_ref, target=self.wolf_ref)
         letter = self.the_attack(read).letter
         self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
         read = self.choose(

@@ -190,7 +190,7 @@ The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anythin
 - `/tarmar/gm/expeditions/` - Adventure dashboard: the list of expeditions (DM/admin only)
 - `/tarmar/gm/expeditions/<id>/` - One expedition's dashboard: the party panel, encounters and monsters, the days in the wilderness, the notes and the log
 - `/tarmar/gm/expeditions/<id>/combat/workbench/` - The combat workbench's draft: the actor, the target, the option, the response and the facts, sent whole as each control changes (POST; writes no line)
-- `/tarmar/gm/expeditions/<id>/combat/workbench/next-actor/` - Choose the next fighter in the turn's order who can act: the movement order once initiative is rolled, the Actions order before (POST)
+- `/tarmar/gm/expeditions/<id>/combat/workbench/next-actor/` - Choose the next fighter in the turn's order who can act and has not acted this turn, round to the top of the order: the movement order once initiative is rolled, the Actions order before (POST)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/state/` - Hold one die thrown at the table and typed in for the chosen option (POST)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/roll/` - Roll every die the chosen option still owes on the site's roller and hold them (POST)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/resolve/` - Write the chosen action: the held dice played, or with none held every die rolled in one press; then move on to the next actor in the turn's order, the action kept shown above the choices (POST)

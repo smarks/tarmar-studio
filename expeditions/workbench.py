@@ -316,7 +316,8 @@ class WorkbenchReading:
         actor_acted: Why the actor chosen can take no action now, in words:
             they have taken their action for the turn; ``""`` while they
             have not.
-        next_actor: Who Next actor moves to, or ``""``.
+        next_actor: Who Next actor moves to (:func:`_next_in_order`), or
+            ``""``.
         next_actor_why_not: Why Next actor cannot be pressed; ``""`` when
             it can.
         targets: Select target's entries: everyone else, then nobody. Like
@@ -424,10 +425,22 @@ class WorkbenchReading:
     def options_note(self) -> str:
         """Said in place of the options when the page lists none: why there
         are none yet, or, when every option is one the workbench cannot
-        take, that nothing here can be chosen."""
+        take, that nothing here can be chosen and what to do instead: with
+        Nobody the target, choose a target; when every option left is one
+        aimed at nobody, choose Nobody; else play it at the table or choose
+        another target."""
         if self.shown_options:
             return ""
-        return self.options_why_not or words().workbench.options_none
+        if self.options_why_not:
+            return self.options_why_not
+        said = words().workbench
+        if self.target == NOBODY:
+            return said.options_none_alone
+        if self.options and all(
+            option.why_not == said.aimed_at_nobody for option in self.options
+        ):
+            return said.options_none_for_nobody
+        return said.options_none
 
     @property
     def actor(self) -> str:
@@ -629,16 +642,30 @@ def _turn_so_far(expedition: Expedition, ref: str) -> TurnSoFar:
     any point of the turn is that action: letting it go by hand later does
     not un-take it; only an undo of the line that took it does.
     """
-    lines = expedition.events.filter(
-        undone_at__isnull=True,
-        kind__in=ACTION_KINDS,
-        **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
-    ).order_by(EVENT_SEQUENCE)
     acted_at: int | None = None
-    for line in lines:
+    for line in _turn_lines(expedition):
         if _is_action_of(line, ref):
             acted_at = line.sequence
     return TurnSoFar(acted_at=acted_at)
+
+
+def _turn_lines(expedition: Expedition) -> list[ExpeditionEvent]:
+    """The lines since the turn began that stand and could be a fighter's
+    action (:func:`_is_action_of`), oldest first."""
+    return list(
+        expedition.events.filter(
+            undone_at__isnull=True,
+            kind__in=ACTION_KINDS,
+            **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
+        ).order_by(EVENT_SEQUENCE)
+    )
+
+
+def _acted_this_turn(expedition: Expedition, refs: Sequence[str]) -> set[str]:
+    """Which of the fighters named have taken their action this turn
+    (:attr:`TurnSoFar.has_acted`), read in one pass of the turn's lines."""
+    lines = _turn_lines(expedition)
+    return {ref for ref in refs if any(_is_action_of(line, ref) for line in lines)}
 
 
 def _has_acted(expedition: Expedition, ref: str) -> bool:
@@ -808,7 +835,9 @@ def _read(
         )
         for ref in acting
     )
-    next_actor = _next_in_order(acting, cards, draft.actor)
+    next_actor = _next_in_order(
+        acting, cards, draft.actor, _acted_this_turn(expedition, acting)
+    )
     so_far = _turn_so_far(expedition, actor) if actor else None
     base = WorkbenchReading(
         mark=mark,
@@ -921,7 +950,8 @@ def _why_not_select(
 
 def _acted_words(name: str, next_actor: str) -> str:
     """Why an actor who has taken their action this turn can take no other:
-    pointing to Next actor, or to Next turn when nobody after them can act
+    pointing to Next actor, or to Next turn when everyone else has acted or
+    cannot act
     (:attr:`WorkbenchReading.actor_acted`)."""
     said = words().workbench
     if next_actor:
@@ -1125,13 +1155,29 @@ def _outcome_held(pairing: Pairing, letter: str) -> Outcome:
 
 
 def _next_in_order(
-    acting: Sequence[str], cards: Mapping[str, FighterCard], after: str
+    acting: Sequence[str],
+    cards: Mapping[str, FighterCard],
+    after: str,
+    acted: set[str],
 ) -> str:
-    """The first fighter after the one named, in the turn's order, who can
-    act; from the top of the order when the one named is not in it.
-    Next actor goes there, and so does a Resolve (issue #520)."""
-    rest = acting[acting.index(after) + 1 :] if after in acting else acting
-    return next((ref for ref in rest if not _why_not_act(cards[ref])), "")
+    """Who Next actor goes to, and a Resolve (issue #520): the first fighter
+    after the one named, in the turn's order, who can act and has not acted
+    this turn; when none is left after them, the first such before them, so
+    that one stood up again behind the workbench is reached; ``""`` when
+    there is nobody else. Counted from the one the draft names though they
+    are down, so a Resolve that leaves its actor unable to act still goes to
+    the fighter after them; from the top of the order when the one named is
+    not in it."""
+    start = acting.index(after) + 1 if after in acting else 0
+    round_from_them = (*acting[start:], *acting[:start])
+    return next(
+        (
+            ref
+            for ref in round_from_them
+            if ref != after and ref not in acted and not _why_not_act(cards[ref])
+        ),
+        "",
+    )
 
 
 def _last_blow(
@@ -1432,14 +1478,15 @@ def _choose_actor(draft: Workbench, ref: str) -> None:
 
 def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading:
     """Move the workbench to the next fighter in the turn's order
-    (:func:`expeditions.initiative.turn_order`) who can act, letting go of
-    everything chosen after the actor.
+    (:func:`expeditions.initiative.turn_order`) who can act and has not
+    acted this turn, round to the top of the order (:func:`_next_in_order`),
+    letting go of everything chosen after the actor.
 
     Raises:
         ExpeditionRefusal: The page showed another draft; or Next actor
             cannot be pressed now, in the words the page shows beside it
             (:attr:`WorkbenchReading.next_actor_why_not`): dice are held
-            for the pair, or nobody after the actor can act.
+            for the pair, or everyone else has acted or cannot act.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
@@ -1665,8 +1712,8 @@ def resolve_chosen(
     it back, and the dice are let go.
 
     Once the line is written the workbench moves on to the next fighter in
-    the turn's order who can act, as Next actor does, nothing chosen for
-    them yet (issue #520; :func:`_move_on`); the action stays shown above
+    the turn's order who can act and has not acted, as Next actor does,
+    nothing chosen for them yet (issue #520; :func:`_move_on`); the action stays shown above
     the choices (:attr:`WorkbenchReading.last_blow`).
 
     Args:
@@ -1744,10 +1791,11 @@ def resolve_chosen(
 
 def _move_on(expedition: Expedition, game_master: Any, draft: Workbench) -> None:
     """After a Resolve has written its line, choose the next fighter in the
-    turn's order who can act, read as the table now stands (the blow may
-    have felled the one after the actor), with nothing chosen for them. With
-    nobody after the actor able to act, the draft stays as it is, and the
-    page says the actor has acted and the next turn is next."""
+    turn's order who can act and has not acted (:func:`_next_in_order`),
+    read as the table now stands (the blow may have felled the one after the
+    actor, or taken the target's action by their response), with nothing
+    chosen for them. With nobody else to go to, the draft stays as it is,
+    and the page says the actor has acted and the next turn is next."""
     after = reading(expedition, game_master, draft)
     if after.next_actor:
         _choose_actor(draft, after.next_actor)

@@ -7,24 +7,26 @@
  *
  * Resolve writes the action, its outcome shown first, or with no die held
  * rolls every die and writes it in one press; it waits while a die is still
- * owed of those being thrown at the table, and once the actor has acted it
- * is off until Next actor. Undo takes back the blow and what was set up for
- * it: the target's stance and the engagement. The damage of a blow resolved
- * is set by hand beside its outcome, and Undo takes the setting back. An
- * option aimed at nobody, the actor's own action, is taken with Nobody the
- * target: no die, no pairing, and Undo hands it back. A Resolve moves the
- * workbench on to the next actor in the turn's order, nothing chosen for
- * them, the action it wrote kept above the choices until the next Resolve
- * or Undo, and Undo puts the workbench back on its actor and target (issue
- * #520). A blow that fells its target keeps its outcome and the control that sets its
- * damage, and the target set back on their feet is chosen again.
+ * owed of those being thrown at the table. A Resolve then moves the
+ * workbench on to the next fighter in the turn's order who can act and has
+ * not acted, round to the top of the order, nothing chosen for them, and
+ * keeps the action it wrote above the choices until the next Resolve or
+ * Undo (issue #520); with nobody left, it stays on the actor, off for them
+ * until the next turn. Undo takes back the blow and what was set up for it,
+ * the target's stance and the engagement, and puts the workbench back on
+ * its actor and target. The damage of a blow resolved is set by hand beside
+ * its outcome, and Undo takes the setting back. An option aimed at nobody,
+ * the actor's own action, is taken with Nobody the target: no die, no
+ * pairing, and Undo hands it back. A blow that fells its target keeps its
+ * outcome and the control that sets its damage, and the target set back on
+ * their feet is chosen again.
  *
  * A blow whose result a test depends on is typed, or bounded so that no
  * throw could fell its target: a felled target reads as not chosen, which
  * would change what the rest of such a test sees. With one member and one
- * beast, whether a Resolve moves the workbench on depends on which of them
- * comes first in the turn's order; a test that depends on it acts first
- * with the first, and the others hold the page to what the server reads.
+ * beast, a Resolve moves the workbench to the other only while the other
+ * can act and has not acted, which a Defend given as the response takes;
+ * the tests hold the page to what the server reads.
  *
  * A group of choices is disabled by its fieldset, and an entry of a list
  * by its option, neither of which Playwright's toBeDisabled reads, so the
@@ -32,8 +34,9 @@
  *
  * No number is this file's. What the page shows is held to what the server
  * reads for the same choices, asked through a Django shell
- * (expeditions.workbench.reading, through e2e/expedition.js's onTheRecord). No control is found by what it says: the
- * dashboard's words are configuration (config/expeditions.toml).
+ * (expeditions.workbench.reading, through e2e/expedition.js's
+ * onTheRecord). No control is found by what it says: the dashboard's words
+ * are configuration (config/expeditions.toml).
  */
 
 const {
@@ -377,8 +380,8 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const name = uniqueName('E2E Workbench moves on');
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
-        // The first in the turn's order strikes the other, so that someone
-        // comes after them; every die typed, the damage the least it shows.
+        // The first in the turn's order strikes the other, who has not
+        // acted; every die typed, the damage the least it shows.
         const firstRef = await bench.locator(`${ACTOR} option[value]:not([value=""]):not([disabled])`).first().getAttribute('value');
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(firstRef));
         const otherRef = await bench.locator(`${TARGET} option:is([value^="member-"], [value^="figure-"])`).first().getAttribute('value');

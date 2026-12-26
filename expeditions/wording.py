@@ -617,6 +617,8 @@ class WorkbenchWords:
     stats: str = sentence("strength", "dexterity", "intelligence", "stops")
     options_legend: str = sentence()
     options_none: str = sentence()
+    options_none_alone: str = sentence()
+    options_none_for_nobody: str = sentence()
     played_at_the_table: str = sentence()
     aimed_at_nobody: str = sentence()
     responses_legend: str = sentence()

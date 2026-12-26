@@ -412,6 +412,12 @@ class AFelledFighterKeepsTheOutcomeTest(DamageSetTestCase):
         setting = self.kept(read, action)
         self.assertEqual((setting.fatigue, setting.why_not), (1, ""))
         self.assertEqual(self.kael_entry(read).why_not, "")
+        # Wherever in the order the workbench moved on to, Kael, who has
+        # not acted, is the next actor again: Next actor goes round to him.
+        self.assertNotEqual(read.actor, self.kael_ref)
+        self.assertEqual(read.next_actor, self.kael_ref)
+        read = workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
+        self.assertEqual((read.actor, read.target), (self.kael_ref, ""))
 
     def test_an_actor_who_can_no_longer_act_keeps_the_outcome(self):
         """The wolf felled by hand after its bite: the bite's outcome stays,

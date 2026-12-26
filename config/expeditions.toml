@@ -979,14 +979,16 @@ pairing_chosen = "These two are chosen on the workbench."
 # Beside a pairing on that list while dice are held for it.
 pairing_held = "dice held"
 # Select actor and Next actor run in the turn's order: the movement order
-# once initiative is rolled, the Actions order before.
-next_actor_none = "Nobody after this actor in the turn's order can act."
+# once initiative is rolled, the Actions order before. Next actor goes to the
+# next fighter who can act and has not yet acted this turn, round to the top
+# of the order; this when there is nobody else.
+next_actor_none = "Everyone else in the turn's order has acted this turn or cannot act."
 # Beside the dice and Resolve once the actor has taken their action for the
-# turn (one a turn). {next_actor}: next_actor_button. The second when nobody
-# after them in the turn's order can act; {next_turn}: the combat panel's
+# turn (one a turn). {next_actor}: next_actor_button. The second when
+# everyone else has acted or cannot act; {next_turn}: the combat panel's
 # next_turn_button.
 actor_has_acted = "{name} has taken their action this turn: {next_actor} moves on to the next fighter."
-actor_has_acted_last = "{name} has taken their action this turn, and nobody after them in the turn's order can act: {next_turn} begins the next turn."
+actor_has_acted_last = "{name} has taken their action this turn, and everyone else has acted or cannot act: {next_turn} begins the next turn."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 # In place of those two when the actor or the target chosen can no longer
@@ -1003,8 +1005,11 @@ stats = "ST {strength} · adjDEX {dexterity} · IQ {intelligence} · armour stop
 options_legend = "Options (choose one)"
 # In place of the options when the actor has some, but none the workbench
 # can take for the target chosen (issue #518: only options that can be
-# chosen are listed).
+# chosen are listed). The second with Nobody the target; the third when every
+# option is one aimed at nobody.
 options_none = "None of this actor's options can be taken here for this target: play it at the table, or choose another target."
+options_none_alone = "None of this actor's own options can be taken here: play it at the table, or choose a target."
+options_none_for_nobody = "Each of this actor's options here is aimed at nobody: choose Nobody as the target to take one."
 # Why the workbench refuses an option the dashboard does not resolve, when a
 # page that still offered it posts it; the page lists no such option.
 played_at_the_table = "played at the table"

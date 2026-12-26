@@ -205,44 +205,78 @@ class ActorsTest(WorkbenchTestCase):
         self.assertEqual(str(refused.exception), mira.why_not)
         self.assertFalse(Workbench.objects.exists())
 
+    def next_actor(self) -> workbench.WorkbenchReading:
+        return workbench.next_actor(
+            self.expedition.pk, self.game_master, self.read().mark
+        )
+
     def test_next_actor_moves_down_the_order_past_who_cannot_act(self):
+        """Down the order, past the wolf, felled; from the last, round to
+        the top of the order (issue #520), nobody having acted."""
         Character.objects.filter(pk=self.kael.pk).update(dexterity=17)
         Character.objects.filter(pk=self.mira.pk).update(dexterity=14)
         order = [choice.ref for choice in self.read().actors]
         self.assertEqual(order[0], self.kael_ref)
-        mark = self.read().mark
-        read = workbench.next_actor(self.expedition.pk, self.game_master, mark)
+        read = self.next_actor()
         self.assertEqual(read.actor, order[0])
         self.choose(actor=order[0])
         self.choose(actor=order[0], target=self.wolf_ref)
         self.wolf.fatigue_damage = self.wolf.fatigue_maximum
         self.wolf.save(update_fields=["fatigue_damage"])
         after = [ref for ref in order[1:] if ref != self.wolf_ref]
-        read = workbench.next_actor(
-            self.expedition.pk, self.game_master, self.read().mark
-        )
+        read = self.next_actor()
         self.assertEqual((read.actor, read.target, read.letter), (after[0], "", ""))
-        while read.next_actor:
-            read = workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
-        self.assertEqual(read.actor, after[-1])
+        walked = [read.actor]
+        for _ in after[1:]:
+            walked.append(self.next_actor().actor)
+        self.assertEqual(walked, after)
+        self.assertEqual(self.read().next_actor, order[0])
+
+    def test_with_everyone_else_unable_to_act_next_actor_is_off(self):
+        Character.objects.filter(pk=self.mira.pk).update(
+            is_alive=False, death_cause="a fall"
+        )
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        read = self.choose(actor=self.kael_ref)
+        self.assertEqual(read.next_actor, "")
         self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
         with self.assertRaises(ExpeditionRefusal) as refused:
-            workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
+            self.next_actor()
         self.assertEqual(str(refused.exception), words().workbench.next_actor_none)
 
     def test_next_actor_walks_the_movement_order(self):
         """Issue #517: Next actor steps through the rolled initiative, the
-        same order Select actor lists, not adjDEX."""
+        same order Select actor lists, not adjDEX; from the last it goes
+        round to the first (issue #520)."""
         moving = self.initiative_against_adj_dex()
-        read = workbench.next_actor(
-            self.expedition.pk, self.game_master, self.read().mark
-        )
-        walked = [read.actor]
-        while read.next_actor:
-            read = workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
-            walked.append(read.actor)
+        walked = [self.next_actor().actor]
+        for _ in moving[1:]:
+            walked.append(self.next_actor().actor)
         self.assertEqual(walked, moving)
-        self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
+        self.assertEqual(self.read().next_actor, moving[0])
+
+    def test_next_actor_counts_from_a_chosen_actor_since_felled(self):
+        """The draft names an actor who has since fallen: they read as not
+        chosen, but Next actor goes to the fighter after them in the order,
+        not back to the top (issue #520, so that a Resolve that leaves its
+        own actor down moves on past them)."""
+        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
+        for ref, total in (
+            (self.kael_ref, 50),
+            (self.wolf_ref, 40),
+            (self.mira_ref, 30),
+        ):
+            self.set_initiative_as_shown(ref, total)
+        self.assertEqual(
+            self.movement_order(), [self.kael_ref, self.wolf_ref, self.mira_ref]
+        )
+        self.choose(actor=self.wolf_ref)
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        read = self.read()
+        self.assertEqual(read.actor, "")
+        self.assertEqual(read.next_actor, self.mira_ref)
 
 
 class ChoicesTest(WorkbenchTestCase):
@@ -645,6 +679,43 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
         self.assertTrue(read.options)
         self.assertEqual(read.shown_options, ())
         self.assertEqual(read.options_note, words().workbench.options_none)
+
+    def test_the_line_in_place_of_the_options_fits_why_none_is_left(self):
+        """Issue #518 review: with Nobody the target the advice is to choose
+        a target; with every option aimed at nobody, to choose Nobody; else
+        to play it at the table or choose another target."""
+        said = words().workbench
+
+        def option(why_not: str) -> workbench.OptionChoice:
+            return workbench.OptionChoice(
+                letter="a", line="", cost="", aimed=False, why_not=why_not
+            )
+
+        cases = {
+            "nobody the target": (
+                workbench.NOBODY,
+                (option(said.played_at_the_table),),
+                said.options_none_alone,
+            ),
+            "every option aimed at nobody": (
+                self.wolf_ref,
+                (option(said.aimed_at_nobody), option(said.aimed_at_nobody)),
+                said.options_none_for_nobody,
+            ),
+            "some played at the table": (
+                self.wolf_ref,
+                (option(said.aimed_at_nobody), option(said.played_at_the_table)),
+                said.options_none,
+            ),
+        }
+        for case, (target, options, line) in cases.items():
+            with self.subTest(case=case):
+                choice = workbench.Choice(ref=target, words="", chosen=True)
+                read = workbench.WorkbenchReading(
+                    mark="", targets=(choice,), options=options
+                )
+                self.assertEqual(read.target, target)
+                self.assertEqual(read.options_note, line)
 
     def test_a_response_the_target_cannot_take_is_not_listed(self):
         read = self.kael_at_the_wolf()
