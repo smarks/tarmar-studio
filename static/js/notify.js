@@ -21,7 +21,15 @@
  * and on a list of twenty characters the question appeared off-screen. Pass
  * `anchor` — the element the question is about — and the panel is drawn
  * immediately after it. Without one it still goes to the notice region.
+ *
+ * The Escape key's name is api.js's ESCAPE_KEY, which base.html loads in
+ * <head>, ahead of this file; under Jest it is required here so the name
+ * exists.
  */
+if (typeof module !== 'undefined' && module.exports) {
+  require('./api.js');
+}
+
 (function () {
   /** The class of a question's panel, confirm or prompt. Put on the window
    *  below for a script that must know one is being asked
@@ -132,7 +140,7 @@
       // Escape backs out, but only while focus is inside the panel — a
       // page-wide listener would be modal behaviour by another name.
       panel.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
+        if (e.key === window.ESCAPE_KEY) {
           e.preventDefault();
           close(false);
         }
@@ -220,7 +228,7 @@
       cancelBtn.addEventListener("click", () => close(null));
       okBtn.addEventListener("click", () => close(field.value.trim()));
       panel.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
+        if (e.key === window.ESCAPE_KEY) {
           e.preventDefault();
           close(null);
         }

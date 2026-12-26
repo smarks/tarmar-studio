@@ -62,12 +62,14 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 
 // A field, and how one whose save was refused is marked (markRefused below).
-// The selector is put on the global object as api.js's names are, for a
-// script that must know a refusal is showing (expedition-menu.js keeps its
-// menu open while one is).
+// Both selectors are put on the global object as api.js's names are: for a
+// script that reads a field's name from the page (expedition.js), and for
+// one that must know a refusal is showing (expedition-menu.js keeps its menu
+// open while one is).
 const AUTOSAVE_FIELD = '[data-field]';
 const AUTOSAVE_REFUSED_CLASS = 'error';
 const AUTOSAVE_REFUSED_FIELD = `${AUTOSAVE_FIELD}.${AUTOSAVE_REFUSED_CLASS}`;
+window.AUTOSAVE_FIELD = AUTOSAVE_FIELD;
 window.AUTOSAVE_REFUSED_FIELD = AUTOSAVE_REFUSED_FIELD;
 
 // How long a post may go unanswered before the queue gives up on it. With one
@@ -731,6 +733,6 @@ function initAutosave(options) {
 // Export for testing (Node.js environment)
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-        initAutosave, SAVE_TIMEOUT_MS, AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD,
+        initAutosave, SAVE_TIMEOUT_MS, AUTOSAVE_FIELD, AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD,
     };
 }

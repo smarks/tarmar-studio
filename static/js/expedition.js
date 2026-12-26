@@ -54,10 +54,13 @@
 
  * postJson, uiConfirm, filledWords, elementByFocusKey and ESCAPE_KEY come from api.js, which base.html
  * loads in <head>; under Jest it is required here so the globals exist.
- * initAutosave is autosave.js's, which the page loads before this file.
+ * initAutosave and AUTOSAVE_FIELD are autosave.js's, which the page loads
+ * before this file; under Jest it is required here for AUTOSAVE_FIELD (the
+ * tests stand in for initAutosave themselves).
  */
 if (typeof module !== 'undefined' && module.exports) {
   require('./api.js');
+  require('./autosave.js');
 }
 
 (function (root) {
@@ -87,9 +90,9 @@ if (typeof module !== 'undefined' && module.exports) {
   /** Each place on the page that shows the name, and the breadcrumb's. */
   const NAME_PLACES = '[data-expedition-name]';
   const BREADCRUMB_HERE = '.breadcrumb [aria-current="page"]';
-  /** A self-saving box (autosave.js) and what names its field. */
+  /** A self-saving box (autosave.js). What names its field is autosave.js's
+   *  AUTOSAVE_FIELD, read from the global object. */
   const SAVED_BOX = '.autosave';
-  const SAVED_FIELD = '[data-field]';
   /** What the edit panel fires on the document when a member's sheet was
    *  saved (expedition-edit-panel.js reads it from the api below). */
   const CHARACTER_SAVED_EVENT = 'expedition:character-saved';
@@ -1005,7 +1008,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const updateUrl = page.dataset.updateUrl;
     if (!updateUrl || typeof root.initAutosave !== 'function') return;
     page.querySelectorAll(SAVED_BOX).forEach((box) => {
-      const holder = box.closest(SAVED_FIELD);
+      const holder = box.closest(root.AUTOSAVE_FIELD);
       if (holder) startedFrom[holder.dataset.field] = box.defaultValue;
     });
     root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });

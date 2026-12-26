@@ -277,8 +277,11 @@ async function typeAHit(page, end = 'min') {
     }
 }
 
-/** The button that says yes in the page's confirm panel. */
-const CONFIRM_YES = '.notice-confirm .confirm-actions button:not(.secondary)';
+/** The page's confirm panel (static/js/notify.js), and the buttons in it
+ *  that say yes and no. */
+const CONFIRM_PANEL = '.notice-confirm';
+const CONFIRM_YES = `${CONFIRM_PANEL} .confirm-actions button:not(.secondary)`;
+const CONFIRM_NO = `${CONFIRM_PANEL} .confirm-actions button.secondary`;
 
 /**
  * Start an expedition; ends on its dashboard.
@@ -863,7 +866,9 @@ module.exports = {
     daysThatMeetNothing,
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,
+    CONFIRM_PANEL,
     CONFIRM_YES,
+    CONFIRM_NO,
     LOG_ENTRY,
     COMBAT,
     PAIRING,

@@ -203,7 +203,8 @@
 
     /** The key that backs out, as a keydown names it. Said once here, the
      *  script every page loads first, for the scripts that answer it
-     *  (expedition.js, expedition-edit-panel.js, expedition-menu.js). */
+     *  (notify.js, expedition.js, expedition-edit-panel.js,
+     *  expedition-menu.js). */
     const ESCAPE_KEY = 'Escape';
 
     /**

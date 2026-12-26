@@ -25,7 +25,7 @@ const {
     PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, TOUCH_TARGET_HEIGHT, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, addBeastNamed, daysCount, saveBox,
+    EXPEDITION_POSTS, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, startExpedition, openExpeditionMenu, addBeastNamed, daysCount, saveBox,
     daysThatMeetNothing, deleteExpeditionsNamed, onTheRecord, untilPainted, EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
@@ -50,8 +50,6 @@ const DAYS_TERRAIN = '#expedition-days-terrain';
 const NAME = '#expedition-name';
 const NAME_FIELD = `${EXPEDITION_MENU_BODY} [data-field="name"]`;
 const NAME_REFUSAL = `${NAME_FIELD} .autosave-error`;
-/** The button that says no in the page's confirm panel. */
-const CONFIRM_NO = '.notice-confirm .confirm-actions button.secondary';
 /** A wide desk, the widest the page is laid out for. */
 const DESK_SCREEN = { width: 1440, height: 900 };
 /** The narrowest window that still has the three parts side by side, and the one a pixel under it. */
@@ -401,11 +399,11 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         // Delete asks in the menu, beside its own button; No leaves the
         // expedition as it was.
         await page.click('#expedition-delete');
-        const question = page.locator(`${EXPEDITION_MENU_BODY} .notice-confirm`);
+        const question = page.locator(`${EXPEDITION_MENU_BODY} ${CONFIRM_PANEL}`);
         await expect(question).toBeVisible();
-        await expect(page.locator('.notice-confirm')).toHaveCount(1);
+        await expect(page.locator(CONFIRM_PANEL)).toHaveCount(1);
         await page.click(CONFIRM_NO);
-        await expect(page.locator('.notice-confirm')).toHaveCount(0);
+        await expect(page.locator(CONFIRM_PANEL)).toHaveCount(0);
         expect(new URL(page.url()).pathname).toBe(dashboard);
         await expect(page.locator('#expedition-delete')).toBeVisible();
 
@@ -474,7 +472,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         // question is answered.
         await openExpeditionMenu(page);
         await page.click('#expedition-delete');
-        const question = page.locator(`${EXPEDITION_MENU_BODY} .notice-confirm`);
+        const question = page.locator(`${EXPEDITION_MENU_BODY} ${CONFIRM_PANEL}`);
         await expect(question).toBeVisible();
         await page.click(STAGE_TITLE);
         await page.keyboard.press('Escape');
