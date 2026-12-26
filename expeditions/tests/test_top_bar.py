@@ -22,6 +22,7 @@ from typing import Any
 
 from django.templatetags.static import static
 from django.test import RequestFactory
+from django.utils import timezone
 from django.utils.html import escape
 
 import expeditions
@@ -232,6 +233,31 @@ class TopBarPageTest(ExpeditionTestCase):
             f"{escape(words().top_bar.in_combat.format(turn=0))}</span>",
             self.top_bar(),
         )
+
+    def test_an_ended_expedition_s_bar_names_no_fight_until_it_is_reopened(self):
+        """Ending keeps the turn and the initiative, so that reopening goes
+        on with the fight; meanwhile the bar does not say one is on (issue
+        #543), at turn nothing as at any later one."""
+        self.stand()
+        self.roll_initiative_as_shown()
+        for turn in (0, 1):
+            with self.subTest(turn=turn):
+                if turn:
+                    combat.next_turn(self.expedition.pk, self.game_master, turn - 1)
+                in_combat = f'id="{FACT_COMBAT}" data-turn="{turn}"'
+                self.assertIn(in_combat, self.top_bar())
+                self.expedition.refresh_from_db()
+                kept = (self.expedition.turn, self.expedition.initiative)
+
+                services.end_expedition(self.expedition.pk, self.game_master)
+                self.assertNotIn(FACT_COMBAT, self.top_bar())
+                self.expedition.refresh_from_db()
+                self.assertEqual(
+                    (self.expedition.turn, self.expedition.initiative), kept
+                )
+
+                services.reopen_expedition(self.expedition.pk, self.game_master)
+                self.assertIn(in_combat, self.top_bar())
 
     def test_the_facts_are_in_the_element_a_change_draws_them_into(self):
         bar = self.top_bar()
@@ -514,3 +540,7 @@ class FightIsOnTest(ExpeditionTestCase):
                 expedition = Expedition(turn=turn, initiative=kept)
                 with self.assertNumQueries(0):
                     self.assertIs(initiative.fight_is_on(expedition), on)
+                # Whatever it was left holding, none is on once it has ended.
+                expedition.ended_at = timezone.now()
+                with self.assertNumQueries(0):
+                    self.assertIs(initiative.fight_is_on(expedition), False)

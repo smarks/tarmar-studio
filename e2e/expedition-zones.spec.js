@@ -29,7 +29,7 @@ const {
     daysThatMeetNothing, deleteExpeditionsNamed, onTheRecord, untilPainted, EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
-    fighterRef, inTheDatabase,
+    fighterRef, inTheDatabase, endExpedition, reopenExpedition,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
@@ -366,6 +366,26 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await expect(page.locator(FACT_DAY)).toHaveAttribute('data-day', '1');
         await expect(page.locator(FACT_TERRAIN)).toHaveAttribute('data-terrain', started);
         await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
+    });
+
+    test('ended with a fight on, the bar names no fight, and reopened it names the same one', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Ended In A Fight'));
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await expect(page.locator(FACT_COMBAT)).toHaveAttribute('data-turn', '1');
+
+        // Ended without End combat: the record keeps the turn, and the bar
+        // does not say a fight is on.
+        await endExpedition(page);
+        await expect(page.locator(FACT_DAY)).toBeVisible();
+        await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
+        expect(onTheRecord(dashboard).turn).toBe(1);
+
+        // Reopened, the fight goes on where it was.
+        await reopenExpedition(page);
+        await expect(page.locator(FACT_COMBAT)).toHaveAttribute('data-turn', '1');
     });
 
     test('the menu is shut until its button is pressed, and Delete in it asks first, beside itself', async ({ page }) => {

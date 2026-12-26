@@ -414,7 +414,10 @@ def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     """End an expedition: it stays as a record and takes no more changes.
 
     Every fight still open on its table is closed first, each writing its
-    one line in its character's history.
+    one line in its character's history. The turn and the initiative stay as
+    they were left, so a fight under way goes on if the expedition is
+    reopened; until then none is on
+    (:func:`expeditions.initiative.fight_is_on`).
     """
     with locked(expedition_id, actor) as expedition:
         closed = close_fights(expedition, actor, open_fights(expedition))

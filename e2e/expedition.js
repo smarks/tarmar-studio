@@ -506,6 +506,33 @@ async function shutExpeditionMenu(page) {
     await expect(page.locator(EXPEDITION_MENU_BODY)).toBeHidden();
 }
 
+/** On an ended expedition's page alone: that it has ended. */
+const ENDED_NOTICE = '#expedition-ended-notice';
+
+/**
+ * End the expedition, as the Game Master does, and wait for its own page to
+ * come back as an ended one's.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ */
+async function endExpedition(page) {
+    await openExpeditionMenu(page);
+    await page.click('#expedition-end');
+    await page.click(CONFIRM_YES);
+    await expect(page.locator(ENDED_NOTICE)).toBeVisible();
+}
+
+/**
+ * Reopen an ended expedition, and wait for its page to come back as one
+ * under way.
+ * @param {import('@playwright/test').Page} page - on the ended dashboard
+ */
+async function reopenExpedition(page) {
+    await openExpeditionMenu(page);
+    await page.click('#expedition-reopen');
+    await page.click(CONFIRM_YES);
+    await expect(page.locator(ENDED_NOTICE)).toHaveCount(0);
+}
+
 /**
  * Type in one of the dashboard's self-saving boxes and leave it, coming back
  * once the server has answered the save.
@@ -919,6 +946,8 @@ module.exports = {
     EXPEDITION_MENU_BODY,
     openExpeditionMenu,
     shutExpeditionMenu,
+    endExpedition,
+    reopenExpedition,
     saveBox,
     figureCards,
     pinnedBand,
