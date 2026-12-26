@@ -8,7 +8,8 @@ fighter has left, what an actor needs on the d20 and what a hit does are the
 hex board's own seat and the engine's own arithmetic, and the template
 computes none.
 
-Each pairing listed has Select, which chooses its two on the workbench, and
+End combat is off, with the reason beside it, while there is nothing to end
+(CombatTable.end_why_not). Each pairing listed has Select, which chooses its two on the workbench, and
 Part; each is disabled, with the reason beside it, while it cannot be used.
 
 Rendered for the dashboard and again, from the records, in the answer to
@@ -30,8 +31,9 @@ workbench_words, edit_panel_words, party_words and words.
     </form>
     <form method="post" action="{% url 'expeditions:end_combat' expedition.pk %}" data-expedition-action
           data-expedition-confirm="{{ combat_words.end_combat_confirm }}" data-expedition-confirm-label="{{ combat_words.end_combat_button }}">
-        <button type="submit" class="button secondary" id="expedition-end-combat" data-focus-key="end-combat">{{ combat_words.end_combat_button }}</button>
+        <button type="submit" class="button secondary" id="expedition-end-combat" data-focus-key="end-combat" aria-describedby="expedition-end-combat-why"{% if table.end_why_not %} disabled{% endif %}>{{ combat_words.end_combat_button }}</button>
     </form>
+    <p class="control-why" id="expedition-end-combat-why"{% if not table.end_why_not %} hidden{% endif %}>{{ table.end_why_not }}</p>
     {% endif %}
 </div>
 {# The turn's movement order as the engine rolled it (expeditions.initiative), or a way to roll it when the turn has none. #}

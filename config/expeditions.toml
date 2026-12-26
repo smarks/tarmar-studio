@@ -640,7 +640,9 @@ option = "{letter}: {line}"
 option_cost = "costs {cost}"
 end_combat_button = "End combat"
 end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
-# Said when End combat finds nobody at the table and no turn counted.
+# Beside End combat, which is off, while there is nothing to end: nobody is
+# seated, no turn is counted and no initiative is rolled. Said too when a page
+# drawn before the fight ended asks for it.
 no_combat_to_end = "There is no fight to end"
 # Said when a stance asked for is the stance already held, or let go of one
 # not held: nothing changed.

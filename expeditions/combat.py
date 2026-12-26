@@ -1356,6 +1356,30 @@ def next_turn(
         return begun
 
 
+def fight_to_end(expedition: Expedition, seats: Iterable[Seat]) -> bool:
+    """Whether End combat has anything to end: a fight is on
+    (:func:`expeditions.initiative.fight_is_on`), or somebody at the table
+    has a seat, which holds a stance, a pairing or a wound's fight even
+    before any turn is counted.
+
+    The one test of it: :func:`end_combat` does nothing without it, and the
+    combat panel's button is off without it (:attr:`CombatTable.end_why_not`),
+    so the button is never on for a press that would change nothing (issue
+    #544). It makes no query of its own; ``seats`` is read only when no
+    fight is on.
+
+    Args:
+        expedition: The expedition.
+        seats: The seats of those at the table now, without those who have
+            left it (:func:`clear_departed`, :func:`seats_at_the_table`).
+            One never saved, made to draw a fighter who has none, does not
+            count.
+    """
+    return initiative.fight_is_on(expedition) or any(
+        seat.pk is not None for seat in seats
+    )
+
+
 def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     """End the fight at the table.
 
@@ -1369,9 +1393,9 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     A history line cannot be taken back, so this is not undone, and no
     action before it that touched one of those characters is.
 
-    With nothing at the table to end (nobody seated, and no fight on by
-    :func:`expeditions.initiative.fight_is_on`), nothing is changed and
-    nothing is logged.
+    With nothing at the table to end (:func:`fight_to_end`), no end is
+    logged: all that goes is what every change to the table clears
+    (:func:`clear_departed`) and the choices on the workbench.
 
     Returns:
         The log line, naming the turn the fight ended in, or ``None`` when
@@ -1382,7 +1406,7 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         # Whatever was chosen on the workbench was chosen for this fight.
         Workbench.objects.filter(expedition=expedition).delete()
         turn = expedition.turn
-        if not initiative.fight_is_on(expedition) and not expedition.seats.exists():
+        if not fight_to_end(expedition, expedition.seats.all()):
             return None
         closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.seats.all().delete()
@@ -2309,12 +2333,15 @@ class CombatTable:
         initiative: The initiative rolled for that turn, if it has been.
         party: The party's cards, in the roster's order.
         others: Everyone else's, in the order they stood.
+        end_why_not: Why End combat cannot be pressed now, or ``""`` when it
+            can (:func:`fight_to_end`).
     """
 
     turn: int
     initiative: initiative.InitiativeReading
     party: tuple[FighterCard, ...]
     others: tuple[FighterCard, ...]
+    end_why_not: str
 
 
 def seats_at_the_table(
@@ -2375,5 +2402,10 @@ def combat_table(
         ),
         others=tuple(
             card_of(expedition, seat, fights) for seat in at_the_table[len(members) :]
+        ),
+        end_why_not=(
+            ""
+            if fight_to_end(expedition, at_the_table)
+            else words().combat_panel.no_combat_to_end
         ),
     )
