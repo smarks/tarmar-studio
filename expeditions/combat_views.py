@@ -146,14 +146,14 @@ def set_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = combat.set_initiative(
+    outcome = combat.set_initiative(
         pk,
         request.user,
         data.get(SEEN),
         data.get(FIGHTER),
         whole_number(data.get(TOTAL)),
     )
-    return panels_answer(request, pk, event, TURN_PANELS)
+    return set_answer(request, pk, outcome, TURN_PANELS)
 
 
 @game_master_endpoint

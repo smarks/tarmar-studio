@@ -25,11 +25,11 @@ const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layou
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed, addPeople,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, LOG_UNDER,
+    BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
 const PERSON = '.expedition-figure.expedition-person';
 const TABLES_ADDRESS = '**/figures/*/tables/';
-const BY_HAND_PEOPLE = '.expedition-by-hand:has(#expedition-people-by-hand)';
 
 /**
  * A catalog beast to refine, and the rules' own choices for it. Read once
@@ -169,11 +169,12 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         // No one the site can build: Add is off, saying why beside it, as
         // the server's check answers; sent anyway, the add refuses it beside
         // that form, and no one stands.
+        await openByHand(page, BY_HAND.people);
         await page.locator('#expedition-person-calling').fill('guard dog');
         await expect(page.locator('#expedition-person-add')).toBeDisabled();
         await expect(page.locator('#expedition-person-add-why')).toHaveText(/guard dog/);
         await addPeople(page, 'guard dog', 1, { expectStatus: 400, sentAnyway: true });
-        await expect(page.locator(BY_HAND_PEOPLE).locator('[data-expedition-error]')).toBeVisible();
+        await expect(foldOf(page, BY_HAND.people).locator('[data-expedition-error]')).toBeVisible();
         await expect(page.locator('#expedition-person-calling')).toHaveValue('guard dog');
         await expect(figureCards(page)).toHaveCount(2);
 
@@ -339,6 +340,7 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
 
         await page.setViewportSize(PHONE_SCREEN);
         await page.reload();
+        await openByHand(page, BY_HAND.people);
         await page.locator('.expedition-figure details.expedition-refine summary').click();
         const controls = page.locator([
             '#expedition-people-by-hand input', '#expedition-people-by-hand button',

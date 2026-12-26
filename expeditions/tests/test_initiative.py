@@ -27,7 +27,7 @@ from expeditions.models import (
 )
 from expeditions.panels import TURN_PANELS
 from expeditions.seating import NotSeated, seat_ref, seated
-from expeditions.services import ExpeditionRefusal
+from expeditions.services import ExpeditionRefusal, Unchanged
 from expeditions.wording import words
 
 from .test_combat import TableTestCase
@@ -572,13 +572,6 @@ class SetByHandTest(InitiativeTestCase):
             (kael, initiative.LOWEST_TOTAL - 1, out_of_range),
             (kael, "5", out_of_range),
             (kael, True, out_of_range),
-            (
-                kael,
-                self.totals()[kael],
-                refusals.initiative_total_unchanged.format(
-                    name="Kael", total=self.totals()[kael]
-                ),
-            ),
         ):
             with (
                 self.subTest(fighter=fighter, total=total),
@@ -600,6 +593,18 @@ class SetByHandTest(InitiativeTestCase):
                 )
             self.assertEqual(str(refused.exception), refusal)
         self.assertEqual(self.kept(), kept)
+
+    def test_the_total_a_fighter_has_already_changes_nothing_and_is_said(self):
+        """Issue #553: an answer, not a refusal, and no line."""
+        self.roll_now(Named((2,), (5,), (3,)))
+        kael = member_ref(self.kael.pk)
+        kept, lines, total = self.kept(), self.kinds(), self.totals()[kael]
+        said = words().combat_panel.initiative_total_same
+        self.assertEqual(
+            self.set_initiative_as_shown(kael, total),
+            Unchanged(said.format(name="Kael", total=total)),
+        )
+        self.assertEqual((self.kept(), self.kinds()), (kept, lines))
 
 
 class ThePanelTest(CombatPanelTestCase):
@@ -694,6 +699,52 @@ class ThePanelTest(CombatPanelTestCase):
         )
         assert first is not None
         self.assertEqual(first.group(1), self.wolf_ref)
+
+    def test_the_total_is_set_in_a_fold_that_holds_the_chosen_fighter_s(self):
+        """Issue #553: shut under one line, each fighter's total carried for
+        the page to follow the list with, the first's in the box."""
+        self.roll()
+        fold = found(
+            r'<details[^>]*id="expedition-initiative-set".*?</details>', self.strip()
+        )
+        opening = found(r"<details[^>]*>", fold)
+        self.assertIn('data-expedition-details="initiative-set"', opening)
+        self.assertNotIn(" open", opening)
+        self.assertIn(
+            f">{escape(words().combat_panel.set_initiative_summary)}</summary>", fold
+        )
+        offered = re.findall(r'<option value="([^"]+)" data-total="([^"]+)">', fold)
+        expedition = Expedition.objects.get(pk=self.expedition.pk)
+        self.assertEqual(
+            {ref: int(total) for ref, total in offered},
+            {
+                entry[initiative.REF]: entry[initiative.TOTAL]
+                for entry in initiative.of_turn(expedition) or ()
+            },
+        )
+        self.assertIn(
+            f'value="{offered[0][1]}"',
+            found(r'<input[^>]*id="expedition-initiative-total"[^>]*>', fold),
+        )
+
+    def test_the_total_a_fighter_has_is_answered_beside_set(self):
+        self.roll()
+        form = found(
+            r'<form[^>]*action="[^"]*/set-initiative/".*?</form>', self.strip()
+        )
+        option = re.search(r'<option value="([^"]+)" data-total="([^"]+)">', form)
+        assert option is not None
+        answer = self.post_json(
+            self.url("set_initiative"),
+            {
+                "seen": form_fields(form)["seen"],
+                "fighter": option.group(1),
+                "total": option.group(2),
+            },
+        )
+        self.assertEqual(answer.status_code, 200)
+        self.assertIs(answer.json()["unchanged"], True)
+        self.assertIn("data-expedition-unchanged", form)
 
     def test_one_who_fell_since_is_struck_through(self):
         self.roll()

@@ -26,6 +26,7 @@ const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
     PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing,
+    BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
 const MORE = '#expedition-days-more';
@@ -310,9 +311,11 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(MORE)).toHaveCSS('cursor', 'not-allowed');
         expect(Number(await page.locator(MORE).evaluate((button) => getComputedStyle(button).opacity)))
             .toBeLessThan(0.6);
-        await expect(page.locator(SET_COUNT)).toBeFocused();
+        const setFold = foldOf(page, BY_HAND.daysCount);
+        await expect(setFold.locator('summary')).toBeFocused();
 
-        // Set outright.
+        // Set outright, the fold opened from the keyboard where it stands.
+        await page.keyboard.press('Enter');
         await page.fill(SET_COUNT, '14');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         await expect(daysCount(page)).toHaveText('14');
@@ -471,6 +474,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Day Refusal'));
         await pinQuietDays(page, { days: 3 });
+        await openByHand(page, BY_HAND.daysCount);
         await page.fill(SET_COUNT, '3');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         await expect(daysCount(page)).toHaveText('3');
@@ -525,6 +529,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // The box holds the count: Set is off, and says so beside it. Another
         // count turns it on; the count again turns it off.
+        await openByHand(page, BY_HAND.daysCount);
         await expect(page.locator(SET)).toBeDisabled();
         await expect(page.locator(SET_WHY)).toHaveText(fill(said.set_same, 'days', 0));
         await page.fill(SET_COUNT, '2');
@@ -623,6 +628,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(MORE_WHY)).toHaveText(said.no_terrain);
         await expect(page.locator(DAY_CHECK)).toHaveCount(0);
         // So is a count set higher; a count set lower may still be set.
+        await openByHand(page, BY_HAND.daysCount);
         await page.fill(SET_COUNT, '6');
         await expect(page.locator(SET)).toBeDisabled();
         await expect(page.locator(SET_WHY)).toHaveText(said.no_terrain);
@@ -861,6 +867,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         for (const screen of [PHONE_SCREEN, TABLET_SCREEN]) {
             await page.setViewportSize(screen);
             await page.reload();
+            await openByHand(page, BY_HAND.daysCount);
             // The name's box is in the top bar's menu: open, it is measured too.
             await openExpeditionMenu(page);
             await inEitherFont(page, async (font) => {

@@ -15,7 +15,8 @@
  * - What the reader has typed and not sent stays typed: a box is drawn over
  *   only by the answer to its own form.
  * - A panel drawn again leaves each disclosure as it was, open or shut
- *   (`data-expedition-details`), and gives the keyboard focus back: to the
+ *   (`data-expedition-details`), but for one a refusal is written in, which
+ *   is opened so it is read, and gives the keyboard focus back: to the
  *   same control (`data-focus-key`) if it is still there; if not, to the card
  *   it was on (`data-expedition-card`: a member's, a monster's), to the next
  *   card when that one is gone, or to its panel's search box a result was
@@ -477,6 +478,35 @@ if (typeof module !== 'undefined' && module.exports) {
     if (form.dataset.personCheck) schedulePersonCheck(form);
   }
 
+  /* The initiative total set by hand (#553): its box holds the total of the
+   * fighter its list shows, so what is typed is typed over what they have.
+   * The server draws it so for the first of them; each option carries its
+   * fighter's (_combat_panel.html). */
+  const INITIATIVE_FIGHTER = 'select[data-expedition-initiative-fighter]';
+
+  /**
+   * Fill the total's box for the fighter chosen in its list; any other
+   * control is let be. The total is written as the box's drawn value too, so
+   * a redraw does not take it for something typed and put back a total the
+   * fighter no longer has.
+   * @param {Element} control
+   */
+  function fillInitiativeTotal(control) {
+    if (!control.matches(INITIATIVE_FIGHTER)) return;
+    const box = control.form.elements.namedItem('total');
+    const [chosen] = control.selectedOptions;
+    box.defaultValue = chosen.dataset.total;
+    box.value = chosen.dataset.total;
+  }
+
+  /**
+   * A list chosen from.
+   * @param {Event} event
+   */
+  function onInitiativeFighterChanged(event) {
+    if (event.target instanceof root.Element) fillInitiativeTotal(event.target);
+  }
+
   /** What the page says when a request got no answer it could read. */
   function requestFailedWords() {
     const page = dashboard();
@@ -529,6 +559,11 @@ if (typeof module !== 'undefined' && module.exports) {
     const text = element.querySelector(ERROR_TEXT) || element;
     text.textContent = message;
     element.hidden = false;
+    // Never written where it cannot be read: a fold it is in, shut while the
+    // answer was awaited, is opened.
+    for (let fold = element.closest('details'); fold; fold = fold.parentElement.closest('details')) {
+      fold.open = true;
+    }
     if (element.scrollIntoView) element.scrollIntoView({ block: 'nearest' });
   }
 
@@ -663,6 +698,31 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * Put what was typed and not sent back in the boxes drawn again. Where a
+   * list no longer offers what was chosen in it (a fighter fallen since),
+   * its whole form is left as it was drawn: what was typed beside the choice
+   * was meant for it, not for whichever the list shows now.
+   * @param {HTMLElement} page
+   * @param {Map<string, string>} typed - Each box's value, by its focus key,
+   *     in the order the page holds them.
+   * @param {HTMLFormElement} [sent] - The form whose answer was drawn.
+   */
+  function putBack(page, typed, sent) {
+    const boxes = Array.from(typed)
+      .map(([key, value]) => ({ control: elementByFocusKey(page, key), value }))
+      .filter(({ control }) => control && !control.disabled && !(sent && sent.contains(control)));
+    const left = new Set(boxes
+      .filter(({ control, value }) => control.tagName === 'SELECT'
+        && !Array.from(control.options).some((option) => option.value === value))
+      .map(({ control }) => control.form || control));
+    boxes.forEach(({ control, value }) => {
+      if (left.has(control.form || control)) return;
+      control.value = value;
+      fillInitiativeTotal(control);
+    });
+  }
+
+  /**
    * Draw a change's answer: each panel it carries and each card, in place.
    * Then leave everything else as the reader had it: each disclosure open or
    * shut, what was typed and not sent still in its box, the keyboard focus
@@ -710,10 +770,7 @@ if (typeof module !== 'undefined' && module.exports) {
       const name = details.dataset.expeditionDetails;
       if (left.has(name)) details.open = left.get(name);
     });
-    typed.forEach((value, key) => {
-      const control = elementByFocusKey(page, key);
-      if (control && !control.disabled && !(sent && sent.contains(control))) control.value = value;
-    });
+    putBack(page, typed, sent);
     refreshDaysControls(page);
     refreshEncounterAdds(page);
     restoreFocus(page, before);
@@ -1062,6 +1119,7 @@ if (typeof module !== 'undefined' && module.exports) {
     refreshEncounterAdds(page);
     page.addEventListener('input', onEncounterAddChanged);
     page.addEventListener('change', onEncounterAddChanged);
+    page.addEventListener('change', onInitiativeFighterChanged);
     page.addEventListener('submit', (event) => {
       const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
       if (submitted && submitted.matches(CHOOSE_PARTY)) {

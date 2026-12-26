@@ -294,6 +294,35 @@ async function openFold(fold) {
     return fold;
 }
 
+/** The dashboard's other values set by hand, each by its form's id: every
+ *  one is folded under a line of its own (issue #553). */
+const BY_HAND = {
+    initiative: '#expedition-initiative-set-form',
+    daysCount: '#expedition-days-set-form',
+    beastByName: '#expedition-beast-by-name',
+    beastAtRandom: '#expedition-beast-at-random',
+    people: '#expedition-people-by-hand',
+};
+
+/**
+ * The fold a form of the dashboard is kept in.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} form - the form's selector, one of BY_HAND
+ * @returns {import('@playwright/test').Locator} its `details`
+ */
+function foldOf(page, form) {
+    return page.locator(`details.expedition-control:has(> ${form})`);
+}
+
+/**
+ * Open the folds some of the values set by hand are kept in.
+ * @param {import('@playwright/test').Page} page
+ * @param {...string} forms - each one of BY_HAND
+ */
+async function openByHand(page, ...forms) {
+    for (const form of forms) await openFold(foldOf(page, form));
+}
+
 /**
  * Open the control that sets the last blow's damage by hand.
  * @param {import('@playwright/test').Page} page
@@ -464,7 +493,8 @@ function figureCards(page) {
  *     form with its Add switched off
  */
 async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, ...options } = {}) {
-    const form = page.locator('#expedition-beast-by-name');
+    await openByHand(page, BY_HAND.beastByName);
+    const form = page.locator(BY_HAND.beastByName);
     await untilPainted(page, EXPEDITION_POSTS.beastsAdd, async () => {
         await form.locator('input[name="beast"]').fill(beastName);
         await form.locator('input[name="count"]').fill(String(count));
@@ -487,7 +517,8 @@ async function addBeastNamed(page, beastName, count = 1, { sentAnyway = false, .
  *     form with its Add switched off
  */
 async function addPeople(page, calling, count = 1, { sentAnyway = false, ...options } = {}) {
-    const form = page.locator('#expedition-people-by-hand');
+    await openByHand(page, BY_HAND.people);
+    const form = page.locator(BY_HAND.people);
     await untilPainted(page, EXPEDITION_POSTS.peopleAdd, async () => {
         await form.locator('input[name="person"]').fill(calling);
         await form.locator('input[name="count"]').fill(String(count));
@@ -938,6 +969,9 @@ module.exports = {
     memberRow,
     addMember,
     DAMAGE_SET,
+    BY_HAND,
+    foldOf,
+    openByHand,
     openFold,
     openDamageSet,
     setFatigue,

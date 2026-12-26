@@ -1,6 +1,7 @@
 {% comment %}
 The days panel's contents (issue #427): the count of days in the wilderness
-and the controls that change it: a day more, or the count set outright; and
+and the controls that change it: a day more, or the count set outright, which
+is folded away as every value set by hand over the page's own is (#553); and
 the terrain the party is in, which the days added are checked in and the
 encounters panel's "Generate for" starts from. Only this panel sets it: an
 encounter generated for another terrain leaves it as it was. A day added or a terrain set by mistake is taken
@@ -37,15 +38,18 @@ the list chosen from (days_controls, expeditions/days.py).
     </form>
     <p class="control-why" id="expedition-days-more-why"{% if not controls.more %} hidden{% endif %}>{{ controls.more }}</p>
 </div>
-<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-set" data-expedition-action data-expedition-days-count data-why-same="{{ controls.count_same }}" data-why-invalid="{{ controls.count_invalid }}" data-why-no-terrain="{{ controls.count_no_terrain }}"{% if controls.most_added %} data-most-added="{{ controls.most_added }}" data-why-too-many="{{ controls.count_too_many }}"{% endif %}>
-    <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
-    <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
-    <label>{{ days_words.set_label }}
-        <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count">
-    </label>
-    <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set" aria-describedby="expedition-days-set-why" disabled>{{ days_words.set_button }}</button>
-    <p class="control-why" id="expedition-days-set-why">{{ controls.count_same }}</p>
-</form>
+<details class="expedition-control" id="expedition-days-by-hand" data-expedition-details="days-set">
+    <summary data-focus-key="days-set-summary">{{ days_words.set_summary }}</summary>
+    <form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-control-row expedition-days-set" id="expedition-days-set-form" data-expedition-action data-expedition-days-count data-why-same="{{ controls.count_same }}" data-why-invalid="{{ controls.count_invalid }}" data-why-no-terrain="{{ controls.count_no_terrain }}"{% if controls.most_added %} data-most-added="{{ controls.most_added }}" data-why-too-many="{{ controls.count_too_many }}"{% endif %}>
+        <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
+        <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
+        <label>{{ days_words.set_label }}
+            <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count">
+        </label>
+        <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set" aria-describedby="expedition-days-set-why" disabled>{{ days_words.set_button }}</button>
+        <p class="control-why" id="expedition-days-set-why">{{ controls.count_same }}</p>
+    </form>
+</details>
 <form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-terrain" data-expedition-action data-expedition-days-terrain data-why-same="{{ controls.terrain_same }}" data-why-choose="{{ controls.terrain_choose }}">
     <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
     <label>{{ days_words.terrain_label }}

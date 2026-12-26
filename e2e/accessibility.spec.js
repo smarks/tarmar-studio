@@ -40,6 +40,7 @@ const {
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
     onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint, DAMAGE_SET, openDamageSet,
+    BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -177,8 +178,10 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             // it, and the server's own refusal of the form sent anyway
             // shows too, so both are checked.
             await addBeastNamed(page, 'No Such Beast Anywhere', 1, { expectStatus: 400, sentAnyway: true });
-            await expect(page.locator('.expedition-by-hand [data-expedition-error]').first()).toBeVisible();
+            await expect(foldOf(page, BY_HAND.beastByName).locator('[data-expedition-error]')).toBeVisible();
             await expect(page.locator('#expedition-beast-add-why')).toBeVisible();
+            // The rest of what is set by hand, open too.
+            await openByHand(page, BY_HAND.daysCount, BY_HAND.beastAtRandom, BY_HAND.people);
             // And the top bar's menu, opened last: it is drawn over the page
             // under it, on a narrow screen the member's card.
             await openExpeditionMenu(page);
@@ -205,6 +208,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         // A count past the most the server holds: Set is off for it, with
         // its reason beside it, and the form sent anyway (as a stale or
         // scripted page would) is refused, in words, on the panel.
+        await openByHand(page, BY_HAND.daysCount);
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
         await expect(page.locator('#expedition-days-set')).toBeDisabled();

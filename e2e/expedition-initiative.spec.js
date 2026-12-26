@@ -22,6 +22,7 @@ const { readDjangoJson } = require('./django');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, expeditionIdOf, untilPainted, LOG_ENTRY, COMBAT, CONFIRM_YES,
+    BY_HAND, openByHand,
 } = require('./expedition');
 
 const STRIP = '#expedition-initiative';
@@ -153,8 +154,21 @@ test.describe('The adventure dashboard: initiative', () => {
         // The Game Master sets the last to move to a total past everyone's:
         // the engine orders them first, and Undo puts the order back.
         const last = after[after.length - 1].ref;
-        await combat.locator('#expedition-initiative-fighter').selectOption(last);
-        await combat.locator('#expedition-initiative-total').fill('50');
+        // The control is folded under its line; its box holds the total of
+        // whoever the list shows (issue #553).
+        await openByHand(page, BY_HAND.initiative);
+        const fighter = combat.locator('#expedition-initiative-fighter');
+        const total = combat.locator('#expedition-initiative-total');
+        for (const { ref, total: theirs } of after) {
+            await fighter.selectOption(ref);
+            await expect(total).toHaveValue(String(theirs));
+        }
+        // Set to what it is: said beside the button, and no line written.
+        await untilAnswered(page, EXPEDITION_POSTS.setInitiative, () => page.click('#expedition-set-initiative'));
+        await expect(combat.locator(`${BY_HAND.initiative} [data-expedition-unchanged]`)).toBeVisible();
+        await expect(page.locator(LOG_ENTRY).first()).not.toHaveAttribute('data-event-kind', 'initiative_set');
+        await fighter.selectOption(last);
+        await total.fill('50');
         await untilAnswered(page, EXPEDITION_POSTS.setInitiative, () => page.click('#expedition-set-initiative'));
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'initiative_set');
         await expect(combat.locator(ORDER).first()).toHaveAttribute('data-initiative-ref', last);
@@ -162,6 +176,10 @@ test.describe('The adventure dashboard: initiative', () => {
         expect(onTheRecord(dashboard).kept[0]).toEqual({ ref: last, total: 50 });
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
         expect(await listed(page)).toEqual(after);
+        // Still open after both redraws, and the box holds the total put back.
+        await fighter.selectOption(last);
+        await expect(total).toBeVisible();
+        await expect(total).toHaveValue(String(after[after.length - 1].total));
     });
 
     test('the bar shows the fight from its first initiative, at turn 0, until it is undone or ended (#540)', async ({ page }) => {

@@ -110,6 +110,25 @@ function foundRow(id) {
 }
 
 const SET_URL = '/tarmar/gm/expeditions/4/workbench/set-damage/';
+const INITIATIVE_URL = '/tarmar/gm/expeditions/4/combat/set-initiative/';
+
+/** The initiative total set by hand, folded, as the server draws it: each
+ *  fighter's total on their option, the first's in the box. */
+function initiativeFold(totals) {
+    const [[, first]] = totals;
+    return `
+        <details data-expedition-details="initiative-set">
+            <summary data-focus-key="initiative-set-summary">Set a total by hand</summary>
+            <form action="${INITIATIVE_URL}" data-expedition-action>
+                <select name="fighter" data-focus-key="initiative-fighter" data-expedition-initiative-fighter>
+                    ${totals.map(([ref, total]) => `<option value="${ref}" data-total="${total}">${ref}</option>`).join('')}
+                </select>
+                <input type="number" name="total" value="${first}" data-focus-key="initiative-total">
+                <button type="submit" data-focus-key="set-initiative">Set total</button>
+            </form>
+        </details>`;
+}
+
 const ROLL_URL = '/tarmar/gm/expeditions/4/encounters/roll/';
 const clearUrl = (id) => `/tarmar/gm/expeditions/4/encounters/${id}/clear/`;
 const figureRemoveUrl = (id) => `/tarmar/gm/expeditions/4/figures/${id}/remove/`;
@@ -281,6 +300,80 @@ beforeEach(() => {
     delete window.applyLocalTimes;
     delete window.initAutosave;
     Element.prototype.scrollIntoView = jest.fn();
+});
+
+describe('the initiative total set by hand', () => {
+    const KAEL = 'member-7';
+    const WOLF = 'figure-21';
+    const fighter = () => byKey('initiative-fighter');
+    const total = () => byKey('initiative-total');
+
+    function choose(ref) {
+        fighter().value = ref;
+        fighter().dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function redraw(totals) {
+        expedition.paint({ panels: { combat: initiativeFold(totals) } });
+    }
+
+    beforeEach(() => {
+        loadPage(undefined, { combat: initiativeFold([[KAEL, 12], [WOLF, 7]]) });
+    });
+
+    test('the box holds the total of the fighter chosen, over what was typed for another', () => {
+        expect(total().value).toBe('12');
+        choose(WOLF);
+        expect(total().value).toBe('7');
+        total().value = '30';
+        choose(KAEL);
+        expect(total().value).toBe('12');
+    });
+
+    test('a redraw keeps the fighter chosen, with the total they have now', () => {
+        choose(WOLF);
+        redraw([[KAEL, 12], [WOLF, 9]]);
+        expect(fighter().value).toBe(WOLF);
+        expect(total().value).toBe('9');
+    });
+
+    test('a redraw keeps a total typed, for the fighter it was typed for, even one the first fighter has', () => {
+        choose(WOLF);
+        total().value = '12';
+        redraw([[KAEL, 12], [WOLF, 7]]);
+        expect(fighter().value).toBe(WOLF);
+        expect(total().value).toBe('12');
+    });
+
+    test('a total typed for a fighter no longer listed is not left for another', () => {
+        choose(WOLF);
+        total().value = '30';
+        redraw([[KAEL, 12]]);
+        expect(fighter().value).toBe(KAEL);
+        expect(total().value).toBe('12');
+    });
+
+    test('any other list or box changed leaves it alone', () => {
+        total().value = '30';
+        byKey('encounter-terrain').dispatchEvent(new Event('change', { bubbles: true }));
+        total().dispatchEvent(new Event('change', { bubbles: true }));
+        expect(total().value).toBe('30');
+    });
+});
+
+describe('a refusal in a fold that was shut', () => {
+    test('opens every fold it is in, and no other', async () => {
+        loadPage(undefined, { monsters: [encounterGroup(3, [21])] });
+        const encounter = document.querySelector('[data-expedition-details="encounter-3"]');
+        const pools = document.querySelector('[data-expedition-details="figure-pools-21"]');
+        global.fetch.mockReturnValue(jsonResponse({ success: false, error: 'No.' }, { ok: false, status: 400 }));
+        const pressed = submit(figurePoolsUrl(21));
+        encounter.open = false;
+        await pressed;
+        await flush();
+        expect(encounter.open).toBe(true);
+        expect(pools.open).toBe(false);
+    });
 });
 
 describe('an action form', () => {

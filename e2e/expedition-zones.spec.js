@@ -30,6 +30,7 @@ const {
     EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
     fighterRef, inTheDatabase,
+    BY_HAND, openByHand,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
@@ -250,6 +251,7 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
             actor: await fighterRef(partyCards(page).first()),
             target: await fighterRef(othersCards(page).first()),
         });
+        await openByHand(page, BY_HAND.initiative);
         await expect(page.locator('#expedition-initiative-fighter')).toBeVisible();
 
         await page.setViewportSize(TABLET_SCREEN);

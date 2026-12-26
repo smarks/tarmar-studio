@@ -215,8 +215,6 @@ initiative_not_in_order = "That fighter has not rolled for initiative this turn.
 initiative_set_fallen = "{name} cannot act ({state}): only a fighter who can act is ordered."
 # {lowest}, {highest}: the band a total set by hand is held to.
 initiative_total_out_of_range = "An initiative total is a whole number from {lowest} to {highest}."
-# {name}: the fighter. {total}: the total they have.
-initiative_total_unchanged = "{name}'s initiative is already {total}."
 # A choice on the combat workbench from a page another tab has moved on
 # since: the workbench is drawn again as it now stands.
 workbench_moved_on = "The workbench changed in another tab or window; here it is as it now stands. Choose again."
@@ -406,18 +404,18 @@ heading = "Encounters"
 # tables for the terrain chosen, which starts at the expedition's own.
 generate_label = "Generate for"
 roll_button = "Generate encounter"
-by_hand_heading = "Add a beast by name"
+by_hand_summary = "Add a beast by name"
 beast_label = "Beast"
 count_label = "How many"
 add_button = "Add"
-random_heading = "Add a beast at random"
+random_summary = "Add a beast at random"
 kind_label = "Kind"
 # The first choice of each list, and what the log calls it.
 any_kind = "Any kind"
 difficulty_label = "Difficulty"
 any_difficulty = "any difficulty"
 random_button = "Add at random"
-person_heading = "Add a person"
+person_summary = "Add a person"
 person_label = "Who"
 person_button = "Add"
 # Beside a person's Add, which stays off while the server is asked whether
@@ -524,10 +522,13 @@ roll_joined_button = "Roll for those who joined"
 # Beside a fighter in the order who has fallen since they rolled. {state}: unconscious or dead.
 initiative_fallen = "({state} since)"
 # The Game Master's own total for one fighter, over the dice.
-set_initiative_legend = "Set a total by hand"
+set_initiative_summary = "Set a total by hand"
 set_initiative_fighter_label = "Fighter"
 set_initiative_total_label = "Total"
 set_initiative_button = "Set total"
+# Said when Set total is pressed with the total the fighter has. {name}: the
+# fighter. {total}: it.
+initiative_total_same = "{name}'s initiative is already {total}."
 # {roll}: the workbench's roll_button; {state}: state_button below.
 no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: “{roll}” rolls them here, or type what their player's dice showed on the workbench and press “{state}”."
 party_heading = "The party"
@@ -689,7 +690,9 @@ ended = "The expedition has ended: the table is as it was left."
 [days_panel]
 heading = "Days in the wilderness"
 more_button = "+1 day"
-set_label = "Set the count"
+# The count set outright: the line it is folded under, its box and its button.
+set_summary = "Set the count by hand"
+set_label = "Days"
 set_button = "Set"
 # Said, not refused, when the count is set to what it is. {days}: the count.
 already = "The count is already {days}"

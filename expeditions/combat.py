@@ -110,6 +110,7 @@ from .services import (
     PAYLOAD_CLOSED,
     ExpeditionRefusal,
     NotAMember,
+    Unchanged,
     close_fights,
     live_fights,
     live_party,
@@ -1163,7 +1164,7 @@ def roll_initiative(
 
 def set_initiative(
     expedition_id: int, actor: Any, seen: object, fighter: object, total: object
-) -> ExpeditionEvent:
+) -> ExpeditionEvent | Unchanged:
     """Set one fighter's initiative total for the turn by hand, the Game
     Master's word over the dice, and order everyone again by the engine.
 
@@ -1178,13 +1179,14 @@ def set_initiative(
         total: The total, a whole number.
 
     Returns:
-        The line, the engine's order under it.
+        The line, the engine's order under it; or, where the total is the
+        one they have already, that nothing changed.
 
     Raises:
         ExpeditionRefusal: The page did not say what it showed or the order
             has changed since; the turn has no initiative yet; the fighter
-            did not roll for it, or cannot act now; the total is not a whole
-            number in the band; or it is the total they have already.
+            did not roll for it, or cannot act now; or the total is not a
+            whole number in the band.
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
@@ -1230,8 +1232,8 @@ def set_initiative(
                 )
             )
         if total == entry[initiative.TOTAL]:
-            raise ExpeditionRefusal(
-                refusals.initiative_total_unchanged.format(
+            return Unchanged(
+                words().combat_panel.initiative_total_same.format(
                     name=entry[initiative.NAME], total=total
                 )
             )
