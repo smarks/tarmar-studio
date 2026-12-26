@@ -22,6 +22,7 @@ from expeditions import combat
 from expeditions.combat import read_exchange
 from expeditions.dice import Owed
 from expeditions.models import Pairing
+from expeditions.panels import PANEL_TOP_BAR
 from expeditions.views import PANEL_COMBAT, member_card_name
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
@@ -116,7 +117,7 @@ class SheetChangedTest(ExpeditionTestCase):
         self.assertTrue(answer["success"])
         self.assertEqual(list(answer["cards"]), [member_card_name(self.kael.pk)])
         self.assertIn("Kael", answer["cards"][member_card_name(self.kael.pk)])
-        self.assertEqual(list(answer["panels"]), [PANEL_COMBAT])
+        self.assertEqual(list(answer["panels"]), [PANEL_COMBAT, PANEL_TOP_BAR])
         self.assertNotIn("said", answer)
         # No log line is written.
         self.assertEqual(self.kinds(), kinds)

@@ -23,7 +23,7 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, daysCount, saveBox, addMember,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
     PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing,
 } = require('./expedition');
@@ -696,6 +696,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         const dashboard = await startExpedition(page, first);
         await expect(page.locator(NAME)).toHaveValue(first);
 
+        await openExpeditionMenu(page);
         await saveBox(page, NAME, second);
         await expect(page.locator('h1')).toHaveText(second);
         await expect(page.locator('.breadcrumb [aria-current="page"]')).toHaveText(second);
@@ -732,6 +733,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // Straight from the name box to the End button: leaving the box
         // saves it, and the rename's answer draws the log in while the
         // question is open. The question must still be there to answer.
+        await openExpeditionMenu(page);
         await page.locator(NAME).fill(second);
         await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click('#expedition-end'));
         await expect(page.locator('h1')).toHaveText(second);
@@ -818,6 +820,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await pinQuietDays(page);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
         await saveBox(page, NOTES, 'Home by the north road.\n\nNobody lost.');
+        await openExpeditionMenu(page);
         await page.click('#expedition-end');
         await page.click(CONFIRM_YES);
         await expect(page.locator('#expedition-ended-notice')).toBeVisible();
@@ -832,10 +835,12 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // The way back: reopened, it takes changes again, with everything
         // as it was left, and the log says it was reopened.
+        await openExpeditionMenu(page);
         await page.click('#expedition-reopen');
         await page.click(CONFIRM_YES);
         await expect(page.locator('#expedition-ended-notice')).toHaveCount(0);
         await expect(page.locator('#expedition-reopen')).toHaveCount(0);
+        await openExpeditionMenu(page);
         await expect(page.locator('#expedition-end')).toBeVisible();
         await expect(daysCount(page)).toHaveText('1');
         await expect(page.locator(NOTES)).toHaveValue('Home by the north road.\n\nNobody lost.');
@@ -856,6 +861,8 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         for (const screen of [PHONE_SCREEN, TABLET_SCREEN]) {
             await page.setViewportSize(screen);
             await page.reload();
+            // The name's box is in the top bar's menu: open, it is measured too.
+            await openExpeditionMenu(page);
             await inEitherFont(page, async (font) => {
                 expect(await scrollsSideways(page), `the page scrolls sideways at ${screen.width}px${font}`).toBe(false);
                 expect(await controls.count()).toBe(4);

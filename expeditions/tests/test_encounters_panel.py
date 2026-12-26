@@ -83,11 +83,13 @@ class EncountersPanelTest(ControlsReading):
         drawn_label = unescape(button.group(1)).strip()
         self.assertEqual(unescape(line.group(1)), nobody_standing(drawn_label))
 
-    def test_the_days_come_first_then_what_to_generate_then_what_stands(self):
+    def test_what_stands_is_on_the_field_then_the_days_then_what_to_generate(self):
+        """What stands is with the party, in the part before the stage
+        (issue #526); on the stage the days come before what to generate."""
         page = self.drawn_page()
         order = [
             page.index(f'data-expedition-panel="{panel}"')
-            for panel in ("days", "encounters", "monsters")
+            for panel in ("monsters", "days", "encounters")
         ]
         self.assertEqual(order, sorted(order))
 

@@ -21,8 +21,21 @@
  * and on a list of twenty characters the question appeared off-screen. Pass
  * `anchor` — the element the question is about — and the panel is drawn
  * immediately after it. Without one it still goes to the notice region.
+ *
+ * The Escape key's name is api.js's ESCAPE_KEY, which base.html loads in
+ * <head>, ahead of this file; under Jest it is required here so the name
+ * exists.
  */
+if (typeof module !== 'undefined' && module.exports) {
+  require('./api.js');
+}
+
 (function () {
+  /** The class of a question's panel, confirm or prompt. Put on the window
+   *  below for a script that must know one is being asked
+   *  (expedition-menu.js keeps its menu open while one is). */
+  const NOTICE_CONFIRM_CLASS = "notice-confirm";
+
   function noticeRegion() {
     let region = document.getElementById("notice-region");
     if (!region) {
@@ -85,7 +98,7 @@
 
     return new Promise((resolve) => {
       const panel = document.createElement("div");
-      panel.className = "notice notice-confirm";
+      panel.className = `notice ${NOTICE_CONFIRM_CLASS}`;
       // A group, not a dialog: nothing here is modal, and the page behind
       // stays reachable by keyboard and pointer alike.
       panel.setAttribute("role", "group");
@@ -127,7 +140,7 @@
       // Escape backs out, but only while focus is inside the panel — a
       // page-wide listener would be modal behaviour by another name.
       panel.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
+        if (e.key === window.ESCAPE_KEY) {
           e.preventDefault();
           close(false);
         }
@@ -164,7 +177,7 @@
 
     return new Promise((resolve) => {
       const panel = document.createElement("div");
-      panel.className = "notice notice-confirm notice-prompt";
+      panel.className = `notice ${NOTICE_CONFIRM_CLASS} notice-prompt`;
       panel.setAttribute("role", "group");
       panel.setAttribute("aria-label", "Enter a value");
 
@@ -215,7 +228,7 @@
       cancelBtn.addEventListener("click", () => close(null));
       okBtn.addEventListener("click", () => close(field.value.trim()));
       panel.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
+        if (e.key === window.ESCAPE_KEY) {
           e.preventDefault();
           close(null);
         }
@@ -288,6 +301,7 @@
 
   // Shared so other scripts put their persistent panels in the same
   // place rather than reimplementing the region lookup (issue #190).
+  window.NOTICE_CONFIRM_CLASS = NOTICE_CONFIRM_CLASS;
   window.noticeRegion = noticeRegion;
   window.showNotice = showNotice;
   window.confirmDialog = confirmDialog;

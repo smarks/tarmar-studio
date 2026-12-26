@@ -26,6 +26,7 @@ from gm.character_sheet import CharacterSheet
 from . import encounters, person_tables, refine
 from .log_entries import heading_of
 from .models import Expedition
+from .panels import drawn
 from .services import ExpeditionRefusal
 from .views import (
     PANEL_COMBAT,
@@ -42,7 +43,7 @@ from .wording import words
 #: What a change to the encounters draws again: the controls that made it
 #: (so the name typed is cleared and the terrain rolled for is the one
 #: chosen), the figures, and the log.
-ENCOUNTER_CHANGE_PANELS = (
+ENCOUNTER_CHANGE_PANELS = drawn(
     PANEL_ENCOUNTERS,
     PANEL_MONSTERS,
     PANEL_COMBAT,
@@ -50,7 +51,7 @@ ENCOUNTER_CHANGE_PANELS = (
 )
 #: What a change that takes figures off the page draws again: a figure
 #: removed, an encounter cleared.
-FIGURES_GONE_PANELS = (PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
+FIGURES_GONE_PANELS = drawn(PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
 #: A change to one figure that stays (its pools, its name, its numbers) draws
 #: that figure's card again and no other: what is being typed on another
 #: figure's card stays as it is.

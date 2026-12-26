@@ -188,7 +188,6 @@ class DashboardWords:
     choose_party_confirm: str = sentence("party", required=("party",))
     party_disbanded_notice: str = sentence("party")
     restore_party_button: str = sentence()
-    manage_heading: str = sentence()
     end_button: str = sentence()
     end_confirm: str = sentence()
     delete_button: str = sentence()
@@ -202,6 +201,21 @@ class DashboardWords:
     request_failed: str = sentence()
     off_without_reason: str = sentence()
     dismiss_refusal: str = sentence()
+
+
+@dataclass(frozen=True)
+class TopBarWords:
+    """The bar across the top of the dashboard, its menu, and the names of
+    the three parts of the page under it (issue #526)."""
+
+    day: str = sentence("day")
+    terrain: str = sentence("terrain")
+    no_terrain: str = sentence()
+    in_combat: str = sentence("turn")
+    menu_button: str = sentence()
+    field_zone: str = sentence()
+    stage_zone: str = sentence()
+    side_zone: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -677,6 +691,7 @@ class ExpeditionsWording:
     list_page: ListPageWords
     create_page: CreatePageWords
     dashboard: DashboardWords
+    top_bar: TopBarWords
     party_panel: PartyPanelWords
     encounters_panel: EncountersPanelWords
     monsters_panel: MonstersPanelWords
