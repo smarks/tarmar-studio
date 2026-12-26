@@ -26,7 +26,7 @@ from typing import Any
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from battle.models import Battle
@@ -58,6 +58,7 @@ from .models import (
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
+    Pairing,
     Seat,
 )
 from .panels import ACTION_PANELS
@@ -123,6 +124,55 @@ def live_party(expedition: Expedition) -> Party | None:
     if party is None or party.is_deleted:
         return None
     return party
+
+
+def places_in_the_party(expedition: Expedition) -> QuerySet[PartyMembership]:
+    """The living rows of the expedition's roster, in its order: each of a
+    character who has not been deleted, in a party that stands."""
+    party = live_party(expedition)
+    if party is None:
+        return PartyMembership.objects.none()
+    return party.memberships.filter(character__is_deleted=False)
+
+
+def standing_figures(expedition: Expedition) -> QuerySet[ExpeditionFigure]:
+    """Every figure standing in an encounter that has not been cleared."""
+    return expedition.figures.filter(encounter__cleared_at__isnull=True)
+
+
+def saved_seats_at_the_table(expedition: Expedition) -> QuerySet[Seat]:
+    """The saved seats of those at the table now: the one reading of them.
+
+    A member may leave on the party's own page, which the table hears
+    nothing of, and their seat and its pairings stand until the next change
+    takes them (:func:`expeditions.combat.clear_departed`). That change takes
+    them before it looks at anything else, so whatever draws a control, or
+    decides anything, from a seat reads it here, or from a pairing in
+    :func:`pairings_at_the_table`: read off ``expedition.seats`` it would
+    offer what every press then refuses.
+
+    A seat is made only for someone in the party, so one older than its
+    member's place in it is from before they left and were added again, and
+    is read as gone too.
+    """
+    return expedition.seats.filter(
+        Q(figure__in=standing_figures(expedition))
+        | Q(
+            Exists(
+                places_in_the_party(expedition).filter(
+                    character_id=OuterRef("member_id"),
+                    added_at__lte=OuterRef("created_at"),
+                )
+            )
+        )
+    )
+
+
+def pairings_at_the_table(expedition: Expedition) -> QuerySet[Pairing]:
+    """The pairings whose two are both at the table now
+    (:func:`saved_seats_at_the_table`)."""
+    here = saved_seats_at_the_table(expedition)
+    return expedition.pairings.filter(attacker__in=here, target__in=here)
 
 
 def roster_party(expedition: Expedition) -> Party | None:
@@ -655,9 +705,7 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
         close_fights(expedition, actor, open_fights(expedition))
         expedition.is_deleted = True
         expedition.deleted_at = timezone.now()
-        retired = retire_people(
-            expedition.figures.filter(encounter__cleared_at__isnull=True)
-        )
+        retired = retire_people(standing_figures(expedition))
         expedition.characters_deleted_with_it = [
             {TAKEN_CHARACTER: character_id, TAKEN_AT: deleted_at.isoformat()}
             for character_id, deleted_at in retired.items()

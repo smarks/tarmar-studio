@@ -92,6 +92,7 @@ from .services import (
     live_fights,
     locked,
     open_fights,
+    pairings_at_the_table,
     retire_generated,
     retire_people,
     save_why_not,
@@ -760,7 +761,7 @@ def clear_encounter(
         )
         encounter.cleared_at = timezone.now()
         encounter.save(update_fields=["cleared_at"])
-        if not expedition.pairings.exists():
+        if not pairings_at_the_table(expedition).exists():
             # Nobody is set against anybody any more: the fight is over for
             # whoever is still in one.
             closed += close_fights(expedition, actor, open_fights(expedition))

@@ -46,7 +46,7 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter, searchPicker,
 } = require('./fixtures');
 const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
@@ -75,6 +75,34 @@ async function aTable(page, name) {
     const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
     await addBeastNamed(page, beast, 1);
     return { dashboard, member, bench: page.locator(COMBAT).locator(BENCH) };
+}
+
+/**
+ * Take the party's one member out on the party's own page, in another tab,
+ * and draw the dashboard again: it hears of it from nobody.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {import('@playwright/test').BrowserContext} context
+ * @param {string} member - the member's name
+ * @param {string} dashboard - its address
+ * @param {{andBackIn?: boolean}} [options] - andBackIn: added again there
+ */
+async function outOnThePartyPage(page, context, member, dashboard, { andBackIn = false } = {}) {
+    const partyPage = await context.newPage();
+    await partyPage.goto(await page.locator('#expedition-party-line a').getAttribute('href'));
+    await partyPage.locator('form[action$="/remove-member/"] button').click();
+    await Promise.all([
+        partyPage.waitForNavigation(),
+        partyPage.click(CONFIRM_YES),
+    ]);
+    const seated = partyPage.locator('.party-member', { hasText: member });
+    await expect(seated).toHaveCount(0);
+    if (andBackIn) {
+        await searchPicker(partyPage, '#party-character-filter', member);
+        await partyPage.locator('.party-addable-row', { hasText: member }).locator('button').click();
+        await expect(seated).toBeVisible();
+    }
+    await partyPage.close();
+    await page.goto(dashboard);
 }
 
 /**
@@ -525,6 +553,30 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
     });
 
+    test('the damage of a blow is not set by hand once its target has left the party and come back on its own page (#558)', async ({ page, context }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench damage gone');
+        expeditionNames.push(name);
+        const { dashboard, member, bench } = await aTable(page, name);
+        await chooseThePricedAttack(page, dashboard, {
+            actor: await bench.locator(`${ACTOR} option[value^="figure-"]`).getAttribute('value'),
+            target: await bench.locator(`${ACTOR} option[value^="member-"]`).getAttribute('value'),
+        });
+        await typeAHit(page);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        const fields = bench.locator('#expedition-workbench-set fieldset');
+        await expect(fields).not.toHaveAttribute('disabled', '');
+
+        // The blow is still shown, with its target named, and the control is
+        // off with the reason a press would be refused in.
+        await outOnThePartyPage(page, context, member, dashboard, { andBackIn: true });
+        await expect(fields).toHaveAttribute('disabled', '');
+        await expect(fields).toContainText(member);
+        const { whyNot } = onTheRecord(dashboard).setting;
+        expect(whyNot).not.toBe('');
+        await expect(bench.locator('#expedition-workbench-set-why-not')).toHaveText(whyNot);
+    });
+
     test('a blow that fells its target keeps its outcome and the control, and the damage set lower stands the target up chosen', async ({ page }) => {
         test.setTimeout(180000);
         const name = uniqueName('E2E Workbench felled');
@@ -763,20 +815,6 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const defend = () => untilPainted(page, EXPEDITION_POSTS.stance, () => page.locator(
             `${COMBAT} li.expedition-fighter[data-fighter="${memberRef}"] form:has(input[name="stance"][value="defending"]) button`,
         ).click());
-        /** Out of the party on the party's own page, in another tab, and
-         *  the dashboard drawn again. */
-        const outOnThePartyPage = async () => {
-            const partyPage = await context.newPage();
-            await partyPage.goto(await page.locator('#expedition-party-line a').getAttribute('href'));
-            await partyPage.locator('form[action$="/remove-member/"] button').click();
-            await Promise.all([
-                partyPage.waitForNavigation(),
-                partyPage.click(CONFIRM_YES),
-            ]);
-            await expect(partyPage.locator('.party-member', { hasText: member })).toHaveCount(0);
-            await partyPage.close();
-            await page.goto(dashboard);
-        };
 
         await defend();
         await aimAtTheMember();
@@ -784,7 +822,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // The dashboard, drawn again, shows no target. The actor let go of
         // and chosen again are each taken.
-        await outOnThePartyPage();
+        await outOnThePartyPage(page, context, member, dashboard);
         await expect(bench.locator(`${TARGET} option[value="${memberRef}"]`)).toHaveCount(0);
         await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(''));
@@ -808,7 +846,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // pressed at the table between going and coming back.
         await defend();
         await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
-        await outOnThePartyPage();
+        await outOnThePartyPage(page, context, member, dashboard);
         await addMember(page, member);
         await expect(bench.locator(TARGET)).toHaveValue(memberRef);
         await expect(responses.locator('input:checked')).toHaveCount(0);

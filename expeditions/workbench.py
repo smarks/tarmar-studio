@@ -171,7 +171,8 @@ def draft_of(expedition: Expedition, game_master: Any) -> Workbench:
 
     A target added to the party since the draft was last chosen from had
     left it, and is back: the response chosen for them before is read as let
-    go, as their seat is (:func:`expeditions.combat.seats_kept`)."""
+    go, as their seat is
+    (:func:`expeditions.services.saved_seats_at_the_table`)."""
     draft = Workbench.objects.filter(
         expedition=expedition, game_master=game_master
     ).first()

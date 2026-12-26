@@ -41,7 +41,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, TypeGuard
 
 import tarmar_rules
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Q
 from tarmar_engine import combat_math, hexes
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import BattleState, CombatantState
@@ -53,7 +53,6 @@ from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
 from common.rolling import Roller, roll_payload
 from common.signed_numbers import signed
-from parties.models import PartyMembership
 
 from . import initiative
 from .dice import DieOwed, HeldDice, Owed, held_dice
@@ -115,13 +114,16 @@ from .services import (
     NotAMember,
     leave_table,
     live_fights,
-    live_party,
     locked,
     member_character,
+    pairings_at_the_table,
+    places_in_the_party,
     refuse_unless_seen,
     save_why_not,
+    saved_seats_at_the_table,
     saves_seen_of,
     saves_this_turn,
+    standing_figures,
 )
 from .table import (
     FIRST_BESIDE_ID,
@@ -245,23 +247,15 @@ def _seat_for(expedition: Expedition, ref: object) -> Seat:
 def members_at_the_table(expedition: Expedition) -> list[Any]:
     """The party's members who can be paired: each living row of the roster
     whose character has not been deleted, in the roster's order."""
-    party = live_party(expedition)
-    if party is None:
-        return []
     return [
         membership.character
-        for membership in party.memberships.select_related("character")
-        if not membership.character.is_deleted
+        for membership in places_in_the_party(expedition).select_related("character")
     ]
 
 
 def figures_at_the_table(expedition: Expedition) -> list[ExpeditionFigure]:
     """Every figure standing in an encounter that has not been cleared."""
-    return list(
-        expedition.figures.filter(encounter__cleared_at__isnull=True).select_related(
-            "character", "beast"
-        )
-    )
+    return list(standing_figures(expedition).select_related("character", "beast"))
 
 
 def clear_departed(expedition: Expedition, actor: Any) -> None:
@@ -275,9 +269,9 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
     closed with its line in their history and in the log. One with no seat
     may still have a response chosen for them on a workbench, and leaves the
     same way; and one who left and is back in the party leaves the seat they
-    had before (:func:`seats_kept`). Drawing the page never calls it, and
-    shows only those still here: a mark read there of what this changes must
-    read as if they had left already
+    had before (:func:`expeditions.services.saved_seats_at_the_table`).
+    Drawing the page never calls it, and shows only those still here: a mark
+    read there of what this changes must read as if they had left already
     (:func:`expeditions.workbench.page_mark`), or every change sent from
     that page would be refused.
     """
@@ -1946,8 +1940,9 @@ def hand_to_hand_with(seat: Seat, *, apart_from: Seat | None = None) -> list[Bes
     it, so the engine, and not the dashboard, reads whether it is engaged.
 
     One set against it in two pairings stands once, as the first of them
-    says. Whoever cannot be seated (a character deleted) engages nobody, and
-    a seat never saved is in no pairing, so engages nobody either.
+    says. Whoever has left the table or cannot be seated (a character
+    deleted) engages nobody, and a seat never saved is in no pairing, so
+    engages nobody either.
 
     Args:
         seat: The fighter's seat.
@@ -1957,11 +1952,8 @@ def hand_to_hand_with(seat: Seat, *, apart_from: Seat | None = None) -> list[Bes
     if seat.pk is None:
         return []
     pairings = (
-        Pairing.objects.filter(
-            Q(attacker=seat) | Q(target=seat),
-            expedition_id=seat.expedition_id,
-            range_hexes__isnull=True,
-        )
+        pairings_at_the_table(seat.expedition)
+        .filter(Q(attacker=seat) | Q(target=seat), range_hexes__isnull=True)
         .select_related(
             "attacker__member",
             "attacker__figure__character",
@@ -2339,26 +2331,6 @@ class CombatTable:
     others: tuple[FighterCard, ...]
 
 
-def seats_kept(expedition: Expedition) -> Any:
-    """The expedition's seats, but for one a member had before they left the
-    party and were added again on another page.
-
-    A seat is made only for someone in the party, so one older than its
-    member's place in it is from before they left. It is read as gone, like
-    the seat of whoever is still away, until the next change to the table
-    takes it (:func:`clear_departed`).
-    """
-    return expedition.seats.exclude(
-        Exists(
-            PartyMembership.objects.filter(
-                party_id=expedition.party_id,
-                character_id=OuterRef("member_id"),
-                added_at__gt=OuterRef("created_at"),
-            )
-        )
-    )
-
-
 def seats_at_the_table(
     expedition: Expedition,
     members: Sequence[Any] | None = None,
@@ -2379,7 +2351,7 @@ def seats_at_the_table(
     figures = figures_at_the_table(expedition) if figures is None else figures
     seats = {
         (seat.member_id, seat.figure_id): seat
-        for seat in seats_kept(expedition).select_related(
+        for seat in saved_seats_at_the_table(expedition).select_related(
             "member", "figure__character", "figure__beast"
         )
     }
