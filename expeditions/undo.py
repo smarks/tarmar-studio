@@ -20,9 +20,6 @@ figures it asks first, since their going may delete a person's character
 (:func:`offer`). A day count's line whose checks met encounters
 (:mod:`expeditions.days`) is such a line: undoing the day takes back what it
 stood.
-A leave to act again that a standing line has used is passed over as well
-(``expeditions.workbench.leave_spent``): the line that used it is the one to
-undo.
 
 **Only what the line changed, and only where it still stands.** A value is
 put back only while the record still holds what the line left. Where
@@ -50,10 +47,8 @@ from django.utils import timezone
 from characters import services as character_services
 from characters.models import Character
 
-from . import initiative
+from . import initiative, workbench
 from .combat import (
-    ACT_AGAIN_NAME,
-    SETUP_LIFTED,
     SETUP_SEATS,
     hand_back_seats,
     hand_back_setup,
@@ -65,7 +60,6 @@ from .events import record_event
 from .log_entries import heading_of
 from .models import (
     EVENT_SEQUENCE,
-    KIND_ACT_AGAIN,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
@@ -88,6 +82,7 @@ from .models import (
     KIND_TURN,
     KIND_UNDONE,
     STARTING_TERRAIN,
+    UNDOABLE_KINDS,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -132,7 +127,6 @@ from .services import (
     take_off_roster,
 )
 from .wording import words
-from .workbench import leave_spent
 
 #: What an undo's own line keeps: which line it undid.
 PAYLOAD_UNDONE = "undone_sequence"
@@ -165,7 +159,14 @@ def _touched(event: ExpeditionEvent) -> set[int]:
 def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
     """The line Undo would undo now.
 
-    Reads only.
+    Reads only. A line counts as one Undo can take back only when it is
+    marked undoable and its kind is one Undo still knows how to take back.
+    The mark alone is not enough: a kind since removed from the code keeps
+    whatever mark its lines were written with, and lines of it can still be
+    written marked undoable after the migration that clears the mark, by the
+    release still serving during a deploy (the migration runs before the
+    switch) or by one rolled back to (a rollback reverses no migration).
+    Undo passes over such a line rather than fail on it.
 
     Returns:
         The line and ``""``; or ``None`` and why not, in words, when every
@@ -181,10 +182,7 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
         sealed.update(event.payload.get(PAYLOAD_CLOSED, []))
         if event.undone_at is not None:
             continue
-        if event.undoable:
-            if event.kind == KIND_ACT_AGAIN and leave_spent(expedition, event):
-                # Used by a line that stands: that line is the one to undo.
-                continue
+        if event.undoable and event.kind in UNDOABLE_KINDS:
             if _touched(event) & sealed:
                 passed_over_sealed = True
                 continue
@@ -784,19 +782,16 @@ def _undo_action(
     saved, handed back only while it holds nothing else
     (:func:`expeditions.combat.hand_back_seats`).
 
-    Last, any leave to act again the action used is taken back with it
-    (:func:`_take_back_leaves`).
+    Last, the Game Master's workbench goes back to the action's actor and
+    target, to take it again (:func:`expeditions.workbench.return_to`).
 
     Returns:
-        The lines of :func:`_hand_back_sides`, one for a pairing the
-        workbench set up that is left as it is, and one for each leave to
-        act again taken back.
+        The lines of :func:`_hand_back_sides`, and one for a pairing the
+        workbench set up that is left as it is.
     """
     sides = event.payload[PAYLOAD_SEATS]
     names, left_as_is, lines = _hand_back_sides(expedition, actor, event)
     setup = event.payload.get(PAYLOAD_SETUP)
-    if setup:
-        lines.extend(_take_back_leaves(expedition, setup.get(SETUP_LIFTED, [])))
     if setup and event.payload[PAYLOAD_PAIRING] is None:
         hand_back_seats(setup.get(SETUP_SEATS, []))
     elif setup:
@@ -811,40 +806,8 @@ def _undo_action(
                 pairing_kept=back.pairing_kept,
             )
         )
+    workbench.return_to(expedition, actor, event)
     return lines
-
-
-def _take_back_leaves(expedition: Expedition, sequences: list[int]) -> list[str]:
-    """Mark undone the Game Master's leaves to act again an action used, so
-    that undoing the action leaves its fighter as they stood before it: with
-    their action for the turn taken, and their next refused. Each leave
-    still standing is said under the undo's line.
-
-    Args:
-        expedition: The expedition, its row locked.
-        sequences: The leaves' lines, by their sequence.
-    """
-    leaves = expedition.events.filter(
-        kind=KIND_ACT_AGAIN,
-        undone_at__isnull=True,
-        **{f"{EVENT_SEQUENCE}__in": sequences},
-    ).order_by(EVENT_SEQUENCE)
-    said = []
-    now = timezone.now()
-    for leave in leaves:
-        leave.undone_at = now
-        leave.save(update_fields=["undone_at"])
-        said.append(
-            words().log.act_again_taken_back.format(name=leave.payload[ACT_AGAIN_NAME])
-        )
-    return said
-
-
-def _undo_act_again(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
-    """Take back the Game Master's leave to act again, not yet used (a spent
-    one is never offered, :func:`next_undo`): it changed nothing at the
-    table, and once its line is undone the fighter's next action is refused
-    again (``expeditions.workbench._turn_so_far``)."""
 
 
 def _undo_damage_set(
@@ -894,7 +857,6 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_READIED: _undo_readied,
     KIND_INITIATIVE_ROLLED: _nothing_to_say(_undo_initiative),
     KIND_INITIATIVE_SET: _nothing_to_say(_undo_initiative),
-    KIND_ACT_AGAIN: _nothing_to_say(_undo_act_again),
 }
 
 

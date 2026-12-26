@@ -198,7 +198,7 @@ class SetTheLossTest(DamageSetTestCase):
             (wolf.fatigue_damage, wolf.body_damage),
             (rules[FATIGUE_LOST] + 2, 1),
         )
-        outcome = self.read().outcome
+        outcome = self.read().last_blow
         assert outcome is not None and outcome.setting is not None
         self.assertEqual(
             outcome.losses,
@@ -368,9 +368,9 @@ class SetTheLossTest(DamageSetTestCase):
 
 class AFelledFighterKeepsTheOutcomeTest(DamageSetTestCase):
     """A blow that fells its target, or leaves its actor unable to act,
-    keeps its written outcome and the control that sets its damage: that is
-    the control's main reason. The draft keeps naming the fallen, so one
-    who stands again reads as chosen again."""
+    keeps its written outcome and the control that sets its damage above
+    the choices, while the workbench moves on to the next actor (issue
+    #520): that is the control's main reason."""
 
     def felled(self) -> ExpeditionEvent:
         """The wolf's bite on Kael, two Fatigue left to him: it fells him."""
@@ -382,83 +382,72 @@ class AFelledFighterKeepsTheOutcomeTest(DamageSetTestCase):
     def kael_max_fatigue(self) -> int:
         return seated(Seat(expedition=self.expedition, member=self.kael), 1).max_fatigue
 
-    def assert_kept(self, read: workbench.WorkbenchReading, action: ExpeditionEvent):
-        """The outcome written for the blow, as its damage now stands, and
-        its control as the damage setting reads it."""
-        outcome = read.outcome
+    def kept(
+        self, read: workbench.WorkbenchReading, action: ExpeditionEvent
+    ) -> damage_set.Setting:
+        """The outcome written for the blow, as its damage now stands, kept
+        as the last blow; its control as the damage setting reads it."""
+        outcome = read.last_blow
         assert outcome is not None and outcome.setting is not None
         self.assertTrue(outcome.written)
         standing = damage_set.standing_on(self.expedition, action)
         self.assertEqual(outcome.entry, entry_of(standing))
         self.assertEqual(outcome.setting, self.setting(action))
+        return outcome.setting
+
+    def kael_entry(self, read: workbench.WorkbenchReading) -> workbench.Choice:
+        return next(choice for choice in read.actors if choice.ref == self.kael_ref)
 
     def test_a_felling_blow_keeps_its_outcome_and_an_enabled_setting(self):
         action = self.felled()
         read = self.read()
-        self.assert_kept(read, action)
-        assert read.outcome is not None and read.outcome.setting is not None
-        self.assertEqual(read.outcome.setting.why_not, "")
-        self.assertEqual(read.outcome.setting.fatigue, BITE)
-        # Kael reads as not chosen, and what waits on a target says why.
-        down = words().combat_panel.target_is_down.format(name="Kael")
-        unchosen = words().workbench.target_unchosen.format(reason=down)
-        self.assertEqual((read.actor, read.target), (self.wolf_ref, ""))
-        self.assertEqual(read.unchosen_why_not, unchosen)
-        self.assertEqual(read.options, ())
-        self.assertEqual(read.options_why_not, unchosen)
-        kael = next(choice for choice in read.targets if choice.ref == self.kael_ref)
-        self.assertEqual(kael.why_not, down)
-        # The dice and Resolve stay off: the wolf has acted.
-        self.assertNotEqual(read.dice_why_not, "")
-        self.assertEqual(read.resolve_why_not, read.dice_why_not)
-        # The draft still names him.
-        self.assertEqual(self.draft().target, self.kael_ref)
+        setting = self.kept(read, action)
+        self.assertEqual((setting.why_not, setting.fatigue), ("", BITE))
+        # The workbench has moved on past Kael, who cannot act: down, his
+        # entry in Select actor says so.
+        self.assertNotIn(read.actor, ("", self.wolf_ref, self.kael_ref))
+        self.assertEqual(read.target, "")
+        self.assertEqual(
+            self.kael_entry(read).why_not,
+            words().combat_panel.is_down.format(name="Kael"),
+        )
 
-    def test_setting_it_lower_brings_the_target_back_up_and_chosen(self):
+    def test_setting_it_lower_brings_the_target_back_up_able_to_act(self):
         action = self.felled()
-        letter = self.draft().letter
         self.set(action, 1, 0)
         self.assertTrue(self.kael_seated().conscious)
         read = self.read()
-        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
-        self.assertEqual(read.letter, letter)
-        self.assertEqual(read.unchosen_why_not, "")
-        self.assert_kept(read, action)
-        assert read.outcome is not None and read.outcome.setting is not None
-        self.assertEqual(
-            (read.outcome.setting.fatigue, read.outcome.setting.why_not), (1, "")
-        )
+        setting = self.kept(read, action)
+        self.assertEqual((setting.fatigue, setting.why_not), (1, ""))
+        self.assertEqual(self.kael_entry(read).why_not, "")
+        # Wherever in the order the workbench moved on to, Kael, who has
+        # not acted, is the next actor again: Next actor goes round to him.
+        self.assertNotEqual(read.actor, self.kael_ref)
+        self.assertEqual(read.next_actor, self.kael_ref)
+        read = workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
+        self.assertEqual((read.actor, read.target), (self.kael_ref, ""))
 
     def test_an_actor_who_can_no_longer_act_keeps_the_outcome(self):
         """The wolf felled by hand after its bite: the bite's outcome stays,
         its control off with the reason the setting gives, until the line
-        that felled the wolf is undone."""
+        that felled the wolf is undone. That undo takes back the pools, not
+        the blow, so the workbench stays where it moved on to."""
         action = self.bitten()
+        moved_to = self.read().actor
         encounters.set_figure_pools(
             self.expedition.pk, self.game_master, self.wolf.pk, fatigue=0
         )
-        read = self.read()
-        self.assert_kept(read, action)
-        assert read.outcome is not None and read.outcome.setting is not None
+        setting = self.kept(self.read(), action)
         self.assertEqual(
-            read.outcome.setting.why_not,
+            setting.why_not,
             words().refusals.damage_set_later.format(
                 attacker=self.wolf.display_name, target="Kael"
             ),
         )
-        unchosen = words().workbench.actor_unchosen.format(
-            reason=words().combat_panel.is_down.format(name=self.wolf.display_name)
-        )
-        self.assertEqual((read.actor, read.target), ("", ""))
-        self.assertEqual(read.unchosen_why_not, unchosen)
-        self.assertEqual(read.target_why_not, unchosen)
-        self.assertEqual(read.dice_why_not, unchosen)
-        self.assertEqual(read.resolve_why_not, unchosen)
         self.undo_last()
         read = self.read()
-        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
-        assert read.outcome is not None and read.outcome.setting is not None
-        self.assertEqual(read.outcome.setting.why_not, "")
+        self.assertEqual(self.kept(read, action).why_not, "")
+        self.assertEqual(read.actor, moved_to)
 
     def test_a_target_dead_since_shows_the_control_off_with_its_reason(self):
         """Dead, not unconscious: a death stands, so the setting refuses,
@@ -467,19 +456,15 @@ class AFelledFighterKeepsTheOutcomeTest(DamageSetTestCase):
         action = self.felled()
         falls.mark_dead(self.expedition.pk, self.game_master, self.kael_ref, "a fall")
         read = self.read()
-        self.assert_kept(read, action)
-        assert read.outcome is not None and read.outcome.setting is not None
+        setting = self.kept(read, action)
         self.assertEqual(
-            read.outcome.setting.why_not,
-            words().refusals.damage_set_dead.format(name="Kael"),
+            setting.why_not, words().refusals.damage_set_dead.format(name="Kael")
         )
         self.assertEqual(
-            read.unchosen_why_not,
-            words().workbench.target_unchosen.format(
-                reason=words().combat_panel.is_dead.format(name="Kael")
-            ),
+            self.kael_entry(read).why_not,
+            words().combat_panel.is_dead.format(name="Kael"),
         )
-        self.refused_alike(action, read.outcome.setting.why_not)
+        self.refused_alike(action, setting.why_not)
 
 
 class SecondSettingTest(DamageSetTestCase):
@@ -593,11 +578,6 @@ class RefusedTest(DamageSetTestCase):
         )
         self.refused_alike(action, later)
 
-    def test_the_game_master_s_leave_to_act_again_does_not_stand_in_the_way(self):
-        action = self.bitten()
-        workbench.act_again(self.expedition.pk, self.game_master, self.read().mark)
-        self.assertEqual(self.setting(action).why_not, "")
-
     def test_a_later_line_on_someone_else_does_not_stand_in_the_way(self):
         action = self.bitten()
         combat.set_stance(
@@ -706,10 +686,13 @@ class RefusedTest(DamageSetTestCase):
             self.refused_alike(action, words().refusals.damage_set_replay)
 
     def defend_letter(self) -> str:
-        read = self.read()
-        assert read.exchange is not None
+        """An option of the wolf's against Kael aimed at nobody, read from
+        their pairing: the workbench has moved on from them since the bite
+        (issue #520)."""
         return next(
-            option.letter for option in read.exchange.options if not option.aimed
+            option.letter
+            for option in combat.read_exchange(self.pairing()).options
+            if not option.aimed
         )
 
 
@@ -1009,7 +992,7 @@ class DiceTheSettingAsksForTest(DamageSetTestCase):
         said = words().log.damage_set_left_over.format(totals=STAND_IN_FACE)
         self.assertEqual(line.lines[-1], said)
         self.expedition.refresh_from_db()
-        outcome = workbench.reading(self.expedition, self.game_master).outcome
+        outcome = workbench.reading(self.expedition, self.game_master).last_blow
         assert outcome is not None
         self.assertIn(Detail(said), outcome.entry.details)
 

@@ -498,7 +498,8 @@ set_initiative_legend = "Set a total by hand"
 set_initiative_fighter_label = "Fighter"
 set_initiative_total_label = "Total"
 set_initiative_button = "Set total"
-no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: Roll dice rolls them here, or type what their player's dice showed on the workbench."
+# {roll}: the workbench's roll_button; {state}: state_button below.
+no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: “{roll}” rolls them here, or type what their player's dice showed on the workbench and press “{state}”."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -558,6 +559,12 @@ unpair_button = "Part them"
 # names below. {needs}: one of the two sentences after them. {damage}: one
 # of the two after those.
 line = "{weapon}: {needs}; {damage}"
+# The same attack as the workbench lists it among the actor's options, so it
+# reads as an attack (issue #518): the first for the plain blow or shot,
+# named by the weapon; the second for an attack the rules name, whose
+# {weapon} is that name (attack_named, attack_named_with below).
+attack_option = "Attack with the {weapon}: {needs}; {damage}"
+attack_option_named = "Attack ({weapon}): {needs}; {damage}"
 # An attack that is not the plain blow or shot, by the rules' own name for
 # it ({option}: CHARGE ATTACK, ONE LAST SHOT, HTH ATTACK). The first when the
 # weapon in hand strikes; the second for a strike in close, which is made
@@ -617,7 +624,8 @@ state_label = "{dice} for the {purpose}: what the dice show ({minimum} to {maxim
 state_adds = "{modifier} is added here."
 # And the rules' own word on the roll, when they give one.
 state_note = "{note}."
-state_button = "State"
+# Beside the box for one die thrown at the table: holds the total typed.
+state_button = "Use this roll"
 # {totals}: the dice stated so far for the blow being entered.
 stated_so_far = "Stated so far: {totals}"
 start_over_button = "Start over"
@@ -890,13 +898,6 @@ damage_set_line = "{name} takes {fatigue} Fatigue and {body} Body, set by the {g
 # rolls than the blow did, and some of the blow's dice answered nothing.
 # {totals}: each die's total, joined by dice_set_aside_joiner.
 damage_set_left_over = "The blow's dice the setting no longer asked for, set aside: {totals}"
-# The Game Master's leave for a fighter who has taken their action this turn
-# to take one more (the combat workbench's act_again_button). {name}: the
-# fighter.
-act_again = "The {game_master} let {name} act again this turn"
-# Under an undo of the action taken by that leave: the leave is taken back
-# with it, so the fighter's next action is refused again.
-act_again_taken_back = "The {game_master}'s leave for {name} to act again this turn is taken back with it"
 # Ends the line when the dice were thrown at the table and typed in, not
 # rolled here; else nothing.
 action_stated = ", dice stated at the table"
@@ -971,8 +972,8 @@ target_label = "Select target"
 choose_one = "Choose…"
 # The last entry of Select target: for an option aimed at nobody.
 nobody = "Nobody (an option aimed at nobody)"
-# An entry of Select actor, which lists the fighters in the turn's Actions
-# order. {name}: who. {initiative}: initiative or initiative_not_rolled.
+# An entry of Select actor, which lists the fighters in the turn's order
+# (next_actor_none says which). {name}: who. {initiative}: initiative or initiative_not_rolled.
 actor_entry = "{name}, {initiative}"
 initiative = "initiative {total}"
 initiative_not_rolled = "initiative not rolled"
@@ -984,21 +985,17 @@ select_pairing_button = "Select"
 pairing_chosen = "These two are chosen on the workbench."
 # Beside a pairing on that list while dice are held for it.
 pairing_held = "dice held"
-next_actor_none = "Nobody after this actor in the Actions order can act."
+# Select actor and Next actor run in the turn's order: the movement order
+# once initiative is rolled, the Actions order before. Next actor goes to the
+# next fighter who can act and has not yet acted this turn, round to the top
+# of the order; this when there is nobody else.
+next_actor_none = "Everyone else in the turn's order has acted this turn or cannot act."
 # Beside the dice and Resolve once the actor has taken their action for the
-# turn (one a turn). {next_actor}: next_actor_button. The second when nobody
-# after them in the Actions order can act; {next_turn}: the combat panel's
+# turn (one a turn). {next_actor}: next_actor_button. The second when
+# everyone else has acted or cannot act; {next_turn}: the combat panel's
 # next_turn_button.
 actor_has_acted = "{name} has taken their action this turn: {next_actor} moves on to the next fighter."
-actor_has_acted_last = "{name} has taken their action this turn, and nobody after them in the Actions order can act: {next_turn} begins the next turn."
-# The Game Master's leave for the actor chosen, who has taken their action
-# this turn, to take one more. It lifts the one-action refusal for their next
-# action, and the log says so. {name}: the actor.
-act_again_button = "Let {name} act again this turn — {game_master}'s call"
-# Beside that button while it cannot be pressed: the actor has not taken
-# their action this turn; or has the leave already, not yet used.
-act_again_not_acted = "{name} has not taken their action this turn, so there is nothing to lift."
-act_again_open = "{name} may already act again this turn, by the {game_master}'s leave."
+actor_has_acted_last = "{name} has taken their action this turn, and everyone else has acted or cannot act: {next_turn} begins the next turn."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 # In place of those two when the actor or the target chosen can no longer
@@ -1013,9 +1010,17 @@ target_box_heading = "Target"
 # stops that come off a blow now.
 stats = "ST {strength} · adjDEX {dexterity} · IQ {intelligence} · armour stops {stops}"
 options_legend = "Options (choose one)"
-# Beside an option the dashboard does not resolve.
+# In place of the options when the actor has some, but none the workbench
+# can take for the target chosen (issue #518: only options that can be
+# chosen are listed). The second with Nobody the target; the third when every
+# option is one aimed at nobody.
+options_none = "None of this actor's options can be taken here for this target: play it at the table, or choose another target."
+options_none_alone = "None of this actor's own options can be taken here: play it at the table, or choose a target."
+options_none_for_nobody = "Each of this actor's options here is aimed at nobody: choose Nobody as the target to take one."
+# Why the workbench refuses an option the dashboard does not resolve, when a
+# page that still offered it posts it; the page lists no such option.
 played_at_the_table = "played at the table"
-# Beside an option aimed at nobody while a fighter is the target.
+# And one aimed at nobody while a fighter is the target.
 aimed_at_nobody = "Aimed at nobody: choose Nobody as the target to take it."
 responses_legend = "Response"
 response_none = "None"
@@ -1038,15 +1043,21 @@ rolls_no_dice = "The option chosen rolls no dice here."
 # Above the locked choices while dice are held for the pair.
 dice_held = "Dice are held for {actor} against {target}: Start over to change the choices."
 dice_legend = "Dice"
-roll_button = "Roll dice"
-resolve_button = "Resolve"
-# Beside Resolve while some of the dice are held and one is still owed.
-# {dice}: the dice to throw; {purpose}: what they are for.
-resolve_waits = "Resolve waits for the die still owed: {dice} for {purpose}."
-# Under the dice: what every die held would do, nothing written yet; and,
-# once resolved, the action as its line was written.
+# Rolls every die the attack still owes on the site's roller.
+roll_button = "Roll for me"
+resolve_button = "Resolve the attack"
+# Beside that button while some of the dice are held and one is still owed.
+# {resolve}: resolve_button; {dice}: the dice to throw; {purpose}: what they
+# are for.
+resolve_waits = "“{resolve}” waits for the die still owed: {dice} for {purpose}."
+# Under the dice: what every die held would do, nothing written yet.
 outcome_before_heading = "If resolved now:"
-outcome_written_heading = "Resolved:"
+# Above the choices once an action is resolved, as its line was written,
+# while the workbench moves on to the next actor: until the next action is
+# resolved or this one undone. {actor}, {target}: whose it was, and at whom;
+# the second for an action of the actor's own, aimed at nobody.
+last_blow_heading = "Last resolved: {actor} against {target}."
+last_own_heading = "Last resolved: {actor}'s own action."
 # What the action takes from a figure it hurts. {name}: who.
 outcome_would_take = "{name} would take {fatigue} Fatigue and {body} Body."
 outcome_took = "{name} took {fatigue} Fatigue and {body} Body."

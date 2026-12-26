@@ -193,6 +193,12 @@ test.describe('The adventure dashboard: who has fallen', () => {
         const memberRef = await fighterRef(combat.locator(`${PARTY_SIDE} ${FIGHTER_CARD}`, { hasText: member }));
         /** The beast in a list of the workbench's. */
         const listed = (list) => combat.locator(`#expedition-workbench-${list} option[value="${beastRef}"]`);
+        // A fallen target is not listed (issue #518); the workbench, which
+        // still names it as the target, says why in place of the options.
+        const notATarget = async (why) => {
+            await expect(listed('target')).toHaveCount(0);
+            await expect(combat.locator('#expedition-workbench-options-why-not')).toContainText(why);
+        };
 
         // Standing: nothing says it has fallen, and no save is offered.
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveCount(0);
@@ -220,7 +226,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         // Down, it is no target for a blow, and the workbench says why.
         const downWhyNot = record.target_why_not[beastRef];
         expect(downWhyNot).not.toBe('');
-        await expect(listed('target')).toContainText(downWhyNot);
+        await notATarget(downWhyNot);
         for (const place of [monsterCard(page), beastCard(page)]) {
             await expect(place.locator(SAVE_DUE)).toBeVisible();
             await expect(place.locator(`${SAVE_DUE} button`)).toBeVisible();
@@ -273,8 +279,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         const deadWhyNot = record.target_why_not[beastRef];
         expect(deadWhyNot).not.toBe(downWhyNot);
         await expect(listed('actor')).toHaveAttribute('disabled', '');
-        await expect(listed('target')).toHaveAttribute('disabled', '');
-        await expect(listed('target')).toContainText(deadWhyNot);
+        await notATarget(deadWhyNot);
         await expect(monsterCard(page).locator('form[action$="/combat/mark-dead/"]')).toHaveCount(0);
         // The log marks the line as one that cannot be undone, and Undo's
         // offer says the last line stands, in the server's own sentence,
@@ -298,7 +303,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.figures[0].save_due).toBe(true);
         // Down, not dead: the workbench says so of it again.
         expect(record.target_why_not[beastRef]).toBe(downWhyNot);
-        await expect(listed('target')).toContainText(downWhyNot);
+        await notATarget(downWhyNot);
         await expect(monsterCard(page).locator(SAVE_DUE)).toBeVisible();
 
         // Marked dead by the Game Master's own word, with its cause.
@@ -313,7 +318,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
 
         // A reload draws the same: the death is the record's.
         await page.reload();
-        await expect(listed('target')).toContainText(deadWhyNot);
+        await notATarget(deadWhyNot);
         await expect(monsterCard(page).locator('form[action$="/combat/revive/"]')).toHaveCount(1);
     });
 

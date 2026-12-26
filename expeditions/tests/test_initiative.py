@@ -703,11 +703,13 @@ class ThePanelTest(CombatPanelTestCase):
         item = found(rf'<li data-initiative-ref="{self.wolf_ref}".*?</li>', strip)
         self.assertIn('data-initiative-down="1"', item)
         self.assertIn("<s>", item)
-        # Set by hand offers them, disabled, the reason where it stands.
+        # Issue #518: Set by hand offers only those who can act; the strip
+        # says the wolf has fallen.
         form = found(r'<form[^>]*action="[^"]*/set-initiative/".*?</form>', strip)
-        option = found(rf'<option value="{self.wolf_ref}"[^>]*>[^<]*', form)
-        self.assertIn(" disabled", option)
+        self.assertNotIn(f'<option value="{self.wolf_ref}"', form)
+        self.assertIn(f'<option value="{member_ref(self.kael.pk)}"', form)
+        self.assertNotIn(" disabled", form)
         said = words().combat_panel
         self.assertIn(
-            escape(said.initiative_fallen.format(state=said.unconscious)), option
+            escape(said.initiative_fallen.format(state=said.unconscious)), item
         )

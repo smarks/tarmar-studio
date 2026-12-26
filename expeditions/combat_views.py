@@ -169,24 +169,14 @@ def workbench_choose(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def workbench_next_actor(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Move the workbench to the next fighter in the turn's Actions order who
-    can act."""
+    """Move the workbench to the next fighter in the turn's order who can
+    act: the movement order once initiative is rolled, the Actions order
+    before."""
     data, error = _parse_json_body(request)
     if error:
         return error
     read = workbench.next_actor(pk, request.user, data.get(SEEN))
     return said_answer(request, pk, workbench.said_of(read), ARRANGED_PANELS)
-
-
-@game_master_endpoint
-def workbench_act_again(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Give the actor chosen on the workbench, who has taken their action
-    this turn, the Game Master's leave to take one more."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    event = workbench.act_again(pk, request.user, data.get(SEEN))
-    return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 
 @game_master_endpoint

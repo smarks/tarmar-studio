@@ -16,7 +16,7 @@ const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
-    expeditionIdOf, LOG_ENTRY, COMBAT, WORKBENCH_OUTCOME, partyCards, othersCards, fighterRef,
+    expeditionIdOf, LOG_ENTRY, COMBAT, WORKBENCH_LAST_BLOW, partyCards, othersCards, fighterRef,
     chooseThePricedAttack, typeAHit,
 } = require('./expedition');
 
@@ -82,7 +82,7 @@ test.describe('The adventure dashboard: an action in the log', () => {
         await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
             page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
         ));
-        await expect(page.locator(`${COMBAT} ${WORKBENCH_OUTCOME}`)).toHaveAttribute('data-written', 'true');
+        await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
 
         const action = newestAction(dashboard);
         const line = page.locator(`${LOG_ENTRY}[data-event-sequence="${action.sequence}"]`);
@@ -111,9 +111,9 @@ test.describe('The adventure dashboard: an action in the log', () => {
         await expect(line.locator('.expedition-log-under').first().locator(':scope > li', { hasText: action.rolls[0] }))
             .toHaveCount(1);
 
-        // The workbench's outcome is drawn the same way: the summary, and
-        // the dice under it.
-        const outcome = page.locator(`${COMBAT} ${WORKBENCH_OUTCOME}`);
+        // The workbench's outcome, kept above the choices once resolved
+        // (#520), is drawn the same way: the summary, and the dice under it.
+        const outcome = page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`);
         await expect(outcome.locator('.expedition-workbench-outcome-summary')).toHaveText(action.heading);
         await expect(outcome.locator('.expedition-log-under > li')).toHaveText(action.details);
 

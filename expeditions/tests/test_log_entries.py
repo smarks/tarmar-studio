@@ -467,7 +467,8 @@ class ASettingTest(DamageSetTestCase):
         assert before is not None and not before.written
         self.assertEqual(before.entry.heading, BITE_HIT + STATED)
         event = self.resolve_now()
-        after = self.read().outcome
+        # Resolved, it is drawn above the choices as the last blow (#520).
+        after = self.read().last_blow
         assert after is not None and after.written
         self.assertEqual(after.entry, entry_of(event))
         self.assertEqual(after.entry.details, before.entry.details)
