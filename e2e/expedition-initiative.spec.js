@@ -2,7 +2,8 @@
  * Initiative on the adventure dashboard's combat panel (tarmar-studio #427):
  * rolled for a turn by the engine's own rule, rolled again each turn begun,
  * taken back by Undo, and rolled for a fighter who joins in the middle of a
- * turn while everyone else keeps what they rolled.
+ * turn while everyone else keeps what they rolled. Next turn puts the combat
+ * workbench on the first of the order it rolls (issue #545).
  *
  * Nothing is rolled here and no number is this file's. The dice are pinned
  * (X-E2E-Dice-Seed, e2e/dice.js), and what the page lists is held to what
@@ -21,7 +22,7 @@ const { pinDice } = require('./dice');
 const { readDjangoJson } = require('./django');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, expeditionIdOf, untilPainted, LOG_ENTRY, COMBAT, CONFIRM_YES,
+    armWithASword, expeditionIdOf, untilPainted, chooseOnTheWorkbench, LOG_ENTRY, COMBAT, CONFIRM_YES,
     BY_HAND, openByHand,
 } = require('./expedition');
 
@@ -180,6 +181,51 @@ test.describe('The adventure dashboard: initiative', () => {
         await fighter.selectOption(last);
         await expect(total).toBeVisible();
         await expect(total).toHaveValue(String(after[after.length - 1].total));
+    });
+
+    test('Next turn puts the workbench on the first of the new order, nothing chosen for them (#545)', async ({ page }) => {
+        test.setTimeout(150000);
+        const member = uniqueName('Swordhand');
+        const name = uniqueName('E2E First To Act');
+        expeditionNames.push(name);
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        await startExpedition(page, name);
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        const combat = page.locator(COMBAT);
+        const actor = combat.locator('#expedition-workbench-actor');
+        const target = combat.locator('#expedition-workbench-target');
+        const nextTurn = () => untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+
+        // Each of the two in turn is left on the workbench with a target, an
+        // option and a response chosen, whoever the dice put first: either
+        // way the new turn is on its own first, and nothing is chosen.
+        await nextTurn();
+        const [first, second] = (await listed(page)).map((entry) => entry.ref);
+        for (const [left, other] of [[first, second], [second, first]]) {
+            await chooseOnTheWorkbench(page, { actor: left, target: other });
+            await expect(target).toHaveValue(other);
+            await nextTurn();
+            await expect(actor).toHaveValue((await listed(page))[0].ref);
+            await expect(target).toHaveValue('');
+            await expect(target).toBeEnabled();
+            await expect(combat.locator('#expedition-workbench-options input[name="letter"]')).toHaveCount(0);
+        }
+
+        // The roll taken back, and rolled again: the workbench stays where
+        // it is, and takes a choice from the page as drawn.
+        const chosen = await actor.inputValue();
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(combat.locator(STRIP)).toHaveAttribute('data-initiative-rolled', '0');
+        await expect(actor).toHaveValue(chosen);
+        await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => page.click(ROLL));
+        await expect(actor).toHaveValue(chosen);
+        const other = chosen === first ? second : first;
+        await chooseOnTheWorkbench(page, { actor: chosen, target: other });
+        await expect(target).toHaveValue(other);
     });
 
     test('the bar shows the fight from its first initiative, at turn 0, until it is undone or ended (#540)', async ({ page }) => {

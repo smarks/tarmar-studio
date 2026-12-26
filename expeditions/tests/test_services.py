@@ -266,8 +266,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # and settle are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
-        # it was; so are take_off_roster and roll_encounter_on, which
-        # roll_encounter and a day's check call with the row locked.
+        # it was; so are leave_table, take_off_roster and roll_encounter_on,
+        # which roll_encounter and a day's check call with the row locked.
         elsewhere = {
             "require_game_master",
             "locked",
@@ -282,6 +282,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "settle",
             "save_for_character",
             "take_off_roster",
+            "leave_table",
             "roll_encounter_on",
         }
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))

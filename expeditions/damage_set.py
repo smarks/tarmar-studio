@@ -71,6 +71,7 @@ from .combat import (
     lay_pairing,
     menu_for,
     option_meant,
+    seats_at_the_table,
 )
 from .dice import DieOwed, HeldDice, HeldDie, KeptRoll, MatchedDice
 from .encounters import PAYLOAD_ENCOUNTER
@@ -160,6 +161,7 @@ from .services import (
     Unchanged,
     locked,
     refuse_unless_seen,
+    saved_seats_at_the_table,
     turn_began,
 )
 from .table import (
@@ -551,12 +553,13 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
         raise ExpeditionRefusal(refusals.damage_set_shared)
     by_pk = {
         seat.pk: seat
-        for seat in expedition.seats.filter(
-            pk__in=[side[SEAT] for side in sides]
-        ).select_related("member", "figure__character")
+        for seat in saved_seats_at_the_table(expedition)
+        .filter(pk__in=[side[SEAT] for side in sides])
+        .select_related("member", "figure__character")
     }
     if len(by_pk) != len(sides):
-        # A seat gone without a line saying so: the table was cleared.
+        # A seat gone without a line saying so: the table was cleared, or
+        # is by the next press, the fighter having left the party.
         raise ExpeditionRefusal(refusals.damage_set_replay)
     seats = [by_pk[side[SEAT]] for side in sides]
     names = {"attacker": seat_name(seats[0]), "target": seat_name(seats[1])}
@@ -672,16 +675,13 @@ def setting(expedition: Expedition, action: ExpeditionEvent) -> Setting:
             body=0,
             why_not=words().refusals.damage_set_not_aimed,
         )
-    _ref, fatigue, body = blow_losses(expedition, action)[1]
-    target_seat = (
-        expedition.seats.filter(pk=action.payload[PAYLOAD_SEATS][1][SEAT])
-        .select_related("member", "figure")
-        .first()
-    )
+    struck, fatigue, body = blow_losses(expedition, action)[1]
+    # By the page's name, not the seat: one back in the party has no seat yet.
+    names = {seat_ref(seat): seat_name(seat) for seat in seats_at_the_table(expedition)}
     shown = Setting(
         action=action.sequence,
         seen=standing.sequence,
-        target=seat_name(target_seat) if target_seat is not None else "",
+        target=names.get(struck, ""),
         fatigue=fatigue,
         body=body,
     )
