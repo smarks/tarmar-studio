@@ -25,7 +25,7 @@ const {
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
-    PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing,
+    PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing, expectOutcome,
     BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
@@ -57,9 +57,14 @@ const ROAD_TAG = 'ROAD_DAY';
 /**
  * Dice for a day whose check by day meets something, found from the loaded
  * canon's own page of checks, with what the days panel says of the terrain's
- * checks and the line the check writes. The check is the first roll the
- * request makes, so it is the first draw of the pinned seed.
- * @returns {{terrain: string, seed: number, note: string, line: string}}
+ * checks and the line the check writes; and, read off the page's own table,
+ * what the die shows, its name, and the first and last of each run of faces
+ * that mean an encounter or mean none, all of which that line must say
+ * (#549). The check is the first roll the request makes, so it is the first
+ * draw of the pinned seed.
+ * @returns {{terrain: string, seed: number, note: string, line: string,
+ *     rolled: number, faces: string[], die: string, percentile: boolean,
+ *     percentile_words: string}}
  */
 function aDayThatMeets() {
     return readDjangoJson(`
@@ -70,13 +75,14 @@ from expeditions import days as day_count
 from expeditions.encounter_checks import load_checks
 from expeditions.models import Expedition
 from expeditions.wording import words
+from ruins.tables import face_runs
 
 def found():
-    said = words().day_encounters
     checks = load_checks() or {}
     for terrain in TERRAINS:
         here = checks.get(terrain)
-        if here is None or not here.by_day.encounter_faces:
+        # A die that can come out either way, so its line has both to say.
+        if here is None or not (here.by_day.encounter_faces and here.by_day.no_encounter_faces):
             continue
         for seed in range(1, 500):
             face = random.Random(seed).randint(1, here.by_day.table.die_sides)
@@ -85,9 +91,17 @@ def found():
                     "terrain": terrain,
                     "seed": seed,
                     "note": day_count.check_note(Expedition(terrain=terrain)),
-                    "line": said.log_encounter.format(
-                        day=1, check=said.check_by_day, dice=here.by_day.dice, roll=face
-                    ),
+                    "line": day_count.check_line(here.by_day, 1, face),
+                    "rolled": face,
+                    "faces": [
+                        str(end)
+                        for faces in (here.by_day.encounter_faces, here.by_day.no_encounter_faces)
+                        for run in face_runs(faces)
+                        for end in run
+                    ],
+                    "die": here.by_day.table.die,
+                    "percentile": here.by_day.table.die_sides == 100,
+                    "percentile_words": words().dice.percentile,
                 }
     raise SystemExit("the loaded canon checks no terrain by day")
 
@@ -351,7 +365,16 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
         await expect(daysCount(page)).toHaveText('1');
         const day = page.locator(`${LOG_ENTRY}[data-event-kind="days"]`).first();
-        await expect(day.locator('.expedition-log-under > li').first()).toHaveText(meets.line);
+        const check = day.locator('.expedition-log-under > li').first();
+        await expect(check).toHaveText(meets.line);
+        // What came up, and which faces mean each outcome (#549), with a
+        // hundred-sided die called percentile dice; and that it met
+        // something, in the colour for what is bad for the party (#551).
+        await expectOutcome(check, 'bad');
+        const numbers = (await check.textContent()).replace(meets.die, '').match(/\d+/g);
+        for (const face of [String(meets.rolled), ...meets.faces]) expect(numbers).toContain(face);
+        await expect(check).toContainText(meets.percentile ? meets.percentile_words : meets.die);
+        if (meets.percentile) await expect(check).not.toContainText(meets.die);
         await expect.poll(() => page.locator(ENCOUNTER).count()).toBeGreaterThan(standing);
         const afterTheDay = await page.locator(ENCOUNTER).count();
         const record = onTheRecord(dashboard);

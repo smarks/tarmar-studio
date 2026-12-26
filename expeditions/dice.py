@@ -14,6 +14,8 @@ The engine asks one roller for every die of an action. Two answer it here:
 Both keep every roll, for the action's log line, and say of each whether
 it was stated at the table (``stated_rolls``). So does :class:`HeldDice`,
 the combat workbench's, which mixes the two die by die.
+
+What the dashboard and its log call dice is here too (:func:`dice_in_words`).
 """
 
 from __future__ import annotations
@@ -22,13 +24,38 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from characters.rules import DiceRollRules
+from characters.rules import PERCENTILE_DICE, DiceRollRules
 from characters.services import CharacterChangeError
 from characters.skill_checks import check_stated_total
-from common.rolling import Roller, RollRecord, parse_dice_specification
+from common.rolling import (
+    Roller,
+    RollRecord,
+    parse_dice_specification,
+    standard_dice_specification,
+)
 
 from .services import ExpeditionRefusal
 from .wording import words
+
+
+def dice_in_words(specification: str) -> str:
+    """Dice as the dashboard and its log name them: percentile dice by their
+    name (Spencer, 2026-12-26, #549), any others as they are written.
+
+    For the words shown alone. A roll's record and an event's payload keep
+    the specification.
+
+    Args:
+        specification: The dice, ``1d100`` or ``2d6``; or one die as a table
+            heads its column, ``d100``.
+
+    Raises:
+        ValueError: It is no dice specification.
+    """
+    counted = specification if specification[:1].isdigit() else f"1{specification}"
+    if standard_dice_specification(counted) == PERCENTILE_DICE:
+        return words().dice.percentile
+    return specification
 
 
 class KeptRolls:

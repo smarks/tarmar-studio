@@ -15,7 +15,8 @@ for the expedition's terrain and dated by its day, and then rolls the
 follow-up check once, which stands a second encounter if it meets
 something and calls for no further follow-up. Days added several at once
 are checked one by one, every check a line under the count's own line in
-the log, "no encounter" included. The dice and the faces that mean an
+the log, "no encounter" included, saying what was rolled and which faces
+mean each outcome (:func:`check_line`, #549). The dice and the faces that mean an
 encounter are the loaded canon's (:mod:`expeditions.encounter_checks`), so
 where the canon has no page of checks, or none for the terrain, no die is
 rolled and the log and the days panel say why: a day is never checked at a
@@ -35,13 +36,16 @@ back with the day, after the question every line that stood figures asks
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from common.prose_list import listed_in_words
 from common.rolling import Roller, RollRecord, roll_payload
 from encounters.generation import TERRAINS
 from ruins.tables import face_runs
 
+from .dice import dice_in_words
 from .encounter_checks import (
     BY_DAY,
     FOLLOW_UP,
@@ -87,18 +91,43 @@ CHECK_PURPOSES: dict[str, str] = {
 #: The key of a count's line that holds the encounter lines its checks
 #: wrote, by their primary keys, for Undo to take back with it.
 PAYLOAD_STOOD = "stood"
+#: And the key that says of each roll, in order, whether it met something.
+PAYLOAD_MET = "met"
+
+
+def _faces_in_words(faces: Iterable[int], said: DayEncountersWords) -> str:
+    """Faces of a die as a sentence names them: "1–3, 5 or 9–10"."""
+    return listed_in_words(
+        [
+            str(first)
+            if first == last
+            else said.faces_run.format(first=first, last=last)
+            for first, last in face_runs(faces)
+        ],
+        and_word=said.faces_or_word,
+    )
 
 
 def _odds(check: Check, said: DayEncountersWords) -> str:
     """One check as the days panel's sentence words it."""
-    faces = check.encounter_faces
-    if not faces:
-        return said.odds_never.format(dice=check.dice)
-    written = ", ".join(
-        str(first) if first == last else said.faces_run.format(first=first, last=last)
-        for first, last in face_runs(faces)
+    dice = dice_in_words(check.dice)
+    if not check.encounter_faces:
+        return said.odds_never.format(dice=dice)
+    return said.odds.format(
+        dice=dice, faces=_faces_in_words(check.encounter_faces, said)
     )
-    return said.odds.format(dice=check.dice, faces=written)
+
+
+def _needed(check: Check, said: DayEncountersWords) -> str:
+    """Which faces of a check's die mean an encounter and which mean none."""
+    if not check.encounter_faces:
+        return said.needed_never
+    if not check.no_encounter_faces:
+        return said.needed_always
+    return said.needed.format(
+        encounter=_faces_in_words(check.encounter_faces, said),
+        none=_faces_in_words(check.no_encounter_faces, said),
+    )
 
 
 def _check_name(check: Check, said: DayEncountersWords) -> str:
@@ -108,6 +137,29 @@ def _check_name(check: Check, said: DayEncountersWords) -> str:
         IN_THE_EVENING: said.check_in_the_evening,
         FOLLOW_UP: said.check_follow_up,
     }[check.kind]
+
+
+def check_line(check: Check, day: int, face: int) -> str:
+    """The log's line for a check rolled: the die, what it showed, how that
+    came out, and which faces mean each outcome (Spencer, 2026-12-26, #549).
+
+    Args:
+        check: The check.
+        day: The day it was rolled for.
+        face: What the die showed.
+
+    Raises:
+        ValueError: ``face`` is not a face of the check's die.
+    """
+    said = words().day_encounters
+    line = said.log_encounter if check.meets(face) else said.log_none
+    return line.format(
+        day=day,
+        check=_check_name(check, said),
+        dice=dice_in_words(check.dice),
+        roll=face,
+        needed=_needed(check, said),
+    )
 
 
 def how_days_are_checked(
@@ -284,17 +336,14 @@ def _write_days(
         rolls: list[RollRecord] = []
         roller = Roller(on_roll=rolls.append)
         stood: list[int] = []
+        came_to: list[bool] = []
 
         def met(check: Check, day: int) -> bool:
             """Roll one check, write its line, and stand what it meets."""
             face = roller.roll(check.dice, purpose=CHECK_PURPOSES[check.kind]).total
+            lines.append(check_line(check, day, face))
             meets = check.meets(face)
-            line = said.log_encounter if meets else said.log_none
-            lines.append(
-                line.format(
-                    day=day, check=_check_name(check, said), dice=check.dice, roll=face
-                )
-            )
+            came_to.append(meets)
             if meets:
                 stood.append(
                     roll_encounter_on(expedition, actor, expedition.terrain).pk
@@ -309,6 +358,7 @@ def _write_days(
                     met(checks.follow_up, day)
         payload[PAYLOAD_ROLLS] = roll_payload(rolls)
         payload[PAYLOAD_STOOD] = stood
+        payload[PAYLOAD_MET] = came_to
     expedition.days_in_wilderness = after
     expedition.save(update_fields=["days_in_wilderness", "updated_at"])
     return record_event(
@@ -319,6 +369,30 @@ def _write_days(
         lines=lines,
         before=before,
         after=after,
+    )
+
+
+def checks_met(event: ExpeditionEvent) -> tuple[bool | None, ...]:
+    """Whether each check a count's line rolled met something, in the order
+    they were rolled; ``None`` for one the line does not say of, and nothing
+    for a line that rolled none.
+
+    A line written before it kept this (#551) still says most of it. A day's
+    two checks are each followed by a follow-up if they met something, and
+    only then. The encounters left over are the follow-ups', which says how
+    each came out when none did or all did.
+    """
+    rolls = event.payload.get(PAYLOAD_ROLLS) or []
+    if PAYLOAD_MET in event.payload:
+        return tuple(event.payload[PAYLOAD_MET])
+    follow_ups = [roll["purpose"] == CHECK_PURPOSES[FOLLOW_UP] for roll in rolls]
+    by_follow_ups = len(event.payload.get(PAYLOAD_STOOD) or []) - sum(follow_ups)
+    follow_up_met = {0: False, sum(follow_ups): True}.get(by_follow_ups)
+    return tuple(
+        follow_up_met if is_follow_up else followed
+        for is_follow_up, followed in zip(
+            follow_ups, [*follow_ups[1:], False], strict=False
+        )
     )
 
 

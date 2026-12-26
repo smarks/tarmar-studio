@@ -73,6 +73,14 @@ with_fixed_wording = override_settings(
 )
 
 
+def without_colour(markup: str) -> str:
+    """A log's markup with the elements that colour its outcomes (#551) taken
+    off their words, to look for a line's words in it."""
+    return re.sub(
+        r'<span class="expedition-outcome is-\w+">(.*?)</span>', r"\1", markup
+    )
+
+
 @contextmanager
 def survival_save_showing(*faces: int) -> Iterator[None]:
     """Have every survival save rolled inside the block show these dice.

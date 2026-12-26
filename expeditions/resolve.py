@@ -91,7 +91,13 @@ from .services import (
     STARTED_FATIGUE,
     ExpeditionRefusal,
 )
-from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD, play
+from .table import (
+    ENGINE_ACTOR,
+    ENGINE_EVENT_TYPE,
+    ENGINE_MESSAGE,
+    ENGINE_PAYLOAD,
+    play,
+)
 from .wording import words
 
 #: What an action's event keeps, beside the dice (``rolls``).
@@ -129,7 +135,7 @@ ROLL_STATED = "stated"
 PAYLOAD_ENGINE = "engine"
 ENGINE_EVENT_KEPT: tuple[str, ...] = (
     ENGINE_EVENT_TYPE,
-    "actor",
+    ENGINE_ACTOR,
     ENGINE_PAYLOAD,
     ENGINE_MESSAGE,
 )

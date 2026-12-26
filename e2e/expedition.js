@@ -875,6 +875,32 @@ print("COMBAT_RECORD " + json.dumps({
 `, 'COMBAT_RECORD');
 }
 
+/** In the log, the words that say how a line came out (#551). */
+const OUTCOME = '.expedition-outcome';
+
+/**
+ * That a line of the log has one outcome marked in it, and that the browser
+ * paints it the colour the sheets name for what it means for the party.
+ * @param {import('@playwright/test').Locator} line - a heading or a line under it
+ * @param {'good'|'bad'|'neutral'} tone
+ * @returns {Promise<string>} the colour painted
+ */
+async function expectOutcome(line, tone) {
+    const outcome = line.locator(OUTCOME);
+    await expect(outcome).toHaveCount(1);
+    await expect(outcome).toHaveClass(new RegExp(`\\bis-${tone}\\b`));
+    const { painted, named } = await outcome.evaluate((words, property) => {
+        const probe = document.createElement('span');
+        probe.style.color = `var(${property})`;
+        document.body.append(probe);
+        const colours = { painted: getComputedStyle(words).color, named: getComputedStyle(probe).color };
+        probe.remove();
+        return colours;
+    }, `--colour-outcome-${tone}`);
+    expect(painted).toBe(named);
+    return painted;
+}
+
 /** The first word of the line daysThatMeetNothing's read prints. */
 const QUIET_DAYS_TAG = 'QUIET_DAYS';
 
@@ -899,29 +925,27 @@ from common.rolling import Roller, pinned_dice
 from expeditions import days as day_count
 from expeditions.encounter_checks import load_checks
 from expeditions.models import STARTING_TERRAIN, Expedition
-from expeditions.wording import words
 
 def found(terrain, days):
-    said = words().day_encounters
     here = (load_checks() or {}).get(terrain)
     if here is None:
         raise SystemExit(f"the loaded canon does not check the {terrain}")
-    checks = ((here.by_day, said.check_by_day), (here.in_the_evening, said.check_in_the_evening))
+    checks = (here.by_day, here.in_the_evening)
     for seed in range(1, 5000):
         with pinned_dice(seed):
             faces = [
                 Roller().roll(check.dice, purpose=day_count.CHECK_PURPOSES[check.kind]).total
                 for _day in range(days)
-                for check, _name in checks
+                for check in checks
             ]
-        if not any(check.meets(face) for (check, _name), face in zip(checks * days, faces)):
+        if not any(check.meets(face) for check, face in zip(checks * days, faces)):
             return {
                 "terrain": terrain,
                 "seed": seed,
                 "note": day_count.check_note(Expedition(terrain=terrain)),
                 "lines": [
-                    said.log_none.format(day=1, check=name, dice=check.dice, roll=face)
-                    for (check, name), face in zip(checks, faces)
+                    day_count.check_line(check, 1, face)
+                    for check, face in zip(checks, faces)
                 ],
             }
     raise SystemExit(f"no seed under 5000 meets nothing for {days} days on the {terrain}")
@@ -931,6 +955,8 @@ print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain
 }
 
 module.exports = {
+    OUTCOME,
+    expectOutcome,
     daysThatMeetNothing,
     EXPEDITIONS_PATH,
     EXPEDITION_POSTS,

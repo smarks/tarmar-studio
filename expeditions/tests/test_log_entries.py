@@ -43,7 +43,7 @@ from expeditions.services import ExpeditionRefusal, locked
 from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD
 from expeditions.wording import words
 
-from .helpers import set_facts
+from .helpers import set_facts, without_colour
 from .test_damage_set import DamageSetTestCase
 from .test_encounter_views import found
 from .test_resolve import (
@@ -333,6 +333,7 @@ class WhereALineIsNamedTest(ResolveTestCase):
             r'<span class="expedition-log-when">',
             page,
         )
+        drawn = without_colour(drawn)
         self.assertIn(
             f'<span class="expedition-log-line">{escape(BITE_HIT)}</span>', drawn
         )

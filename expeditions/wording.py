@@ -462,6 +462,14 @@ class DaysPanelWords:
 
 
 @dataclass(frozen=True)
+class DiceWords:
+    """What the dice with a name of their own are called
+    (:func:`expeditions.dice.dice_in_words`)."""
+
+    percentile: str = sentence()
+
+
+@dataclass(frozen=True)
 class DayEncountersWords:
     """The day checks: whether a day added in the wilderness meets anything.
 
@@ -473,6 +481,7 @@ class DayEncountersWords:
     checked: str = sentence("terrain", "by_day", "in_the_evening", "follow_up")
     odds: str = sentence("dice", "faces")
     faces_run: str = sentence("first", "last")
+    faces_or_word: str = sentence()
     odds_never: str = sentence("dice")
     no_table: str = sentence()
     no_table_here: str = sentence("terrain")
@@ -480,8 +489,17 @@ class DayEncountersWords:
     check_by_day: str = sentence()
     check_in_the_evening: str = sentence()
     check_follow_up: str = sentence()
-    log_encounter: str = sentence("day", "check", "dice", "roll")
-    log_none: str = sentence("day", "check", "dice", "roll")
+    log_encounter: str = sentence(
+        "day", "check", "dice", "roll", "needed", required=("needed",)
+    )
+    log_none: str = sentence(
+        "day", "check", "dice", "roll", "needed", required=("needed",)
+    )
+    encounter_outcome: str = sentence()
+    none_outcome: str = sentence()
+    needed: str = sentence("encounter", "none", required=("encounter", "none"))
+    needed_always: str = sentence()
+    needed_never: str = sentence()
     too_many: str = sentence("maximum")
     undone_with: str = sentence("line")
 
@@ -562,8 +580,11 @@ class LogWords:
     stated_faces: str = sentence("total")
     save_made: str = sentence()
     save_failed: str = sentence()
+    save_made_outcome: str = sentence()
+    save_failed_outcome: str = sentence()
     save_taken_back: str = sentence()
     marked_dead: str = sentence("cause")
+    marked_dead_outcome: str = sentence()
     monster_revived: str = sentence()
     stated_marked: str = sentence("line", "stated")
     action_against: str = sentence("target")
@@ -698,6 +719,7 @@ class ExpeditionsWording:
     monsters_panel: MonstersPanelWords
     combat_panel: CombatPanelWords
     days_panel: DaysPanelWords
+    dice: DiceWords
     day_encounters: DayEncountersWords
     notes_panel: NotesPanelWords
     log: LogWords

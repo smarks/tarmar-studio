@@ -6,7 +6,9 @@ to 24, not 50 down to 1). Under a line come the lines it carries, when it has
 any: the rolls that led to an encounter, a varied figure's new numbers. An
 action's line is drawn as one summary, the rules' own, with its dice and
 damage under it, and a blow's damage set by hand with the blow so drawn under
-it (expeditions.log_entries, issue #521).
+it (expeditions.log_entries, issue #521). The words that say how a line came
+out are coloured by what they mean for the party (issue #551); a line undone has
+none coloured.
 A line that has been undone stays, marked as undone; a line of a kind Undo
 takes back that it will not (a failed survival save, a line set aside) is
 marked too. Above the list, Undo and what it would take back now, or why it
@@ -50,7 +52,7 @@ log_words.
     {% for event in log.events %}
     <li class="expedition-log-entry{% if event.undone_at %} expedition-log-undone{% endif %}{% if event.is_final %} expedition-log-final{% endif %}" value="{{ event.sequence }}" data-event-kind="{{ event.kind }}" data-event-sequence="{{ event.sequence }}">
         {% with entry=event|log_entry %}
-        <span class="expedition-log-line">{{ entry.heading }}</span>{% if event.undone_at %} <span class="expedition-log-undone-mark">({{ log_words.undone_mark }})</span>{% endif %}{% if event.is_final %} <span class="expedition-log-final-mark">({{ log_words.final_mark }})</span>{% endif %}
+        <span class="expedition-log-line">{{ entry.heading|outcomes_coloured }}</span>{% if event.undone_at %} <span class="expedition-log-undone-mark">({{ log_words.undone_mark }})</span>{% endif %}{% if event.is_final %} <span class="expedition-log-final-mark">({{ log_words.final_mark }})</span>{% endif %}
         {% include "expeditions/_log_details.html" with details=entry.details %}
         {% endwith %}
         <span class="expedition-log-when">{% local_time event.created_at "M d, H:i" %}{% if event.created_by %} {% filled log_words.by who=event.created_by.username %}{% endif %}</span>

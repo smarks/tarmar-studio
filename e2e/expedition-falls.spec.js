@@ -24,7 +24,7 @@ const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed, setFatigue, memberRow,
     deleteExpeditionsNamed, armWithASword, LOG_ENTRY, COMBAT, WORKBENCH_LINE, PARTY_SIDE,
     expeditionIdOf, MONSTERS_PANEL, FIGHTER_CARD, OTHERS_CARD, LOG_UNDER, fighterRef,
-    chooseOnTheWorkbench,
+    chooseOnTheWorkbench, expectOutcome,
 } = require('./expedition');
 
 const SAVE_DUE = '[data-save-due]';
@@ -314,6 +314,8 @@ test.describe('The adventure dashboard: who has fallen', () => {
         line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'death');
         await expect(line).toContainText('the rockfall');
+        // An enemy's death is good for the party, in its colour (#551).
+        await expectOutcome(line.locator('.expedition-log-line'), 'good');
         expect(onTheRecord(dashboard).figures[0].is_dead).toBe(true);
 
         // A reload draws the same: the death is the record's.
@@ -363,8 +365,10 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await pinDice(page, SAVE_ADDRESS, save.seeds.made.seed);
         await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => card.locator(`${ROLL_SAVE} button`).click());
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'survival_save');
-        // The line is the sheet's own, with the dice the seed throws.
+        // The line is the sheet's own, with the dice the seed throws and the
+        // number they had to come in at or under (#549).
         await expect(page.locator(LOG_ENTRY).first()).toContainText(save.seeds.made.dice);
+        await expect(page.locator(LOG_ENTRY).first()).toContainText(`(need ${save.target} or less)`);
         record = onTheRecord(dashboard);
         expect(record.members[0].is_alive).toBe(true);
         expect(record.members[0].last_save).not.toBe('');
@@ -380,6 +384,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await untilAnswered(page, EXPEDITION_POSTS.fighterSave, () => card.locator(`${ROLL_SAVE} button`).click());
         await page.unroute(SAVE_ADDRESS);
         await expect(page.locator(LOG_ENTRY).first()).toContainText(save.seeds.failed.dice);
+        await expect(page.locator(LOG_ENTRY).first()).toContainText(`(need ${save.target} or less)`);
         record = onTheRecord(dashboard);
         expect(record.members[0].is_alive).toBe(false);
         expect(record.newest_undoable).toBe(false);

@@ -39,8 +39,8 @@ const {
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
-    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint, DAMAGE_SET, openDamageSet,
-    BY_HAND, foldOf, openByHand,
+    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
+    DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -193,6 +193,43 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
             const open = await violations(page);
             expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
+        }
+    });
+
+    test('the log has no axe violations with its outcomes in their three colours, at any of the three widths', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('Axe Coloured');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        expeditionName = uniqueName('Axe Log Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        // A blow landed by either side, and a day that met nothing (#551).
+        const memberRef = await fighterRef(partyCards(page).first());
+        const beastRef = await fighterRef(othersCards(page).first());
+        for (const [actor, target] of [[beastRef, memberRef], [memberRef, beastRef]]) {
+            await chooseThePricedAttack(page, dashboard, { actor, target });
+            await typeAHit(page);
+            await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
+                page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
+            ));
+        }
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(dashboard);
+            // The log scrolls within its own box, and axe measures the
+            // contrast of what is in view: each colour is brought there.
+            for (const tone of ['good', 'bad', 'neutral']) {
+                await page.locator(`${LOG_ENTRY} ${OUTCOME}.is-${tone}`).first().scrollIntoViewIfNeeded();
+                const found = await violations(page);
+                expect(found, `${viewport.name}, ${tone}:\n${describe(found)}`).toEqual([]);
+            }
         }
     });
 

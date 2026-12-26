@@ -2,14 +2,17 @@
 What is under a log line's heading, one level in, each with any lines of its
 own one level further (expeditions.log_entries.Detail, issue #521): under an
 action, its dice and damage; under a blow's damage set by hand, the blow and
-its dice. Drawn in the log and in the combat workbench's outcome. Takes
-details; draws nothing when there are none.
+its dice. Drawn in the log, which marks the words that say how a roll came
+out for their colour (issue #551), and in the combat workbench's outcome, which
+marks none: which it is comes with the lines. Takes details; draws nothing when
+there are none.
 {% endcomment %}
+{% load expeditions %}
 {% if details %}
 <ul class="expedition-log-under">
-    {% for detail in details %}<li>{{ detail.text }}{% if detail.under %}
+    {% for detail in details %}<li>{{ detail.text|outcomes_coloured }}{% if detail.under %}
         <ul class="expedition-log-under">
-            {% for line in detail.under %}<li>{{ line }}</li>{% endfor %}
+            {% for line in detail.under %}<li>{{ line|outcomes_coloured }}</li>{% endfor %}
         </ul>{% endif %}</li>{% endfor %}
 </ul>
 {% endif %}

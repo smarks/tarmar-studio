@@ -79,6 +79,11 @@
     --colour-status-info-surface: #cce5ff;
     --colour-status-warning-ink: #856404;
     --colour-status-warning-surface: #fff3cd;
+
+    /* The adventure log's outcomes, by what they mean for the party (issue #551). Each clears 4.5:1 on the log's ground, --colour-surface. */
+    --colour-outcome-good: var(--colour-sheet-positive);
+    --colour-outcome-bad: var(--colour-sheet-negative);
+    --colour-outcome-neutral: var(--colour-notice-info-ink);
     /* Component palettes (#338 item 11): every colour a page sheet paints
        lives here, so a component sheet names a role, never a literal. */
     /* Character sheet. */
