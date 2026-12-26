@@ -246,8 +246,9 @@ def _owes_a_save(condition: CurrentCondition | None) -> bool:
 
 
 def weapon_in_hand_name(character: Character) -> str:
-    """The name of the weapon the sheet has in the character's hand."""
-    index = character.weapon_in_hand_index
+    """The name of the weapon the character starts a fight with, the one its
+    fighter's card shows (#525), or ``""`` for bare hands."""
+    index = character.fight_weapon_index
     if index is None:
         return ""
     return character.equipment_rows[index].name
