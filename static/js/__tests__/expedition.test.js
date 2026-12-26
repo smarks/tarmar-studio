@@ -454,16 +454,16 @@ describe('what is typed for one blow, pair, roll or attack is never left in anot
     });
 
     test('what is typed over one attack is not left for the one that moved into its place', () => {
-        const refine = (attacks) => attacks.map((name, place) => `
-            <fieldset data-expedition-typed-for="${name}">
-                <input type="text" value="1d6" data-focus-key="refine-attack-${place + 1}-damage-21">
+        const refine = (attacks) => attacks.map((attack, place) => `
+            <fieldset data-expedition-typed-for="${attack}">
+                <input type="text" value="${attack.split(',')[1]}" data-focus-key="refine-attack-${place + 1}-damage-21">
             </fieldset>`).join('');
-        loadPage(undefined, { combat: `<form>${refine(['Bite', 'Claw'])}</form>` });
-        type({ 'refine-attack-1-damage-21': '3d6' });
-        draw(`<form>${refine(['Bite', 'Claw', 'Tail'])}</form>`);
-        expect(values('refine-attack-1-damage-21')).toEqual(['3d6']);
-        draw(`<form>${refine(['Claw', 'Tail'])}</form>`);
-        expect(values('refine-attack-1-damage-21')).toEqual(['1d6']);
+        loadPage(undefined, { combat: `<form>${refine(['Claw,1d6,Piercing', 'Claw,2d6,Piercing'])}</form>` });
+        type({ 'refine-attack-1-damage-21': '9d6' });
+        draw(`<form>${refine(['Claw,1d6,Piercing', 'Claw,2d6,Piercing', 'Tail,1d4,Piercing'])}</form>`);
+        expect(values('refine-attack-1-damage-21')).toEqual(['9d6']);
+        draw(`<form>${refine(['Claw,2d6,Piercing', 'Tail,1d4,Piercing'])}</form>`);
+        expect(values('refine-attack-1-damage-21')).toEqual(['2d6']);
     });
 });
 

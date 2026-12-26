@@ -571,12 +571,29 @@ class RefineFormTest(PanelTestCase):
             list(MATRIX),
         )
         self.assertEqual(form_fields(form), as_the_form_sends(stats))
-        # What is typed over an attack and not sent is that attack's, and
-        # the spare's nobody's (issue #553).
-        self.assertEqual(
-            re.findall(r'data-expedition-typed-for="([^"]*)"', form),
-            [html.escape(attack["name"]) for attack in stats["attacks"]] + [""],
+
+    def test_what_is_typed_over_an_attack_is_told_from_another_of_its_name(self):
+        """Issue #553: the page puts back what was typed over an attack and
+        not sent only where the mark on its place is what it was."""
+
+        def marks(form: str) -> list[str]:
+            return re.findall(r'data-expedition-typed-for="([^"]*)"', form)
+
+        self.wolf.stats[ATTACKS] = [
+            {"name": "Claw", "damage": damage, "weapon_class": A_CLASS}
+            for damage in ("1d6", "2d6")
+        ]
+        self.wolf.save(update_fields=["stats"])
+        form = self.form()
+        first, second, spare = marks(form)
+        self.assertEqual(len({first, second, spare}), 3)
+        # The first taken out, as another tab may: the second is in its place.
+        answer = self.post_json(
+            self.url("figure_refine", self.wolf.pk),
+            {**form_fields(form), **an_attack(1, "", "")},
         )
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(marks(self.form()), [second, spare])
 
     def test_the_form_sent_back_as_drawn_changes_nothing_and_says_so(self):
         response = self.post_json(

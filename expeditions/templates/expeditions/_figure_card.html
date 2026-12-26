@@ -96,9 +96,9 @@ each disclosure too (data-expedition-details), as on a member's card.
                         </select>
                     </label>
                 </div>
-                {# What is typed and not sent is for the attack it was typed over (data-expedition-typed-for): those behind one taken out each move up a place. #}
+                {# What is typed and not sent is for the attack it was typed over (data-expedition-typed-for): those behind one taken out each move up a place, and two may have one name. #}
                 {% for attack in stats.attacks %}
-                <fieldset class="expedition-refine-attack" data-expedition-typed-for="{{ attack.name }}">
+                <fieldset class="expedition-refine-attack" data-expedition-typed-for="{{ attack.name }},{{ attack.damage }},{{ attack.weapon_class }}">
                     <legend>{% filled monsters_words.refine_attack_legend number=forloop.counter %}</legend>
                     {% include "expeditions/_refine_attack.html" with place=forloop.counter attack_name=attack.name attack_damage=attack.damage attack_class=attack.weapon_class %}
                 </fieldset>

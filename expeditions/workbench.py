@@ -45,6 +45,7 @@ from common.rolling import Roller
 
 from . import damage_set, initiative
 from .combat import (
+    MARK_JOINER,
     SETUP_FACTS,
     SETUP_LEFT,
     SETUP_MADE,
@@ -381,6 +382,7 @@ class WorkbenchReading:
             actor left to choose, that the turn is over; else ``""``. The
             draft keeps naming them, so one who stands again, or whose
             battle lets them go, reads as chosen again.
+        turn: The combat turn the table is in.
     """
 
     mark: str
@@ -411,6 +413,7 @@ class WorkbenchReading:
     outcome: Outcome | None = None
     last_blow: Outcome | None = None
     unchosen_why_not: str = ""
+    turn: int = 0
 
     @property
     def shown_targets(self) -> tuple[Choice, ...]:
@@ -462,6 +465,13 @@ class WorkbenchReading:
     def target(self) -> str:
         """The target chosen (a fighter or :data:`NOBODY`), or ``""``."""
         return next((choice.ref for choice in self.targets if choice.chosen), "")
+
+    @property
+    def pair_mark(self) -> str:
+        """The turn, the actor and the target as one mark: what is typed on
+        the workbench and not sent is for these, and the page drops it when
+        it draws others."""
+        return MARK_JOINER.join((str(self.turn), self.actor, self.target))
 
     @property
     def priced(self) -> bool:
@@ -896,6 +906,7 @@ def _read(
         last_blow=_last_blow(expedition, cards),
         in_battle=tuple(cards[ref] for ref in acting if cards[ref].only_a_battle_holds),
         unchosen_why_not=unchosen,
+        turn=expedition.turn,
     )
     if not actor:
         first = unchosen or said.choose_actor_first

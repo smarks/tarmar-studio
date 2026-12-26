@@ -28,7 +28,7 @@ target (issue #520).
 What is typed here and not sent is for the turn and the pair the form names
 (data-expedition-typed-for), and is dropped when another is drawn.
 
-Takes bench (a WorkbenchReading), table (the combat reading), expedition, arcs, max_range,
+Takes bench (a WorkbenchReading), expedition, arcs, max_range,
 max_modifier, combat_words, workbench_words, edit_panel_words, party_words
 and words.
 {% endcomment %}
@@ -38,7 +38,7 @@ and words.
     {% include "expeditions/_refusal.html" with message="" %}
     {# The action last resolved, above the choices: it stays as the workbench moves on to the next actor, until the next is resolved or it is undone (issue #520). #}
     {% if bench.last_blow %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.last_blow outcome_id="expedition-workbench-last-blow" %}{% endif %}
-    <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" id="expedition-workbench-form" class="expedition-workbench-form" data-expedition-action data-workbench-form data-expedition-typed-for="{{ table.turn }},{{ bench.actor_box.card.ref }},{{ bench.target_box.card.ref }}">
+    <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" id="expedition-workbench-form" class="expedition-workbench-form" data-expedition-action data-workbench-form data-expedition-typed-for="{{ bench.pair_mark }}">
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         {% if bench.held %}<p class="expedition-saves-note" id="expedition-workbench-held">{{ bench.held }}</p>{% endif %}
         {# While dice are held every choice they were thrown for is locked, the reason above. #}
