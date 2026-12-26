@@ -55,6 +55,9 @@ test.describe('What stops a blow', () => {
             name: uniqueName('E2E Stops named'),
             fighters: ['unarmoured duelist', 'unarmoured duelist'],
             controlMode: 'manual',
+            // Rolled from one seed (#528): a fighter too weak for the load
+            // is dealt no main-gauche, and the odds turn on the striker's DEX.
+            seed: 42,
         });
         const battleId = battleIdFromUrl(page);
         const { striker, duelist, armourStops, shieldStops } = duelistsSideBySide(battleId);
