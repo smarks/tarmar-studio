@@ -10,12 +10,22 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from django.core import serializers
 from django.db import transaction
 from django.utils import timezone
 
+from characters.models import Character
 from expeditions import combat
 from expeditions.combat import figure_ref, member_ref
-from expeditions.models import Encounter, Expedition, ExpeditionFigure, Seat
+from expeditions.models import (
+    Encounter,
+    Expedition,
+    ExpeditionEvent,
+    ExpeditionFigure,
+    Pairing,
+    Seat,
+    Workbench,
+)
 from expeditions.panels import PANEL_COMBAT
 from expeditions.seating import DODGING
 from expeditions.wording import words
@@ -91,8 +101,8 @@ class EndCombatIsOffExactlyWhenItEndsNothingTest(EndCombatControlTestCase):
         self.assert_the_page_agrees(something=True)
 
     def test_a_seat_left_by_someone_who_has_departed_is_nothing_to_end(self):
-        """End combat clears the departed first, so their seats are nothing
-        to end: the page does not count them either."""
+        """The seat of somebody who has left the table is nothing to end,
+        by the page's count and by End combat's."""
         for ref, departs in (
             (self.kael_ref, self.member_leaves_elsewhere),
             (self.wolf_ref, self.encounter_goes),
@@ -109,6 +119,47 @@ class EndCombatIsOffExactlyWhenItEndsNothingTest(EndCombatControlTestCase):
         pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         self.member_leaves_elsewhere()
         self.assert_the_page_agrees(something=True)
+
+    def everything_kept(self) -> dict[str, str]:
+        """Every record End combat may write to, whole, by its model."""
+        return {
+            model.__name__: serializers.serialize("json", model.objects.order_by("pk"))
+            for model in (
+                Expedition,
+                ExpeditionEvent,
+                ExpeditionFigure,
+                Seat,
+                Pairing,
+                Workbench,
+                Character,
+            )
+        }
+
+    def test_with_nothing_to_end_a_press_changes_nothing(self):
+        """A press from a page drawn while there was a fight: the choices
+        made on the workbench since stay, and so does all else."""
+
+        def nobody_seated() -> None:
+            self.assertFalse(Seat.objects.exists())
+
+        def one_departed_is() -> None:
+            self.take_a_stance(self.wolf_ref)
+            self.encounter_goes()
+            self.assertTrue(Seat.objects.exists())
+
+        for arrange in (nobody_seated, one_departed_is):
+            with self.subTest(arrange=arrange.__name__):
+                arrange()
+                Workbench.objects.update_or_create(
+                    expedition=self.expedition,
+                    game_master=self.game_master,
+                    defaults={"actor": self.kael_ref},
+                )
+                before = self.everything_kept()
+                self.assertIsNone(
+                    combat.end_combat(self.expedition.pk, self.game_master)
+                )
+                self.assertEqual(self.everything_kept(), before)
 
     def test_the_test_of_it_makes_no_query_of_its_own(self):
         self.take_a_stance(self.kael_ref)

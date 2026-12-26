@@ -1371,7 +1371,7 @@ def fight_to_end(expedition: Expedition, seats: Iterable[Seat]) -> bool:
     Args:
         expedition: The expedition.
         seats: The seats of those at the table now, without those who have
-            left it (:func:`clear_departed`, :func:`seats_at_the_table`).
+            left it (:func:`seats_at_the_table`).
             One never saved, made to draw a fighter who has none, does not
             count.
     """
@@ -1393,21 +1393,22 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     A history line cannot be taken back, so this is not undone, and no
     action before it that touched one of those characters is.
 
-    With nothing at the table to end (:func:`fight_to_end`), no end is
-    logged: all that goes is what every change to the table clears
-    (:func:`clear_departed`) and the choices on the workbench.
+    With nothing at the table to end (:func:`fight_to_end`), nothing is
+    changed: a press from a page drawn before the fight ended leaves the
+    choices on the workbench as they are, and the seat of somebody who has
+    left the table waits for the next change to it (:func:`clear_departed`).
 
     Returns:
         The log line, naming the turn the fight ended in, or ``None`` when
         there was no fight to end.
     """
     with locked(expedition_id, actor) as expedition:
+        if not fight_to_end(expedition, seats_at_the_table(expedition)):
+            return None
         clear_departed(expedition, actor)
         # Whatever was chosen on the workbench was chosen for this fight.
         Workbench.objects.filter(expedition=expedition).delete()
         turn = expedition.turn
-        if not fight_to_end(expedition, expedition.seats.all()):
-            return None
         closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.seats.all().delete()
         expedition.turn = 0
