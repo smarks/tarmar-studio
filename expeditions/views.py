@@ -308,6 +308,9 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         The context every dashboard template and panel partial reads.
     """
     party = services.live_party(expedition)
+    # Who at the table a live battle on the hex board holds: read once, for
+    # the cards of all three panels and the workbench.
+    fights = services.live_fights(expedition)
     said = words().dashboard
     context: dict[str, Any] = {
         "expedition": expedition,
@@ -322,7 +325,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "disbanded_party": (
             expedition.party if expedition.party and party is None else None
         ),
-        "members": services.member_rows(expedition, request.user),
+        "members": services.member_rows(expedition, request.user, fights),
         "log": newest_events(expedition),
         # What Undo would take back now, or why it is stopped: read when the
         # log is drawn.
@@ -330,6 +333,8 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "can_change": expedition.is_under_way,
         "words": said,
         "top_bar_words": words().top_bar,
+        # Whether the bar names the fight's turn, which may be turn 0.
+        "fight_is_on": initiative.fight_is_on(expedition),
         # The question before Delete says what goes with it when people
         # stand on the dashboard.
         "delete_question": (
@@ -354,20 +359,22 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "refusal_words": words().refusals,
         "edit_panel_words": words().edit_panel,
         # Seats every fighter and reads every pairing: only when drawn.
-        "combat": functools.partial(combat_table, expedition),
+        "combat": functools.partial(combat_table, expedition, fights),
         # Each arc with its label: its word and what the engine adds for it.
         "arcs": arc_choices,
         "max_range": MAX_RANGE_HEXES,
         "max_modifier": MAX_SITUATIONAL,
         # The combat workbench as this Game Master left it: only when drawn.
-        "bench": functools.partial(workbench_reading, expedition, request.user),
+        "bench": functools.partial(
+            workbench_reading, expedition, request.user, fights=fights
+        ),
         "workbench_words": words().workbench,
         # The band a total of initiative set by hand is held to.
         "lowest_initiative": initiative.LOWEST_TOTAL,
         "highest_initiative": initiative.HIGHEST_TOTAL,
         # Read when a template draws them, so an answer that carries the
         # party's panel alone does not read the monsters.
-        "encounter_groups": functools.partial(encounter_groups, expedition),
+        "encounter_groups": functools.partial(encounter_groups, expedition, fights),
         "terrains": TERRAINS,
         "categories": CATEGORY_CHOICES,
         "difficulties": list(DIFFICULTY_BANDS),

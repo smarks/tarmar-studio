@@ -1,19 +1,22 @@
-{% comment %}The dashboard's Add a character rows (issue #427): the characters this Game Master may add to the party (the party page's own rule), all of them with nothing typed and those a search found otherwise, a short page at a time in a box that scrolls. Each has a form static/js/expedition.js posts to the dashboard as JSON, the page's token in its header, so the form carries no token field. data-filter-text lets picker.js narrow the rows on screen while the server is asked; data-picker-rows is where it puts the next page as the list is scrolled; data-picker-pick is what its arrow keys move between, and each button names who it adds.{% endcomment %}
-{% load wording %}
+{% comment %}The dashboard's Add a character rows (issue #427): the characters this Game Master may add to the party (the party page's own rule), all of them with nothing typed and those a search found otherwise, a short page at a time in a box that scrolls. Each has a form static/js/expedition.js posts to the dashboard as JSON, the page's token in its header, so the form carries no token field. data-filter-text lets picker.js narrow the rows on screen while the server is asked; data-picker-rows is where it puts the next page as the list is scrolled; data-picker-pick is what its arrow keys move between, and each button names who it adds. One a live battle on the hex board holds says which (issue #522), and may be added all the same.{% endcomment %}
+{% load expeditions wording %}
 {% if picker.rows %}
 <ul class="party-addable expedition-addable" id="expedition-addable-list" aria-labelledby="expedition-add-heading" data-picker-rows>
-    {% for character in picker.rows %}
+    {% for row in picker.rows|with_battles %}
+    {% with character=row.character %}
     <li class="party-addable-row"
         data-filter-text="{{ character.name|lower }} {{ character.user.username|lower }}">
         <div class="party-member-words">
             <strong>{{ character.name }}</strong>
             <span class="party-member-detail">{% filled party_words.owner player=character.user.username %}</span>
+            {% if row.battle %}{% include "expeditions/_in_battle.html" with name=character.name battle=row.battle %}{% endif %}
         </div>
         <form method="post" action="{% url 'expeditions:party_add' expedition.pk %}" class="party-member-action" data-expedition-action>
             <input type="hidden" name="character_id" value="{{ character.pk }}">
             <button type="submit" class="button" data-picker-pick data-focus-key="add-{{ character.pk }}" aria-label="{% filled party_words.add_named name=character.name %}">{{ party_words.add_button }}</button>
         </form>
     </li>
+    {% endwith %}
     {% endfor %}
 </ul>
 {% endif %}

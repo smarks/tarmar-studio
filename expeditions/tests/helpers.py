@@ -14,10 +14,13 @@ from unittest.mock import patch
 from django.test import override_settings
 from django.urls import reverse
 
+from battle.models import Battle
+from battle.services import create_battle
 from bestiary.generation import catalog_queryset
 from bestiary.models import Beast
 from characters import services as character_services
 from characters.combat import MATRIX
+from characters.models import Character
 from common.rolling import Roller
 from common.test_helpers import (
     BaseTestCase,
@@ -280,6 +283,28 @@ class ExpeditionTestCase(BaseTestCase):
         """The kinds in an expedition's log, oldest first."""
         target = expedition or self.expedition
         return list(target.events.values_list("kind", flat=True))
+
+
+#: The battle's own dice, the same on every run.
+BATTLE_SEED = 7
+
+
+class LiveBoard(ExpeditionTestCase):
+    """Puts characters on the board of a Game Master's battle."""
+
+    def on_a_live_board(
+        self, *characters: Character, name: str = "The Ford & the Mill"
+    ) -> Battle:
+        return create_battle(
+            self.game_master,
+            name=name,
+            count=1,
+            seed=BATTLE_SEED,
+            character_ids=tuple(character.pk for character in characters),
+        )
+
+    def refusal_of(self, name: str) -> str:
+        return words().refusals.in_a_live_fight.format(name=name)
 
 
 def nobody_standing(generate: str | None = None) -> str:

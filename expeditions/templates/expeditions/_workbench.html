@@ -11,7 +11,10 @@ with it, so a page another tab has moved on is refused. A control that
 cannot be used yet is disabled, and says why beside it. A list offers only
 the entries that can be chosen (issue #518), the services still refusing the
 rest; Select actor alone keeps a fighter who cannot act, disabled, the reason
-in its text, as their place in the turn's order.
+in its text, as their place in the turn's order. One a live battle on the hex
+board holds stays in both lists, disabled, the reason in its text, and under
+the lists is which battle, linked (issue #522): an entry of a list cannot
+hold a link.
 
 While dice are held for the pair the choices are locked, and the dice
 (_workbench_dice.html) say what is held, what is owed and how to let go.
@@ -39,20 +42,21 @@ and words.
         <fieldset class="expedition-workbench-choices"{% if bench.held %} disabled aria-describedby="expedition-workbench-held"{% endif %}>
         <div class="expedition-workbench-selects">
             <label>{{ workbench_words.actor_label }}
-                <select name="actor" id="expedition-workbench-actor" autocomplete="off" data-focus-key="workbench-actor">
+                <select name="actor" id="expedition-workbench-actor" autocomplete="off" data-focus-key="workbench-actor"{% if bench.in_battle %} aria-describedby="expedition-workbench-in-battle"{% endif %}>
                     <option value=""{% if not bench.actor %} selected{% endif %}>{{ workbench_words.choose_one }}</option>
                     {% for choice in bench.actors %}<option value="{{ choice.ref }}"{% if choice.chosen %} selected{% endif %}{% if choice.why_not %} disabled{% endif %}>{{ choice.words }}{% if choice.why_not %} ({{ choice.why_not }}){% endif %}</option>{% endfor %}
                 </select>
             </label>
             <label>{{ workbench_words.target_label }}
-                <select name="target" id="expedition-workbench-target" autocomplete="off" data-focus-key="workbench-target"{% if bench.target_why_not %} disabled aria-describedby="expedition-workbench-target-why-not"{% endif %}>
+                <select name="target" id="expedition-workbench-target" autocomplete="off" data-focus-key="workbench-target"{% if bench.target_why_not %} disabled aria-describedby="expedition-workbench-target-why-not"{% elif bench.in_battle %} aria-describedby="expedition-workbench-in-battle"{% endif %}>
                     <option value=""{% if not bench.target %} selected{% endif %}>{{ workbench_words.choose_one }}</option>
-                    {# Only what can be chosen is listed (issue #518); the one chosen stays while dice held keep it, disabled with the reason, as the fieldset is. #}
+                    {# Only what can be chosen is listed (issue #518), and whoever a live battle holds (issue #522); the one chosen stays while dice held keep it, disabled with the reason, as the fieldset is. #}
                     {% for choice in bench.shown_targets %}<option value="{{ choice.ref }}"{% if choice.chosen %} selected{% endif %}{% if choice.why_not %} disabled{% endif %}>{{ choice.words }}{% if choice.why_not %} ({{ choice.why_not }}){% endif %}</option>{% endfor %}
                 </select>
             </label>
             {% if bench.target_why_not %}<p class="expedition-saves-note" id="expedition-workbench-target-why-not">{{ bench.target_why_not }}</p>{% endif %}
         </div>
+        {% if bench.in_battle %}<div id="expedition-workbench-in-battle">{% for card in bench.in_battle %}{% include "expeditions/_in_battle.html" with name=card.name battle=card.battle %}{% endfor %}</div>{% endif %}
         <div class="expedition-workbench-boxes">
             <div class="expedition-workbench-box" id="expedition-workbench-actor-box">
                 <h4>{{ workbench_words.actor_box_heading }}</h4>

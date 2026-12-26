@@ -40,6 +40,7 @@ from typing import Any
 
 from tarmar_engine.combat_math import stops_counted
 
+from battle.models import Battle
 from common.rolling import Roller
 
 from . import damage_set, initiative
@@ -97,7 +98,6 @@ from .resolve import (
     PAYLOAD_SETUP,
     SEAT_REF,
     engine_lines,
-    live_fight_refusal,
     pairing_of,
     resolve_action,
     resolve_own_action,
@@ -106,6 +106,7 @@ from .seating import DEFENDING, DODGING, seat_ref
 from .services import (
     ExpeditionRefusal,
     MovedOn,
+    live_fights,
     locked,
     refuse_unless_seen,
     turn_began,
@@ -120,7 +121,8 @@ NOBODY = "nobody"
 RESPONSE_NONE = "none"
 RESPONSES: tuple[str, ...] = (RESPONSE_NONE, DEFENDING, DODGING)
 #: The engine's option for each response, which the target's own menu must
-#: offer for the response to be one it may take.
+#: offer for the response to be one it may take, unless the target holds that
+#: stance already.
 RESPONSE_OPTIONS: dict[str, str] = {DEFENDING: "DEFEND", DODGING: "DODGE"}
 #: The stances that are a figure's action for the turn, held at any point
 #: of it: the responses' own (:func:`_is_action_of`).
@@ -182,12 +184,15 @@ class Choice:
         words: What the entry says.
         why_not: Why it cannot be chosen, in words; ``""`` when it can.
         chosen: Whether it is the one chosen.
+        in_battle: Whether a live battle on the hex board is all that keeps
+            them from being chosen (issue #522).
     """
 
     ref: str
     words: str
     why_not: str = ""
     chosen: bool = False
+    in_battle: bool = False
 
 
 @dataclass(frozen=True)
@@ -330,7 +335,10 @@ class WorkbenchReading:
             chosen carries its reason, which the services refuse a post of
             it with; the page draws only what can be chosen (issue #518:
             :attr:`shown_targets`, :attr:`shown_options`,
-            :attr:`shown_responses`).
+            :attr:`shown_responses`), but for a target a live battle holds.
+        in_battle: The cards of those a live battle on the hex board is all
+            that keeps from acting or being struck, whose battle is linked
+            beside the two lists (issue #522).
         target_why_not: Why Select target cannot be used yet.
         actor_box: The actor, once chosen.
         target_box: The target, once a fighter is chosen.
@@ -367,13 +375,12 @@ class WorkbenchReading:
             with the control that sets its damage, though it felled either
             fighter and though the workbench has moved on to the next actor
             (issue #520); else ``None``.
-        own_refusal: With Nobody the target, why the actor's own action
-            cannot be taken here: their fight is on a live board
-            (:func:`expeditions.resolve.live_fight_refusal`); else ``""``.
         unchosen_why_not: Why the actor or the target the draft names reads
             as not chosen, in words: they can no longer act, or be struck
-            (felled since, or dead); else ``""``. The draft keeps naming
-            them, so one who stands again reads as chosen again.
+            (felled since, dead, or held by a live battle), or, with no
+            actor left to choose, that the turn is over; else ``""``. The
+            draft keeps naming them, so one who stands again, or whose
+            battle lets them go, reads as chosen again.
     """
 
     mark: str
@@ -382,6 +389,7 @@ class WorkbenchReading:
     next_actor: str = ""
     next_actor_why_not: str = ""
     targets: tuple[Choice, ...] = ()
+    in_battle: tuple[FighterCard, ...] = ()
     target_why_not: str = ""
     actor_box: Box | None = None
     target_box: Box | None = None
@@ -402,16 +410,19 @@ class WorkbenchReading:
     resolve_why_not: str = ""
     outcome: Outcome | None = None
     last_blow: Outcome | None = None
-    own_refusal: str = ""
     unchosen_why_not: str = ""
 
     @property
     def shown_targets(self) -> tuple[Choice, ...]:
         """Select target's entries as the page lists them: those that can be
-        chosen, and the one chosen, which dice held keep chosen though the
-        fighter has fallen since."""
+        chosen; the one chosen, which dice held keep chosen though the
+        fighter has fallen since; and those a live battle holds, so that the
+        Game Master sees why they are missing (issue #522). The fallen and
+        the dead are left out."""
         return tuple(
-            choice for choice in self.targets if choice.chosen or not choice.why_not
+            choice
+            for choice in self.targets
+            if choice.chosen or choice.in_battle or not choice.why_not
         )
 
     @property
@@ -481,7 +492,9 @@ class WorkbenchReading:
 
 
 def _why_not_act(card: FighterCard) -> str:
-    """Why a fighter can do nothing now, in words; ``""`` when they can."""
+    """Why a fighter can do nothing now, in words; ``""`` when they can. One
+    a live battle on the hex board holds can do nothing here, as the
+    resolving refuses them (issue #522)."""
     said = words().combat_panel
     if card.figure is None:
         return words().refusals.not_seated.format(name=card.name)
@@ -489,7 +502,7 @@ def _why_not_act(card: FighterCard) -> str:
         return said.is_dead.format(name=card.name)
     if not card.figure.active:
         return said.is_down.format(name=card.name)
-    return ""
+    return card.battle_refusal
 
 
 def _why_not_struck(card: FighterCard) -> str:
@@ -684,7 +697,11 @@ def _has_acted(expedition: Expedition, ref: str) -> bool:
 
 
 def reading(
-    expedition: Expedition, game_master: Any, draft: Workbench | None = None
+    expedition: Expedition,
+    game_master: Any,
+    draft: Workbench | None = None,
+    *,
+    fights: Mapping[int, Battle] | None = None,
 ) -> WorkbenchReading:
     """The workbench for one Game Master, read from the records, with why
     no die can be taken now, if none can (:func:`_dice_why_not`).
@@ -693,8 +710,12 @@ def reading(
         expedition: The expedition.
         game_master: Whose draft.
         draft: The draft, when the caller holds it already.
+        fights: The live battles holding those at the table, when the caller
+            has read them already (:func:`expeditions.services.live_fights`).
     """
-    read = _read(expedition, game_master, draft)
+    draft = draft_of(expedition, game_master) if draft is None else draft
+    fights = live_fights(expedition) if fights is None else fights
+    read = _read(expedition, draft, fights)
     return replace(
         read,
         dice_why_not=_dice_why_not(read),
@@ -771,12 +792,13 @@ def _choices_why_not(read: WorkbenchReading) -> str:
     if read.target == NOBODY:
         # The actor's own action: no pairing, no response, and none of the
         # pair's dice (expeditions.resolve.resolve_own_action).
-        return read.own_refusal
+        return ""
     assert exchange is not None, "a fighter chosen as the target is read"
-    for seat in (exchange.pairing.attacker, exchange.pairing.target):
-        # The resolving's own refusal (expeditions.resolve._seat_both).
-        if refused := live_fight_refusal(seat):
-            return refused
+    for box in (read.actor_box, read.target_box):
+        # Dice held keep a pair chosen though a live battle has taken one of
+        # them since: the resolving would refuse them.
+        if box is not None and box.card.battle_refusal:
+            return box.card.battle_refusal
     if exchange.stated_note:
         return exchange.stated_note
     if read.priced and not read.response and not read.held:
@@ -794,7 +816,7 @@ def _choices_why_not(read: WorkbenchReading) -> str:
 
 
 def _read(
-    expedition: Expedition, game_master: Any, draft: Workbench | None = None
+    expedition: Expedition, draft: Workbench, fights: Mapping[int, Battle]
 ) -> WorkbenchReading:
     """The workbench for one Game Master, read from the records.
 
@@ -802,8 +824,8 @@ def _read(
     fighter who has left the table or can no longer be chosen reads as not
     chosen, and so does whatever follows it; but while dice are held for the
     draft's pair (:func:`_held_pairing`), the actor and the target stay
-    chosen though either has fallen since, locked, until the dice are let
-    go.
+    chosen though either has fallen since, or been taken by a live battle on
+    the hex board, locked, until the dice are let go.
 
     The action last resolved is read whoever the draft names
     (:func:`_last_blow`), so a blow that felled its target, or left its
@@ -815,14 +837,14 @@ def _read(
 
     Args:
         expedition: The expedition.
-        game_master: Whose draft.
-        draft: The draft, when the caller holds it already.
+        draft: The Game Master's draft.
+        fights: The live battles holding those at the table
+            (:func:`expeditions.services.live_fights`).
     """
-    draft = draft_of(expedition, game_master) if draft is None else draft
     said = words().workbench
     mark = page_mark(expedition, draft)
     seats = seats_at_the_table(expedition)
-    cards = {seat_ref(seat): card_of(expedition, seat) for seat in seats}
+    cards = {seat_ref(seat): card_of(expedition, seat, fights) for seat in seats}
     by_ref = {seat_ref(seat): seat for seat in seats}
     order = initiative.reading(expedition, seats)
     acting = [seat_ref(seat) for seat in initiative.turn_order(seats, order)]
@@ -843,12 +865,18 @@ def _read(
             ),
             why_not=_why_not_act(cards[ref]),
             chosen=ref == actor,
+            in_battle=cards[ref].only_a_battle_holds,
         )
         for ref in acting
     )
-    next_actor = _next_in_order(
-        acting, cards, draft.actor, _acted_this_turn(expedition, acting)
-    )
+    acted = _acted_this_turn(expedition, acting)
+    next_actor = _next_in_order(acting, cards, draft.actor, acted)
+    if acting and not actor and not next_actor:
+        # Nobody chosen and nobody left to choose, whether they have acted or
+        # none of them can: Next turn is what is left.
+        unchosen = said.turn_over.format(
+            next_turn=words().combat_panel.next_turn_button
+        )
     so_far = _turn_so_far(expedition, actor) if actor else None
     base = WorkbenchReading(
         mark=mark,
@@ -866,10 +894,14 @@ def _read(
         pairings=_pairings(expedition, draft, by_ref, cards, held),
         held=held,
         last_blow=_last_blow(expedition, cards),
+        in_battle=tuple(cards[ref] for ref in acting if cards[ref].only_a_battle_holds),
         unchosen_why_not=unchosen,
     )
     if not actor:
-        return replace(base, target_why_not=unchosen or said.choose_actor_first)
+        first = unchosen or said.choose_actor_first
+        return replace(
+            base, target_why_not=first, options_why_not=first, responses_why_not=first
+        )
     target = draft.target
     if held_for is None and target != NOBODY:
         if target in by_ref and target != actor:
@@ -883,6 +915,7 @@ def _read(
             words=cards[seat_ref(seat)].name,
             why_not=_why_not_struck(cards[seat_ref(seat)]),
             chosen=seat_ref(seat) == target,
+            in_battle=cards[seat_ref(seat)].only_a_battle_holds,
         )
         for seat in seats
         if seat_ref(seat) != actor
@@ -892,14 +925,14 @@ def _read(
         base, targets=targets, actor_box=actor_box, unchosen_why_not=unchosen
     )
     if not target:
-        return replace(base, options_why_not=unchosen or said.choose_target_first)
+        first = unchosen or said.choose_target_first
+        return replace(base, options_why_not=first, responses_why_not=first)
     if target == NOBODY:
         options = _alone_options(by_ref[actor], cards[actor])
         return replace(
             base,
             options=_chosen(options, draft.letter),
             responses_why_not=said.responses_nobody,
-            own_refusal=live_fight_refusal(by_ref[actor]),
         )
     return _read_pair(
         expedition, draft, by_ref, cards, order, acting, base, target, held_for
@@ -1095,6 +1128,8 @@ def _read_pair(
         value: read_exchange(pairing, letter=chosen.letter, response=value)
         for value in RESPONSES
     }
+    # The stance the target holds already is theirs to keep, though the menu
+    # of a fighter holding it does not offer to take it again (issue #539).
     offered = read_with[RESPONSE_NONE].target_offers
     responses = tuple(
         ResponseChoice(
@@ -1107,7 +1142,8 @@ def _read_pair(
             ),
             why_not=(
                 ""
-                if value == RESPONSE_NONE or RESPONSE_OPTIONS[value] in offered
+                if value in (RESPONSE_NONE, holding)
+                or RESPONSE_OPTIONS[value] in offered
                 else said.response_not_offered.format(
                     name=cards[target].name, response=names[value]
                 )
@@ -1120,12 +1156,19 @@ def _read_pair(
         replace(one, chosen=one.chosen and not one.why_not) for one in responses
     )
     picked = next((one.value for one in responses if one.chosen), "")
+    # Held dice read the table as it stands, the response taken as the
+    # target's stance when the first was held.
+    exchange = read_with[picked] if picked and stored is None else as_is
     return replace(
         base,
+        # The attack is listed with the number its line gives, the response
+        # chosen in both (issue #522).
+        options=tuple(
+            replace(option, line=exchange.attack_option) if option.attack else option
+            for option in options
+        ),
         responses=responses,
-        # Held dice read the table as it stands, the response taken as the
-        # target's stance when the first was held.
-        exchange=read_with[picked] if picked and stored is None else as_is,
+        exchange=exchange,
         order_note=_order_note(expedition, cards, acting, actor, target),
     )
 
@@ -1335,7 +1378,8 @@ def choose(
         )
         seats = seats_at_the_table(expedition)
         by_ref = {seat_ref(seat): seat for seat in seats}
-        cards = {ref: card_of(expedition, seat) for ref, seat in by_ref.items()}
+        fights = live_fights(expedition)
+        cards = {ref: card_of(expedition, seat, fights) for ref, seat in by_ref.items()}
         if _held_pairing(draft, by_ref) is not None:
             # The choices the dice were thrown for stay as they are until
             # the dice are let go, as the page draws them
@@ -1386,7 +1430,7 @@ def choose(
                     raise ExpeditionRefusal(why_not)
         # One reading, both to hold the choice to what is offered and to
         # draw the answer.
-        read = reading(expedition, actor, draft)
+        read = reading(expedition, actor, draft, fights=fights)
         _check_offered(read, draft, chosen)
         draft.save()
         return read
@@ -1510,12 +1554,13 @@ def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading
             words().refusals.workbench_moved_on,
             ARRANGED_PANELS,
         )
-        read = reading(expedition, actor, draft)
+        fights = live_fights(expedition)
+        read = reading(expedition, actor, draft, fights=fights)
         if read.next_actor_why_not:
             raise ExpeditionRefusal(read.next_actor_why_not)
         _choose_actor(draft, read.next_actor)
         draft.save()
-        return reading(expedition, actor, draft)
+        return reading(expedition, actor, draft, fights=fights)
 
 
 def _held_pairing(draft: Workbench, by_ref: Mapping[str, Seat]) -> Pairing | None:
@@ -1662,7 +1707,11 @@ def _hold(
         else:
             by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
             pairing, setup = _commit(
-                expedition, draft, by_ref[draft.actor], by_ref[draft.target]
+                expedition,
+                draft,
+                by_ref[draft.actor],
+                by_ref[draft.target],
+                response=read.response,
             )
             letter = draft.letter
         row = read_exchange(pairing, letter=letter)
@@ -1692,7 +1741,7 @@ def _hold(
         pairing.held_letter = letter
         if setup is not None:
             pairing.stated_against = row.table_mark
-            pairing.held_response = draft.response
+            pairing.held_response = read.response
             pairing.held_setup = setup
         pairing.save()
         # Read again as the page will be: dice that are stale the moment
@@ -1780,7 +1829,7 @@ def resolve_chosen(
                 draft,
                 by_ref[draft.actor],
                 by_ref[draft.target],
-                responds=read.priced,
+                response=read.response if read.priced else None,
             )
             letter = draft.letter
             if read.priced:
@@ -1873,7 +1922,7 @@ def _commit(
     attacker: Seat,
     target: Seat,
     *,
-    responds: bool = True,
+    response: str | None,
 ) -> tuple[Pairing, dict[str, Any]]:
     """Make what the workbench chose so at the table, for its first die
     held, in one lock: the pairing got or made (either seat saved first if
@@ -1882,9 +1931,11 @@ def _commit(
     stance. No line is written: the action's own line will name them.
 
     Args:
-        responds: Whether the target answers the option with a response;
-            false for the actor's own action taken facing them (issue #524),
-            which leaves the target's stances as they are.
+        response: The target's response as the page shows it chosen
+            (:attr:`WorkbenchReading.response`): the stance they hold already
+            when the Game Master touched none, which the draft does not name
+            (issue #539). ``None`` for the actor's own action taken facing
+            them (issue #524), which leaves their stances as they are.
 
     Returns:
         The pairing, and what was changed, so that letting the dice go can
@@ -1917,7 +1968,7 @@ def _commit(
     if even_the_reverse(pairing, reverse):
         setup[SETUP_REVERSE_RANGE] = was
     kept = (
-        kept_with_response(target, draft.response) if responds else target.table_state
+        target.table_state if response is None else kept_with_response(target, response)
     )
     if kept != target.table_state:
         setup[SETUP_STANCE] = [target.table_state, kept]

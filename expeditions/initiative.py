@@ -443,6 +443,20 @@ def of_turn(expedition: Expedition) -> list[dict[str, Any]] | None:
     return list(kept[ORDER])
 
 
+def fight_is_on(expedition: Expedition) -> bool:
+    """Whether a fight is on: a turn has been counted, or initiative has
+    been rolled for the turn the table is in, which may be turn 0 (issue
+    #540).
+
+    The one test of it, read off the expedition's own row alone, with no
+    query. The turn cannot say it by itself: the fight's first roll is made
+    at turn 0, and End combat sets the turn back to 0. Nor can the log, which
+    keeps the lines of rolls taken back and of fights ended: End combat and
+    the undo of a roll each let the initiative kept go.
+    """
+    return expedition.turn > 0 or of_turn(expedition) is not None
+
+
 @dataclass(frozen=True)
 class InitiativeEntry:
     """One fighter's place in the turn's movement order, as the panel shows it.

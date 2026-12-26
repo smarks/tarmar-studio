@@ -11,7 +11,8 @@ A line that has been undone stays, marked as undone; a line of a kind Undo
 takes back that it will not (a failed survival save, a line set aside) is
 marked too. Above the list, Undo and what it would take back now, or why it
 is stopped, and when the newest line is one it will not take back, that
-(expeditions.undo).
+(expeditions.undo). While a live battle on the hex board holds a character
+that line's undo would write to, Undo is off, the reason beside it.
 Rendered for the dashboard and again in the answer to every change. Takes log
 (expeditions.events.LogPage), undo (expeditions.undo.Offer: the line Undo
 would take back, why not, and what to ask first), expedition, can_change and
@@ -31,9 +32,10 @@ log_words.
     {% include "expeditions/_refusal.html" with message="" %}
     {# The line this page says Undo would take back; if the log has moved on, nothing is undone. #}
     <input type="hidden" name="sequence" value="{{ would.event.sequence }}">
-    <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo">{{ log_words.undo_button }}</button>
+    <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo"{% if would.why_not %} disabled aria-describedby="expedition-undo-stopped"{% endif %}>{{ log_words.undo_button }}</button>
     {# The newest line is one Undo will not take back: said, so the older line named is not read as the last thing that happened. #}
     <span class="expedition-saves-note" id="expedition-undo-would">{% if would.last_stands %}{{ would.last_stands }}{% else %}{% with shown=would.event|heading_of %}{% filled log_words.undo_would line=shown %}{% endwith %}{% endif %}</span>
+    {% if would.why_not %}<span class="expedition-saves-note" id="expedition-undo-stopped">{% filled log_words.undo_cannot reason=would.why_not %}</span>{% endif %}
 </form>
 {% else %}
 {% if would.last_stands %}<p class="expedition-saves-note" id="expedition-undo-last-stands">{{ would.last_stands }}</p>{% endif %}

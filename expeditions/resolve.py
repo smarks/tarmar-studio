@@ -5,7 +5,7 @@ dice are the site's roller's and the arithmetic is the engine's: the two
 figures are seated fresh from their records and laid on the pairing's table
 (:mod:`expeditions.seating`, :mod:`expeditions.table`), the engine's own menu
 is built for them, and the option asked for is run by the engine's turn
-runner exactly as the hex board runs it (``TurnRunner.execute_action``).
+runner exactly as the hex board runs it (``OnFootRunner.execute_action``).
 Nothing is decided here that the engine does not decide: whether the blow
 lands, what it does, what the armour takes off it, what a fumble costs.
 
@@ -28,7 +28,7 @@ whatever letter a figure carries without asking whether it was offered, so
 the question is asked here first.
 
 The Game Master's own modifier to an attack is added where the engine takes a
-situational one, in a runner that differs from the engine's in that alone
+situational one, in a runner that differs from the hex board's in that alone
 (:class:`expeditions.table.TableRunner`).
 
 Whose dice: the site's roller throws them, for a monster, a person or a

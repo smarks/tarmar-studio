@@ -18,9 +18,11 @@ A Game Master may rule otherwise. On the sheet he readies the weapon, and the
 figure is seated with it in hand. In a turn, an option that could take up
 nothing else is on a person's menu and names the weapon
 (:func:`barred_weapon`); only he may choose it
-(``battle.services.record_player_action``), and the runner then lets the figure
-have it. A weapon already in hand in a battle under way stays there: the board
-doesn't say who put it there.
+(``battle.services.record_player_action``; on the adventure dashboard, whose
+workbench is his alone, any option resolved is his choice), and the runner then
+lets the figure have it (:meth:`OnFootRunner.allow_as_chosen`). A weapon already
+in hand in a battle under way stays there: the board doesn't say who put it
+there.
 
 Classic has no such weapon, so no turn of a classic battle comes here. A classic
 lobby's figures do, as it starts: they are the studio's own until they cross.
@@ -172,7 +174,7 @@ class OnFootRunner(TurnRunner):
     have acted, so the weapon chosen may be gone by then. A figure is given a
     mounted-only one only where its chosen option named it
     (``battle.turn_menu.DescribedCandidate.mounted_only_weapon``), which only a
-    Game Master may choose.
+    Game Master may choose (:meth:`allow_as_chosen`).
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -184,11 +186,25 @@ class OnFootRunner(TurnRunner):
 
         def choose(state: BattleState, combatant: CombatantState) -> Decision:
             decision = choose_option(state, combatant)
-            if getattr(decision.chosen, "mounted_only_weapon", ""):
-                self._allowed.add(combatant.combatant_id)
+            self.allow_as_chosen(combatant, decision.chosen)
             return decision
 
         super().run(choose)
+
+    def allow_as_chosen(self, combatant: CombatantState, chosen: Any) -> None:
+        """Let a figure take up a mounted-only weapon if its option names one.
+
+        :meth:`run` asks this of each option as it is chosen. A caller that
+        plays one option by itself, with ``execute_action``, asks it first
+        (``expeditions.table.play``).
+
+        Args:
+            combatant: The figure.
+            chosen: The option it takes, as the menu described it before
+                anything was played.
+        """
+        if getattr(chosen, "mounted_only_weapon", ""):
+            self._allowed.add(combatant.combatant_id)
 
     def _on_foot(self, combatant: CombatantState):
         if combatant.combatant_id in self._allowed:

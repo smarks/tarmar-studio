@@ -4,7 +4,9 @@ and the button that rolls it. The save is the rules' own, rolled by the
 server: a character's by their record, a monster's by the engine. Takes ref
 (who owes it), line (the sentence), key (what keeps this button's name apart
 from the same fighter's on another card or row), saves_seen (how many saves
-the log holds for the fighter this turn), expedition and party_words. The
+the log holds for the fighter this turn), why_not (why it cannot be rolled
+here, which turns the button off with that beside it: a live battle on the
+hex board holds them and rolls it itself), expedition and party_words. The
 button sends the turn and that count with it: a press from a page that has
 not seen the fighter's last save rolls nothing, and is answered with the
 page drawn again.
@@ -15,6 +17,7 @@ page drawn again.
         <input type="hidden" name="fighter" value="{{ ref }}">
         <input type="hidden" name="turn" value="{{ expedition.turn }}">
         <input type="hidden" name="saves" value="{{ saves_seen }}">
-        <button type="submit" class="button" data-focus-key="save-{{ key }}-{{ ref }}">{{ party_words.survival_save_button }}</button>
+        <button type="submit" class="button" data-focus-key="save-{{ key }}-{{ ref }}"{% if why_not %} disabled aria-describedby="expedition-save-why-{{ key }}-{{ ref }}"{% endif %}>{{ party_words.survival_save_button }}</button>
+        {% if why_not %}<p class="expedition-saves-note" id="expedition-save-why-{{ key }}-{{ ref }}">{{ why_not }}</p>{% endif %}
     </form>
 </div>

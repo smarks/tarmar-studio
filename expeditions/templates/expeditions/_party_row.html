@@ -9,7 +9,9 @@ One member of the party (issue #427). Three shapes:
 
 The dead of either of the last two say so, with the cause, and have Revive
 where the living have Mark dead; nobody sets a dead character's pools, which
-the record refuses.
+the record refuses. One a live battle on the hex board holds says so, the
+battle linked (_in_battle.html, issue #522), and the survival save such a
+one owes is off, the reason beside it: that battle rolls it.
 
 Every figure is the character's own record's (Character.condition); the
 template computes none. Takes row (expeditions.services.MemberRow).
@@ -55,6 +57,7 @@ was open and gives the keyboard focus back.
     {% else %}
     <p class="expedition-member-state expedition-member-incomplete">{% filled party_words.incomplete missing=character.missing_parts|join:", " %}</p>
     {% endif %}
+    {% if row.battle %}{% include "expeditions/_in_battle.html" with name=character.name battle=row.battle %}{% endif %}
     {% endif %}
 
     {% include "expeditions/_refusal.html" with message="" %}
@@ -80,7 +83,8 @@ was open and gives the keyboard focus back.
             {# The turn and the member's saves this page shows: a press from a page that has not seen their last save rolls nothing. #}
             <input type="hidden" name="turn" value="{{ expedition.turn }}">
             <input type="hidden" name="saves" value="{{ row.saves_seen }}">
-            <button type="submit" class="button" data-focus-key="save-{{ character.pk }}">{{ party_words.survival_save_button }}</button>
+            <button type="submit" class="button" data-focus-key="save-{{ character.pk }}"{% if row.save_why_not %} disabled aria-describedby="expedition-save-why-{{ character.pk }}"{% endif %}>{{ party_words.survival_save_button }}</button>
+            {% if row.save_why_not %}<p class="expedition-saves-note" id="expedition-save-why-{{ character.pk }}">{{ row.save_why_not }}</p>{% endif %}
         </form>
         {% endif %}
         {% endif %}

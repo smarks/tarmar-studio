@@ -4,7 +4,8 @@ canon's group tables made. A person is a real generated character, so every
 figure here is the character's own record's (Character.condition), as a party
 member's is; the template computes none. The name opens the whole sheet in
 the drawer. A person whose character has been deleted is a name and a Remove
-button.
+button. One a live battle on the hex board holds says so, the battle linked
+(_in_battle.html, issue #522).
 
 Who they are is the loaded canon's to say: where it has a page of tables for
 a person met, a button rolls each of them once for this person, and the rows
@@ -39,6 +40,7 @@ this card (data-expedition-error-scope); each control names itself
     {% elif not person.shown %}
     <p class="expedition-member-state">{{ monsters_words.person_gone }}</p>
     {% endif %}
+    {% if person.shown and card.battle %}{% include "expeditions/_in_battle.html" with name=figure.display_name battle=card.battle %}{% endif %}
     {% if person.shown and figure.person_tables %}
     <details class="expedition-person-tables" open data-expedition-details="figure-tables-{{ figure.pk }}">
         <summary data-focus-key="figure-tables-{{ figure.pk }}">{{ figure.person_tables.title }}</summary>

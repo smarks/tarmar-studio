@@ -9,13 +9,17 @@ finds on one page it finds on the other.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.urls import reverse
 
+from battle.models import Battle
+from characters.models import Character
+from characters.services import live_fights_of
 from common.pickers import PickerPage, PickerSource, picker_page
 from parties.models import Party
 from parties.pickers import ADDABLE_SOURCE, addable_rows
@@ -42,6 +46,30 @@ def addable_source() -> PickerSource:
     return replace(
         EXPEDITION_ADDABLE_SOURCE, more_label=words().party_panel.more_button
     )
+
+
+@dataclass(frozen=True)
+class AddableRow:
+    """One row of the Add a character list.
+
+    Attributes:
+        character: Who may be added.
+        battle: The live battle on the hex board that holds them, said on
+            the row; they may be added all the same. Else ``None``.
+    """
+
+    character: Character
+    battle: Battle | None
+
+
+def with_battles(characters: Sequence[Character]) -> list[AddableRow]:
+    """A page of the Add a character list, each with the live battle that
+    holds them: one query for the page."""
+    fights = live_fights_of([character.pk for character in characters])
+    return [
+        AddableRow(character=character, battle=fights.get(character.pk))
+        for character in characters
+    ]
 
 
 #: A ``<select name="party">`` after its "a new party" option. The parties it

@@ -38,12 +38,13 @@ by it: only a revive does that (Spencer's ruling on #854).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from django.utils import timezone
 
+from battle.models import Battle
 from characters import services as character_services
 from characters.models import Character
 
@@ -225,6 +226,8 @@ class Offer:
     Attributes:
         event: The line Undo would take back now, or ``None``.
         why_not: Why Undo is stopped, in words, when it is; else ``""``.
+            With an ``event``, the undo of that line waits: a live battle on
+            the hex board holds a character it would write to.
         question: What the page asks before it sends the undo, when the
             line stood figures or made a character for the party: it names
             the line and what goes with it.
@@ -249,10 +252,33 @@ def offer(expedition: Expedition) -> Offer:
     event, why_not = next_undo(expedition)
     return Offer(
         event,
-        why_not,
+        why_not if event is None else _held_by_a_battle(event),
         _question(expedition, event),
         _last_stands(expedition, event),
     )
+
+
+def _held_by_a_battle(event: ExpeditionEvent) -> str:
+    """Why the undo of a line waits for a live battle, in the words it would
+    be refused with; ``""`` when it does not. The check is the undo's own
+    (:func:`_living`). A line it would set aside instead is not waiting: a
+    press passes over it, so Undo stays on for that.
+
+    Everybody the line writes to is asked about in one query, not only those
+    at the table: a line can be about somebody who has left it since. Their
+    records are read, a second query, only while a battle holds one of them.
+    """
+    written = _writes_to(event)
+    fights = character_services.live_fights_of(written)
+    if not fights:
+        return ""
+    try:
+        _living(written, fights)
+    except SetAside:
+        return ""
+    except ExpeditionRefusal as waits:
+        return str(waits)
+    return ""
 
 
 def _question(expedition: Expedition, event: ExpeditionEvent | None) -> str:
@@ -327,28 +353,60 @@ def _changed_since() -> SetAside:
     return SetAside(words().refusals.undo_changed_since)
 
 
-def _living(character_id: int) -> Character:
-    """A character an undo is about to write to.
+def _writes_to(event: ExpeditionEvent) -> list[int]:
+    """The characters whose own records the undo of a line writes to, in the
+    order it asks each whether it may (:func:`_living`)."""
+    if event.kind in (KIND_POOLS, KIND_SURVIVAL_SAVE):
+        character_id = event.payload.get(PAYLOAD_CHARACTER)
+        # A monster's save is on no character's record.
+        return [] if character_id is None else [character_id]
+    if event.kind in (KIND_ACTION, KIND_DAMAGE_SET):
+        return [
+            side[SEAT_CHARACTER]
+            for side in event.payload[PAYLOAD_SEATS]
+            if side[SEAT_CHARACTER] is not None
+            and (side[FATIGUE_LOST] or side[BODY_LOST])
+        ]
+    return []
+
+
+def _living(
+    character_ids: Sequence[int], fights: Mapping[int, Battle] | None = None
+) -> dict[int, Character]:
+    """The characters an undo is about to write to, by primary key, each
+    asked in turn before any is written to.
+
+    Args:
+        character_ids: Who they are (:func:`_writes_to`).
+        fights: The live battles that hold any of them, when the caller has
+            read them already; read here when not given.
 
     Raises:
-        ExpeditionRefusal: The character is gone, has died since, or is on a
-            live board whose own turns write the same wounds.
+        SetAside: A character is gone, or has died since.
+        ExpeditionRefusal: A character is on a live board whose own turns
+            write the same wounds.
     """
     refusals = words().refusals
-    character = Character.objects.filter(pk=character_id, is_deleted=False).first()
-    if character is None:
-        raise _changed_since()
-    if not character.is_alive:
-        raise SetAside(refusals.undo_dead.format(name=character.name))
-    if character_services.seated_in_a_live_fight(character):
-        raise ExpeditionRefusal(refusals.in_a_live_fight.format(name=character.name))
-    return character
+    if fights is None:
+        fights = character_services.live_fights_of(character_ids)
+    standing = Character.objects.filter(is_deleted=False).in_bulk(character_ids)
+    for character_id in character_ids:
+        character = standing.get(character_id)
+        if character is None:
+            raise _changed_since()
+        if not character.is_alive:
+            raise SetAside(refusals.undo_dead.format(name=character.name))
+        if character_id in fights:
+            raise ExpeditionRefusal(
+                refusals.in_a_live_fight.format(name=character.name)
+            )
+    return standing
 
 
 def _undo_pools(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
     """Set a member's pools back to what they were before a Game Master set
     them, while the record still holds what that set left."""
-    character = _living(event.payload[PAYLOAD_CHARACTER])
+    (character,) = _living(_writes_to(event)).values()
     before, after = event.payload[PAYLOAD_BEFORE], event.payload[PAYLOAD_AFTER]
     fatigue, body = character.pools()
 
@@ -380,13 +438,12 @@ def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> No
     Nobody is brought back from the dead by this: a save that was failed is
     never undoable, and a fighter dead since by any other way is refused.
     """
-    character_id = event.payload.get(PAYLOAD_CHARACTER)
-    if character_id is None:
+    if event.payload.get(PAYLOAD_CHARACTER) is None:
         figure = _standing(expedition, event.payload[PAYLOAD_FIGURE])
         if figure.is_dead:
             raise SetAside(words().refusals.undo_dead.format(name=figure.display_name))
         return
-    character = _living(character_id)
+    (character,) = _living(_writes_to(event)).values()
     left = event.payload[PAYLOAD_AFTER]
 
     def still_as_left(held: Character) -> None:
@@ -688,11 +745,7 @@ def _hand_back_sides(
     left_as_is: set[int] = set()
     # Everybody an undo would write to is asked first, so a refusal for one
     # leaves the other untouched.
-    characters = {
-        side[SEAT_CHARACTER]: _living(side[SEAT_CHARACTER])
-        for side in sides
-        if side[SEAT_CHARACTER] is not None and (side[FATIGUE_LOST] or side[BODY_LOST])
-    }
+    characters = _living(_writes_to(event))
     lines = []
     for side in sides:
         fatigue, body = side[FATIGUE_LOST], side[BODY_LOST]

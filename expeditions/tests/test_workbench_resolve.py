@@ -14,7 +14,6 @@ from unittest import mock
 
 from django.utils.html import escape
 
-from characters import services as character_services
 from characters.models import Character
 from expeditions import (
     combat,
@@ -41,7 +40,7 @@ from expeditions.seating import DEFENDING, DODGING, PRONE, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
-from .helpers import pair, set_facts
+from .helpers import LiveBoard, pair, set_facts
 from .test_encounter_views import found
 from .test_held_dice import HeldDicePanelTestCase, HeldDiceTestCase
 from .test_refine import form_fields
@@ -754,18 +753,22 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
         self.assertEqual(self.read().actor_acted, "")
 
 
-class TheResolvingsRefusalsMirroredTest(ResolveTestCase):
+class TheResolvingsRefusalsMirroredTest(LiveBoard, ResolveTestCase):
     def test_a_character_on_a_live_board_waits_as_the_resolving_refuses(self):
+        """The target chosen, then taken by a live battle: they read as not
+        chosen, for the resolving's own reason (issue #522)."""
         self.chosen()
-        refused = words().refusals.in_a_live_fight.format(name="Kael")
-        with mock.patch.object(
-            character_services, "seated_in_a_live_fight", return_value=True
-        ):
-            read = self.read()
-            self.assertEqual(read.resolve_why_not, refused)
-            self.assertEqual(read.dice_why_not, refused)
-            with self.assertRaises(ExpeditionRefusal) as resolving:
-                self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        self.on_a_live_board(self.kael)
+        refused = words().workbench.target_unchosen.format(
+            reason=self.refusal_of("Kael")
+        )
+        read = self.read()
+        self.assertEqual(read.resolve_why_not, refused)
+        self.assertEqual(read.dice_why_not, refused)
+        with self.assertRaises(ExpeditionRefusal) as resolving:
+            workbench.resolve_chosen(
+                self.expedition.pk, self.game_master, read.mark, 0, ""
+            )
         self.assertEqual(str(resolving.exception), refused)
         self.assertFalse(Pairing.objects.exists())
 

@@ -331,7 +331,8 @@ day = "Day {day}"
 terrain = "Terrain: {terrain}"
 # In its place while the expedition has no terrain.
 no_terrain = "No terrain set"
-# Shown only while a fight is on. {turn}: the turn the table is in.
+# Shown only while a fight is on. {turn}: the turn the table is in, 0 from the
+# fight's first initiative until its first Next turn.
 in_combat = "In combat: turn {turn}"
 # The button that opens and closes the menu. The mark that says it opens
 # something is drawn beside these words by the page, so a screen reader reads
@@ -365,6 +366,11 @@ bare_hands = "bare hands"
 # Said in place of in_hand of a fighter with no weapon at all: none in hand,
 # none carried or packed, and none picked up at the table (#524).
 carries_no_weapon = "Carries no weapon"
+# On the card of a fighter a live battle on the hex board holds, beside the
+# workbench's lists and on their row in Add a character (issue #522). {name}:
+# who. {battle}: the battle's name, a link to its page, where it can be
+# finished or deleted, and a figure in it can surrender.
+in_battle = "{name} is in {battle} on the hex board: finish or delete that battle, or have {name} surrender there, to free them."
 # The accessible name of the button that opens a member's sheet.
 open_sheet = "Open {name}'s sheet"
 set_pools_summary = "Set Fatigue / Body"
@@ -1020,11 +1026,17 @@ next_actor_none = "Everyone else in the turn's order has acted this turn or cann
 # next_turn_button.
 actor_has_acted = "{name} has taken their action this turn: {next_actor} moves on to the next fighter."
 actor_has_acted_last = "{name} has taken their action this turn, and everyone else has acted or cannot act: {next_turn} begins the next turn."
+# In place of the choices when nobody is chosen and nobody is left to choose,
+# as late in a turn as at its start: everyone has acted or cannot act (fallen,
+# or held by a battle on the hex board). {next_turn}: the combat panel's
+# next_turn_button.
+turn_over = "Everyone in the turn's order has acted this turn or cannot act: {next_turn} begins the next turn."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 # In place of those two when the actor or the target chosen can no longer
-# act, or be struck: felled since they were chosen, or dead. {reason}: why,
-# in the combat panel's words. One who stands again is chosen again.
+# act, or be struck: felled since they were chosen, dead, or held by a battle
+# on the hex board. {reason}: why, in the words of their entry. One who
+# stands again, or is free again, is chosen again.
 actor_unchosen = "{reason}. Choose another actor."
 target_unchosen = "{reason}. Choose another target."
 choose_option_first = "Choose one of the actor's options first."
