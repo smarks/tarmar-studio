@@ -46,7 +46,15 @@ from expeditions.models import (
     Pairing,
     Seat,
 )
-from expeditions.resolve import FATIGUE_LOST, PAYLOAD_ENGINE, PAYLOAD_SEATS, ROLLS, SEAT
+from expeditions.resolve import (
+    FATIGUE_LOST,
+    PAYLOAD_AIMED,
+    PAYLOAD_ENGINE,
+    PAYLOAD_PAIRING,
+    PAYLOAD_SEATS,
+    ROLLS,
+    SEAT,
+)
 from expeditions.seating import PRONE, SEAT_ID, TURN_TABLE_STATES, save_due, seated
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, MovedOn
 from expeditions.table import (
@@ -891,6 +899,39 @@ class RecordTest(DamageSetTestCase):
         self.assertEqual(undo._touched(line), {self.kael.pk})
         self.assertEqual(line.payload[damage_set.PAYLOAD_ACTION], action.sequence)
         self.assertEqual(action.kind, KIND_ACTION)
+
+
+class AimedTest(TestCase):
+    """Whether a line was aimed: as the resolving wrote it, or, on a line
+    written before it said, by the line's shape."""
+
+    def aimed(self, **payload: Any) -> bool:
+        return damage_set.aimed(ExpeditionEvent(payload=payload))
+
+    def test_the_line_says(self):
+        self.assertTrue(self.aimed(**{PAYLOAD_AIMED: True}))
+        self.assertFalse(
+            self.aimed(
+                **{PAYLOAD_AIMED: False, PAYLOAD_SEATS: [{}, {}], PAYLOAD_PAIRING: 1}
+            )
+        )
+
+    def test_an_older_line_with_two_parts_and_a_pairing_was_aimed(self):
+        self.assertTrue(self.aimed(**{PAYLOAD_SEATS: [{}, {}], PAYLOAD_PAIRING: 1}))
+
+    def test_an_older_line_with_one_part_and_no_pairing_was_not(self):
+        self.assertFalse(self.aimed(**{PAYLOAD_SEATS: [{}], PAYLOAD_PAIRING: None}))
+
+
+class OlderLineTest(DamageSetTestCase):
+    def test_a_blow_written_before_the_line_said_it_was_aimed_may_be_set(self):
+        action = self.bitten()
+        payload = {
+            key: value for key, value in action.payload.items() if key != PAYLOAD_AIMED
+        }
+        ExpeditionEvent.objects.filter(pk=action.pk).update(payload=payload)
+        action.refresh_from_db()
+        self.assertEqual(self.setting(action).why_not, "")
 
 
 class MatchedDiceTest(TestCase):

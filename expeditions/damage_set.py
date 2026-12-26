@@ -601,6 +601,10 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     option = option_meant(
         pairing, menu_for(laid, attacker), action.payload[PAYLOAD_LETTER]
     )
+    # ``aimed`` says what the line was when it was taken; this says what its
+    # letter names now. The two part when the rules data has changed since,
+    # or when a line from before ``PAYLOAD_AIMED`` misreads by its shape, so
+    # both are read and either refuses.
     if option is not None and option.target_id != TARGET_ID:
         raise ExpeditionRefusal(refusals.damage_set_not_aimed)
     dice = HeldDice([kept.die for kept in _kept(action.payload[ROLLS])])

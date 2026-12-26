@@ -14,15 +14,23 @@ from characters.models import Character
 from expeditions import combat, damage_set, encounters, undo, workbench
 from expeditions.models import KIND_ACTION, Pairing, Seat
 from expeditions.resolve import PAYLOAD_AIMED, PAYLOAD_LETTER, PAYLOAD_PAIRING
-from expeditions.seating import DEFENDING, seated, weapon_held, weapon_kept
+from expeditions.seating import (
+    DEFENDING,
+    DODGING,
+    seated,
+    weapon_held,
+    weapon_kept,
+)
 from expeditions.wording import words
 
+from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 from .test_workbench_resolve import ResolveTestCase
 
 #: The engine's letters for the weapon handling the tests take
-#: (``tarmar_engine.actions``): READY WEAPON, CHANGE WEAPON, SHEATHE WEAPON.
-READY, CHANGE, SHEATHE = "e", "m", "w"
+#: (``tarmar_engine.actions``): READY WEAPON, CHANGE WEAPON, SHEATHE WEAPON,
+#: DEFEND and DODGE.
+READY, CHANGE, SHEATHE, DEFEND, DODGE = "e", "m", "w", "k", "c"
 #: Kael's two weapons, the broadsword first and so in hand by default.
 SWORD, MACE = "broadsword", "mace"
 TWO_WEAPONS = [
@@ -149,6 +157,30 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         self.assertEqual((read.actor, read.target), (self.kael_ref, self.wolf_ref))
         self.assertEqual(self.kael_in_hand(), SWORD)
 
+    def test_undo_puts_seats_already_at_the_table_back_as_they_were(self):
+        """The wolf has bitten at Kael already, so both are seated before the
+        change, and the wolf is defending. Undo leaves the seats and puts
+        each back as it was: his broadsword in hand, nothing on the ground,
+        the wolf still defending."""
+        self.chosen()
+        self.resolve_now(Named((self.hit() - 1,)))
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        kael_before = self.kael_seat()
+        wolf_state = Seat.objects.get(figure=self.wolf).table_state
+        self.assertIs(wolf_state.get(DEFENDING), True)
+        self.facing_the_wolf()
+        event = self.take(CHANGE)
+        self.assertEqual(seated(self.kael_seat(), 1).weapon.item_id, MACE)
+        undo.undo(self.expedition.pk, self.game_master, event.sequence)
+        seat = self.kael_seat()
+        self.assertEqual(seat.pk, kael_before.pk)
+        self.assertEqual(seated(seat, 1).weapon.item_id, SWORD)
+        self.assertEqual(seat.ground_weapons, [])
+        self.assertEqual(seat.table_state, kael_before.table_state)
+        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, wolf_state)
+
     def test_the_next_blow_is_struck_with_the_weapon_drawn(self):
         self.facing_the_wolf(range="3")
         self.take(READY, range="3")
@@ -173,6 +205,32 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
             option for option in read.shown_options if option.letter == CHANGE
         )
         self.assertEqual(change.cost, "")
+
+
+class AStanceFacingATargetTest(WeaponsTestCase):
+    """Defend and Dodge taken as his own action facing the wolf: the stance
+    is his, written on his seat when Resolve is pressed, and the wolf's own
+    stance is left as it was. The rules offer Defend hand to hand and Dodge
+    from a range."""
+
+    def takes_stance(
+        self, letter: str, stance: str, wolf_stance: str, **facts: str
+    ) -> None:
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, wolf_stance, True
+        )
+        wolf_state = Seat.objects.get(figure=self.wolf).table_state
+        self.facing_the_wolf(**facts)
+        event = self.take(letter, **facts)
+        self.assertIs(event.payload[PAYLOAD_AIMED], False)
+        self.assertIs(self.kael_seat().table_state.get(stance), True)
+        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, wolf_state)
+
+    def test_defend(self):
+        self.takes_stance(DEFEND, DEFENDING, DODGING)
+
+    def test_dodge(self):
+        self.takes_stance(DODGE, DODGING, DEFENDING, range="3")
 
 
 class CharacterCarriesNoWeaponTest(WeaponsTestCase):

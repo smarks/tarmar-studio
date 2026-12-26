@@ -19,7 +19,7 @@ and words.
     <strong class="expedition-fighter-name">{{ card.name }}</strong>
     {% if card.figure %}
     <span class="expedition-fighter-pools">{% filled party_words.pool_reading pool=party_words.fatigue current=card.figure.fatigue maximum=card.figure.max_fatigue %} · {% filled party_words.pool_reading pool=party_words.body current=card.figure.body maximum=card.figure.max_body %}</span>
-    <span class="expedition-fighter-weapon">{% if card.carries_no_weapon %}{{ party_words.carries_no_weapon }}{% else %}{% filled party_words.in_hand weapon=card.figure.weapon.name %}{% endif %}</span>
+    <span class="expedition-fighter-weapon">{% include "expeditions/_weapon_in_hand.html" with carries_none=card.carries_no_weapon weapon=card.figure.weapon.name %}</span>
     {% if card.state %}<span class="expedition-fighter-state">{{ card.state }}</span>{% endif %}
     {% for chip in card.chips %}<span class="expedition-chip">{{ chip }}</span>{% endfor %}
     {% if can_change and card.controls %}

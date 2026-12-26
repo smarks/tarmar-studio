@@ -1,0 +1,9 @@
+{% comment %}
+What a fighter has in hand, as the party row, a person's card, a fighter's
+card on the combat panel and a workbench box each say it (tarmar-studio
+#524): "Carries no weapon" for one with no weapon at all
+(Character.carries_no_weapon), else the weapon in hand, else bare hands.
+Only the words; the caller wraps them in its own element. Takes
+carries_none, weapon (the name in hand, or nothing) and party_words. Writes
+no whitespace of its own, so it may sit inside an inline element.
+{% endcomment %}{% load wording %}{% if carries_none %}{{ party_words.carries_no_weapon }}{% elif weapon %}{% filled party_words.in_hand weapon=weapon %}{% else %}{% filled party_words.in_hand weapon=party_words.bare_hands %}{% endif %}
