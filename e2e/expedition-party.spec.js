@@ -17,10 +17,10 @@ const {
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell } = require('./django');
 const {
-    PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, memberRow, addMember,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, shutExpeditionMenu, memberRow, addMember,
     setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
@@ -293,6 +293,7 @@ for name in ${JSON.stringify(names)}:
 
         // Ended, the expedition is a record: the sheet still opens, nothing changes.
         await page.goto(dashboard);
+        await openExpeditionMenu(page);
         await page.click('#expedition-end');
         await page.click(CONFIRM_YES);
         await expect(page.locator('#expedition-ended-notice')).toBeVisible();
@@ -429,6 +430,7 @@ print("RETIRED " + json.dumps(Character.objects.get(pk=${made.id}).is_deleted))
         await addMember(page, member);
 
         // Deleted, it leaves the list and waits under it to be restored.
+        await openExpeditionMenu(page);
         await page.click('#expedition-delete');
         await page.click(CONFIRM_YES);
         await page.waitForURL(`**${EXPEDITIONS_PATH}`);
@@ -471,6 +473,17 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await page.goto(dashboard);
         await expect(page.locator('#expedition-no-party')).toBeVisible();
         await expect(page.locator(LOG_ENTRY)).toHaveCount(2);
+        // On a tablet a thumb can hit what chooses the party: the search, the
+        // list and the button (#526).
+        const desk = page.viewportSize();
+        await page.setViewportSize(TABLET_SCREEN);
+        const choosing = page.locator('.expedition-choose-party :is(input:not([type="hidden"]), select, button):visible');
+        const count = await choosing.count();
+        expect(count).toBeGreaterThanOrEqual(3);
+        for (let index = 0; index < count; index += 1) {
+            await expectTouchTarget(choosing.nth(index), `control ${index} of the party chooser`);
+        }
+        await page.setViewportSize(desk);
         await choosePartyNamed(page, otherParty);
         // Asked first, by the party's name; a no changes nothing.
         await page.click('.expedition-choose-party button[type="submit"]');
@@ -500,6 +513,9 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await row.locator('details.expedition-control').first().locator('summary').click();
         // A search with a result, so its Add button is among what is measured.
         await searchPicker(page, SEARCH, spare);
+        // The top bar's menu open, so End and Delete in it are too. Opened
+        // last: on a phone it is drawn over the first of the party's cards.
+        await openExpeditionMenu(page);
 
         const controls = page.locator([
             '.expedition-member button:visible',
@@ -531,7 +547,9 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await page.setViewportSize(PHONE_SCREEN);
 
         // The drawer takes the whole screen, the page behind it is out of
-        // reach while it does, and its close button is in reach.
+        // reach while it does, and its close button is in reach. The menu is
+        // shut first: open, it is drawn over the member's card.
+        await shutExpeditionMenu(page);
         await row.locator('.expedition-member-sheet').click();
         const drawer = page.locator('#expedition-sheet-drawer');
         await expect(drawer).toBeVisible();

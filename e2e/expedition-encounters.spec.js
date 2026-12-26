@@ -169,15 +169,15 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Generate'));
 
-        // The days, what to generate an encounter for, and what stands, in
-        // a row and in that order.
+        // On the stage (#526), the days and beside them what to generate an
+        // encounter for, in a row and in that order; what stands is on the
+        // field, the part to the left of the stage.
         const days = await page.locator('.expedition-days').boundingBox();
         const encounters = await page.locator('.expedition-encounters').boundingBox();
         const monsters = await page.locator('.expedition-monsters').boundingBox();
         expect(days.x + days.width).toBeLessThanOrEqual(encounters.x);
-        expect(encounters.x + encounters.width).toBeLessThanOrEqual(monsters.x);
         expect(Math.abs(encounters.y - days.y)).toBeLessThan(1);
-        expect(Math.abs(monsters.y - days.y)).toBeLessThan(1);
+        expect(monsters.x + monsters.width).toBeLessThanOrEqual(days.x);
 
         // "Generate for" starts at the terrain the expedition is in, and the
         // button may be pressed.

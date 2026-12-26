@@ -86,12 +86,16 @@ from .models import (
 )
 from .new_character import create_character
 from .panels import (
+    ARRANGED_PANELS,
+    DAYS_PANELS,
     PANEL_COMBAT,
     PANEL_DAYS,
     PANEL_ENCOUNTERS,
     PANEL_LOG,
     PANEL_MONSTERS,
     PANEL_PARTY,
+    PANEL_TOP_BAR,
+    drawn,
 )
 from .pickers import (
     OFFERS_NEW_PARAMETER,
@@ -127,6 +131,7 @@ PANEL_TEMPLATES = {
     PANEL_ENCOUNTERS: "expeditions/_encounters_panel.html",
     PANEL_MONSTERS: "expeditions/_monsters_panel.html",
     PANEL_COMBAT: "expeditions/_combat_panel.html",
+    PANEL_TOP_BAR: "expeditions/_top_bar_facts.html",
 }
 #: The panels each kind of change draws again: its own and the log, and no
 #: other, so a figure being typed in another panel is never drawn over.
@@ -135,15 +140,15 @@ PANEL_TEMPLATES = {
 #: who stands, what anyone has left): each of its cards and each of its lines
 #: is read from those records, and would otherwise say what was true a moment
 #: ago. What is typed in it and not sent is kept, as in any panel.
-PARTY_CHANGE_PANELS = (PANEL_PARTY, PANEL_COMBAT, PANEL_LOG)
+PARTY_CHANGE_PANELS = drawn(PANEL_PARTY, PANEL_COMBAT, PANEL_LOG)
 #: What goes with one card drawn again after a change that was logged.
-CARD_CHANGE_PANELS = (PANEL_COMBAT, PANEL_LOG)
-DAYS_CHANGE_PANELS = (PANEL_DAYS, PANEL_LOG)
+CARD_CHANGE_PANELS = drawn(PANEL_COMBAT, PANEL_LOG)
+DAYS_CHANGE_PANELS = drawn(PANEL_DAYS, PANEL_LOG)
 #: Days whose checks met an encounter stood figures, as a roll does.
-DAYS_STOOD_PANELS = (PANEL_DAYS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
+DAYS_STOOD_PANELS = drawn(PANEL_DAYS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
 #: A terrain set: the days panel says how days are now checked, and the
 #: encounters panel's terrain starts at it.
-TERRAIN_CHANGE_PANELS = (PANEL_DAYS, PANEL_ENCOUNTERS, PANEL_LOG)
+TERRAIN_CHANGE_PANELS = drawn(PANEL_DAYS, PANEL_ENCOUNTERS, PANEL_LOG)
 #: A change to one member draws that member's card again and no other part
 #: of the party panel: what is being typed on another card, or in the search,
 #: stays as it is.
@@ -324,6 +329,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "undo": functools.partial(offer, expedition),
         "can_change": expedition.is_under_way,
         "words": said,
+        "top_bar_words": words().top_bar,
         # The question before Delete says what goes with it when people
         # stand on the dashboard.
         "delete_question": (
@@ -589,10 +595,7 @@ def card_answer(
         cards[name] = render_to_string(
             template, {**context, **its_own}, request=request
         )
-    panels = {
-        name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
-        for name in (CARD_CHANGE_PANELS if logged else ())
-    }
+    panels = _rendered(request, context, CARD_CHANGE_PANELS if logged else ())
     return JsonResponse(
         {"success": True, "said": said, "cards": cards, "panels": panels}
     )
@@ -637,10 +640,26 @@ def _member_row(
 def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, str]:
     """The named panels' markup, drawn from the records as they now stand."""
     expedition = Expedition.objects.select_related("party").get(pk=pk)
-    context = dashboard_context(request, expedition)
+    return _rendered(request, dashboard_context(request, expedition), names)
+
+
+def _rendered(
+    request: HttpRequest, context: dict[str, Any], names: tuple[str, ...]
+) -> dict[str, str]:
+    """The named panels' markup, drawn from a context already read.
+
+    Every panel an answer carries is drawn here and nowhere else, so this is
+    where the top bar is added to those it repeats (:func:`drawn`): no caller
+    can draw the days panel or the combat panel and leave the bar stale.
+
+    Args:
+        request: The request, for who is looking.
+        context: The dashboard's context (:func:`dashboard_context`).
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+    """
     return {
         name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
-        for name in names
+        for name in drawn(*names)
     }
 
 
@@ -840,7 +859,7 @@ def days(request: HttpRequest, pk: int) -> HttpResponseBase:
                 {
                     "success": True,
                     "said": words().days_panel.terrain_already.format(terrain=terrain),
-                    "panels": _panels(request, pk, (PANEL_DAYS,)),
+                    "panels": _panels(request, pk, DAYS_PANELS),
                 }
             )
         return panels_answer(request, pk, event, TERRAIN_CHANGE_PANELS)
@@ -871,7 +890,7 @@ def days(request: HttpRequest, pk: int) -> HttpResponseBase:
                 {
                     "success": True,
                     "said": words().days_panel.already.format(days=count),
-                    "panels": _panels(request, pk, (PANEL_DAYS,)),
+                    "panels": _panels(request, pk, DAYS_PANELS),
                 }
             )
     return panels_answer(
@@ -1015,11 +1034,7 @@ def member_sheet_changed(
                     MEMBER_CARD_TEMPLATE, {**context, "row": row}, request=request
                 )
             },
-            "panels": {
-                PANEL_COMBAT: render_to_string(
-                    PANEL_TEMPLATES[PANEL_COMBAT], context, request=request
-                )
-            },
+            "panels": _rendered(request, context, ARRANGED_PANELS),
         }
     )
 

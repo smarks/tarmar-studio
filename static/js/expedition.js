@@ -52,12 +52,15 @@
  * - The form marked `data-expedition-choose-party` asks first, naming the
  *   party chosen in its list, and is sent as an ordinary form on a yes.
 
- * postJson, uiConfirm, filledWords and elementByFocusKey come from api.js, which base.html
+ * postJson, uiConfirm, filledWords, elementByFocusKey and ESCAPE_KEY come from api.js, which base.html
  * loads in <head>; under Jest it is required here so the globals exist.
- * initAutosave is autosave.js's, which the page loads before this file.
+ * initAutosave and AUTOSAVE_FIELD are autosave.js's, which the page loads
+ * before this file; under Jest it is required here for AUTOSAVE_FIELD (the
+ * tests stand in for initAutosave themselves).
  */
 if (typeof module !== 'undefined' && module.exports) {
   require('./api.js');
+  require('./autosave.js');
 }
 
 (function (root) {
@@ -87,9 +90,9 @@ if (typeof module !== 'undefined' && module.exports) {
   /** Each place on the page that shows the name, and the breadcrumb's. */
   const NAME_PLACES = '[data-expedition-name]';
   const BREADCRUMB_HERE = '.breadcrumb [aria-current="page"]';
-  /** A self-saving box (autosave.js) and what names its field. */
+  /** A self-saving box (autosave.js). What names its field is autosave.js's
+   *  AUTOSAVE_FIELD, read from the global object. */
   const SAVED_BOX = '.autosave';
-  const SAVED_FIELD = '[data-field]';
   /** What the edit panel fires on the document when a member's sheet was
    *  saved (expedition-edit-panel.js reads it from the api below). */
   const CHARACTER_SAVED_EVENT = 'expedition:character-saved';
@@ -99,6 +102,8 @@ if (typeof module !== 'undefined' && module.exports) {
   const PAINTED_EVENT = 'expedition:painted';
   /** A member's card and the address it is drawn again from. */
   const REPAINTED_CARD = '[data-expedition-repaint]';
+  /** The sheet drawer's id (expedition-menu.js reads it from the api below,
+   *  so Escape with the drawer open closes the drawer and not the menu). */
   const DRAWER_ID = 'expedition-sheet-drawer';
   const DRAWER_BODY = '[data-expedition-drawer-body]';
   const DRAWER_CLOSE = '[data-expedition-drawer-close]';
@@ -899,7 +904,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function onDocumentKeydown(event) {
     const panel = drawer();
     if (!panel || panel.hidden) return;
-    if (event.key === 'Escape') {
+    if (event.key === root.ESCAPE_KEY) {
       closeSheet();
     } else if (event.key === 'Tab' && drawerCovers) {
       // Beside the page the drawer leaves it in reach, so Tab goes where
@@ -1003,7 +1008,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const updateUrl = page.dataset.updateUrl;
     if (!updateUrl || typeof root.initAutosave !== 'function') return;
     page.querySelectorAll(SAVED_BOX).forEach((box) => {
-      const holder = box.closest(SAVED_FIELD);
+      const holder = box.closest(root.AUTOSAVE_FIELD);
       if (holder) startedFrom[holder.dataset.field] = box.defaultValue;
     });
     root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });
@@ -1079,7 +1084,7 @@ if (typeof module !== 'undefined' && module.exports) {
   const api = {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
-    CHARACTER_SAVED_EVENT, PAINTED_EVENT, repaintMember,
+    CHARACTER_SAVED_EVENT, PAINTED_EVENT, DRAWER_ID, repaintMember,
     whyCountIsOff, whyTerrainIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,
   };
   if (typeof module !== 'undefined' && module.exports) {

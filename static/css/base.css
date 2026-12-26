@@ -347,6 +347,7 @@ main.page-width-1000 { max-width: 1000px; }
 main.page-width-1100 { max-width: 1100px; }
 main.page-width-1200 { max-width: 1200px; }
 main.page-width-1240 { max-width: 1240px; }
+main.page-width-1400 { max-width: 1400px; }
 main.page-width-none { max-width: none; }
 /* Site-wide navigation trail (issue #189). Every page below the home page
    says where it sits and links every step above it — a back affordance that

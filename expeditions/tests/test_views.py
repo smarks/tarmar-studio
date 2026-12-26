@@ -43,7 +43,7 @@ from expeditions.models import (
     Expedition,
     ExpeditionEvent,
 )
-from expeditions.panels import ACTION_PANELS
+from expeditions.panels import ACTION_PANELS, PANEL_TOP_BAR
 from expeditions.views import (
     CARD_CHANGE_PANELS,
     PANEL_DAYS,
@@ -68,7 +68,10 @@ from .test_refine import form_fields
 #: The panels the answer to a change of the roster carries, and to a change
 #: of the day count: its own and the log, drawn again from the records.
 PARTY_CHANGE = set(views.PARTY_CHANGE_PANELS)
-DAYS_CHANGE = {PANEL_DAYS, PANEL_LOG}
+DAYS_CHANGE = {PANEL_DAYS, PANEL_LOG, PANEL_TOP_BAR}
+#: What an answer that changed nothing on the days panel draws again: the
+#: panel, and the top bar that repeats its count and its terrain (#526).
+DAYS_ALONE = {PANEL_DAYS, PANEL_TOP_BAR}
 
 
 class GatingTest(ExpeditionTestCase):
@@ -1628,7 +1631,7 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertEqual(answer["said"], words().days_panel.already.format(days=3))
         # Its panel is drawn again, so the box shows the record's figure,
         # and the log is not: nothing was written to it.
-        self.assertEqual(set(answer["panels"]), {PANEL_DAYS})
+        self.assertEqual(set(answer["panels"]), DAYS_ALONE)
         self.assertInHTML(
             '<p class="expedition-days-count" id="expedition-days-count">3</p>',
             answer["panels"][PANEL_DAYS],
@@ -1644,7 +1647,7 @@ class DaysEndpointTest(ExpeditionTestCase):
         self.assertEqual(
             answer["error"], words().days_panel.changed_since.format(days=count)
         )
-        self.assertEqual(set(answer["panels"]), {PANEL_DAYS})
+        self.assertEqual(set(answer["panels"]), DAYS_ALONE)
         self.assertInHTML(
             f'<p class="expedition-days-count" id="expedition-days-count">{count}</p>',
             answer["panels"][PANEL_DAYS],
@@ -1717,7 +1720,7 @@ class DaysEndpointTest(ExpeditionTestCase):
         answer = response.json()
         self.assertIs(answer["success"], False)
         self.assertEqual(answer["error"], words().days_panel.terrain_changed_since)
-        self.assertEqual(set(answer["panels"]), {PANEL_DAYS})
+        self.assertEqual(set(answer["panels"]), DAYS_ALONE)
         self.assertIn(
             f'name="seen_terrain" value="{self.shown_terrain()}"',
             answer["panels"][PANEL_DAYS],

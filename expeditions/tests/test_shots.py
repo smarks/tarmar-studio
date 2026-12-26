@@ -41,7 +41,7 @@ from expeditions.models import (
     Pairing,
     Seat,
 )
-from expeditions.panels import PANEL_COMBAT, PANEL_LOG
+from expeditions.panels import PANEL_COMBAT, PANEL_LOG, PANEL_TOP_BAR
 from expeditions.resolve import PAYLOAD_ENGINE, PAYLOAD_OPTION, ROLL_STATED, ROLLS
 from expeditions.seating import (
     DEFENDING,
@@ -582,7 +582,9 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         line = self.expedition.events.get(kind=KIND_READIED)
-        self.assertEqual(set(answer["panels"]), {PANEL_COMBAT, PANEL_LOG})
+        self.assertEqual(
+            set(answer["panels"]), {PANEL_COMBAT, PANEL_LOG, PANEL_TOP_BAR}
+        )
         self.assertIn(escape(line.message), answer["panels"][PANEL_LOG])
         self.assertNotIn(self.url("make_ready"), answer["panels"][PANEL_COMBAT])
         self.assertEqual(self.kael_seat().table_state, {})
