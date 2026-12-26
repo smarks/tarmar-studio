@@ -23,7 +23,7 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, daysCount, saveBox, addMember,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, END_EXPEDITION, REOPEN_EXPEDITION, startExpedition, openExpeditionMenu, endExpedition, reopenExpedition, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
     PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing, expectOutcome,
     BY_HAND, foldOf, openByHand,
@@ -764,7 +764,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // question is open. The question must still be there to answer.
         await openExpeditionMenu(page);
         await page.locator(NAME).fill(second);
-        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click('#expedition-end'));
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click(END_EXPEDITION));
         await expect(page.locator('h1')).toHaveText(second);
         await expect(page.locator(CONFIRM_YES)).toBeVisible();
         await page.click(CONFIRM_YES);
@@ -849,10 +849,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await pinQuietDays(page);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));
         await saveBox(page, NOTES, 'Home by the north road.\n\nNobody lost.');
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
 
         await expect(daysCount(page)).toHaveText('1');
         await expect(page.locator('#expedition-notes-kept')).toContainText('Home by the north road.');
@@ -864,13 +861,9 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // The way back: reopened, it takes changes again, with everything
         // as it was left, and the log says it was reopened.
-        await openExpeditionMenu(page);
-        await page.click('#expedition-reopen');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toHaveCount(0);
-        await expect(page.locator('#expedition-reopen')).toHaveCount(0);
-        await openExpeditionMenu(page);
-        await expect(page.locator('#expedition-end')).toBeVisible();
+        await reopenExpedition(page);
+        await expect(page.locator(REOPEN_EXPEDITION)).toHaveCount(0);
+        await expect(page.locator(END_EXPEDITION)).toBeVisible();
         await expect(daysCount(page)).toHaveText('1');
         await expect(page.locator(NOTES)).toHaveValue('Home by the north road.\n\nNobody lost.');
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));

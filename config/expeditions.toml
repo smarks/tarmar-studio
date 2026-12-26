@@ -245,6 +245,7 @@ damage_set_moved_on = "This blow has changed since the page was drawn; here it i
 
 [list_page]
 title = "Adventure dashboard"
+# On the list page, and on the bar across the top of every dashboard.
 new_button = "New expedition"
 none = "No expeditions yet. Start the first one."
 name_column = "Expedition"
@@ -294,8 +295,9 @@ choose_party_confirm = "Use {party} for this expedition? Members added or remove
 party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
 end_button = "End the expedition"
-# Neither question names the expedition: its name is the page's heading, and
-# it can be changed in the box above these buttons while a question is open.
+# Neither question, End's or Delete's, names the expedition: its name is the
+# page's heading, and it can be changed in the top bar's menu while a question
+# is open.
 end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
 delete_button = "Delete the expedition"
 delete_confirm = "Delete this expedition? You can restore it from the list."
@@ -321,16 +323,19 @@ dismiss_refusal = "Dismiss"
 
 [top_bar]
 # The bar across the top of the dashboard (issue #526): the expedition's name,
-# its party (dashboard.party_line), then these facts, and the menu that holds
-# the name's box with End (or Reopen) and Delete.
+# its party (dashboard.party_line), then these facts, and what is pressed
+# there: New expedition (list_page.new_button), the menu that holds the name's
+# box and Delete, and End or, once it has ended, Reopen (dashboard.end_button,
+# dashboard.reopen_button).
 # The count of days in the wilderness. {day}: the count.
 day = "Day {day}"
 # The terrain the party is in. {terrain}: it, with a capital.
 terrain = "Terrain: {terrain}"
 # In its place while the expedition has no terrain.
 no_terrain = "No terrain set"
-# Shown only while a fight is on. {turn}: the turn the table is in, 0 from the
-# fight's first initiative until its first Next turn.
+# Shown only while a fight is on, and never once the expedition has ended.
+# {turn}: the turn the table is in, 0 from the fight's first initiative until
+# its first Next turn.
 in_combat = "In combat: turn {turn}"
 # The button that opens and closes the menu. The mark that says it opens
 # something is drawn beside these words by the page, so a screen reader reads
@@ -641,7 +646,9 @@ option = "{letter}: {line}"
 option_cost = "costs {cost}"
 end_combat_button = "End combat"
 end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
-# Said when End combat finds nobody at the table and no turn counted.
+# Beside End combat, which is off, while there is nothing to end: nobody is
+# seated, no turn is counted and no initiative is rolled. Said too when a page
+# drawn before the fight ended asks for it.
 no_combat_to_end = "There is no fight to end"
 # Said when a stance asked for is the stance already held, or let go of one
 # not held: nothing changed.

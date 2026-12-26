@@ -27,7 +27,7 @@ const {
     PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, addMember, addBeastNamed,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
     PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
@@ -300,6 +300,30 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
     });
 
+    test('End combat is off, saying why beside it, until there is a fight to end, and again once it is ended', async ({ page }) => {
+        await aTable(page, 'E2E Nothing To End');
+        const end = page.locator('#expedition-end-combat');
+        const why = page.locator('#expedition-end-combat-why');
+        // Figures stand and nobody is seated yet: nothing to end.
+        await expect(end).toBeDisabled();
+        await expect(why).toBeVisible();
+        await expect(why).not.toBeEmpty();
+        await expect(end).toHaveAttribute('aria-describedby', 'expedition-end-combat-why');
+
+        // A stance taken seats its fighter, and the same answer turns it on.
+        await untilPainted(page, EXPEDITION_POSTS.stance, () => partyCards(page).first().locator('.expedition-stances button').first().click());
+        await expect(end).toBeEnabled();
+        await expect(why).toBeHidden();
+
+        // Ended, it is off again with its reason, and the keyboard's focus,
+        // which it can no longer hold, is still in the combat panel.
+        await end.click();
+        await untilPainted(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));
+        await expect(end).toBeDisabled();
+        await expect(why).toBeVisible();
+        await expect(page.locator(`${COMBAT} :focus`)).toHaveCount(1);
+    });
+
     test('Undo asks first before it takes back figures it stood, and is one press for any other line', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard } = await aTable(page, 'E2E Undo Asks');
@@ -386,10 +410,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Combat Ended');
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => page.locator(`${COMBAT} #expedition-workbench-resolve`).click());
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
 
         const combat = page.locator(COMBAT);
         await expect(combat.locator(PAIRING)).toHaveCount(1);

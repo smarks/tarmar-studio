@@ -1,4 +1,7 @@
-/* The top bar's menu on the adventure dashboard (tarmar-studio #526).
+/* The top bar's menu on the adventure dashboard (tarmar-studio #526): the
+ * expedition's name and Delete. New expedition and End (or Reopen) stand
+ * beside it in the bar and are no business of this file's (#548): to the
+ * menu a press on either is a press elsewhere, which shuts it.
  *
  * The menu is a disclosure (`details[data-expedition-menu]` in
  * expeditions/templates/expeditions/dashboard.html): its button opens and
@@ -20,7 +23,7 @@
  * It stays open, whichever of those happens, while it shows something the
  * Game Master has yet to deal with: a save it refused (autosave.js marks the
  * box's field `error` and writes the reason under it) or a question it asked
- * (notify.js draws End's and Delete's beside their buttons). And a refusal
+ * (notify.js draws Delete's beside its button). And a refusal
  * that comes back after the menu was shut opens it again, so the reason is
  * in view: the name is saved as its box is left, and a press outside is what
  * leaves it. Its own button shuts it at any time.

@@ -68,6 +68,10 @@ const LOG_UNDER = '.expedition-log-under li';
  */
 const panel = (name) => `[data-expedition-panel="${name}"]`;
 const PARTY_PANEL = panel('party');
+/** New expedition on the top bar, and End, or Reopen once it has ended (#548). */
+const NEW_EXPEDITION = '#expedition-new';
+const END_EXPEDITION = '#expedition-end';
+const REOPEN_EXPEDITION = '#expedition-reopen';
 /** The top bar's menu, the button that opens and shuts it, and what it holds. */
 const EXPEDITION_MENU = '#expedition-menu';
 const EXPEDITION_MENU_BUTTON = '#expedition-menu-button';
@@ -538,10 +542,10 @@ function daysCount(page) {
 }
 
 /**
- * Open the top bar's menu (#526), which holds the expedition's name with End
- * (or Reopen) and Delete: shut as the page loads, it hides them. Pressed as
- * the Game Master presses it, and only when it is shut, so a spec may call
- * this before each thing it does in the menu.
+ * Open the top bar's menu (#526), which holds the expedition's name and
+ * Delete: shut as the page loads, it hides them. Pressed as the Game Master
+ * presses it, and only when it is shut, so a spec may call this before each
+ * thing it does in the menu.
  * @param {import('@playwright/test').Page} page - on the dashboard
  */
 async function openExpeditionMenu(page) {
@@ -560,6 +564,31 @@ async function shutExpeditionMenu(page) {
     const menu = page.locator(EXPEDITION_MENU);
     if (await menu.evaluate((details) => details.open)) await page.click(EXPEDITION_MENU_BUTTON);
     await expect(page.locator(EXPEDITION_MENU_BODY)).toBeHidden();
+}
+
+/** On an ended expedition's page alone: that it has ended. */
+const ENDED_NOTICE = '#expedition-ended-notice';
+
+/**
+ * End the expedition, as the Game Master does, and wait for its own page to
+ * come back as an ended one's.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ */
+async function endExpedition(page) {
+    await page.click(END_EXPEDITION);
+    await page.click(CONFIRM_YES);
+    await expect(page.locator(ENDED_NOTICE)).toBeVisible();
+}
+
+/**
+ * Reopen an ended expedition, and wait for its page to come back as one
+ * under way.
+ * @param {import('@playwright/test').Page} page - on the ended dashboard
+ */
+async function reopenExpedition(page) {
+    await page.click(REOPEN_EXPEDITION);
+    await page.click(CONFIRM_YES);
+    await expect(page.locator(ENDED_NOTICE)).toHaveCount(0);
 }
 
 /**
@@ -1003,11 +1032,16 @@ module.exports = {
     setFatigue,
     fatigueOf,
     daysCount,
+    NEW_EXPEDITION,
+    END_EXPEDITION,
+    REOPEN_EXPEDITION,
     EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON,
     EXPEDITION_MENU_BODY,
     openExpeditionMenu,
     shutExpeditionMenu,
+    endExpedition,
+    reopenExpedition,
     saveBox,
     figureCards,
     pinnedBand,

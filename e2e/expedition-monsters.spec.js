@@ -25,7 +25,7 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, openExpeditionMenu, figureCards, addBeastNamed, pinnedBand,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, figureCards, addBeastNamed, pinnedBand,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, MONSTERS_PANEL, LOG_UNDER,
     BY_HAND, foldOf, openByHand,
 } = require('./expedition');
@@ -467,10 +467,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await loginAs(page, TEST_ADMIN);
         await startExpedition(page, named('E2E Ended Monsters'));
         await addBeastNamed(page, catalog.name, 2);
-        await openExpeditionMenu(page);
-        await page.click('#expedition-end');
-        await page.click(CONFIRM_YES);
-        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+        await endExpedition(page);
 
         await expect(figureCards(page)).toHaveCount(2);
         for (const gone of [
