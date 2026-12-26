@@ -46,6 +46,7 @@ from tarmar_engine import combat_math, hexes
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import BattleState, CombatantState
 
+from battle.models import Battle
 from battle.persistence import TARMAR_PROFILE
 from battle.turn_menu import player_menu
 from characters.attack import MAX_SITUATIONAL
@@ -110,6 +111,7 @@ from .services import (
     ExpeditionRefusal,
     NotAMember,
     close_fights,
+    live_fights,
     live_party,
     locked,
     member_character,
@@ -1454,6 +1456,9 @@ class FighterCard:
             character has no weapon at all (``Character.carries_no_weapon``)
             and the table has given them none since: nothing in hand, none
             carried, none at their feet (issue #524). Never a monster's.
+        battle: The live battle on the hex board that holds them, whose own
+            turns write their wounds
+            (:func:`expeditions.services.live_fights`); else ``None``.
     """
 
     ref: str
@@ -1467,6 +1472,25 @@ class FighterCard:
     saves_seen: int = 0
     ready: ReadyControl | None = None
     carries_no_weapon: bool = False
+    battle: Battle | None = None
+
+    @property
+    def battle_refusal(self) -> str:
+        """Why a fighter a live battle holds takes no part here, as the
+        resolving refuses them
+        (:func:`expeditions.resolve.live_fight_refusal`); ``""`` for one
+        none holds."""
+        if self.battle is None:
+            return ""
+        return words().refusals.in_a_live_fight.format(name=self.name)
+
+    @property
+    def only_a_battle_holds(self) -> bool:
+        """Whether a live battle is all that keeps them from acting here:
+        they are seated, and neither dead nor unconscious."""
+        return (
+            self.battle is not None and self.figure is not None and self.figure.active
+        )
 
 
 def _saves_seen(expedition: Expedition, seat: Seat) -> int:
@@ -1478,15 +1502,20 @@ def _saves_seen(expedition: Expedition, seat: Seat) -> int:
     return saves_this_turn(expedition, character=seat.member)
 
 
-def card_of(expedition: Expedition, seat: Seat) -> FighterCard:
+def card_of(
+    expedition: Expedition, seat: Seat, fights: Mapping[int, Battle]
+) -> FighterCard:
     """A fighter's card, read from a seat that may not be saved.
 
     Args:
         expedition: The expedition, for the saves its log holds.
         seat: The fighter's seat.
+        fights: The live battles holding those at the table
+            (:func:`expeditions.services.live_fights`).
     """
     name = seat_name(seat)
     ref = seat_ref(seat)
+    character = character_of(seat)
     try:
         figure = seated(seat, ATTACKER_ID)
     except NotSeated:
@@ -1537,12 +1566,13 @@ def card_of(expedition: Expedition, seat: Seat) -> FighterCard:
             else None
         ),
         carries_no_weapon=(
-            (character := character_of(seat)) is not None
+            character is not None
             and character.carries_no_weapon
             and not figure.weapon.item_id
             and not figure.spare_weapons
             and not seat.ground_weapons
         ),
+        battle=None if character is None else fights.get(character.pk),
     )
 
 
@@ -2315,20 +2345,30 @@ def seats_at_the_table(
     ]
 
 
-def combat_table(expedition: Expedition) -> CombatTable:
+def combat_table(
+    expedition: Expedition, fights: Mapping[int, Battle] | None = None
+) -> CombatTable:
     """The combat panel, read from the records.
 
     Reads only: nothing is locked and nothing is written, so a fighter with
     no seat yet is read through one that is never saved. Who is set against
     whom is the workbench's to list (:func:`expeditions.workbench.reading`).
+
+    Args:
+        expedition: The expedition.
+        fights: The live battles holding those at the table, when the caller
+            has read them already (:func:`expeditions.services.live_fights`).
     """
+    fights = live_fights(expedition) if fights is None else fights
     members = members_at_the_table(expedition)
     at_the_table = seats_at_the_table(expedition, members)
     return CombatTable(
         turn=expedition.turn,
         initiative=initiative.reading(expedition, at_the_table),
-        party=tuple(card_of(expedition, seat) for seat in at_the_table[: len(members)]),
+        party=tuple(
+            card_of(expedition, seat, fights) for seat in at_the_table[: len(members)]
+        ),
         others=tuple(
-            card_of(expedition, seat) for seat in at_the_table[len(members) :]
+            card_of(expedition, seat, fights) for seat in at_the_table[len(members) :]
         ),
     )

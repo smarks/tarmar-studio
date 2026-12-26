@@ -19,7 +19,9 @@
  * the actor's own action, is taken with Nobody the target: no die, no
  * pairing, and Undo hands it back. A blow that fells its target keeps its
  * outcome and the control that sets its damage, and the target set back on
- * their feet is chosen again.
+ * their feet is chosen again. A fighter a live battle on the hex board holds
+ * is listed and cannot be chosen, the battle linked, and the turn passes
+ * over them (issue #522).
  *
  * A blow whose result a test depends on is typed, or bounded so that no
  * throw could fell its target: a felled target reads as not chosen, which
@@ -42,11 +44,13 @@
 const {
     test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
 } = require('./fixtures');
+const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
+    WORKBENCH_LINE, chooseThePricedAttack, inTheDatabase, memberRow,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -68,12 +72,45 @@ async function aTable(page, name) {
     return { dashboard, member, bench: page.locator(COMBAT).locator(BENCH) };
 }
 
+/**
+ * Put a character on the board of a live battle of the Game Master's.
+ * @param {string} characterName - the exact name the spec gave them
+ * @param {string} battleName
+ * @returns {string} the path of the battle's own page
+ */
+function onALiveBoard(characterName, battleName) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from battle.services import create_battle
+from characters.models import Character
+battle = create_battle(
+    get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)}),
+    name=${JSON.stringify(battleName)}, count=1, seed=3,
+    character_ids=(Character.objects.get(name=${JSON.stringify(characterName)}).pk,),
+)
+print("BATTLE " + json.dumps(reverse("battle:detail", args=[battle.pk])))
+`, 'BATTLE');
+}
+
+/** Delete the battles of a name, which lets go whoever they hold. */
+function deleteBattlesNamed(name) {
+    inTheDatabase(`
+from battle.models import Battle
+Battle.objects.filter(name=${JSON.stringify(name)}).delete()
+`);
+}
+
 test.describe('The adventure dashboard: the combat workbench', () => {
+    let battleNames = [];
     let expeditionNames = [];
 
     test.afterEach(() => {
         expeditionNames.forEach(deleteExpeditionsNamed);
         expeditionNames = [];
+        battleNames.forEach(deleteBattlesNamed);
+        battleNames = [];
     });
 
     test('an actor, a target, an option and a response chosen, and nothing at the table changed', async ({ page }) => {
@@ -525,5 +562,71 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator(TARGET)).toHaveValue(memberRef);
         await expect(outcome).toHaveAttribute('data-written', 'true');
         await expect(control.locator('input[name="fatigue"]')).toHaveValue('0');
+    });
+
+    test('a member on the board of a live battle is listed and cannot be chosen, the battle linked, and a whole turn ends at Next turn without them', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench in battle');
+        expeditionNames.push(name);
+        const battleName = uniqueName('E2E Ford');
+        battleNames.push(battleName);
+        const { dashboard, member, bench } = await aTable(page, name);
+        const memberRef = await bench.locator(`${ACTOR} option[value^="member-"]`).getAttribute('value');
+        const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]`).getAttribute('value');
+        const held = uniqueName('Boardbound');
+        await createNamedCharacter(page, held);
+        armWithASword(held);
+        const battlePath = onALiveBoard(held, battleName);
+        const toTheBattle = `a[href="${battlePath}"]`;
+
+        // On their row in Add a character, which adds them all the same.
+        await page.goto(dashboard);
+        await expect(page.locator('.party-addable-row', { hasText: held }).locator(toTheBattle)).toHaveText(battleName);
+        await addMember(page, held);
+
+        // On both their cards, and disabled in both lists with the battle
+        // linked beside them.
+        await expect(memberRow(page, held).locator(toTheBattle)).toHaveText(battleName);
+        await expect(page.locator(COMBAT).locator('li.expedition-fighter', { hasText: held }).locator(toTheBattle)).toHaveText(battleName);
+        await expect(memberRow(page, member).locator(toTheBattle)).toHaveCount(0);
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
+        for (const list of [ACTOR, TARGET]) {
+            const entry = bench.locator(`${list} option`, { hasText: held });
+            await expect(entry).toHaveCount(1);
+            await expect(entry).toHaveAttribute('disabled', '');
+            await expect(bench.locator(list)).toHaveAttribute('aria-describedby', 'expedition-workbench-in-battle');
+        }
+        const heldRef = await bench.locator(`${ACTOR} option`, { hasText: held }).getAttribute('value');
+        const beside = bench.locator('#expedition-workbench-in-battle').locator(toTheBattle);
+        await expect(beside).toHaveText(battleName);
+
+        // A whole turn, each blow typed one short of what hits, so nobody
+        // falls: the workbench goes from the one to the other, and then
+        // stays, pointing to Next turn, though the held member never acted.
+        for (const [actor, target] of [[beastRef, memberRef], [memberRef, beastRef]]) {
+            await chooseThePricedAttack(page, dashboard, { actor, target });
+            const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
+            expect(face, 'a total that misses without a natural 1').toBeGreaterThan(2);
+            await stateOnTheWorkbench(page, face - 1);
+            await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+            await expect(bench.locator(ACTOR)).toHaveValue(memberRef);
+        }
+        const record = onTheRecord(dashboard);
+        expect(record).toMatchObject({ actions: 2, actor: memberRef });
+        expect(record.actor).not.toBe(heldRef);
+        await expect(bench.locator('#expedition-workbench-next-actor')).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-resolve')).toBeDisabled();
+        const why = bench.locator('#expedition-workbench-dice-why-not');
+        await expect(why).toHaveText(record.resolveWhyNot);
+        await expect(why).toContainText(await page.locator('#expedition-next-turn').innerText());
+
+        // The link opens the battle's own page. With the battle gone, the
+        // member can be chosen again and nothing names it.
+        await beside.click();
+        await expect(page).toHaveURL(new RegExp(`${battlePath}$`));
+        deleteBattlesNamed(battleName);
+        await page.goto(dashboard);
+        await expect(page.locator(`${BENCH} ${ACTOR} option[value="${heldRef}"]`)).not.toHaveAttribute('disabled');
+        await expect(page.locator(toTheBattle)).toHaveCount(0);
     });
 });

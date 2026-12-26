@@ -11,6 +11,9 @@ weapon in hand is being reloaded or whose last shot is spent has the Game
 Master's "ready to shoot again" (ReadyControl), which sends back how ready
 the card showed them. Who acts and against whom is chosen on the workbench.
 
+One a live battle on the hex board holds says so, the battle linked
+(_in_battle.html, issue #522).
+
 Takes card, expedition, can_change, refusal_words, combat_words, party_words
 and words.
 {% endcomment %}
@@ -22,6 +25,7 @@ and words.
     <span class="expedition-fighter-weapon">{% include "expeditions/_weapon_in_hand.html" with carries_none=card.carries_no_weapon weapon=card.figure.weapon.name %}</span>
     {% if card.state %}<span class="expedition-fighter-state">{{ card.state }}</span>{% endif %}
     {% for chip in card.chips %}<span class="expedition-chip">{{ chip }}</span>{% endfor %}
+    {% if card.battle %}{% include "expeditions/_in_battle.html" with name=card.name battle=card.battle %}{% endif %}
     {% if can_change and card.controls %}
     <div class="expedition-stances">
         {% for control in card.controls %}

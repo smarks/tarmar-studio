@@ -1,0 +1,12 @@
+{% comment %}
+Which live battle on the hex board holds a fighter (issue #522), with a link
+to the battle's own page, where it is finished or deleted and where a figure
+surrenders. Said on the fighter's cards, beside the workbench's lists and on
+their row in Add a character.
+
+Takes name (the fighter's), battle (a battle.models.Battle) and party_words.
+{% endcomment %}
+{% load wording %}
+{% url 'battle:detail' battle.pk as battle_address %}
+{% link battle_address battle.name as battle_link %}
+<p class="expedition-saves-note expedition-in-battle" data-battle-id="{{ battle.pk }}">{% filled_with_links party_words.in_battle name=name battle=battle_link %}</p>

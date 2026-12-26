@@ -18,7 +18,7 @@ Nothing here runs for a GET: the readers (:func:`member_rows`,
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,8 +26,10 @@ from typing import Any
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
+from battle.models import Battle
 from characters import services as character_services
 from characters.embedding import embedded_sheet_address
 from characters.models import Character, CurrentCondition, characters_visible_to
@@ -151,6 +153,8 @@ class MemberRow:
         saves_seen: For a member who owes a survival save, how many the log
             holds for them this turn, which the save's button sends back
             (:func:`saves_this_turn`); ``0`` for anyone else.
+        battle: The live battle on the hex board that holds them
+            (:func:`live_fights`), when they are shown; else ``None``.
     """
 
     membership: PartyMembership
@@ -160,6 +164,7 @@ class MemberRow:
     weapon_in_hand: str
     carries_no_weapon: bool
     saves_seen: int = 0
+    battle: Battle | None = None
 
     @property
     def has_pools(self) -> bool:
@@ -194,7 +199,26 @@ def weapon_in_hand_name(character: Character) -> str:
     return character.equipment_rows[index].name
 
 
-def member_rows(expedition: Expedition, viewer: Any) -> list[MemberRow]:
+def live_fights(expedition: Expedition) -> dict[int, Battle]:
+    """The live battle on the hex board that holds each character at the
+    expedition's table, the party's members and the people standing, by the
+    character's primary key
+    (:func:`characters.services.live_fights_of`): one query for them all,
+    which a page makes once and hands to each reader."""
+    at_the_table = Q(
+        pk__in=expedition.figures.filter(
+            encounter__cleared_at__isnull=True, character__isnull=False
+        ).values("character")
+    )
+    party = live_party(expedition)
+    if party is not None:
+        at_the_table |= Q(pk__in=party.memberships.values("character"))
+    return character_services.live_fights_of(Character.objects.filter(at_the_table))
+
+
+def member_rows(
+    expedition: Expedition, viewer: Any, fights: Mapping[int, Battle] | None = None
+) -> list[MemberRow]:
     """The party's members, in roster order, as ``viewer`` may see them.
 
     Read from the party's own rows on every call, so a member added, removed
@@ -203,6 +227,8 @@ def member_rows(expedition: Expedition, viewer: Any) -> list[MemberRow]:
     Args:
         expedition: The expedition.
         viewer: The account looking.
+        fights: The live battles holding those at the table, when the caller
+            has read them already (:func:`live_fights`).
 
     Returns:
         One row per member; none when the party is gone or disbanded.
@@ -210,6 +236,7 @@ def member_rows(expedition: Expedition, viewer: Any) -> list[MemberRow]:
     party = live_party(expedition)
     if party is None:
         return []
+    fights = live_fights(expedition) if fights is None else fights
     memberships = list(party.memberships.select_related("character", "character__user"))
     shown_ids = set(
         characters_visible_to(viewer)
@@ -234,6 +261,7 @@ def member_rows(expedition: Expedition, viewer: Any) -> list[MemberRow]:
                     if _owes_a_save(condition)
                     else 0
                 ),
+                battle=fights.get(character.pk) if shown else None,
             )
         )
     return rows

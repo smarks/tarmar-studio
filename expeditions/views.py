@@ -308,6 +308,9 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         The context every dashboard template and panel partial reads.
     """
     party = services.live_party(expedition)
+    # Who at the table a live battle on the hex board holds: read once, for
+    # the party's cards, the combat panel's and the workbench.
+    fights = services.live_fights(expedition)
     said = words().dashboard
     context: dict[str, Any] = {
         "expedition": expedition,
@@ -322,7 +325,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "disbanded_party": (
             expedition.party if expedition.party and party is None else None
         ),
-        "members": services.member_rows(expedition, request.user),
+        "members": services.member_rows(expedition, request.user, fights),
         "log": newest_events(expedition),
         # What Undo would take back now, or why it is stopped: read when the
         # log is drawn.
@@ -354,13 +357,15 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "refusal_words": words().refusals,
         "edit_panel_words": words().edit_panel,
         # Seats every fighter and reads every pairing: only when drawn.
-        "combat": functools.partial(combat_table, expedition),
+        "combat": functools.partial(combat_table, expedition, fights),
         # Each arc with its label: its word and what the engine adds for it.
         "arcs": arc_choices,
         "max_range": MAX_RANGE_HEXES,
         "max_modifier": MAX_SITUATIONAL,
         # The combat workbench as this Game Master left it: only when drawn.
-        "bench": functools.partial(workbench_reading, expedition, request.user),
+        "bench": functools.partial(
+            workbench_reading, expedition, request.user, fights=fights
+        ),
         "workbench_words": words().workbench,
         # The band a total of initiative set by hand is held to.
         "lowest_initiative": initiative.LOWEST_TOTAL,

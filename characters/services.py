@@ -24,7 +24,7 @@ the character back (issue #932). :func:`changing` refuses one on every path;
 the few changes that may touch the dead name why (:class:`DeadCharacterWrite`).
 """
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -33,12 +33,13 @@ from types import MappingProxyType
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.utils import timezone
 from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from accounts.models import User
 from battle.magic_rules import magic_schools
+from battle.models import Battle, BattleCombatant
 from battle.wording import words as battle_words
 from common.roles import AI_GAME_MASTER, GAME_MASTER
 from common.signed_numbers import signed, signed_term
@@ -3460,24 +3461,60 @@ def release_survival_save(character: Character) -> None:
         character.last_survival_save_pools = ""
 
 
-def seated_in_a_live_fight(character: Character) -> bool:
-    """Whether a live record-writing fight has this character on its board.
+def live_fights_of(
+    characters: Collection[int] | QuerySet[Character],
+) -> dict[int, Battle]:
+    """The live record-writing fight that has each character on its board.
 
-    Read through the reverse relation, so this module needs no import of the
-    battle app. A lobby has no board yet. A figure on the board is the one
-    rule (tarmar-studio #414): a row is not one, so a character that
-    surrendered (#411), or was withdrawn and then attached to the session
-    again, is not fighting. One its owner withdrew is not held by the session
-    either (#871 review).
+    A lobby has no board yet. A figure on the board is the one rule
+    (tarmar-studio #414): a row is not one, so a character that surrendered
+    (#411), or was withdrawn and then attached to the session again, is not
+    fighting. One its owner withdrew is not held by the session either (#871
+    review).
+
+    Args:
+        characters: The characters, by primary key or as a query for them:
+            one query is made however many there are.
+
+    Returns:
+        The battle by the character's primary key, for those a battle holds;
+        the oldest, for one that several hold.
     """
-    live = character.battle_combatants.filter(
-        battle__writes_to_records=True, battle__is_deleted=False
-    ).exclude(battle__status__in=("lobby", "finished", "stalemate"))
-    held = Q(battle__gm_sessions__isnull=True) | Q(
-        battle__gm_sessions__characters=character
+    seats = (
+        BattleCombatant.objects.filter(
+            Q(battle__gm_sessions__isnull=True)
+            | Q(battle__gm_sessions__characters=F("character")),
+            character__in=characters,
+            battle__writes_to_records=True,
+            battle__is_deleted=False,
+        )
+        .exclude(
+            battle__status__in=(
+                Battle.STATUS_LOBBY,
+                Battle.STATUS_FINISHED,
+                Battle.STATUS_STALEMATE,
+            )
+        )
+        .select_related("battle")
+        .order_by("battle_id")
     )
-    seats = live.filter(held).select_related("battle")
-    return any(seat.is_on_the_board() for seat in seats)
+    fights: dict[int, Battle] = {}
+    for seat in seats:
+        if seat.character_id not in fights and seat.is_on_the_board():
+            fights[seat.character_id] = seat.battle
+    return fights
+
+
+def live_fight_of(character: Character) -> Battle | None:
+    """The live record-writing fight that has this character on its board
+    (:func:`live_fights_of`), or ``None``."""
+    return live_fights_of([character.pk]).get(character.pk)
+
+
+def seated_in_a_live_fight(character: Character) -> bool:
+    """Whether a live record-writing fight has this character on its board
+    (:func:`live_fight_of`)."""
+    return live_fight_of(character) is not None
 
 
 def survival_save_refusal(character: Character, *, is_game_master: bool) -> str | None:
