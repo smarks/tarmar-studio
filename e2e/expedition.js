@@ -553,16 +553,18 @@ assert not Character.objects.filter(name__startswith=named).exists(), "a generat
 
 /**
  * Put one weapon in the hands of the characters a Django filter names, and
- * give them the same attributes and pools every run. The weapon replaces
- * their whole kit: armour, shield, arrows and anything else they carried
+ * give them the same attributes and pools every run. Given several, the first
+ * is in hand and the rest carried (issue #524). The weapons replace their
+ * whole kit: armour, shield, arrows and anything else they carried
  * go. A character's attributes are rolled, and what a row needs, who may
  * close with whom, how long a crossbow takes to load and how much a wound
  * leaves all turn on them: left to the draw, a spec here could pass for one
  * character and fail for the next. Fails if the filter names nobody.
  * @param {string} filter - the arguments of a `Character.objects.filter`
- * @param {string} itemId - the weapon's item id in the loaded canon
+ * @param {string|string[]} itemId - the weapon's item id in the loaded
+ *     canon, or several, the one in hand first
  * @param {{trainedInItAlone?: boolean}} [options] - set their skills to the
- *     weapon's own Weapon skill at level 1 and nothing else (a location's
+ *     weapon in hand's own Weapon skill at level 1 and nothing else (a location's
  *     skill goes too, and the record of where it came from), for a
  *     character whose skills were rolled with a weapon of its own
  */
@@ -572,9 +574,10 @@ from characters.models import Character
 from characters.skills import points_for_level
 from characters.weapon_skill import weapon_skill_name
 
-item_id = ${JSON.stringify(itemId)}
+item_ids = ${JSON.stringify([].concat(itemId))}
+item_id = item_ids[0]
 fixed = dict(
-    equipment=[{"item_id": item_id, "quantity": 1}],
+    equipment=[{"item_id": each, "quantity": 1} for each in item_ids],
     strength=14, dexterity=12, intelligence=10, wisdom=13, constitution=15, charisma=8,
     fatigue_roll=7, fatigue_damage=0, body_damage=0,
 )
@@ -588,9 +591,11 @@ assert updated >= 1, "no character was armed"
 
 /**
  * Put one weapon in a character's hand, with the same numbers every run
- * ({@link armCharacters}).
+ * ({@link armCharacters}); given several, the first in hand and the rest
+ * carried.
  * @param {string} characterName - the exact name the spec gave them
- * @param {string} itemId - the weapon's item id in the loaded canon
+ * @param {string|string[]} itemId - the weapon's item id in the loaded canon,
+ *     or several
  */
 function armWith(characterName, itemId) {
     armCharacters(`name=${JSON.stringify(characterName)}`, itemId);
@@ -722,6 +727,12 @@ print("COMBAT_RECORD " + json.dumps({
         ),
     } if bench and bench.exchange and bench.priced else None,
     "benchWhyNot": bench.dice_why_not if bench else "",
+    # The options the workbench lists, whatever is chosen, each with whether
+    # it is aimed at the target (an option aimed at nobody is the actor's own
+    # action, issue #524).
+    "shownOptions": [
+        {"letter": option.letter, "aimed": option.aimed} for option in bench.shown_options
+    ] if bench else [],
     "pricedLetter": bench.exchange.priced_letter if bench and bench.exchange else "",
     "stances": {seat.pk: seat.table_state for seat in expedition.seats.all()},
     "cards": {

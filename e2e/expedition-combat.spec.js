@@ -151,12 +151,19 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(await shown(page)).toEqual(read(modified));
 
         // A sword set at a range has no shot, and its charge is moved at
-        // the table: no option is listed here (issue #518), one line says
-        // so, and no line is priced.
+        // the table: no attack is listed here (issue #518) and no line is
+        // priced. What is listed is the actor's own, aimed at nobody (a
+        // Dodge from a range, issue #524), as the server lists it.
         await setOnTheWorkbench(page, 'range', '6');
-        await expect(combat.locator('#expedition-workbench-options input[name="letter"]')).toHaveCount(0);
-        await expect(combat.locator('#expedition-workbench-options-why-not')).toBeVisible();
+        await expect(combat.locator('#expedition-workbench-options [data-option-attack]')).toHaveCount(0);
         await expect(combat.locator(WORKBENCH_LINE)).toHaveCount(0);
+        const atRange = onTheRecord(dashboard).shownOptions;
+        expect(atRange.every((option) => !option.aimed)).toBe(true);
+        await expect(combat.locator('#expedition-workbench-options input[name="letter"]'))
+            .toHaveCount(atRange.length);
+        for (const { letter } of atRange) {
+            await expect(combat.locator(`#expedition-workbench-options input[name="letter"][value="${letter}"]`)).toHaveCount(1);
+        }
         await setOnTheWorkbench(page, 'range', '');
         await chooseThePricedAttack(page, dashboard, atTheBeast);
         expect(await shown(page)).toEqual(read(onTheRecord(dashboard).bench));

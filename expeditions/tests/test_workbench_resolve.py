@@ -785,8 +785,8 @@ class TheResolvingsRefusalsMirroredTest(ResolveTestCase):
         )
         real_commit = workbench._commit
 
-        def commit_then_move(*given):
-            pairing, setup = real_commit(*given)
+        def commit_then_move(*given, **keywords):
+            pairing, setup = real_commit(*given, **keywords)
             self.assertIn(combat.SETUP_LEFT, setup)
             pairing.range_hexes = 3
             pairing.save(update_fields=["range_hexes"])

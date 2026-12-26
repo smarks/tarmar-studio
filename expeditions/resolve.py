@@ -80,6 +80,7 @@ from .seating import (
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
     NotSeated,
+    character_of,
     kept_after,
     seat_name,
     seated,
@@ -97,6 +98,10 @@ from .wording import words
 PAYLOAD_PAIRING = "pairing_id"
 PAYLOAD_LETTER = "letter"
 PAYLOAD_OPTION = "option"
+#: Whether the option was aimed at a figure, by the engine's own target: a
+#: fighter's own action is not, though it was taken facing a target on the
+#: combat workbench (issue #524). Lines written before it say nothing.
+PAYLOAD_AIMED = "aimed"
 PAYLOAD_SEATS = SEATS
 #: What the combat workbench set up to hold the action's first die
 #: (``Pairing.held_setup``), which an undo of the action hands back.
@@ -143,14 +148,7 @@ class Side:
     @property
     def character(self) -> Character | None:
         """The character whose record holds this figure's wounds, if any."""
-        if self.seat.figure is not None:
-            return self.seat.figure.character
-        return self.seat.member
-
-
-def _character_of(seat: Seat) -> Character | None:
-    """The character a seat's fighter is, or ``None`` for a monster."""
-    return seat.figure.character if seat.figure is not None else seat.member
+        return character_of(self.seat)
 
 
 def live_fight_refusal(seat: Seat) -> str:
@@ -158,7 +156,7 @@ def live_fight_refusal(seat: Seat) -> str:
     a character on a live board, whose own turns write the same wounds;
     ``""`` for anyone else. The one test, for the resolving
     (:func:`_seat_both`) and for what the combat workbench offers."""
-    character = _character_of(seat)
+    character = character_of(seat)
     if character is not None and character_services.seated_in_a_live_fight(character):
         return words().refusals.in_a_live_fight.format(name=seat_name(seat))
     return ""
@@ -580,6 +578,7 @@ def _take_action(
             PAYLOAD_PAIRING: pairing_id,
             PAYLOAD_LETTER: option.letter,
             PAYLOAD_OPTION: option.name,
+            PAYLOAD_AIMED: option.target_id is not None,
             PAYLOAD_SEATS: settled,
             ROLLS: [
                 {**roll, ROLL_STATED: stated}

@@ -362,6 +362,9 @@ pool_reading = "{pool} {current} of {maximum}"
 # {weapon}: the weapon in hand, or the words of bare_hands.
 in_hand = "In hand: {weapon}"
 bare_hands = "bare hands"
+# Said in place of in_hand of a fighter with no weapon at all: none in hand,
+# none carried or packed, and none picked up at the table (#524).
+carries_no_weapon = "Carries no weapon"
 # The accessible name of the button that opens a member's sheet.
 open_sheet = "Open {name}'s sheet"
 set_pools_summary = "Set Fatigue / Body"
@@ -1033,16 +1036,12 @@ stats = "ST {strength} · adjDEX {dexterity} · IQ {intelligence} · armour stop
 options_legend = "Options (choose one)"
 # In place of the options when the actor has some, but none the workbench
 # can take for the target chosen (issue #518: only options that can be
-# chosen are listed). The second with Nobody the target; the third when every
-# option is one aimed at nobody.
+# chosen are listed). The second with Nobody the target.
 options_none = "None of this actor's options can be taken here for this target: play it at the table, or choose another target."
 options_none_alone = "None of this actor's own options can be taken here: play it at the table, or choose a target."
-options_none_for_nobody = "Each of this actor's options here is aimed at nobody: choose Nobody as the target to take one."
 # Why the workbench refuses an option the dashboard does not resolve, when a
 # page that still offered it posts it; the page lists no such option.
 played_at_the_table = "played at the table"
-# And one aimed at nobody while a fighter is the target.
-aimed_at_nobody = "Aimed at nobody: choose Nobody as the target to take it."
 responses_legend = "Response"
 response_none = "None"
 response_defending = "Defend"

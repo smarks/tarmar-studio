@@ -225,6 +225,11 @@ def apply_table_state(seated: CombatantState, table_state: Mapping[str, Any]) ->
         }
 
 
+def character_of(seat: Seat) -> Character | None:
+    """The character a seat's fighter is, or ``None`` for a monster."""
+    return seat.figure.character if seat.figure is not None else seat.member
+
+
 def seat_name(seat: Seat) -> str:
     """What the table calls a seat's fighter: a member's own name, or a
     figure's name on the dashboard."""
@@ -261,8 +266,7 @@ def seated(
     if seat.figure is not None and seat.figure.is_monster:
         figure = _seat_monster(seat.figure, combatant_id)
     else:
-        character = seat.figure.character if seat.figure is not None else seat.member
-        figure = _seat_character(character, combatant_id, name)
+        figure = _seat_character(character_of(seat), combatant_id, name)
     fatigue_back, body_back = pools_back
     if fatigue_back or body_back:
         figure.fatigue += fatigue_back

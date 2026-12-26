@@ -11,6 +11,6 @@ Takes box, party_words and workbench_words.
 <p class="expedition-workbench-name" data-fighter="{{ card.ref }}"><strong>{{ card.name }}</strong> <span class="party-member-detail" data-workbench-initiative>{{ box.initiative }}</span></p>
 <p class="expedition-fighter-pools">{% filled party_words.pool_reading pool=party_words.fatigue current=card.figure.fatigue maximum=card.figure.max_fatigue %} · {% filled party_words.pool_reading pool=party_words.body current=card.figure.body maximum=card.figure.max_body %}</p>
 <p class="expedition-workbench-stats" data-strength="{{ box.strength }}" data-adjusted-dexterity="{{ box.adjusted_dexterity }}" data-intelligence="{{ box.intelligence }}" data-stops="{{ box.stops }}">{% filled workbench_words.stats strength=box.strength dexterity=box.adjusted_dexterity intelligence=box.intelligence stops=box.stops %}</p>
-<p class="expedition-fighter-weapon">{% filled party_words.in_hand weapon=card.figure.weapon.name %}</p>
+<p class="expedition-fighter-weapon">{% include "expeditions/_weapon_in_hand.html" with carries_none=card.carries_no_weapon weapon=card.figure.weapon.name %}</p>
 {% if card.state or card.chips %}<p>{% if card.state %}<span class="expedition-fighter-state">{{ card.state }}</span>{% endif %}{% for chip in card.chips %} <span class="expedition-chip">{{ chip }}</span>{% endfor %}</p>{% endif %}
 {% endwith %}

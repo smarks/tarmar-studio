@@ -51,7 +51,7 @@ was open and gives the keyboard focus back.
     <p class="expedition-member-state">{{ condition.state|capfirst }}</p>
     {% endif %}
     {% if row.has_pools %}
-    <p class="expedition-member-weapon">{% if row.weapon_in_hand %}{% filled party_words.in_hand weapon=row.weapon_in_hand %}{% else %}{% filled party_words.in_hand weapon=party_words.bare_hands %}{% endif %}</p>
+    <p class="expedition-member-weapon">{% include "expeditions/_weapon_in_hand.html" with carries_none=row.carries_no_weapon weapon=row.weapon_in_hand %}</p>
     {% else %}
     <p class="expedition-member-state expedition-member-incomplete">{% filled party_words.incomplete missing=character.missing_parts|join:", " %}</p>
     {% endif %}
