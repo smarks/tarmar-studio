@@ -23,6 +23,7 @@ from expeditions.combat_views import (
     HAPPENED_PANELS,
     UNDO_PANELS,
 )
+from expeditions.log_entries import entry_of
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
@@ -746,10 +747,14 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         answer = response.json()
         line = self.expedition.events.filter(kind="action").get()
         self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
-        self.assertEqual(answer["said"], line.message)
-        self.assertTrue(line.lines)
-        for under in line.lines:
-            self.assertIn(escape(under), answer["panels"][PANEL_LOG])
+        # The log draws the line as its summary with the detail under it, and
+        # the page's live status says the same (expeditions.log_entries, #521).
+        entry = entry_of(line)
+        self.assertEqual(answer["said"], entry.heading)
+        self.assertNotEqual(entry.heading, line.message)
+        self.assertTrue(entry.details)
+        for drawn in (entry.heading, *(detail.text for detail in entry.details)):
+            self.assertIn(escape(drawn), answer["panels"][PANEL_LOG])
         # The party panel is the record's: whatever the dice came to.
         kael = Character.objects.get(pk=self.kael.pk)
         party = words().party_panel
@@ -784,7 +789,8 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         answer = response.json()
         line = self.expedition.events.filter(kind="action").get()
         self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
-        self.assertEqual(answer["said"], line.message)
+        # Said by the heading the log draws it with (#521).
+        self.assertEqual(answer["said"], entry_of(line).heading)
         self.assertIsNone(line.payload["pairing_id"])
         self.assertEqual(line.payload["rolls"], [])
         self.assertEqual(

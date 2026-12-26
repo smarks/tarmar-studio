@@ -55,6 +55,7 @@ from typing import Any
 
 from tarmar_engine.state import BODY_POOL, FATIGUE_POOL, CombatantState
 
+from battle.models import BattleEvent
 from common.rolling import Roller, roll_payload
 
 from .combat import (
@@ -155,7 +156,14 @@ from .services import (
     refuse_unless_seen,
     turn_began,
 )
-from .table import ENGINE_PAYLOAD, Table, TableRunner, play
+from .table import (
+    ENGINE_EVENT_TYPE,
+    ENGINE_MESSAGE,
+    ENGINE_PAYLOAD,
+    Table,
+    TableRunner,
+    play,
+)
 from .wording import words
 
 #: What a setting's line keeps, beside the seats, the dice and the engine's
@@ -178,9 +186,8 @@ PAYLOAD_LEFT_OVER = "left_over"
 #: How the engine marks the line of a figure's share of a burst
 #: (``TurnRunner.apply_damage``'s ``share_of``).
 SHARE_DIVISOR = "divisor"
-#: The engine's kind for a damage line, and what its payload names: whom
-#: the damage struck and the rolls that caused it.
-DAMAGE_EVENT = "damage"
+#: What the payload of the engine's damage line (``BattleEvent.DAMAGE``)
+#: names: whom the damage struck and the rolls that caused it.
 DAMAGE_TARGET = "target"
 DAMAGE_CHAIN = "chain"
 
@@ -360,7 +367,7 @@ class SetDamageRunner(TableRunner):
             attacker.dealt_damage_this_turn = True
             defender.fatal_chain = list(chain)
         self.emit(
-            DAMAGE_EVENT,
+            BattleEvent.DAMAGE,
             words().log.damage_set_line.format(
                 name=defender.name, fatigue=fatigue, body=body
             ),
@@ -436,7 +443,7 @@ def _aimed(action: ExpeditionEvent) -> bool:
 def _shared(action: ExpeditionEvent) -> bool:
     """Whether the engine shared the action's damage among several figures."""
     return any(
-        event["event_type"] == DAMAGE_EVENT
+        event[ENGINE_EVENT_TYPE] == BattleEvent.DAMAGE
         and SHARE_DIVISOR in (event.get(ENGINE_PAYLOAD) or {})
         for event in action.payload.get(PAYLOAD_ENGINE) or []
     )
@@ -599,12 +606,13 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     except (DieOwed, ExpeditionRefusal):
         raise ExpeditionRefusal(refusals.damage_set_replay) from None
     as_written = [
-        (event["event_type"], event["message"])
+        (event[ENGINE_EVENT_TYPE], event[ENGINE_MESSAGE])
         for event in action.payload.get(PAYLOAD_ENGINE) or []
     ]
     if (
         dice.left_over
-        or [(event["event_type"], event["message"]) for event in told] != as_written
+        or [(event[ENGINE_EVENT_TYPE], event[ENGINE_MESSAGE]) for event in told]
+        != as_written
     ):
         raise ExpeditionRefusal(refusals.damage_set_replay)
     return _Ready(

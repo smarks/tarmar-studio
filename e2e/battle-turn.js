@@ -45,13 +45,23 @@ function waitingOnAnyone() {
 }
 
 /**
- * The id of the battle the page is on, read from its /battles/<id>/ address.
+ * The id of the battle a /battles/<id>/ path names.
+ *
+ * @param {string} path - a URL's path, as a link to the battle carries it
+ * @returns {number}
+ */
+function battleIdFromPath(path) {
+    return Number(path.match(/battles\/(\d+)\//)[1]);
+}
+
+/**
+ * The id of the battle the page is on, read from its address.
  *
  * @param {import('@playwright/test').Page} page
  * @returns {number}
  */
 function battleIdFromUrl(page) {
-    return Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+    return battleIdFromPath(new URL(page.url()).pathname);
 }
 
 /**
@@ -477,6 +487,7 @@ module.exports = {
     middleIsPressable,
     asPlayed,
     newestRuling,
+    battleIdFromPath,
     battleIdFromUrl,
     rosterCard,
     awaited,

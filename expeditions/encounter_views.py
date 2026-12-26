@@ -24,6 +24,7 @@ from common.helpers import _parse_json_body, database_integer
 from gm.character_sheet import CharacterSheet
 
 from . import encounters, person_tables, refine
+from .log_entries import heading_of
 from .models import Expedition
 from .panels import drawn
 from .services import ExpeditionRefusal
@@ -222,7 +223,7 @@ def figure_rename(request: HttpRequest, pk: int, figure_id: int) -> HttpResponse
         # and no log line, since nothing changed.
         said = words().monsters_panel.name_unchanged.format(name=name.strip())
         return _figure_card_answer(request, pk, said, figure_id, logged=False)
-    return _figure_card_answer(request, pk, event.message, figure_id)
+    return _figure_card_answer(request, pk, heading_of(event), figure_id)
 
 
 @game_master_endpoint
@@ -240,14 +241,14 @@ def figure_pools(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseB
         fatigue=pool_value(data, FATIGUE),
         body=pool_value(data, BODY),
     )
-    return _figure_card_answer(request, pk, event.message, figure_id)
+    return _figure_card_answer(request, pk, heading_of(event), figure_id)
 
 
 @game_master_endpoint
 def figure_vary(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseBase:
     """Vary a figure's numbers from the catalog's, within the bestiary's bounds."""
     event = encounters.vary_figure(pk, request.user, figure_id)
-    return _figure_card_answer(request, pk, event.message, figure_id)
+    return _figure_card_answer(request, pk, heading_of(event), figure_id)
 
 
 @game_master_endpoint
@@ -262,7 +263,7 @@ def figure_refine(request: HttpRequest, pk: int, figure_id: int) -> HttpResponse
         # again, and no log line.
         said = words().monsters_panel.refine_unchanged
         return _figure_card_answer(request, pk, said, figure_id, logged=False)
-    return _figure_card_answer(request, pk, event.message, figure_id)
+    return _figure_card_answer(request, pk, heading_of(event), figure_id)
 
 
 @game_master_endpoint
@@ -271,7 +272,7 @@ def figure_tables_roll(
 ) -> HttpResponseBase:
     """Roll the canon's tables for a person met, for one person."""
     event = person_tables.roll_person_tables(pk, request.user, figure_id)
-    return _figure_card_answer(request, pk, event.message, figure_id)
+    return _figure_card_answer(request, pk, heading_of(event), figure_id)
 
 
 @game_master_endpoint

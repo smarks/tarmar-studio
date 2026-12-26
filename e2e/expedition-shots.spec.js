@@ -83,22 +83,24 @@ test.describe('The adventure dashboard: shots and throws', () => {
             range: '4',
         });
 
-        // The workbench's line is the server's for the shot at that range.
+        // The workbench's line is the server's for the shot at that range,
+        // and the attack it prices is the engine's shot.
         let record = onTheRecord(dashboard);
         expect(record.bench.range).toBe(4);
+        expect(record.bench.attack).toBe(MISSILE_ATTACK);
         await expect(combat.locator(WORKBENCH_LINE)).toHaveText(record.bench.line);
         await expect(combat.locator('#expedition-workbench-resolve')).toBeEnabled();
 
         // Resolve with no die held: the site rolls every die. The log has
-        // the action, with the engine's lines under it, the rolls the site's;
-        // the pairing it set stands at that range, and its attack is the
-        // engine's shot.
+        // the action, with the engine's lines under it, the rolls the site's,
+        // and the pairing it set stands at that range. Only what holds for
+        // every throw is asserted: a natural 1 can fumble the bow out of the
+        // archer's hands, and then the pairing prices no shot (#527).
         await resolve(page);
-        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'action');
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
         expect(await page.locator(LOG_ENTRY).first().locator(LOG_UNDER).count()).toBeGreaterThan(0);
         record = onTheRecord(dashboard);
         expect(record.exchanges[0].range).toBe(4);
-        expect(record.exchanges[0].attack).toBe(MISSILE_ATTACK);
         expect(record.newest_action_rolls.length).toBeGreaterThan(0);
         expect(record.newest_action_rolls.every((roll) => !roll.stated)).toBe(true);
     });
@@ -133,13 +135,13 @@ test.describe('The adventure dashboard: shots and throws', () => {
         record = onTheRecord(dashboard);
         expect(record.held).toEqual([[face]]);
         expect(record.exchanges[0].attack).toBe(MISSILE_ATTACK);
-        expect(record.kinds).not.toContain('action');
+        expect(record.kinds).not.toContain(record.kindAction);
 
         // The damage, then Resolve: the shot is written, its rolls marked
         // as stated.
         await stateOnTheWorkbench(page, await total.getAttribute('max'));
         await resolve(page);
-        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'action');
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
         record = onTheRecord(dashboard);
         expect(record.held).toEqual([[]]);
         expect(record.newest_action_rolls.length).toBeGreaterThan(1);
@@ -166,7 +168,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
         expect(record.bench.face).toBeGreaterThan(2);
         await stateOnTheWorkbench(page, 2);
         await resolve(page);
-        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'action');
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
 
         // The bolt is spent: the card says how long the reload has to go,
         // in the server's words, and offers "ready to shoot again".
