@@ -1187,6 +1187,19 @@
         box-sizing: border-box;
     }
 
+    /* A link is pressed too: the party's in the top bar, and any written in
+       a part or a notice later. Its words stay on the line they were on (the
+       first line of what it holds is its baseline); the box around them is
+       as tall as a thumb needs. One drawn as a button is tall already. */
+    .expedition-top-bar a:not(.button),
+    .expedition-zone a:not(.button),
+    .expedition-notice a:not(.button) {
+        display: inline-flex;
+        flex-direction: row;
+        align-items: center;
+        min-height: 44px;
+    }
+
     /* The workbench's options and responses: each line as tall as a thumb
        needs, and its radio's own box as tall as the line, the circle drawn
        a little larger in the middle of it, so the radio is a target too and

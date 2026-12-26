@@ -10,7 +10,11 @@
  *   (autosave.js), so a name half typed is sent and not hidden in a shut
  *   menu. While the sheet drawer is open Escape is the drawer's
  *   (expedition.js) and the menu is left as it is.
- * - A press anywhere outside it.
+ * - A press anywhere outside it, heard as the press begins (`pointerdown`)
+ *   and not as a `click`: a tablet's browser sends no click to the document
+ *   for a tap on words that nothing is bound to, and most of the page under
+ *   the menu is such words. The box the focus was in is left first, as on
+ *   Escape: a tap on such words moves no focus either.
  * - The focus going anywhere outside it.
  *
  * It stays open, whichever of those happens, while it shows something the
@@ -22,13 +26,23 @@
  * leaves it. Its own button shuts it at any time.
  *
  * Nothing here posts, and nothing decides what may be pressed.
+ *
+ * How a refused field is marked is autosave.js's to say, the class of a
+ * question notify.js's, and the Escape key api.js's: each is read from the
+ * global object, where its owner puts it. The page loads all three before
+ * this file; under Jest they are required here so the names exist.
  */
+if (typeof module !== 'undefined' && module.exports) {
+  require('./api.js');
+  require('./autosave.js');
+  require('./notify.js');
+}
+
 (function (root) {
   const MENU = 'details[data-expedition-menu]';
   /** What the menu holds that the Game Master has yet to deal with: a field
    *  whose save was refused (autosave.js), a question asked (notify.js). */
-  const AWAITED = '[data-field].error, .notice-confirm';
-  const ESCAPE = 'Escape';
+  const AWAITED = `${root.AUTOSAVE_REFUSED_FIELD}, .${root.NOTICE_CONFIRM_CLASS}`;
 
   /** @returns {HTMLDetailsElement|null} The page's menu, if it has one. */
   function menu() {
@@ -62,28 +76,19 @@
   }
 
   /**
-   * Whether an event began inside the menu. Read from the path the event
-   * took, which was fixed as it set out: a question's own buttons are taken
-   * off the page by the press that answers it (notify.js), before the press
-   * is heard here, and are then inside nothing.
-   * @param {HTMLDetailsElement} details
-   * @param {Event} event
-   * @returns {boolean}
-   */
-  function beganInside(details, event) {
-    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
-    return path.includes(details) || isInside(details, event.target);
-  }
-
-  /**
    * Shut the menu when a press or the focus lands outside it, unless it
-   * shows something yet to be dealt with.
-   * @param {Event} event - A click or a focusin heard on the document.
+   * shows something yet to be dealt with. A press inside it, its own button
+   * among them, is not outside: the button shuts it itself. A box in it that
+   * still has the focus is left first, which is what saves it: a press on
+   * words that nothing is bound to does not always move the focus.
+   * @param {Event} event - A pointerdown or a focusin heard on the document.
    */
   function onElsewhere(event) {
     const details = menu();
-    if (!details || !details.open || beganInside(details, event)) return;
+    if (!details || !details.open || isInside(details, event.target)) return;
     if (staysOpen(details)) return;
+    const focused = root.document.activeElement;
+    if (isInside(details, focused)) focused.blur();
     details.open = false;
   }
 
@@ -93,7 +98,7 @@
    * @param {KeyboardEvent} event
    */
   function onKeydown(event) {
-    if (event.key !== ESCAPE) return;
+    if (event.key !== root.ESCAPE_KEY) return;
     const details = menu();
     if (!details || !details.open || sheetIsOpen() || staysOpen(details)) return;
     const button = details.querySelector('summary');
@@ -115,7 +120,9 @@
     // Heard before the document's other listeners (the capture phase), so
     // the drawer is still open when its own Escape arrives here.
     root.document.addEventListener('keydown', onKeydown, true);
-    root.document.addEventListener('click', onElsewhere);
+    // The beginning of a press, a finger's as a mouse's, and not the click
+    // it may end in (see the top of this file).
+    root.document.addEventListener('pointerdown', onElsewhere);
     root.document.addEventListener('focusin', onElsewhere);
     new root.MutationObserver(() => showWhatIsAwaited(details)).observe(details, {
       subtree: true, attributes: true, attributeFilter: ['class'],

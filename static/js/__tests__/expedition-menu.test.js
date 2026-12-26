@@ -3,8 +3,14 @@
  * by a press or the focus going elsewhere, stays open while it shows a
  * refusal or a question, and opens again for a refusal written in it while
  * it was shut.
+ *
+ * What the menu waits on is drawn here as its owners draw it: the refusal by
+ * autosave.js's own class, the question by notify.js's confirmDialog, and
+ * the key is api.js's.
  */
 
+const { ESCAPE_KEY } = require('../api.js');
+const { AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD } = require('../autosave.js');
 const {
     init, onKeydown, onElsewhere, showWhatIsAwaited, staysOpen, MENU,
 } = require('../expedition-menu.js');
@@ -22,12 +28,31 @@ function page({ open = true } = {}) {
             </div>
         </details>
         <button type="button" id="elsewhere">Sheet</button>
+        <h2 id="words">The stage</h2>
         <div id="${DRAWER}" hidden></div>`;
     return document.getElementById('menu');
 }
 
 function press(key, target = document.body) {
     target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+}
+
+/** A press beginning on something: the browser's pointerdown, which is all
+ *  the document hears of a tap on words nothing is bound to, on a tablet. No
+ *  click follows it here. */
+function touch(target) {
+    target.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+}
+
+/** Mark the name's field as autosave.js marks one whose save it refused. */
+function refuse() {
+    document.getElementById('field').classList.add(AUTOSAVE_REFUSED_CLASS);
+}
+
+/** Ask a question beside End, as notify.js asks one; its panel. */
+function ask() {
+    window.confirmDialog('End it?', { anchor: document.getElementById('end') });
+    return document.querySelector(`.${window.NOTICE_CONFIRM_CLASS}`);
 }
 
 /** MutationObserver answers in a microtask. */
@@ -48,7 +73,7 @@ describe('the top bar\'s menu', () => {
     test('Escape shuts it, wherever the focus is', () => {
         const menu = page();
         init();
-        press('Escape', document.getElementById('elsewhere'));
+        press(ESCAPE_KEY, document.getElementById('elsewhere'));
         expect(menu.open).toBe(false);
     });
 
@@ -62,7 +87,7 @@ describe('the top bar\'s menu', () => {
         });
         const name = document.getElementById('name');
         name.focus();
-        press('Escape', name);
+        press(ESCAPE_KEY, name);
         expect(focused).toHaveBeenCalledTimes(1);
         expect(menu.open).toBe(false);
     });
@@ -73,7 +98,7 @@ describe('the top bar\'s menu', () => {
         const focused = jest.spyOn(document.getElementById('button'), 'focus');
         const elsewhere = document.getElementById('elsewhere');
         elsewhere.focus();
-        press('Escape', elsewhere);
+        press(ESCAPE_KEY, elsewhere);
         expect(focused).not.toHaveBeenCalled();
         expect(document.activeElement).toBe(elsewhere);
         expect(menu.open).toBe(false);
@@ -91,10 +116,10 @@ describe('the top bar\'s menu', () => {
         const menu = page();
         init();
         document.getElementById(DRAWER).hidden = false;
-        press('Escape');
+        press(ESCAPE_KEY);
         expect(menu.open).toBe(true);
         document.getElementById(DRAWER).hidden = true;
-        press('Escape');
+        press(ESCAPE_KEY);
         expect(menu.open).toBe(false);
     });
 
@@ -102,32 +127,76 @@ describe('the top bar\'s menu', () => {
         const menu = page();
         delete window.expedition;
         document.getElementById(DRAWER).hidden = false;
-        onKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+        onKeydown(new KeyboardEvent('keydown', { key: ESCAPE_KEY }));
         expect(menu.open).toBe(false);
     });
 
-    test('a press outside shuts it, and a press inside does not', () => {
+    test('the names it reads are on the page as their owners put them', () => {
+        page();
+        refuse();
+        expect(document.getElementById('field').matches(AUTOSAVE_REFUSED_FIELD)).toBe(true);
+        expect(window.AUTOSAVE_REFUSED_FIELD).toBe(AUTOSAVE_REFUSED_FIELD);
+        expect(window.ESCAPE_KEY).toBe(ESCAPE_KEY);
+        expect(ask().closest(MENU)).not.toBeNull();
+    });
+
+    test('a press beginning outside shuts it, with no click to follow', () => {
         const menu = page();
         init();
-        document.getElementById('end').click();
-        document.getElementById('name').click();
+        touch(document.getElementById('elsewhere'));
+        expect(menu.open).toBe(false);
+    });
+
+    test('a press beginning on words nothing is bound to shuts it', () => {
+        const menu = page();
+        init();
+        touch(document.getElementById('words'));
+        expect(menu.open).toBe(false);
+    });
+
+    test('a press inside it, or on its own button, does not shut it', () => {
+        const menu = page();
+        init();
+        touch(document.getElementById('end'));
+        touch(document.getElementById('name'));
+        touch(document.getElementById('button'));
         expect(menu.open).toBe(true);
-        document.getElementById('elsewhere').click();
+    });
+
+    test('a press outside leaves the box the focus is in before the menu shuts', () => {
+        const menu = page();
+        init();
+        const name = document.getElementById('name');
+        name.focus();
+        const left = jest.fn(() => {
+            // Leaving the box is what saves it, and it is left while the
+            // menu is still open.
+            expect(menu.open).toBe(true);
+        });
+        name.addEventListener('blur', left);
+        touch(document.getElementById('words'));
+        expect(left).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).not.toBe(name);
         expect(menu.open).toBe(false);
     });
 
-    test('a press on something in it that the press takes off the page does not shut it', () => {
-        // A question's No: notify.js removes the question, its buttons with
-        // it, before the press reaches the document.
+    test('a press outside with the focus outside takes the focus from nothing', () => {
         const menu = page();
         init();
-        const question = document.createElement('div');
-        question.className = 'notice notice-confirm';
-        const no = document.createElement('button');
-        no.type = 'button';
-        no.addEventListener('click', () => question.remove());
-        question.append(no);
-        document.getElementById('actions').append(question);
+        const elsewhere = document.getElementById('elsewhere');
+        elsewhere.focus();
+        touch(document.getElementById('words'));
+        expect(document.activeElement).toBe(elsewhere);
+        expect(menu.open).toBe(false);
+    });
+
+    test('answering a question in it leaves it open, the question gone', () => {
+        const menu = page();
+        init();
+        const no = ask().querySelector('button.secondary');
+        // The whole press: it begins on the button, and the click that ends
+        // it is what answers, and takes the button off the page.
+        touch(no);
         no.click();
         expect(menu.contains(no)).toBe(false);
         expect(staysOpen(menu)).toBe(false);
@@ -147,25 +216,22 @@ describe('the top bar\'s menu', () => {
     test('shut already, a press or a key elsewhere opens nothing', () => {
         const menu = page({ open: false });
         init();
-        document.getElementById('elsewhere').click();
-        press('Escape');
+        touch(document.getElementById('elsewhere'));
+        press(ESCAPE_KEY);
         expect(menu.open).toBe(false);
     });
 
     test.each([
-        ['a save it refused', () => document.getElementById('field').classList.add('error')],
-        ['a question it asked', () => {
-            const question = document.createElement('div');
-            question.className = 'notice notice-confirm';
-            document.getElementById('actions').append(question);
-        }],
+        ['a save it refused', refuse],
+        ['a question it asked', ask],
     ])('it stays open while it shows %s', (_what, show) => {
         const menu = page();
         init();
         show();
         expect(staysOpen(menu)).toBe(true);
-        press('Escape');
-        document.getElementById('elsewhere').click();
+        press(ESCAPE_KEY);
+        touch(document.getElementById('elsewhere'));
+        touch(document.getElementById('words'));
         document.getElementById('elsewhere').focus();
         expect(menu.open).toBe(true);
     });
@@ -173,13 +239,12 @@ describe('the top bar\'s menu', () => {
     test('once the refusal is cleared it shuts as before', () => {
         const menu = page();
         init();
-        const field = document.getElementById('field');
-        field.classList.add('error');
-        press('Escape');
+        refuse();
+        press(ESCAPE_KEY);
         expect(menu.open).toBe(true);
-        field.classList.remove('error');
+        document.getElementById('field').classList.remove(AUTOSAVE_REFUSED_CLASS);
         expect(staysOpen(menu)).toBe(false);
-        press('Escape');
+        press(ESCAPE_KEY);
         expect(menu.open).toBe(false);
     });
 
@@ -188,9 +253,9 @@ describe('the top bar\'s menu', () => {
         init();
         // The press outside that left the name's box shut the menu; the
         // server's refusal of the name comes back after.
-        document.getElementById('elsewhere').click();
+        touch(document.getElementById('elsewhere'));
         expect(menu.open).toBe(false);
-        document.getElementById('field').classList.add('error');
+        refuse();
         await observed();
         expect(menu.open).toBe(true);
     });
@@ -210,8 +275,8 @@ describe('the top bar\'s menu', () => {
         document.body.innerHTML = '<button type="button" id="elsewhere">Sheet</button>';
         expect(() => init()).not.toThrow();
         expect(() => {
-            document.getElementById('elsewhere').click();
-            press('Escape');
+            touch(document.getElementById('elsewhere'));
+            press(ESCAPE_KEY);
             onElsewhere({ target: null });
         }).not.toThrow();
     });

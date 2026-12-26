@@ -61,6 +61,15 @@ if (typeof module !== 'undefined' && module.exports) {
     require('./api.js');
 }
 
+// A field, and how one whose save was refused is marked (markRefused below).
+// The selector is put on the global object as api.js's names are, for a
+// script that must know a refusal is showing (expedition-menu.js keeps its
+// menu open while one is).
+const AUTOSAVE_FIELD = '[data-field]';
+const AUTOSAVE_REFUSED_CLASS = 'error';
+const AUTOSAVE_REFUSED_FIELD = `${AUTOSAVE_FIELD}.${AUTOSAVE_REFUSED_CLASS}`;
+window.AUTOSAVE_REFUSED_FIELD = AUTOSAVE_REFUSED_FIELD;
+
 // How long a post may go unanswered before the queue gives up on it. With one
 // queue a hung request would hold back every later post on the page. The
 // dashboard's edit panel waits longer than this for the sheet's saves
@@ -284,7 +293,7 @@ function initAutosave(options) {
     // the "original", so leaving the field saw no change and nothing was
     // posted, and nothing said so.
     document.querySelectorAll('.autosave').forEach(input => {
-        const container = input.closest('[data-field]');
+        const container = input.closest(AUTOSAVE_FIELD);
         if (!container) return;
         originalValues[container.dataset.field] = renderedValue(input);
     });
@@ -492,7 +501,7 @@ function initAutosave(options) {
         unsettledSaves[field] = (unsettledSaves[field] || 0) + 1;
 
         const send = () => {
-            container.classList.remove('saved', 'error');
+            container.classList.remove('saved', AUTOSAVE_REFUSED_CLASS);
             container.classList.add('saving');
             clearError(container);
             // Safari before 16 has no AbortSignal.timeout; there the save
@@ -574,7 +583,7 @@ function initAutosave(options) {
 
     function clearError(container) {
         clearFieldError(container);
-        container.classList.remove('error');
+        container.classList.remove(AUTOSAVE_REFUSED_CLASS);
     }
 
     function fieldInput(container) {
@@ -609,7 +618,7 @@ function initAutosave(options) {
     // module's own listener below, which clears the error, and the message
     // has to outlast it. It stays until the player comes back to the field.
     function markRefused(container, message) {
-        container.classList.add('error');
+        container.classList.add(AUTOSAVE_REFUSED_CLASS);
         showError(container, message);
     }
 
@@ -644,7 +653,7 @@ function initAutosave(options) {
 
     // Attach event listeners
     document.querySelectorAll('.autosave').forEach(input => {
-        const container = input.closest('[data-field]');
+        const container = input.closest(AUTOSAVE_FIELD);
         if (!container) return;
         const field = container.dataset.field;
         const isSelect = input.tagName === 'SELECT';
@@ -695,7 +704,7 @@ function initAutosave(options) {
         showWhatTheServerRendered();
     } else {
         document.querySelectorAll('.autosave').forEach(input => {
-            const container = input.closest('[data-field]');
+            const container = input.closest(AUTOSAVE_FIELD);
             if (!container) return;
             if (savesOnBlur(input) && input === document.activeElement) return;
             const field = container.dataset.field;
@@ -721,5 +730,7 @@ function initAutosave(options) {
 
 // Export for testing (Node.js environment)
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { initAutosave, SAVE_TIMEOUT_MS };
+    module.exports = {
+        initAutosave, SAVE_TIMEOUT_MS, AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD,
+    };
 }

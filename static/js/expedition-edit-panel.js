@@ -86,7 +86,8 @@
    *  to it too. A box being typed in has no Escape of its own (autosave.js
    *  binds none), so there Escape asks the panel to close, which saves it. */
   const SHEETS_OWN_ESCAPE = 'dialog[open]';
-  const ESCAPE_KEY = 'Escape';
+  // The key's own name is api.js's ESCAPE_KEY, read from the global object as
+  // POST_ANSWERED_EVENT is: both pages load api.js in their <head>.
   /** How long Close waits for the sheet to say its saves have finished:
    *  longer than a save waits for its own answer (autosave.js's
    *  SAVE_TIMEOUT_MS, which the test holds this above), so a slow save is
@@ -320,7 +321,7 @@
     // Escape on the panel's own bar: the dialog would close itself at once,
     // saved or not, so the key is taken here and goes through Close.
     panel.addEventListener('keydown', (event) => {
-      if (event.key !== ESCAPE_KEY) return;
+      if (event.key !== root.ESCAPE_KEY) return;
       event.preventDefault();
       requestClose();
     });
@@ -413,7 +414,7 @@
       }
     });
     root.addEventListener('keydown', (event) => {
-      if (event.key !== ESCAPE_KEY || event.defaultPrevented) return;
+      if (event.key !== root.ESCAPE_KEY || event.defaultPrevented) return;
       const target = event.target instanceof root.Element ? event.target : null;
       if (target && target.closest(SHEETS_OWN_ESCAPE)) return;
       send(MESSAGE.ESCAPE);

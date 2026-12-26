@@ -29,7 +29,7 @@ const {
     daysThatMeetNothing, deleteExpeditionsNamed, onTheRecord, untilPainted, EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
-    fighterRef,
+    fighterRef, inTheDatabase,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
@@ -57,9 +57,13 @@ const DESK_SCREEN = { width: 1440, height: 900 };
 /** The narrowest window that still has the three parts side by side, and the one a pixel under it. */
 const NARROWEST_SIDE_BY_SIDE = { width: 1100, height: 800 };
 const WIDEST_STACKED = { width: 1099, height: 800 };
-/** Everything that folds, in the bar and the parts, and everything there that is pressed, chosen from or typed in. */
+/** Everything that folds, in the bar and the parts. */
 const FOLDS = ':is(.expedition-top-bar, .expedition-zone) details';
-const CONTROLS = ':is(.expedition-top-bar, .expedition-zone) :is(button, input:not([type="hidden"]), select, textarea, summary, a.button)';
+/** Everything that is pressed, chosen from, typed in or followed: in the bar, in the parts and in a notice over them. Every link, not only one drawn as a button. */
+const CONTROLS = ':is(.expedition-top-bar, .expedition-zone, .expedition-notice) :is(button, input:not([type="hidden"]), select, textarea, summary, a)';
+/** The party's own page, linked from the bar, and the notice that its party is disbanded, with the way back. */
+const PARTY_LINK = '#expedition-party-line a';
+const DISBANDED_NOTICE = '#expedition-party-disbanded';
 /** How far two edges that should line up may differ: less than a pixel. */
 const LINED_UP = 1;
 
@@ -73,6 +77,31 @@ async function drawn(page, selector) {
     const box = await page.locator(selector).boundingBox();
     expect(box, `${selector} is not drawn`).not.toBeNull();
     return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+}
+
+/**
+ * Every control the page shows, with how tall it is drawn.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<Array<{control: string, height: number}>>}
+ */
+function controlsDrawn(page) {
+    return page.locator(CONTROLS).evaluateAll((all) => all
+        .filter((control) => control.checkVisibility())
+        .map((control) => ({
+            control: [
+                control.tagName.toLowerCase(),
+                control.id && `#${control.id}`,
+                control.getAttribute('name') && `[name=${control.getAttribute('name')}]`,
+                control.className && `.${control.className}`,
+                control.parentElement.id && ` in #${control.parentElement.id}`,
+            ].filter(Boolean).join(''),
+            height: control.getBoundingClientRect().height,
+        })));
+}
+
+/** Those of them too short for a thumb. */
+function tooShort(controls) {
+    return controls.filter(({ height }) => height < TOUCH_TARGET_HEIGHT);
 }
 
 /** The three parts, as drawn. */
@@ -233,25 +262,49 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
         await page.locator(FOLDS).evaluateAll((folds) => folds.forEach((fold) => { fold.open = true; }));
         await expect(page.locator('#expedition-initiative-total')).toBeVisible();
         await expect(page.locator('#expedition-name')).toBeVisible();
+        // The bar's link to the party is one of them: a link is a control too.
+        await expect(page.locator(PARTY_LINK)).toBeVisible();
+        expect(await page.locator(CONTROLS).evaluateAll(
+            (all, link) => all.includes(document.querySelector(link)), PARTY_LINK,
+        ), 'the link to the party is measured').toBe(true);
         await inEitherFont(page, async (font) => {
-            const controls = await page.locator(CONTROLS).evaluateAll((all) => all
-                .filter((control) => control.checkVisibility())
-                .map((control) => ({
-                    control: [
-                        control.tagName.toLowerCase(),
-                        control.id && `#${control.id}`,
-                        control.getAttribute('name') && `[name=${control.getAttribute('name')}]`,
-                        control.className && `.${control.className}`,
-                    ].filter(Boolean).join(''),
-                    height: control.getBoundingClientRect().height,
-                })));
+            const controls = await controlsDrawn(page);
             // The cards' forms, the order's, the workbench's and the menu's
             // are all among them.
             expect(controls.length, `controls measured${font}`).toBeGreaterThan(40);
-            const short = controls.filter(({ height }) => height < TOUCH_TARGET_HEIGHT);
-            expect(short, `controls too short to touch at ${TABLET_SCREEN.width}px${font}`).toEqual([]);
+            expect(tooShort(controls), `controls too short to touch at ${TABLET_SCREEN.width}px${font}`).toEqual([]);
             expect(await scrollsSideways(page), `the page scrolls sideways${font}`).toBe(false);
         });
+    });
+
+    test('on a tablet a thumb can hit the way back that a notice offers when the party is disbanded', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const name = named('E2E Thumb Notice');
+        await startExpedition(page, name);
+        // The expedition's party is named as it is (startExpedition).
+        inTheDatabase(`
+from parties.models import Party
+assert Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=True) == 1
+`);
+        try {
+            await page.setViewportSize(TABLET_SCREEN);
+            await page.reload();
+            const restore = page.locator(`${DISBANDED_NOTICE} button`);
+            await expect(restore).toBeVisible();
+            expect(await page.locator(CONTROLS).evaluateAll(
+                (all, button) => all.includes(document.querySelector(button)), `${DISBANDED_NOTICE} button`,
+            ), 'the notice\'s button is measured').toBe(true);
+            await inEitherFont(page, async (font) => {
+                await expectTouchTarget(restore, `the notice's button${font}`);
+                expect(tooShort(await controlsDrawn(page)), `controls too short to touch${font}`).toEqual([]);
+            });
+        } finally {
+            // Restored: the party is left as the expedition made it.
+            inTheDatabase(`
+from parties.models import Party
+Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
+`);
+        }
     });
 
     test('the bar says the day, the terrain and the turn of a fight, and each is drawn again as it changes', async ({ page }) => {
@@ -385,6 +438,21 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
         await openExpeditionMenu(page);
         await page.click(STAGE_TITLE);
         await expect(menu).not.toHaveAttribute('open', '');
+
+        // And a press that sends the page no click, as a tablet's does on
+        // words nothing is bound to: the menu shuts as the press begins.
+        await openExpeditionMenu(page);
+        await page.locator(STAGE_TITLE).dispatchEvent('pointerdown');
+        await expect(menu).not.toHaveAttribute('open', '');
+
+        // Such a press moves no focus either, so the name's box is left by
+        // the menu itself, and what was typed in it is saved.
+        const typed = named('E2E Menu Shut Typed');
+        await openExpeditionMenu(page);
+        await page.fill(NAME, typed);
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.locator(STAGE_TITLE).dispatchEvent('pointerdown'));
+        await expect(menu).not.toHaveAttribute('open', '');
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(typed);
 
         // Tab past the last thing it holds: the focus leaves it.
         await openExpeditionMenu(page);

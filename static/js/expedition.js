@@ -52,7 +52,7 @@
  * - The form marked `data-expedition-choose-party` asks first, naming the
  *   party chosen in its list, and is sent as an ordinary form on a yes.
 
- * postJson, uiConfirm, filledWords and elementByFocusKey come from api.js, which base.html
+ * postJson, uiConfirm, filledWords, elementByFocusKey and ESCAPE_KEY come from api.js, which base.html
  * loads in <head>; under Jest it is required here so the globals exist.
  * initAutosave is autosave.js's, which the page loads before this file.
  */
@@ -901,7 +901,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function onDocumentKeydown(event) {
     const panel = drawer();
     if (!panel || panel.hidden) return;
-    if (event.key === 'Escape') {
+    if (event.key === root.ESCAPE_KEY) {
       closeSheet();
     } else if (event.key === 'Tab' && drawerCovers) {
       // Beside the page the drawer leaves it in reach, so Tab goes where

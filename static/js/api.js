@@ -201,6 +201,11 @@
         return { succeeded, data };
     }
 
+    /** The key that backs out, as a keydown names it. Said once here, the
+     *  script every page loads first, for the scripts that answer it
+     *  (expedition.js, expedition-edit-panel.js, expedition-menu.js). */
+    const ESCAPE_KEY = 'Escape';
+
     /**
      * The keys an inline edit answers to: Enter commits by leaving the field
      * (whose blur handler saves), and Escape, where the caller can cancel,
@@ -220,7 +225,7 @@
             if (event.key === 'Enter' && input.tagName !== 'TEXTAREA') {
                 event.preventDefault();
                 input.blur();
-            } else if (event.key === 'Escape' && onCancel) {
+            } else if (event.key === ESCAPE_KEY && onCancel) {
                 onCancel();
                 input.blur();
             }
@@ -788,6 +793,7 @@
     root.postWithCsrf = postWithCsrf;
     root.postJson = postJson;
     root.postForSuccess = postForSuccess;
+    root.ESCAPE_KEY = ESCAPE_KEY;
     root.bindCommitKeys = bindCommitKeys;
     root.readCaret = readCaret;
     root.putCaret = putCaret;
@@ -824,7 +830,7 @@
     // Export for testing (Node.js environment)
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
-            csrfToken, SCRIPT_CALLER_HEADERS, POST_ANSWERED_EVENT, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
+            csrfToken, SCRIPT_CALLER_HEADERS, POST_ANSWERED_EVENT, postWithCsrf, postJson, postForSuccess, ESCAPE_KEY, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
             requestHeld, holdRequest, paintHeldControl, setRenderedDisabled, submitButtonsOf,
             uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, appendFilledWords,
             showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
