@@ -7,31 +7,43 @@ another) when disengaged, CHANGE WEAPON (drop it, ready another) when
 engaged, PICK UP WEAPON, SHEATHE WEAPON. Each is the actor's own action,
 offered with a fighter the target too and read off the pair's table; Undo
 takes it back. A fighter with no weapon at all says so.
+
+A weapon used mounted only is taken up on foot by none of them while there
+is another, as on the hex board (``battle.mounted_only``, issue #535): what
+the option's line names is what resolving it puts in hand.
 """
 
+from tarmar_engine.policy import best_weapon
+
+from battle.services import _catalog_weapon
 from characters.equipment import get_item_name
 from characters.models import Character
 from expeditions import combat, damage_set, encounters, undo, workbench
+from expeditions.dice import HeldDice
 from expeditions.models import KIND_ACTION, Pairing, Seat
 from expeditions.resolve import PAYLOAD_AIMED, PAYLOAD_LETTER, PAYLOAD_PAIRING
 from expeditions.seating import (
     DEFENDING,
     DODGING,
+    SPARE_WEAPONS,
+    WEAPON,
     seat_ref,
     seated,
     weapon_held,
     weapon_kept,
 )
+from expeditions.table import ENGINE_PAYLOAD
 from expeditions.wording import words
 
+from .helpers import pair
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 from .test_workbench_resolve import ResolveTestCase
 
 #: The engine's letters for the weapon handling the tests take
 #: (``tarmar_engine.actions``): READY WEAPON, CHANGE WEAPON, SHEATHE WEAPON,
-#: DEFEND and DODGE.
-READY, CHANGE, SHEATHE, DEFEND, DODGE = "e", "m", "w", "k", "c"
+#: DEFEND, DODGE and PICK UP WEAPON.
+READY, CHANGE, SHEATHE, DEFEND, DODGE, PICK_UP = "e", "m", "w", "k", "c", "q"
 #: Kael's two weapons, the broadsword first and so in hand by default.
 SWORD, MACE = "broadsword", "mace"
 TWO_WEAPONS = [
@@ -235,6 +247,119 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
             option for option in read.shown_options if option.letter == CHANGE
         )
         self.assertEqual(change.cost, "")
+
+
+#: A weapon for use mounted only, the one an unmounted fighter takes instead,
+#: and what is in hand before: every canon the studio loads has them
+#: (``battle/tests/test_mounted_only_weapon.py``).
+LANCE, SABER, DAGGER, LONGBOW = "cavalry_lance", "saber", "dagger", "longbow"
+
+
+class MountedOnlyWeaponTest(WeaponsTestCase):
+    """What a rearming option's line names is what resolving it takes up,
+    with a weapon for use mounted only in reach (issue #535)."""
+
+    #: Each rearming option, with the weapon in hand and the pair's facts the
+    #: rules offer it at, and whether it takes from the ground.
+    REARMING = (
+        (READY, LONGBOW, {"range": "3"}, False),
+        (CHANGE, DAGGER, {"range": ""}, False),
+        (PICK_UP, DAGGER, {"range": ""}, True),
+    )
+
+    def arm(self, in_hand: str, within_reach: tuple[str, ...], *, lying: bool) -> Seat:
+        """Seat Kael with a weapon in hand, and the others slung or lying at
+        his feet."""
+        others = [weapon_kept(_catalog_weapon(item_id)) for item_id in within_reach]
+        seat, _made = Seat.objects.update_or_create(
+            expedition=self.expedition,
+            member=self.kael,
+            defaults={
+                "table_state": {
+                    WEAPON: weapon_kept(_catalog_weapon(in_hand)),
+                    SPARE_WEAPONS: [] if lying else others,
+                },
+                "ground_weapons": others if lying else [],
+            },
+        )
+        return seat
+
+    def left_in_reach(self, seat: Seat, *, lying: bool) -> list[str]:
+        """The ids of the weapons still slung, or still at his feet."""
+        kept = seat.ground_weapons if lying else seat.table_state[SPARE_WEAPONS]
+        return [weapon["item_id"] for weapon in kept]
+
+    def assert_takes_what_its_line_names(
+        self, within_reach: tuple[str, ...], taken: str
+    ) -> None:
+        """Each rearming option, facing the wolf: its line, what the engine
+        said as it was resolved and the weapon then in hand are one."""
+        for letter, in_hand, facts, lying in self.REARMING:
+            with self.subTest(letter=letter):
+                self.arm(in_hand, within_reach, lying=lying)
+                line = self.offered(self.facing_the_wolf(**facts))[letter]
+                self.assertIn(get_item_name(taken), line)
+                event = self.take(letter, **facts)
+                seat = self.kael_seat()
+                # Undone before anything is asserted, so that no option's
+                # failure is the next one's too.
+                undo.undo(self.expedition.pk, self.game_master, event.sequence)
+                self.assertTrue(
+                    any(get_item_name(taken) in told for told in event.lines),
+                    event.lines,
+                )
+                self.assertEqual(seated(seat, 1).weapon.item_id, taken)
+                left = self.left_in_reach(seat, lying=lying)
+                for item_id in within_reach:
+                    self.assertEqual(item_id in left, item_id != taken, left)
+
+    def test_on_foot_he_takes_up_the_other_weapon_the_line_names(self):
+        kael = seated(self.arm(DAGGER, (LANCE, SABER), lying=False), 1)
+        # The engine left to itself would take the lance.
+        best = best_weapon(kael, kael.spare_weapons)
+        assert best is not None
+        self.assertEqual(best.item_id, LANCE)
+        self.assert_takes_what_its_line_names((LANCE, SABER), SABER)
+
+    def test_with_nothing_else_the_game_master_may_have_him_take_it_up(self):
+        """The workbench is the Game Master's alone, and the option's line
+        says which weapon it is: resolving it is his word for it."""
+        self.assert_takes_what_its_line_names((LANCE,), LANCE)
+
+    def test_alone_he_takes_up_what_the_line_names(self):
+        """With Nobody the target: his own action, on a table of his own."""
+        for letter, in_hand, _facts, lying in self.REARMING:
+            if letter == CHANGE:
+                # Only for a figure engaged, which one alone is not.
+                continue
+            for within_reach, taken in (((LANCE, SABER), SABER), ((LANCE,), LANCE)):
+                with self.subTest(letter=letter, within_reach=within_reach):
+                    self.arm(in_hand, within_reach, lying=lying)
+                    self.choose(actor=self.kael_ref)
+                    alone = {"actor": self.kael_ref, "target": workbench.NOBODY}
+                    line = self.offered(self.choose(**alone))[letter]
+                    self.assertIn(get_item_name(taken), line)
+                    self.choose(**alone, letter=letter)
+                    event = workbench.resolve_chosen(
+                        self.expedition.pk, self.game_master, self.read().mark, 0, ""
+                    )
+                    seat = self.kael_seat()
+                    undo.undo(self.expedition.pk, self.game_master, event.sequence)
+                    self.assertEqual(seated(seat, 1).weapon.item_id, taken)
+
+    def test_played_on_scratch_figures_it_takes_up_the_same(self):
+        pairing = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+        for letter, in_hand, facts, lying in self.REARMING:
+            for within_reach, taken in (((LANCE, SABER), SABER), ((LANCE,), LANCE)):
+                with self.subTest(letter=letter, within_reach=within_reach):
+                    pairing.attacker = self.arm(in_hand, within_reach, lying=lying)
+                    pairing.range_hexes = int(facts["range"] or 0) or None
+                    played = combat.play_held(pairing, letter, HeldDice([]))
+                    told = [event[ENGINE_PAYLOAD] for event in played.told]
+                    self.assertIn(
+                        get_item_name(taken),
+                        [payload.get("weapon") for payload in told if payload],
+                    )
 
 
 class AStanceFacingATargetTest(WeaponsTestCase):

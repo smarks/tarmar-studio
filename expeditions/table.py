@@ -33,6 +33,7 @@ from tarmar_engine import combat_math, hexes
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState, CombatantState, GroundWeapon, WeaponState
 
+from battle.mounted_only import OnFootRunner
 from battle.profiles import tarmar_engine_profile
 
 from .dice import DieOwed, StatedDice
@@ -326,9 +327,13 @@ def lay_out(
     return Table(state=state, arc_placed=arc_placed, left_off=left_off)
 
 
-class TableRunner(TurnRunner):
-    """The engine's turn runner, with the Game Master's modifier added to
+class TableRunner(OnFootRunner):
+    """The hex board's turn runner, with the Game Master's modifier added to
     every attack it resolves.
+
+    The board's, so that a fighter on foot takes up no weapon used mounted
+    only by itself (:mod:`battle.mounted_only`, issue #535): the option's line
+    names the weapon by the same rule.
 
     ``resolve_attack`` is the one place every blow and shot of an action
     passes, and ``extra_situational`` is where the engine itself adds what a
@@ -381,7 +386,8 @@ def play(
         state: The engine's state of the table the figure acts on: a
             pairing's (:attr:`Table.state`) or its own (:func:`lay_alone`).
         attacker: The figure acting, on that table.
-        option: The option of the engine's menu to take.
+        option: The option of the engine's menu to take, as the menu
+            described it on this table (``battle.turn_menu.player_menu``).
         dice: What answers the engine's rolls (:mod:`expeditions.dice`).
         modifier: The Game Master's modifier to any attack in it.
         runner: What makes the turn runner, given what
@@ -401,10 +407,13 @@ def play(
     attacker.chosen_letter = option.letter
     attacker.chosen_target = option.target_id
     told: list[dict[str, Any]] = []
+    turn = runner(state, dice, told.append, tarmar_engine_profile(), modifier=modifier)
+    # An option that could take up nothing but a weapon used mounted only
+    # names it in its line, and every option played here is the Game Master's
+    # choice.
+    turn.allow_as_chosen(attacker, option)
     try:
-        runner(
-            state, dice, told.append, tarmar_engine_profile(), modifier=modifier
-        ).execute_action(attacker)
+        turn.execute_action(attacker)
     except DieOwed as asked:
         if not any(
             (event.get(ENGINE_PAYLOAD) or {}).get(SECOND_SHOT) for event in told

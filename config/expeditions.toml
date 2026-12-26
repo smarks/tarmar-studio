@@ -331,7 +331,8 @@ day = "Day {day}"
 terrain = "Terrain: {terrain}"
 # In its place while the expedition has no terrain.
 no_terrain = "No terrain set"
-# Shown only while a fight is on. {turn}: the turn the table is in.
+# Shown only while a fight is on. {turn}: the turn the table is in, 0 from the
+# fight's first initiative until its first Next turn.
 in_combat = "In combat: turn {turn}"
 # The button that opens and closes the menu. The mark that says it opens
 # something is drawn beside these words by the page, so a screen reader reads
