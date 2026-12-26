@@ -45,6 +45,7 @@ from tarmar_engine.combat_math import stops_counted
 
 from battle.models import Battle
 from common.rolling import Roller
+from parties.models import PartyMembership
 
 from . import damage_set, initiative
 from .combat import (
@@ -110,6 +111,7 @@ from .seating import (
     DODGING,
     Answer,
     keep_table_state,
+    member_ref,
     seat_ref,
     stance_held,
 )
@@ -165,10 +167,23 @@ DRAFT_FIELDS: tuple[str, ...] = (
 
 def draft_of(expedition: Expedition, game_master: Any) -> Workbench:
     """A Game Master's draft on an expedition: the row, or an empty one that
-    is not saved until something is chosen."""
-    return Workbench.objects.filter(
+    is not saved until something is chosen.
+
+    A target added to the party since the draft was last chosen from had
+    left it, and is back: the response chosen for them before is read as let
+    go, as their seat is (:func:`expeditions.combat.seats_kept`)."""
+    draft = Workbench.objects.filter(
         expedition=expedition, game_master=game_master
-    ).first() or Workbench(expedition=expedition, game_master=game_master)
+    ).first()
+    if draft is None:
+        return Workbench(expedition=expedition, game_master=game_master)
+    if draft.response:
+        added_since = PartyMembership.objects.filter(
+            party_id=expedition.party_id, added_at__gt=draft.updated_at
+        ).values_list("character_id", flat=True)
+        if draft.target in {member_ref(character_id) for character_id in added_since}:
+            draft.response = ""
+    return draft
 
 
 def _response_meant(draft: Workbench, target: Seat | None) -> str:

@@ -31,6 +31,7 @@ from expeditions.panels import ARRANGED_PANELS
 from expeditions.seating import DEFENDING, member_ref
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
+from parties.models import Party, PartyMembership, seat_character
 
 from .test_create_character import CreateCharacterTestCase
 from .test_resolve import Named
@@ -300,6 +301,33 @@ class AResponseGoesWithWhoeverLeavesTest(MiraIsTheTargetTestCase):
     def removed(self) -> None:
         services.remove_member(self.expedition.pk, self.game_master, self.mira.pk)
 
+    def added_back_unheard_of(self) -> None:
+        """Out on the party's page, and added back on the dashboard with no
+        press at the table between."""
+        self.leaves_on_the_party_page()
+        self.comes_back()
+        # Taken from the table as she was added, not at the next press.
+        self.assertFalse(Seat.objects.filter(member=self.mira).exists())
+        self.assertEqual(self.draft().response, "")
+
+    def added_back_on_the_party_page(self) -> None:
+        """Out and in again, both on the party's page: the dashboard hears
+        of neither."""
+        self.leaves_on_the_party_page()
+        seat_character(self.party, self.mira.pk, by=self.game_master)
+
+    def back_with_the_next_party(self) -> None:
+        """The party deleted, and another that has her chosen."""
+        other = Party.objects.create(name="The Others", owner=self.game_master)
+        for member in (self.kael, self.mira):
+            seat_character(other, member.pk, by=self.game_master)
+        # In it all along, so that nothing but the choosing can tell.
+        PartyMembership.objects.filter(party=other).update(
+            added_at=self.expedition.created_at
+        )
+        Party.objects.filter(pk=self.party.pk).delete()
+        services.choose_party(self.expedition.pk, self.game_master, other.pk)
+
     def left_and_heard_of(self) -> None:
         self.leaves_on_the_party_page()
         self.takes(combat.PRONE)
@@ -321,6 +349,42 @@ class AResponseGoesWithWhoeverLeavesTest(MiraIsTheTargetTestCase):
                     self.assertEqual(
                         read.resolve_why_not, words().workbench.choose_response_first
                     )
+
+    def test_one_back_before_the_table_heard_is_as_one_never_seated(self):
+        """The first page drawn after shows neither the stance nor the
+        response she left with, and the first press from it is taken."""
+        for back in (
+            self.added_back_unheard_of,
+            self.added_back_on_the_party_page,
+            self.back_with_the_next_party,
+        ):
+            for stance, response in self.CASES:
+                with (
+                    self.subTest(back=back.__name__, held=stance, chosen=response),
+                    self.taken_back(),
+                ):
+                    self.aim_at_mira(stance, response)
+                    back()
+                    read = self.read()
+                    self.assertEqual((read.target, read.response), (self.mira_ref, ""))
+                    (card,) = (
+                        card
+                        for card in combat.combat_table(self.expedition).party
+                        if card.ref == self.mira_ref
+                    )
+                    assert card.figure is not None
+                    self.assertFalse(card.figure.defending)
+                    self.assertEqual(self.change(modifier="1").response, "")
+                    self.assertEqual(self.draft().response, "")
+                    self.assertFalse(Seat.objects.filter(member=self.mira).exists())
+
+    def test_one_who_never_left_keeps_the_seat_and_the_response(self):
+        """Somebody else added to the party says nothing of her."""
+        self.aim_at_mira(DEFENDING, workbench.RESPONSE_NONE)
+        self.party.memberships.get(character=self.kael).delete()
+        seat_character(self.party, self.kael.pk, by=self.game_master)
+        self.assertEqual(self.change(modifier="1").response, workbench.RESPONSE_NONE)
+        self.assertTrue(Seat.objects.filter(member=self.mira).exists())
 
     def test_a_figure_s_goes_with_it(self):
         (encounter,) = self.expedition.encounters.all()
@@ -369,92 +433,126 @@ DELETES_SEATS = {LEAVES, "hand_back_seats"}
 #: Lays scratch figures from seats changed in memory. It may save nothing.
 IN_MEMORY = "_laid_before"
 FIELD = "table_state"
-#: The dict methods that change one in place, and the lookups that only read.
+#: The dict methods that change one in place.
 CHANGES_A_DICT = {"update", "pop", "popitem", "setdefault", "clear"}
-LOOKS_UP = {"filter", "exclude", "get"}
+#: The calls that write a row's fields, given them by keyword; and the two
+#: given a field's name outright.
+WRITES_BY_KEYWORD = {"Seat", "create", "get_or_create", "update_or_create", "update"}
+WRITES_BY_NAME = {"setattr", "bulk_update"}
+#: What a name along ``expedition.seats.filter(...)`` or ``pairing.target``
+#: says the thing is: a seat, or something a seat is deleted with.
+SEATS = {"seat", "seats", "attacker", "target"}
+TAKES_A_SEAT_WITH_IT = {
+    *("figure", "figures", "encounter", "encounters"),
+    *("membership", "memberships", "partymembership"),
+    *("member", "character", "characters"),
+}
 
 
-def _named(node: ast.AST) -> str:
-    """The last name of a call's function: ``delete`` of ``seats.delete()``."""
-    return getattr(node, "attr", getattr(node, "id", ""))
+def _called(call: ast.Call) -> str:
+    """The last name of what is called: ``delete`` of ``seats.delete()``."""
+    return getattr(call.func, "attr", getattr(call.func, "id", ""))
 
 
-def _is_the_field(node: ast.AST) -> bool:
-    return isinstance(node, ast.Attribute) and node.attr == FIELD
+def _is_the_field(node: ast.AST, aliases: set[str]) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == FIELD) or (
+        isinstance(node, ast.Name) and node.id in aliases
+    )
 
 
-def _writes_the_field(node: ast.AST) -> bool:
-    """Whether a node writes ``table_state``, or names it to a call that
-    could: set, changed in place, passed by name or named in a string."""
-    if isinstance(node, ast.Attribute | ast.Subscript) and not isinstance(
-        node.ctx, ast.Load
-    ):
-        return _is_the_field(node) or _is_the_field(getattr(node, "value", node))
-    if isinstance(node, ast.Constant):
-        return node.value == FIELD
+def _names_the_field(nodes: list[ast.expr]) -> bool:
+    return any(
+        isinstance(node, ast.Constant) and node.value == FIELD
+        for given in nodes
+        for node in ast.walk(given)
+    )
+
+
+def _writes_the_field(node: ast.AST, aliases: set[str]) -> bool:
+    """Whether a node writes ``table_state``: sets it, changes it in place,
+    under its own name or one given to it, or hands it to a call that
+    writes."""
+    if isinstance(node, ast.Attribute):
+        return node.attr == FIELD and not isinstance(node.ctx, ast.Load)
+    if isinstance(node, ast.Subscript):
+        return _is_the_field(node.value, aliases) and not isinstance(node.ctx, ast.Load)
     if not isinstance(node, ast.Call):
         return False
-    if (
-        isinstance(node.func, ast.Attribute)
-        and _is_the_field(node.func.value)
-        and node.func.attr in CHANGES_A_DICT
-    ):
-        return True
-    return _named(node.func) not in LOOKS_UP and any(
-        keyword.arg == FIELD for keyword in node.keywords
+    called = _called(node)
+    if isinstance(node.func, ast.Attribute) and called in CHANGES_A_DICT:
+        if _is_the_field(node.func.value, aliases):
+            return True
+    by_keyword = [keyword.value for keyword in node.keywords]
+    return (
+        (called == "save" and _names_the_field(by_keyword))
+        or (called in WRITES_BY_NAME and _names_the_field([*node.args, *by_keyword]))
+        or (
+            called in WRITES_BY_KEYWORD
+            and any(keyword.arg == FIELD for keyword in node.keywords)
+        )
     )
 
 
-def _what_it_is(function: ast.AST, receiver: ast.expr) -> str:
-    """What a call is made on, spelled out, with each name in it followed by
-    what the function gives that name."""
-    given: dict[str, str] = {}
-    for node in ast.walk(function):
-        if isinstance(node, ast.Assign):
-            targets, value = node.targets, node.value
-        elif isinstance(node, ast.For | ast.comprehension):
-            targets, value = [node.target], node.iter
+def _along(node: ast.AST, given: dict[str, ast.expr]) -> Iterator[str]:
+    """The names along what a call is made on, the last first, leaving out
+    what is handed to the calls among them; then those along what the
+    function gave the first name."""
+    while isinstance(node, ast.Attribute | ast.Call | ast.Subscript):
+        if isinstance(node, ast.Attribute):
+            yield node.attr.lower()
+            node = node.value
         else:
-            continue
-        for target in targets:
-            for name in ast.walk(target):
-                if isinstance(name, ast.Name):
-                    given[name.id] = given.get(name.id, "") + ast.unparse(value)
-    return ast.unparse(receiver) + "".join(
-        f" {given.get(name.id, '')}"
-        for name in ast.walk(receiver)
-        if isinstance(name, ast.Name)
-    )
+            node = node.func if isinstance(node, ast.Call) else node.value
+    if isinstance(node, ast.Name):
+        yield node.id.lower()
+        if node.id in given:
+            rest = {name: value for name, value in given.items() if name != node.id}
+            yield from _along(given[node.id], rest)
 
 
 def ways_around(source: str) -> list[str]:
-    """Each function of a module that writes a seat's table state, takes a
-    seat away, or deletes what a seat goes with, other than by the shared
-    way, and which of the three."""
+    """Each function of a module that writes a seat's table state, deletes a
+    seat, or deletes what a seat goes with, other than by the shared way,
+    and which of the three.
+
+    It reads names, not types, one function at a time: a seat under a name
+    that says nothing of it, handed from elsewhere, is not seen."""
     found = []
     for function in ast.walk(ast.parse(source)):
         if not isinstance(function, ast.FunctionDef):
             continue
-        calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
-        called = {_named(call.func) for call in calls}
-        if function.name != WRITES_TABLE_STATE and any(
-            _writes_the_field(node) for node in ast.walk(function)
-        ):
-            if function.name != IN_MEMORY or "save" in called:
-                found.append(f"{function.name} writes {FIELD}")
+        nodes = list(ast.walk(function))
+        given = {
+            target.id: node.value if isinstance(node, ast.Assign) else node.iter
+            for node in nodes
+            if isinstance(node, ast.Assign | ast.For)
+            for target in (
+                node.targets if isinstance(node, ast.Assign) else [node.target]
+            )
+            if isinstance(target, ast.Name)
+        }
+        aliases = {name for name, value in given.items() if _is_the_field(value, set())}
+        calls = [node for node in nodes if isinstance(node, ast.Call)]
+        called = {_called(call) for call in calls}
+        allowed = function.name == WRITES_TABLE_STATE or (
+            function.name == IN_MEMORY and "save" not in called
+        )
+        if not allowed and any(_writes_the_field(node, aliases) for node in nodes):
+            found.append(f"{function.name} writes {FIELD}")
         for call in calls:
-            if _named(call.func) != "delete" or not isinstance(
-                call.func, ast.Attribute
-            ):
+            if _called(call) != "delete" or not isinstance(call.func, ast.Attribute):
                 continue
-            deleted = _what_it_is(function, call.func.value).lower()
-            if "pairing" in deleted or "workbench" in deleted:
-                continue
-            if "seat" in deleted:
-                if function.name not in DELETES_SEATS:
-                    found.append(f"{function.name} deletes a seat")
-            elif LEAVES not in called:
-                # A figure, an encounter, a membership: a seat goes with it.
+            kind = next(
+                (
+                    name
+                    for name in _along(call.func.value, given)
+                    if name in SEATS | TAKES_A_SEAT_WITH_IT
+                ),
+                "",
+            )
+            if kind in SEATS and function.name not in DELETES_SEATS:
+                found.append(f"{function.name} deletes a seat")
+            elif kind in TAKES_A_SEAT_WITH_IT and LEAVES not in called:
                 found.append(f"{function.name} deletes without {LEAVES}")
     return found
 
@@ -484,6 +582,7 @@ class OneWayToWriteAndOneToLeaveTest(SimpleTestCase):
             "Seat.objects.create(member=member, table_state=kept)",
             "Seat.objects.bulk_update(seats, ['table_state'])",
             "setattr(seat, 'table_state', kept)",
+            "state = seat.table_state; state['dodging'] = True; seat.save()",
         ):
             with self.subTest(body=body):
                 self.assertEqual(
@@ -495,6 +594,8 @@ class OneWayToWriteAndOneToLeaveTest(SimpleTestCase):
             "expedition.seats.all().delete()",
             "gone = expedition.seats.filter(member=member); gone.delete()",
             "gone = Seat.objects.filter(member=member); gone.delete()",
+            "Seat.objects.filter(pk=pairing.target_id).delete()",
+            "pairing.target.delete()",
         ):
             with self.subTest(body=body):
                 self.assertEqual(
@@ -518,6 +619,12 @@ class OneWayToWriteAndOneToLeaveTest(SimpleTestCase):
             "def read():\n    return expedition.seats.exclude(table_state={})",
             "def change():\n    keep_table_state(seat, kept)",
             "def change():\n    pairing.delete()",
+            "def change():\n    expedition.pairings.filter(attacker=seat).delete()",
+            "def change():\n    cache.delete(key)",
+            "def change():\n    event.delete()",
+            "def change():\n    expedition.delete()",
+            "def read():\n    return Seat.objects.only('table_state')",
+            "def read():\n    return expedition.seats.exclude(Q(table_state={}))",
             "def change():\n    leave_table(expedition, actor, [ref]); figure.delete()",
         ):
             with self.subTest(source=source):

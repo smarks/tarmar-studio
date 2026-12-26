@@ -41,7 +41,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, TypeGuard
 
 import tarmar_rules
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from tarmar_engine import combat_math, hexes
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import BattleState, CombatantState
@@ -53,6 +53,7 @@ from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
 from common.rolling import Roller, roll_payload
 from common.signed_numbers import signed
+from parties.models import PartyMembership
 
 from . import initiative
 from .dice import DieOwed, HeldDice, Owed, held_dice
@@ -272,23 +273,22 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
     the table calls this first, with the expedition's row locked, and they
     leave it (:func:`expeditions.services.leave_table`), the fight of each
     closed with its line in their history and in the log. One with no seat
-    may still be a workbench's target, and leaves it the same way. Drawing
-    the page never calls it, and shows only those still here: a mark read
-    there of what this changes must read as if they had left already
+    may still have a response chosen for them on a workbench, and leaves the
+    same way; and one who left and is back in the party leaves the seat they
+    had before (:func:`seats_kept`). Drawing the page never calls it, and
+    shows only those still here: a mark read there of what this changes must
+    read as if they had left already
     (:func:`expeditions.workbench.page_mark`), or every change sent from
     that page would be refused.
     """
-    here = {seat_ref(seat) for seat in seats_at_the_table(expedition)}
-    seated_here = {seat_ref(seat) for seat in expedition.seats.all()}
-    aimed_at = set(
-        Workbench.objects.filter(expedition=expedition).values_list("target", flat=True)
-    )
-    leave_table(
-        expedition,
-        actor,
-        (seated_here | aimed_at) - here,
-        reason=words().combat_panel.closed_left,
-    )
+    here = seats_at_the_table(expedition)
+    kept = {seat.pk for seat in here}
+    left = {seat_ref(seat) for seat in expedition.seats.all() if seat.pk not in kept}
+    answered = Workbench.objects.filter(expedition=expedition).exclude(response="")
+    left |= set(answered.values_list("target", flat=True)) - {
+        seat_ref(seat) for seat in here
+    }
+    leave_table(expedition, actor, left, reason=words().combat_panel.closed_left)
 
 
 def reverse_of(pairing: Pairing) -> Pairing | None:
@@ -2339,6 +2339,26 @@ class CombatTable:
     others: tuple[FighterCard, ...]
 
 
+def seats_kept(expedition: Expedition) -> Any:
+    """The expedition's seats, but for one a member had before they left the
+    party and were added again on another page.
+
+    A seat is made only for someone in the party, so one older than its
+    member's place in it is from before they left. It is read as gone, like
+    the seat of whoever is still away, until the next change to the table
+    takes it (:func:`clear_departed`).
+    """
+    return expedition.seats.exclude(
+        Exists(
+            PartyMembership.objects.filter(
+                party_id=expedition.party_id,
+                character_id=OuterRef("member_id"),
+                added_at__gt=OuterRef("created_at"),
+            )
+        )
+    )
+
+
 def seats_at_the_table(
     expedition: Expedition,
     members: Sequence[Any] | None = None,
@@ -2359,7 +2379,7 @@ def seats_at_the_table(
     figures = figures_at_the_table(expedition) if figures is None else figures
     seats = {
         (seat.member_id, seat.figure_id): seat
-        for seat in expedition.seats.select_related(
+        for seat in seats_kept(expedition).select_related(
             "member", "figure__character", "figure__beast"
         )
     }

@@ -760,26 +760,31 @@ test.describe('The adventure dashboard: the combat workbench', () => {
             await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options [data-option-attack] input[name="letter"]').check());
         };
 
-        await untilPainted(page, EXPEDITION_POSTS.stance, () => page.locator(
+        const defend = () => untilPainted(page, EXPEDITION_POSTS.stance, () => page.locator(
             `${COMBAT} li.expedition-fighter[data-fighter="${memberRef}"] form:has(input[name="stance"][value="defending"]) button`,
         ).click());
+        /** Out of the party on the party's own page, in another tab, and
+         *  the dashboard drawn again. */
+        const outOnThePartyPage = async () => {
+            const partyPage = await context.newPage();
+            await partyPage.goto(await page.locator('#expedition-party-line a').getAttribute('href'));
+            await partyPage.locator('form[action$="/remove-member/"] button').click();
+            await Promise.all([
+                partyPage.waitForNavigation(),
+                partyPage.click(CONFIRM_YES),
+            ]);
+            await expect(partyPage.locator('.party-member', { hasText: member })).toHaveCount(0);
+            await partyPage.close();
+            await page.goto(dashboard);
+        };
+
+        await defend();
         await aimAtTheMember();
         await expect(responses.locator('input[value="defending"]')).toBeChecked();
 
-        // Out of the party on the party's own page, in another tab.
-        const partyPage = await context.newPage();
-        await partyPage.goto(await page.locator('#expedition-party-line a').getAttribute('href'));
-        await partyPage.locator('form[action$="/remove-member/"] button').click();
-        await Promise.all([
-            partyPage.waitForNavigation(),
-            partyPage.click(CONFIRM_YES),
-        ]);
-        await expect(partyPage.locator('.party-member', { hasText: member })).toHaveCount(0);
-        await partyPage.close();
-
         // The dashboard, drawn again, shows no target. The actor let go of
         // and chosen again are each taken.
-        await page.goto(dashboard);
+        await outOnThePartyPage();
         await expect(bench.locator(`${TARGET} option[value="${memberRef}"]`)).toHaveCount(0);
         await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(''));
@@ -798,5 +803,16 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator(TARGET)).toHaveValue(memberRef);
         await expect(responses.locator('input:checked')).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-resolve')).toBeDisabled();
+
+        // The same with the stance held, None chosen against it, and nothing
+        // pressed at the table between going and coming back.
+        await defend();
+        await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
+        await outOnThePartyPage();
+        await addMember(page, member);
+        await expect(bench.locator(TARGET)).toHaveValue(memberRef);
+        await expect(responses.locator('input:checked')).toHaveCount(0);
+        expect(onTheRecord(dashboard).cards[memberRef].chips).toEqual([]);
+        await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
     });
 });

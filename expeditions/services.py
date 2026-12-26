@@ -398,12 +398,18 @@ def choose_party(expedition_id: int, actor: Any, party_id: int) -> ExpeditionEve
         ExpeditionRefusal: The expedition still has a party, or there is no
             such party that is not disbanded.
     """
+    # combat.py reads this module as it loads, so it is read here.
+    from .combat import clear_departed
+
     with locked(expedition_id, actor) as expedition:
         if expedition.party_id is not None:
             raise ExpeditionRefusal(words().refusals.has_party)
         party = live_parties().filter(pk=party_id).first()
         if party is None:
             raise ExpeditionRefusal(words().refusals.unknown_party)
+        # The party that is gone took its members from the table, though some
+        # of them may be in this one.
+        clear_departed(expedition, actor)
         expedition.party = party
         expedition.save(update_fields=["party", "updated_at"])
         return record_event(
@@ -728,8 +734,14 @@ def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionE
             there is none.
         ExpeditionRefusal: No party, or the character is already in it.
     """
+    # combat.py reads this module as it loads, so it is read here.
+    from .combat import clear_departed
+
     with locked(expedition_id, actor) as expedition:
         party = party_to_change(expedition)
+        # Whoever left on another page leaves the table before they are back
+        # in the party, when nothing would say they had been gone.
+        clear_departed(expedition, actor)
         character, created = seat_character(party, character_id, by=actor)
         if not created:
             raise ExpeditionRefusal(
