@@ -419,6 +419,12 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, status)
         return response.json()["panels"][PANEL_TOP_BAR]
 
+    def undo_last(self) -> str:
+        """Press Undo, and return the bar the answer carries."""
+        return self.bar_after(
+            self.post_json(self.url("undo"), {"sequence": self.shown_undo()})
+        )
+
     def test_a_day_added_is_in_the_bar_of_the_same_answer(self):
         bar = self.bar_after(self.post_days({"step": "1"}))
         self.assertIn('data-day="1"', bar)
@@ -431,10 +437,7 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
 
     def test_a_day_taken_back_by_undo_is_out_of_the_bar(self):
         self.post_days({"step": "1"})
-        bar = self.bar_after(
-            self.post_json(self.url("undo"), {"sequence": self.shown_undo()})
-        )
-        self.assertIn('data-day="0"', bar)
+        self.assertIn('data-day="0"', self.undo_last())
 
     def test_a_stale_page_is_answered_with_the_bar_as_it_now_stands(self):
         """A press from a tab the count has left behind is refused, and the
@@ -466,12 +469,6 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
                     "fighters": shown.initiative.joined_refs,
                 },
             )
-        )
-
-    def undo_last(self) -> str:
-        """Press Undo, and return the bar the answer carries."""
-        return self.bar_after(
-            self.post_json(self.url("undo"), {"sequence": self.shown_undo()})
         )
 
     def test_the_first_initiative_brings_the_fight_and_its_undo_takes_it_away(self):
