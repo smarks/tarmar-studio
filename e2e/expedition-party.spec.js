@@ -73,13 +73,14 @@ async function rowsInView(list, name) {
  * drawn, not over which they are: a row drawn twice (one made between pages)
  * counts once, and one deleted since is left out. A row the paging skipped
  * leaves the order as it was. And when more are made between the two pages
- * than a page holds, the second brings some of them: a row made after the
- * page was asked for is left out (#556).
+ * than a page holds, the second brings some of them: a row brought after the
+ * first page and made since that page was asked for is left out (#556).
  * @param {import('@playwright/test').Locator} rows
+ * @param {number} firstPage - how many rows were drawn before the list grew
  * @param {number} askedAt - when the page was asked for, in seconds, by the
  *   server's clock
  */
-async function drawnNewestFirst(rows, askedAt) {
+async function drawnNewestFirst(rows, firstPage, askedAt) {
     const shownIds = await rows.locator('input[name="character_id"]').evaluateAll(
         (inputs) => [...new Set(inputs.map((input) => Number(input.value)))],
     );
@@ -90,7 +91,11 @@ shown = ${JSON.stringify(shownIds)}
 made = dict(Character.objects.filter(pk__in=shown).values_list("pk", "created_at"))
 def age(pk):
     return (made[pk], pk)
-listed = [pk for pk in shown if pk in made and made[pk].timestamp() < ${askedAt}]
+first_page = set(shown[:${firstPage}])
+listed = [
+    pk for pk in shown
+    if pk in made and (pk in first_page or made[pk].timestamp() < ${askedAt})
+]
 print("ORDER " + json.dumps({
     "shown": listed,
     "newest_first": sorted(listed, key=age, reverse=True),
@@ -165,7 +170,7 @@ print("ASKED " + json.dumps(time.time()))
         const firstShown = await rows.first().locator('input[name="character_id"]').inputValue();
         await scrollForMore(list, rows);
         await expect(rows.first().locator('input[name="character_id"]')).toHaveValue(firstShown);
-        await drawnNewestFirst(rows, askedAt);
+        await drawnNewestFirst(rows, shownAtFirst, askedAt);
 
         // Typing narrows that same list, in place: to this test's twelve,
         // every one offered, newest first.

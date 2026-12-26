@@ -10,6 +10,7 @@ words shown beside the control, and Undo to putting back what the blow, or
 the setting before, left.
 """
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -1133,10 +1134,10 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
         )
         # Under the fold and not in it, so it is read while the fold is shut.
         self.assertNotIn(escape(reason), form)
-        self.assertIn(
-            f'</details>\n    <p class="control-why"'
-            f' id="expedition-workbench-set-why-not">{escape(reason)}</p>',
+        self.assertRegex(
             bench,
+            r'</details>\s*<p class="control-why"'
+            rf' id="expedition-workbench-set-why-not">{re.escape(escape(reason))}</p>',
         )
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
