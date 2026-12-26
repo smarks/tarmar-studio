@@ -56,7 +56,7 @@ from .equipment import (
     is_worn_armour,
     own_number,
 )
-from .equipment_rules import equipment_rules
+from .equipment_rules import Weapon, equipment_rules
 from .movement import compute_gaits
 from .movement import movement_modifier as _movement_modifier
 from .refusal_words import refusal_words, starting_coin_summary
@@ -2422,6 +2422,20 @@ class Character(models.Model):
             for index, item in enumerate(self.equipment or [])
             if self._item_category(item) == category and not item.get("in_pack")
         ]
+
+    @property
+    def carries_no_weapon(self) -> bool:
+        """Whether the character has no weapon at all: none in hand, none
+        carried, none in the pack (issue #524).
+
+        The one meaning of "carries no weapon" on the adventure dashboard: its
+        party row and person card read it, and a fighter's card adds what the
+        table knows on top (nothing picked up since).
+        """
+        return not any(
+            self._item_category(item) == Weapon.CATEGORY
+            for item in self.equipment or []
+        )
 
     def _is_two_handed(self, index: int) -> bool:
         """Whether the entry at ``index`` takes both hands (the catalog's flag)."""

@@ -35,7 +35,7 @@ this card (data-expedition-error-scope); each control names itself
         {% include "expeditions/_pools.html" with fatigue=person.condition.fatigue fatigue_maximum=person.condition.fatigue_maximum body=person.condition.body body_maximum=person.condition.body_maximum %}
     </div>
     <p class="expedition-member-state">{{ person.condition.state|capfirst }}</p>
-    <p class="expedition-member-weapon">{% if person.weapon_in_hand %}{% filled party_words.in_hand weapon=person.weapon_in_hand %}{% else %}{% filled party_words.in_hand weapon=party_words.bare_hands %}{% endif %}</p>
+    <p class="expedition-member-weapon">{% if person.carries_no_weapon %}{{ party_words.carries_no_weapon }}{% elif person.weapon_in_hand %}{% filled party_words.in_hand weapon=person.weapon_in_hand %}{% else %}{% filled party_words.in_hand weapon=party_words.bare_hands %}{% endif %}</p>
     {% elif not person.shown %}
     <p class="expedition-member-state">{{ monsters_words.person_gone }}</p>
     {% endif %}

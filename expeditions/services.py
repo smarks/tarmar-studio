@@ -146,6 +146,8 @@ class MemberRow:
         condition: Where the injury table puts the character now, or ``None``
             while the pools are not known (an incomplete character).
         weapon_in_hand: The name of the weapon in hand, or ``""`` for none.
+        carries_no_weapon: Whether the character has no weapon at all
+            (``Character.carries_no_weapon``); false when not shown.
         saves_seen: For a member who owes a survival save, how many the log
             holds for them this turn, which the save's button sends back
             (:func:`saves_this_turn`); ``0`` for anyone else.
@@ -156,6 +158,7 @@ class MemberRow:
     shown: bool
     condition: CurrentCondition | None
     weapon_in_hand: str
+    carries_no_weapon: bool
     saves_seen: int = 0
 
     @property
@@ -225,6 +228,7 @@ def member_rows(expedition: Expedition, viewer: Any) -> list[MemberRow]:
                 shown=shown,
                 condition=condition,
                 weapon_in_hand=weapon_in_hand_name(character) if shown else "",
+                carries_no_weapon=shown and character.carries_no_weapon,
                 saves_seen=(
                     saves_this_turn(expedition, character=character)
                     if _owes_a_save(condition)

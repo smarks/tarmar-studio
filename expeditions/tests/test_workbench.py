@@ -8,6 +8,7 @@ their guards, and hold that choosing writes nothing at the table.
 
 import re
 from typing import Any
+from unittest import mock
 
 from django.core.exceptions import PermissionDenied
 from django.utils.html import escape
@@ -516,27 +517,40 @@ class ResponsesTest(WorkbenchTestCase):
                 )
             self.assertEqual(str(refused.exception), response.why_not)
 
-    def test_an_option_aimed_at_nobody_is_taken_with_nobody_the_target(self):
-        """With a fighter the target, an option aimed at nobody is shown
-        but cannot be chosen, saying to choose Nobody; one played at the
-        table says that first."""
+    def test_an_option_aimed_at_nobody_is_chosen_with_a_fighter_the_target(self):
+        """Issue #524: with a fighter the target, an option aimed at nobody
+        that the dashboard takes (Defend, Sheathe) is the actor's own
+        action, read off the pair's table: it can be chosen, asks for no
+        response and throws no die, and Resolve takes it at once. One played
+        at the table says so and is refused."""
         said = words().workbench
         read = self.kael_at_the_wolf()
         alone = [option for option in read.options if not option.aimed]
         self.assertTrue(alone)
+        self.assertIn("k", [option.letter for option in alone])
         for option in alone:
             with self.subTest(letter=option.letter):
-                self.assertIn(
-                    option.why_not, (said.aimed_at_nobody, said.played_at_the_table)
+                if option.why_not:
+                    self.assertEqual(option.why_not, said.played_at_the_table)
+                    with self.assertRaises(ExpeditionRefusal) as refused:
+                        self.choose(
+                            actor=self.kael_ref,
+                            target=self.wolf_ref,
+                            letter=option.letter,
+                        )
+                    self.assertEqual(str(refused.exception), option.why_not)
+                    continue
+                read = self.choose(
+                    actor=self.kael_ref, target=self.wolf_ref, letter=option.letter
                 )
-                with self.assertRaises(ExpeditionRefusal) as refused:
-                    self.choose(
-                        actor=self.kael_ref, target=self.wolf_ref, letter=option.letter
-                    )
-                self.assertEqual(str(refused.exception), option.why_not)
+                self.assertEqual(read.letter, option.letter)
+                self.assertFalse(read.priced)
+                self.assertEqual(read.responses, ())
+                self.assertEqual(read.responses_why_not, said.responses_nobody)
+                self.assertEqual(read.dice_why_not, said.rolls_no_dice)
+                self.assertEqual(read.resolve_why_not, "")
         defend = next(option for option in alone if option.letter == "k")
-        self.assertEqual(defend.why_not, said.aimed_at_nobody)
-        # With Nobody the target it is chosen, and has no response: on
+        # With Nobody the target it is chosen too, and has no response: on
         # Kael's own table, with the wolf he is set hand to hand with beside
         # him, as the engine offers a Defend only to one engaged.
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
@@ -652,12 +666,18 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
             attack.line, words().combat_panel.attack_option_named.format(**parts)
         )
 
-    def test_with_a_fighter_the_target_only_options_aimed_at_them_are_listed(self):
+    def test_with_a_fighter_the_target_what_the_dashboard_takes_is_listed(self):
+        """The attack, and the actor's own options the dashboard takes
+        (issue #524), are listed; those played at the table are not."""
         read = self.kael_at_the_wolf()
         self.assertTrue(read.shown_options)
-        self.assertTrue(all(option.aimed for option in read.shown_options))
+        self.assertTrue(any(option.aimed for option in read.shown_options))
+        self.assertTrue(any(not option.aimed for option in read.shown_options))
         self.assertTrue(all(not option.why_not for option in read.shown_options))
-        self.assertTrue(any(option.why_not for option in read.options))
+        self.assertEqual(
+            {option.why_not for option in read.options} - {""},
+            {words().workbench.played_at_the_table},
+        )
         self.assertEqual(read.options_note, "")
 
     def test_with_nobody_the_target_its_options_are_listed(self):
@@ -671,19 +691,22 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
         )
 
     def test_with_nothing_the_workbench_can_take_one_line_says_so(self):
-        """A blow from three hexes is a charge, moved at the table, and the
-        options aimed at nobody wait for Nobody as the target: nothing is
+        """A blow from three hexes is a charge, moved at the table; with
+        nothing else the dashboard resolves (forced here: the engine always
+        offers a Dodge from a range, which the dashboard takes), nothing is
         left to list."""
         self.kael_at_the_wolf()
-        read = self.choose(actor=self.kael_ref, target=self.wolf_ref, range="3")
+        with mock.patch.object(combat, "ON_THE_DASHBOARD", frozenset()):
+            read = self.choose(actor=self.kael_ref, target=self.wolf_ref, range="3")
         self.assertTrue(read.options)
         self.assertEqual(read.shown_options, ())
         self.assertEqual(read.options_note, words().workbench.options_none)
 
     def test_the_line_in_place_of_the_options_fits_why_none_is_left(self):
         """Issue #518 review: with Nobody the target the advice is to choose
-        a target; with every option aimed at nobody, to choose Nobody; else
-        to play it at the table or choose another target."""
+        a target; else to play it at the table or choose another target.
+        (The advice to choose Nobody went with issue #524: an option aimed at
+        nobody is chosen with a fighter the target too.)"""
         said = words().workbench
 
         def option(why_not: str) -> workbench.OptionChoice:
@@ -697,14 +720,9 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
                 (option(said.played_at_the_table),),
                 said.options_none_alone,
             ),
-            "every option aimed at nobody": (
+            "a fighter the target": (
                 self.wolf_ref,
-                (option(said.aimed_at_nobody), option(said.aimed_at_nobody)),
-                said.options_none_for_nobody,
-            ),
-            "some played at the table": (
-                self.wolf_ref,
-                (option(said.aimed_at_nobody), option(said.played_at_the_table)),
+                (option(said.played_at_the_table), option(said.played_at_the_table)),
                 said.options_none,
             ),
         }
@@ -797,7 +815,8 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.assertIn('name="letter"', bench)
         self.assertIn('name="arc"', bench)
         # Issue #518: only the options that can be chosen are listed, none
-        # disabled; one played at the table, or aimed at nobody, is left out.
+        # disabled; one played at the table is left out. One aimed at nobody
+        # that the dashboard takes is listed (issue #524).
         said = words().workbench
         self.expedition.refresh_from_db()
         read = workbench.reading(self.expedition, self.game_master)
@@ -805,14 +824,14 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.assertEqual(listed, [option.letter for option in read.shown_options])
         self.assertTrue(listed)
         withheld = {option.letter: option.why_not for option in read.options}
-        self.assertEqual(withheld["k"], said.aimed_at_nobody)
+        self.assertEqual(withheld["k"], "")
+        self.assertIn('name="letter" value="k"', bench)
         self.assertIn(said.played_at_the_table, withheld.values())
         for letter in [letter for letter, why in withheld.items() if why]:
             with self.subTest(option=letter):
                 self.assertNotIn(f'name="letter" value="{letter}"', bench)
         self.assertNotRegex(bench, r'name="letter"[^>]* disabled')
         self.assertNotIn(escape(said.played_at_the_table), bench)
-        self.assertNotIn(escape(said.aimed_at_nobody), bench)
 
     def test_the_page_draws_only_what_can_be_chosen(self):
         """Issue #518 on the page: the attack reads as an attack, no option
@@ -839,10 +858,13 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.assertIn('data-response="none"', bench)
         self.assertNotIn(f'data-response="{DODGING}"', bench)
         self.assertNotRegex(bench, r'name="(letter|response)"[^>]* disabled')
-        # From three hexes the blow is a charge, moved at the table.
-        answer = self.post(
-            "workbench_choose", {**self.form(bench), "letter": "", "range": "3"}
-        )
+        # From three hexes the blow is a charge, moved at the table, and
+        # nothing else is one the dashboard resolves (forced: a Dodge from a
+        # range always is).
+        with mock.patch.object(combat, "ON_THE_DASHBOARD", frozenset()):
+            answer = self.post(
+                "workbench_choose", {**self.form(bench), "letter": "", "range": "3"}
+            )
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertNotIn('name="letter"', bench)
         self.assertRegex(

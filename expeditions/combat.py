@@ -93,6 +93,7 @@ from .seating import (
     TABLE_STATE_FLAGS,
     TURN_TABLE_STATES,
     NotSeated,
+    character_of,
     fall_of,
     kept_after,
     seat_name,
@@ -1449,6 +1450,10 @@ class FighterCard:
             the fight whose weapon in hand is being reloaded or whose last
             shot is spent; else ``None``. How many turns the reload has left
             is on its chip.
+        carries_no_weapon: Said in place of the weapon in hand: their
+            character has no weapon at all (``Character.carries_no_weapon``)
+            and the table has given them none since: nothing in hand, none
+            carried, none at their feet (issue #524). Never a monster's.
     """
 
     ref: str
@@ -1461,6 +1466,7 @@ class FighterCard:
     save_due: str = ""
     saves_seen: int = 0
     ready: ReadyControl | None = None
+    carries_no_weapon: bool = False
 
 
 def _saves_seen(expedition: Expedition, seat: Seat) -> int:
@@ -1529,6 +1535,13 @@ def card_of(expedition: Expedition, seat: Seat) -> FighterCard:
             ReadyControl(label=said.ready_button, seen=ready_mark(figure))
             if figure.active and is_spent(figure)
             else None
+        ),
+        carries_no_weapon=(
+            (character := character_of(seat)) is not None
+            and character.carries_no_weapon
+            and not figure.weapon.item_id
+            and not figure.spare_weapons
+            and not seat.ground_weapons
         ),
     )
 

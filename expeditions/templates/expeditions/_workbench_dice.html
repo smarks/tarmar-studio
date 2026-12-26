@@ -27,7 +27,7 @@ Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
     <form method="post" action="{% url 'expeditions:workbench_roll' expedition.pk %}" class="expedition-control-form" data-expedition-action>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <input type="hidden" name="held" value="{{ exchange.stated|length|default:0 }}">
-        <input type="hidden" name="asked" value="{{ exchange.asked_mark }}">
+        <input type="hidden" name="asked" value="{{ bench.asked_mark }}">
         <button type="submit" class="button" id="expedition-workbench-roll" data-focus-key="workbench-roll"{% if bench.dice_why_not %} disabled aria-describedby="expedition-workbench-dice-why-not"{% endif %}>{{ workbench_words.roll_button }}</button>
     </form>
     {% if not bench.dice_why_not %}
@@ -35,7 +35,7 @@ Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
           data-owed-dice="{{ owed.dice }}" data-owed-purpose="{{ owed.purpose }}">
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <input type="hidden" name="held" value="{{ exchange.stated|length }}">
-        <input type="hidden" name="asked" value="{{ exchange.asked_mark }}">
+        <input type="hidden" name="asked" value="{{ bench.asked_mark }}">
         <input type="number" name="total" id="expedition-workbench-stated" min="{{ owed.minimum }}" max="{{ owed.maximum }}" required inputmode="numeric" autocomplete="off" data-focus-key="workbench-stated">
         <button type="submit" class="button" data-focus-key="workbench-state">{{ combat_words.state_button }}</button>
         {% if owed.modifier or owed.note %}
@@ -49,7 +49,7 @@ Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
     <form method="post" action="{% url 'expeditions:workbench_resolve' expedition.pk %}" class="expedition-control-form" data-expedition-action>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <input type="hidden" name="held" value="{{ exchange.stated|length|default:0 }}">
-        <input type="hidden" name="asked" value="{{ exchange.asked_mark }}">
+        <input type="hidden" name="asked" value="{{ bench.asked_mark }}">
         {# One reason is written once: Resolve waits for what the dice wait for, until the dice are partly held. #}
         <button type="submit" class="button" id="expedition-workbench-resolve" data-focus-key="workbench-resolve"{% if bench.resolve_why_not == bench.dice_why_not and bench.resolve_why_not %} disabled aria-describedby="expedition-workbench-dice-why-not"{% elif bench.resolve_why_not %} disabled aria-describedby="expedition-workbench-resolve-why-not"{% endif %}>{{ workbench_words.resolve_button }}</button>
         {% if bench.resolve_why_not and bench.resolve_why_not != bench.dice_why_not %}<span class="expedition-saves-note" id="expedition-workbench-resolve-why-not">{{ bench.resolve_why_not }}</span>{% endif %}

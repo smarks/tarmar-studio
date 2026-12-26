@@ -122,6 +122,7 @@ from .resolve import (
     GROUND_AFTER,
     GROUND_BEFORE,
     OPENED_FIGHT,
+    PAYLOAD_AIMED,
     PAYLOAD_ENGINE,
     PAYLOAD_LETTER,
     PAYLOAD_PAIRING,
@@ -427,13 +428,20 @@ def _kept(rolls: Sequence[Mapping[str, Any]]) -> list[KeptRoll]:
     ]
 
 
-def _aimed(action: ExpeditionEvent) -> bool:
-    """Whether an action's line names a target: a fighter's own action
-    (an option aimed at nobody, ``expeditions.resolve.resolve_own_action``)
-    keeps one part and no pairing, and has no damage to set."""
+def aimed(action: ExpeditionEvent) -> bool:
+    """Whether an action's line was aimed at a target, and so may have
+    damage to set: as the resolving wrote it (``PAYLOAD_AIMED``). A
+    fighter's own action is not, taken alone
+    (``expeditions.resolve.resolve_own_action``) or facing a target on the
+    combat workbench (issue #524). A line written before the resolving said
+    is read by its shape: an own action alone keeps one part and no
+    pairing."""
+    payload = action.payload
+    if PAYLOAD_AIMED in payload:
+        return bool(payload[PAYLOAD_AIMED])
     return (
-        len(action.payload.get(PAYLOAD_SEATS) or []) == 2
-        and action.payload.get(PAYLOAD_PAIRING) is not None
+        len(payload.get(PAYLOAD_SEATS) or []) == 2
+        and payload.get(PAYLOAD_PAIRING) is not None
     )
 
 
@@ -532,7 +540,7 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
         ExpeditionRefusal: It may not, in the words the control shows.
     """
     refusals = words().refusals
-    if not _aimed(action):
+    if not aimed(action):
         raise ExpeditionRefusal(refusals.damage_set_not_aimed)
     course = _course(expedition, action)
     standing = course[-1]
@@ -654,7 +662,7 @@ def setting(expedition: Expedition, action: ExpeditionEvent) -> Setting:
     it: what the blow takes from its target now, the most that may be set,
     and why it cannot be, if it cannot. Reads only."""
     standing = standing_on(expedition, action)
-    if not _aimed(action):
+    if not aimed(action):
         return Setting(
             action=action.sequence,
             seen=standing.sequence,

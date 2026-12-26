@@ -1079,12 +1079,15 @@ class PersonReading:
             that was deleted, here or on its own sheet.
         condition: Where the injury table puts them now.
         weapon_in_hand: The name of the weapon in hand, or ``""`` for none.
+        carries_no_weapon: Whether the character has no weapon at all
+            (``Character.carries_no_weapon``); false when not shown.
     """
 
     character: Character | None
     shown: bool
     condition: CurrentCondition | None
     weapon_in_hand: str
+    carries_no_weapon: bool
 
 
 @dataclass(frozen=True)
@@ -1170,6 +1173,9 @@ def _person_reading(figure: ExpeditionFigure) -> PersonReading:
         condition=character.condition if character is not None and shown else None,
         weapon_in_hand=(
             weapon_in_hand_name(character) if character is not None and shown else ""
+        ),
+        carries_no_weapon=(
+            character is not None and shown and character.carries_no_weapon
         ),
     )
 
