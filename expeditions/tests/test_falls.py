@@ -11,6 +11,7 @@ from django.core.exceptions import PermissionDenied
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState
 
+from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.constants import MAX_DEATH_CAUSE_LENGTH
@@ -42,6 +43,7 @@ from expeditions.services import (
     MovedOn,
     SaveSeen,
 )
+from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
@@ -57,6 +59,15 @@ from .test_resolve import A_HIT, DAMAGE, Named, ResolveTestCase
 #: failed by anybody.
 MADE = [(1,)]
 FAILED = [(6,)]
+
+
+def rolled_lines(told: list[dict]) -> list[str]:
+    """The engine's lines for its rolls, of all it told."""
+    return [
+        line[ENGINE_MESSAGE]
+        for line in told
+        if line[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
+    ]
 
 
 class FallTestCase(ResolveTestCase):
@@ -230,7 +241,9 @@ class AMonsterSSaveTest(FallTestCase):
             event.message,
             said.survival_save.format(name=self.wolf.display_name, note=said.save_made),
         )
-        self.assertEqual(event.lines, [line["message"] for line in told])
+        # The engine's roll alone: its line for what came of it says what
+        # the line itself says (#521).
+        self.assertEqual(event.lines, rolled_lines(told))
         self.assertTrue(event.lines)
         self.assertEqual(self.dice.asked, ["survival"])
         self.assertEqual(
@@ -257,7 +270,9 @@ class AMonsterSSaveTest(FallTestCase):
                 name=self.wolf.display_name, note=said.log.save_failed
             ),
         )
-        self.assertEqual(event.lines, [line["message"] for line in told])
+        # The engine's roll alone: its line for what came of it says what
+        # the line itself says (#521).
+        self.assertEqual(event.lines, rolled_lines(told))
         self.assertFalse(event.payload[PAYLOAD_SAVED])
         # A death is not undone.
         self.assertFalse(event.undoable)

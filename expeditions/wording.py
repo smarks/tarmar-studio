@@ -546,6 +546,8 @@ class LogWords:
     monster_revived: str = sentence()
     stated_marked: str = sentence("line", "stated")
     action_against: str = sentence("target")
+    action_summary: str = sentence("summary", "stated")
+    action_summary_joiner: str = sentence()
     dice_set_aside: str = sentence("attacker", "target", "totals")
     dice_set_aside_joiner: str = sentence()
     dice_let_go: str = sentence("attacker", "target")
