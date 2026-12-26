@@ -190,7 +190,10 @@ class PlayersRollTest(ExecutorTestCase):
             )
             second = outcome.results[0]
         self.assertTrue(first.ran, first.error)
-        self.assertIn("survival save, 3d6: [3, 3, 3] = 9 ≤ 12", first.result)
+        self.assertIn(
+            "survival save, 3d6: [3, 3, 3] = 9 vs CON 12 (need 12 or less)",
+            first.result,
+        )
         self.assertIn("survives this turn", first.result)
         self.assertFalse(second.ran)
         self.assertEqual(second.error, survival_save_already_rolled())

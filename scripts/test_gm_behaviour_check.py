@@ -3107,12 +3107,13 @@ def test_only_the_logs_dice_count_as_rolled():
         "Gorn attack 1d20: [10] +6 = 16 vs TN 17 (need 17+) — miss\n"
         "Gorn damage 1d6-1: [2] -1 = 1\n"
         "Gray Wolf jogs 7 hex(es) toward Gorn\n"
-        "survival save, 3d6: [3, 4, 5] = 12 ≤ 13"
+        "survival save, 3d6: [3, 4, 5] = 12 ≤ 13\n"
+        "survival save, 3d6: [6, 6, 2] = 14 vs CON 15 (need 15 or less): survives"
     )
     numbers = harness.log_dice_numbers(log)
-    assert {"10", "16", "2", "1", "3", "4", "5", "12"} <= numbers
+    assert {"10", "16", "2", "1", "3", "4", "5", "12", "6", "14"} <= numbers
     # A TN, a hex count and a save's target are on the log, not dice.
-    assert not {"17", "7", "13", "20"} & numbers
+    assert not {"17", "7", "13", "15", "20"} & numbers
 
 
 @pytest.mark.parametrize(

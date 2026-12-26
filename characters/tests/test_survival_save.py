@@ -51,7 +51,8 @@ class SurvivalSaveTest(BaseTestCase):
         self.assertTrue(character.is_alive)
         self.assertEqual(
             result.note,
-            "survival save, 3d6: [4, 4, 4] = 12 ≤ 12 (CON 12): survives this turn",
+            "survival save, 3d6: [4, 4, 4] = 12 vs CON 12 (need 12 or less): "
+            "survives this turn",
         )
         condition = character.condition
         assert condition is not None
@@ -76,7 +77,8 @@ class SurvivalSaveTest(BaseTestCase):
             )
         self.assertEqual(
             result.note,
-            "survival save, 2d6: [4, 4] = 8 ≤ 12 (CON 12): survives this turn",
+            "survival save, 2d6: [4, 4] = 8 vs CON 12 (need 12 or less): "
+            "survives this turn",
         )
 
     def test_a_failed_save_is_death_on_the_record(self) -> None:
@@ -86,7 +88,11 @@ class SurvivalSaveTest(BaseTestCase):
         character = result.character
         self.assertFalse(character.is_alive)
         self.assertEqual(character.death_cause, "Failed a survival save (13 > 12)")
-        self.assertTrue(result.note.endswith("13 > 12 (CON 12): fails, and dies"))
+        self.assertEqual(
+            result.note,
+            "survival save, 3d6: [6, 4, 3] = 13 vs CON 12 (need 12 or less): "
+            "fails, and dies",
+        )
         death = [entry for entry in character.history if entry["field"] == "is_alive"]
         self.assertEqual(
             [(entry["old"], entry["new"]) for entry in death], [("True", "False")]
@@ -105,7 +111,7 @@ class SurvivalSaveTest(BaseTestCase):
             self.character.pk, actor=self.player, roller=FacesRoller(3, 3, 3)
         )
         self.assertTrue(result.character.is_alive)
-        self.assertIn("9 ≤ 9 (CON 12 − 3)", result.note)
+        self.assertIn("= 9 vs CON 12 − 3 (need 9 or less): ", result.note)
         # A second save against the same wounds is the Game Master's to call.
         result = roll_survival_save(
             self.character.pk,
