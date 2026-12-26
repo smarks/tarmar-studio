@@ -5,6 +5,10 @@ Such a line was written undoable, and Undo has no handler for its kind any
 more: offered, it would fail. Forwards, the migration marks each one not
 undoable and leaves every other line as it was; the log still shows it, and
 Undo offers the line before it. Backwards it changes nothing.
+
+A line of the removed kind can still be written marked undoable after the
+migration, by the release still serving during a deploy or by one rolled
+back to, so Undo passes over such a line by its kind as well.
 """
 
 from importlib import import_module
@@ -15,8 +19,11 @@ from django.db.migrations.state import ProjectState
 from django.template.loader import render_to_string
 from django.test import TransactionTestCase
 
+from expeditions import days as day_count
 from expeditions import undo
-from expeditions.models import KIND_DAYS, Expedition
+from expeditions.models import EVENT_SEQUENCE, KIND_DAYS, Expedition
+
+from .helpers import ExpeditionTestCase
 
 #: The migrations either side of the change.
 BEFORE = "0017_held_dice_on_the_workbench"
@@ -100,3 +107,33 @@ class ActAgainLinesMigrationTest(TransactionTestCase):
         )
         self.assertIn(OLD_LINE, drawn)
         self.assertIn(f'data-event-kind="{REMOVED_KIND}"', drawn)
+
+
+class ALineOfTheRemovedKindMarkedUndoableTest(ExpeditionTestCase):
+    """At the newest migration, a line of the removed kind written marked
+    undoable after an ordinary one, as an old release could still write it:
+    Undo passes over it to the ordinary line and takes that back."""
+
+    def test_undo_passes_over_it(self) -> None:
+        day = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        newest = self.expedition.events.order_by(f"-{EVENT_SEQUENCE}").first()
+        assert newest is not None
+        old = self.expedition.events.create(
+            sequence=newest.sequence + 1,
+            kind=REMOVED_KIND,
+            message=OLD_LINE,
+            undoable=True,
+        )
+        offered, why_not = undo.next_undo(self.expedition)
+        assert offered is not None
+        self.assertEqual((offered.sequence, why_not), (day.sequence, ""))
+
+        undone = undo.undo(self.expedition.pk, self.game_master, offered.sequence)
+        self.assertIsNotNone(undone.pk)
+        day.refresh_from_db()
+        old.refresh_from_db()
+        self.assertIsNotNone(day.undone_at)
+        self.assertIsNone(old.undone_at)
+        self.assertEqual(self.shown_days(), 0)

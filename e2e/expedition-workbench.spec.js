@@ -299,8 +299,9 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1, pairings: 1, held: [[]] });
 
-        // The workbench is on the next actor, nothing chosen for them, or
-        // still on the beast when nobody after it can act: either way
+        // The workbench is on the member, who has not acted this turn,
+        // with nothing chosen for them; or, when the roll left the member
+        // unable to act, still on the beast, its action taken. Either way
         // Resolve and the dice are off, the reason beside them as the
         // server reads it (a target to choose, or the action taken, which
         // points to Next turn), and Next actor as the server reads it.

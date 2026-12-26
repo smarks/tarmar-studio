@@ -16,7 +16,15 @@ from django.utils.html import escape
 
 from characters import services as character_services
 from characters.models import Character
-from expeditions import combat, damage_set, resolve, services, undo, workbench
+from expeditions import (
+    combat,
+    damage_set,
+    initiative,
+    resolve,
+    services,
+    undo,
+    workbench,
+)
 from expeditions.dice import DieOwed, HeldDice, HeldDie, held_dice
 from expeditions.events import record_event
 from expeditions.models import (
@@ -598,6 +606,84 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
                 self.assertEqual(read.order_note, "")
                 self.choose(actor=self.wolf_ref)
                 self.assertEqual(self.read().actor_acted, "")
+
+    def mira_strikes_the_wolf(self) -> ExpeditionEvent:
+        """Mira's blow at the wolf, who lets it come, missed as Kael's is."""
+        read = self.mira_at_the_wolf()
+        letter = read.letter
+        read = self.choose(
+            actor=self.mira_ref,
+            target=self.wolf_ref,
+            letter=letter,
+            response=workbench.RESPONSE_NONE,
+        )
+        assert read.exchange is not None and read.exchange.face is not None
+        self.assertGreater(read.exchange.face, 2)
+        return self.resolve_now(Named((2,)))
+
+    def the_wolf_acts_after_kael(self) -> None:
+        """Pin the turn's order to Kael, the wolf, then Mira, so that the
+        wolf is the one Next actor would name after Kael had it not acted."""
+        self.roll_initiative_as_shown(Named((2,), (5,), (3,)))
+        for ref, total in (
+            (self.kael_ref, 50),
+            (self.wolf_ref, 40),
+            (self.mira_ref, 30),
+        ):
+            self.set_initiative_as_shown(ref, total)
+        self.expedition.refresh_from_db()
+        order = initiative.of_turn(self.expedition)
+        assert order is not None
+        self.assertEqual(
+            [entry[initiative.REF] for entry in order],
+            [self.kael_ref, self.wolf_ref, self.mira_ref],
+        )
+
+    def test_a_resolve_and_next_actor_pass_over_the_defender(self):
+        """The wolf's Defend or Dodge in answer to Kael was its action: the
+        Resolve moves the workbench past it to Mira, and once Mira has
+        struck too, nobody in the order is left to act."""
+        self.the_wolf_acts_after_kael()
+        for response in (DEFENDING, DODGING):
+            with self.subTest(response=response):
+                self.kael_strikes_the_wolf(response)
+                read = self.read()
+                self.assertEqual(read.actor, self.mira_ref)
+                self.mira_strikes_the_wolf()
+                read = self.read()
+                self.assertEqual((read.actor, read.next_actor), (self.mira_ref, ""))
+                self.assertEqual(
+                    read.next_actor_why_not, words().workbench.next_actor_none
+                )
+                self.undo_last()
+                self.undo_last()
+
+    def test_a_defend_taken_by_hand_is_passed_over_as_well(self):
+        """The wolf's Defend taken by hand, as a stance line, is its action
+        too: Next actor from Kael names Mira, and so does Kael's Resolve,
+        though the wolf lets the stance go in answer to the blow (so that
+        only the stance line holds the action)."""
+        self.the_wolf_acts_after_kael()
+        self.kael_at_the_wolf()
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        read = self.read()
+        self.assertEqual(read.next_actor, self.mira_ref)
+        letter = self.the_attack(read).letter
+        self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
+        read = self.choose(
+            actor=self.kael_ref,
+            target=self.wolf_ref,
+            letter=letter,
+            response=workbench.RESPONSE_NONE,
+        )
+        assert read.exchange is not None and read.exchange.face is not None
+        self.assertGreater(read.exchange.face, 2)
+        event = self.resolve_now(Named((2,)))
+        _, left = event.payload[PAYLOAD_SETUP][combat.SETUP_STANCE]
+        self.assertFalse(left.get(DEFENDING) or left.get(DODGING))
+        self.assertEqual(self.read().actor, self.mira_ref)
 
     def test_a_stance_taken_by_hand_over_a_response_s_defend_is_no_action(self):
         """A Prone taken by hand while the response's Defend is held records

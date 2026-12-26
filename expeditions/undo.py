@@ -81,6 +81,7 @@ from .models import (
     KIND_TURN,
     KIND_UNDONE,
     STARTING_TERRAIN,
+    UNDOABLE_KINDS,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -157,7 +158,14 @@ def _touched(event: ExpeditionEvent) -> set[int]:
 def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
     """The line Undo would undo now.
 
-    Reads only.
+    Reads only. A line counts as one Undo can take back only when it is
+    marked undoable and its kind is one Undo still knows how to take back.
+    The mark alone is not enough: a kind since removed from the code keeps
+    whatever mark its lines were written with, and lines of it can still be
+    written marked undoable after the migration that clears the mark, by the
+    release still serving during a deploy (the migration runs before the
+    switch) or by one rolled back to (a rollback reverses no migration).
+    Undo passes over such a line rather than fail on it.
 
     Returns:
         The line and ``""``; or ``None`` and why not, in words, when every
@@ -173,7 +181,7 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
         sealed.update(event.payload.get(PAYLOAD_CLOSED, []))
         if event.undone_at is not None:
             continue
-        if event.undoable:
+        if event.undoable and event.kind in UNDOABLE_KINDS:
             if _touched(event) & sealed:
                 passed_over_sealed = True
                 continue
