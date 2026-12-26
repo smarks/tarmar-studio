@@ -909,9 +909,11 @@
 }
 
 /* Add a character: a handful of those who may be added in view, the rest by
-   scrolling the box, which brings more as it reaches its end. */
+   scrolling the box, which brings more as it reaches its end. Tall enough
+   for three of them when their names each take three lines, as a name of some
+   thirty letters can here, and for five with short names (#556). */
 .expedition-addable {
-    max-height: 15rem;
+    max-height: 20rem;
     overflow-y: auto;
     border: 1px solid var(--colour-hairline);
     border-radius: 4px;
