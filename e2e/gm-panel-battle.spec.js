@@ -18,7 +18,7 @@ const { uniqueName } = require('./unique-name');
 const { battleLine, battleWord } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { ROLE_NAMES } = require('./role-names');
-const { sessionIdFrom, seedDyingCharacter } = require('./gm-session');
+const { sessionIdFrom, seedDyingCharacter, holdTheFoes } = require('./gm-session');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /** A page of turns (common/pagination.py's PAGE_SIZE), and two above it. */
@@ -108,6 +108,9 @@ test.describe('GM panel — Battle tab', () => {
         await expect(page.locator('.message.assistant').last())
             .toContainText(`You asked for "two gray wolves"; the ${ROLE_NAMES.ai.formal} set the foes.`);
         await page.screenshot({ path: testInfo.outputPath('battle-tab.png'), fullPage: true });
+
+        // The fight must outlast the turn played below (#528).
+        await holdTheFoes(page);
 
         // Advance: the turn stops at Aldwin, whose move is the player's.
         await advanceTurn(page);

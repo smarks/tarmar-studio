@@ -145,8 +145,34 @@ character.save()
 `);
 }
 
+/**
+ * Stand the foes of the session's fight where the fight opens them, far from
+ * the party (#528). The server draws a fight's seed itself and no request
+ * header pins it, so a wolf that reaches the party on the first turn could
+ * down a figure the spec goes on to read as standing.
+ *
+ * @param {import('@playwright/test').Page} page - a session page showing the fight
+ */
+async function holdTheFoes(page) {
+    const href = await page.locator('.gm-battle-name a').getAttribute('href');
+    runDjangoShell(`
+from battle import profiles
+from battle.models import Battle
+from battle.persistence import dump_state
+from gm.fight import FOE_TEAM
+battle = Battle.objects.get(pk=${Number(href.match(/battles\/(\d+)\//)[1])})
+state = profiles.for_battle(battle).load(battle.state_json)
+for foe in state.combatants:
+    if foe.team == FOE_TEAM:
+        foe.move_walk = foe.move_jog = foe.move_run = foe.move_sprint = 0
+battle.state_json = dump_state(state)
+battle.save(update_fields=["state_json"])
+`);
+}
+
 module.exports = {
     sessionIdFrom,
+    holdTheFoes,
     sseBody,
     sendAndAwaitSavedReply,
     finishRunningTurnsScript,

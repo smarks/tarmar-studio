@@ -36,6 +36,7 @@ const { specAccountsScript } = require('./accounts');
 const { battleLine, battleWord, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
 const { confirmThroughAPush, rosterCard } = require('./battle-turn');
+const { holdTheFoes } = require('./gm-session');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX || 0);
@@ -270,6 +271,8 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
         await loginAs(page, run.master);
         await page.goto('/tarmar/gm/');
         await attachAndFight(page, [dainName, miraName], 'a gray wolf');
+        // Mira is read as standing afterwards (#528).
+        await holdTheFoes(page);
 
         await advanceTurn(page);
         const panel = page.locator('#turn-panel');
