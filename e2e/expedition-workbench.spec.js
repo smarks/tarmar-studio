@@ -606,8 +606,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
             await expect(bench.locator(list)).toHaveAttribute('aria-describedby', 'expedition-workbench-in-battle');
         }
         const heldRef = await bench.locator(`${ACTOR} option`, { hasText: held }).getAttribute('value');
-        const beside = bench.locator('#expedition-workbench-in-battle').locator(toTheBattle);
-        await expect(beside).toHaveText(battleName);
+        await expect(bench.locator('#expedition-workbench-in-battle').locator(toTheBattle)).toHaveText(battleName);
 
         // A whole turn, each blow typed one short of what hits, so nobody
         // falls: the workbench goes from the one to the other, and then
@@ -629,12 +628,31 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(why).toHaveText(record.resolveWhyNot);
         await expect(why).toContainText(await page.locator('#expedition-next-turn').innerText());
 
+        // Brought down far enough to owe a survival save, which is the
+        // battle's to roll: the save is off on both their cards, and so is
+        // the Undo that would write to their record, each saying why.
+        const heldRow = memberRow(page, held);
+        const most = await heldRow.locator('input[name="fatigue"]').getAttribute('max');
+        await setFatigue(page, held, -Number(most));
+        const undo = page.locator('#expedition-undo');
+        const saves = [
+            heldRow.locator('form[action$="/survival-save/"] button'),
+            page.locator(`${COMBAT} [data-save-due="${heldRef}"] button`),
+        ];
+        for (const button of [...saves, undo]) {
+            await expect(button).toBeDisabled();
+            await expect(page.locator(`#${await button.getAttribute('aria-describedby')}`)).toBeVisible();
+        }
+
         // The link opens the battle's own page. With the battle gone, the
-        // member can be chosen again and nothing names it.
-        await beside.click();
+        // member can be chosen again, their save rolled and the line undone,
+        // and nothing names it.
+        await heldRow.locator(toTheBattle).click();
         await expect(page).toHaveURL(new RegExp(`${battlePath}$`));
         deleteBattlesNamed(battleName);
         await page.goto(dashboard);
+        for (const button of [...saves, undo]) await expect(button).toBeEnabled();
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => undo.click());
         await expect(page.locator(`${BENCH} ${ACTOR} option[value="${heldRef}"]`)).not.toHaveAttribute('disabled');
         await expect(page.locator(toTheBattle)).toHaveCount(0);
     });

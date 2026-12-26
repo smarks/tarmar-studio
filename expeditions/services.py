@@ -155,6 +155,8 @@ class MemberRow:
             (:func:`saves_this_turn`); ``0`` for anyone else.
         battle: The live battle on the hex board that holds them
             (:func:`live_fights`), when they are shown; else ``None``.
+        save_why_not: Why the save they owe cannot be rolled here
+            (:func:`save_why_not`); else ``""``.
     """
 
     membership: PartyMembership
@@ -165,6 +167,7 @@ class MemberRow:
     carries_no_weapon: bool
     saves_seen: int = 0
     battle: Battle | None = None
+    save_why_not: str = ""
 
     @property
     def has_pools(self) -> bool:
@@ -216,6 +219,23 @@ def live_fights(expedition: Expedition) -> dict[int, Battle]:
     return character_services.live_fights_of(Character.objects.filter(at_the_table))
 
 
+def save_why_not(character: Character | None, fights: Mapping[int, Battle]) -> str:
+    """Why a survival save a fighter owes cannot be rolled on the dashboard,
+    for its button to say: a live battle holds their character and rolls the
+    save itself, the refusal the character's own service gives
+    (:func:`characters.services.survival_save_refusal`). ``""`` when it can,
+    as a monster's always can.
+
+    Args:
+        character: The fighter's character, or ``None`` for a monster.
+        fights: The live battles holding those at the table
+            (:func:`live_fights`).
+    """
+    if character is None or character.pk not in fights:
+        return ""
+    return character_services.survival_save_on_the_board(character.name)
+
+
 def member_rows(
     expedition: Expedition, viewer: Any, fights: Mapping[int, Battle] | None = None
 ) -> list[MemberRow]:
@@ -248,6 +268,7 @@ def member_rows(
         character = membership.character
         shown = character.pk in shown_ids
         condition = character.condition if shown else None
+        owes_a_save = _owes_a_save(condition)
         rows.append(
             MemberRow(
                 membership=membership,
@@ -258,10 +279,11 @@ def member_rows(
                 carries_no_weapon=shown and character.carries_no_weapon,
                 saves_seen=(
                     saves_this_turn(expedition, character=character)
-                    if _owes_a_save(condition)
+                    if owes_a_save
                     else 0
                 ),
                 battle=fights.get(character.pk) if shown else None,
+                save_why_not=save_why_not(character, fights) if owes_a_save else "",
             )
         )
     return rows

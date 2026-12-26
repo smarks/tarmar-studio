@@ -45,7 +45,7 @@ and words.
     </div>
     {% endif %}
     {% if can_change and card.save_due %}
-    {% include "expeditions/_save_due.html" with ref=card.ref line=card.save_due key="card" saves_seen=card.saves_seen %}
+    {% include "expeditions/_save_due.html" with ref=card.ref line=card.save_due key="card" saves_seen=card.saves_seen why_not=card.save_why_not %}
     {% endif %}
     {% else %}
     <span class="expedition-member-state">{% filled refusal_words.not_seated name=card.name %}</span>

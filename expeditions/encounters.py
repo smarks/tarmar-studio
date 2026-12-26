@@ -19,6 +19,7 @@ holds the expedition's row locked while it works.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,6 +27,7 @@ from django.db.models import Prefetch
 from django.utils import timezone
 
 from battle.generation import ARCHETYPES, generate_character
+from battle.models import Battle
 from battle.refusal_words import refusal_words as battle_refusal_words
 from battle.services import numbered_name
 from battle.views import COMBATANT_NAME_PATTERN
@@ -86,10 +88,12 @@ from .services import (
     ExpeditionRefusal,
     close_fights,
     damage_columns,
+    live_fights,
     locked,
     open_fights,
     retire_generated,
     retire_people,
+    save_why_not,
     saves_seen_of,
     weapon_in_hand_name,
 )
@@ -1151,6 +1155,10 @@ class FigureCard:
         saves_seen: For a figure that owes a survival save, how many the
             log holds for it this turn, which the save's button sends back
             (:func:`expeditions.services.saves_this_turn`); else ``0``.
+        save_why_not: For one that owes a save, why it cannot be rolled here
+            (:func:`expeditions.services.save_why_not`); else ``""``.
+        battle: The live battle on the hex board that holds a person
+            (:func:`expeditions.services.live_fights`); else ``None``.
     """
 
     figure: ExpeditionFigure
@@ -1162,6 +1170,8 @@ class FigureCard:
     ref: str = ""
     fall: Fall | None = None
     saves_seen: int = 0
+    save_why_not: str = ""
+    battle: Battle | None = None
 
 
 def _person_reading(figure: ExpeditionFigure) -> PersonReading:
@@ -1189,11 +1199,12 @@ def _fall(figure: ExpeditionFigure) -> Fall | None:
         return None
 
 
-def _card(figure: ExpeditionFigure, expedition: Expedition) -> FigureCard:
+def _card(
+    figure: ExpeditionFigure, expedition: Expedition, fights: Mapping[int, Battle]
+) -> FigureCard:
     ref, fall = figure_ref(figure.pk), _fall(figure)
-    saves_seen = (
-        saves_seen_of(expedition, figure) if fall is not None and fall.save_due else 0
-    )
+    owes_a_save = fall is not None and fall.save_due
+    saves_seen = saves_seen_of(expedition, figure) if owes_a_save else 0
     if not figure.is_monster:
         return FigureCard(
             figure=figure,
@@ -1203,6 +1214,12 @@ def _card(figure: ExpeditionFigure, expedition: Expedition) -> FigureCard:
             ref=ref,
             fall=fall,
             saves_seen=saves_seen,
+            save_why_not=(
+                save_why_not(figure.character, fights) if owes_a_save else ""
+            ),
+            battle=(
+                None if figure.character_id is None else fights.get(figure.character_id)
+            ),
         )
     return FigureCard(
         figure=figure,
@@ -1230,11 +1247,19 @@ class EncounterGroup:
         return any(card.person is not None for card in self.cards)
 
 
-def encounter_groups(expedition: Expedition) -> list[EncounterGroup]:
+def encounter_groups(
+    expedition: Expedition, fights: Mapping[int, Battle] | None = None
+) -> list[EncounterGroup]:
     """The encounters standing on the dashboard, newest first, with their figures.
 
     Reads only: nothing is locked and nothing is written.
+
+    Args:
+        expedition: The expedition.
+        fights: The live battles holding those at the table, when the caller
+            has read them already (:func:`expeditions.services.live_fights`).
     """
+    fights = live_fights(expedition) if fights is None else fights
     standing = expedition.encounters.filter(cleared_at__isnull=True).prefetch_related(
         Prefetch(
             "figures",
@@ -1244,7 +1269,9 @@ def encounter_groups(expedition: Expedition) -> list[EncounterGroup]:
     return [
         EncounterGroup(
             encounter=encounter,
-            cards=[_card(figure, expedition) for figure in encounter.figures.all()],
+            cards=[
+                _card(figure, expedition, fights) for figure in encounter.figures.all()
+            ],
         )
         for encounter in standing
     ]

@@ -5,12 +5,10 @@ is read from there; what an undo hands back is held to what the line it
 undoes took.
 """
 
-from unittest import mock
-
 from django.test import SimpleTestCase
 from django.utils import timezone
 
-from characters import services as character_services
+from battle.models import Battle
 from characters.models import Character
 from common.rolling import pinned_dice
 from encounters.generation import TERRAINS
@@ -53,6 +51,7 @@ from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
 from .helpers import (
+    LiveBoard,
     pair,
     roll_member_save,
     survival_save_showing,
@@ -319,7 +318,7 @@ class ClosingTest(FightTestCase):
         self.assertEqual(len(self.fight_lines(character)), 1)
 
 
-class UndoABlowTest(FightTestCase):
+class UndoABlowTest(LiveBoard, FightTestCase):
     def test_a_blow_undone_hands_back_exactly_what_it_took(self):
         before = self.damage()
         event = self.act(A_BLOW)
@@ -557,19 +556,14 @@ class UndoABlowTest(FightTestCase):
     def test_nor_to_one_on_a_live_board(self):
         self.act(A_BLOW)
         taken = self.damage()
-        with (
-            mock.patch.object(
-                character_services, "seated_in_a_live_fight", return_value=True
-            ),
-            self.assertRaises(ExpeditionRefusal) as refused,
-        ):
+        self.on_a_live_board(self.kael)
+        with self.assertRaises(ExpeditionRefusal) as refused:
             self.undo()
-        self.assertEqual(
-            str(refused.exception), words().refusals.in_a_live_fight.format(name="Kael")
-        )
+        self.assertEqual(str(refused.exception), self.refusal_of("Kael"))
         self.assertNotIsInstance(refused.exception, SetAside)
         self.assertEqual(self.damage(), taken)
         # The board fight will end: the line waits, and is undone then.
+        Battle.objects.update(status=Battle.STATUS_FINISHED)
         self.undo()
         self.assertEqual(self.damage(), (0, 0))
 

@@ -192,6 +192,92 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.assertEqual(read.target_why_not, over)
 
 
+class NobodyCanBeChosenTest(LiveBoard, ResolveTestCase):
+    """The start of a turn, nobody having acted, with nobody who can."""
+
+    def assert_turn_over(self) -> None:
+        over = words().workbench.turn_over.format(
+            next_turn=words().combat_panel.next_turn_button
+        )
+        read = self.read()
+        self.assertTrue(read.actors)
+        self.assertTrue(all(one.why_not for one in read.actors))
+        for name in (
+            "target_why_not",
+            "options_why_not",
+            "responses_why_not",
+            "dice_why_not",
+            "resolve_why_not",
+        ):
+            with self.subTest(says=name):
+                self.assertEqual(getattr(read, name), over)
+
+    def test_with_the_whole_table_held_the_page_points_to_next_turn(self):
+        self.on_a_live_board(self.kael, self.mira)
+        self.expedition.figures.all().delete()
+        self.assert_turn_over()
+
+    def test_with_the_rest_fallen_it_does_too(self):
+        self.on_a_live_board(self.kael, self.mira)
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        self.assert_turn_over()
+
+    def test_an_empty_table_still_asks_for_an_actor(self):
+        self.expedition.figures.all().delete()
+        PartyMembership.objects.filter(party=self.party).delete()
+        read = self.read()
+        self.assertEqual(read.actors, ())
+        self.assertEqual(read.target_why_not, words().workbench.choose_actor_first)
+
+
+class UndoReturnsToOneNowHeldTest(LiveBoard, ResolveTestCase):
+    """A miss, whose undo writes to nobody's record, taken back once a live
+    battle holds one of the two: the workbench goes back to them, and reads
+    the one held as not chosen until the battle lets them go."""
+
+    def missed(self, actor: str, target: str) -> None:
+        self.choose(actor=actor)
+        read = self.choose(actor=actor, target=target)
+        letter = self.the_attack(read).letter
+        self.choose(actor=actor, target=target, letter=letter)
+        self.choose(
+            actor=actor,
+            target=target,
+            letter=letter,
+            response=workbench.RESPONSE_NONE,
+        )
+        self.resolve_now(Named((self.hit() - 1,)))
+
+    def test_the_target_reads_as_not_chosen_then_as_chosen_again(self):
+        self.missed(self.wolf_ref, self.kael_ref)
+        self.on_a_live_board(self.kael)
+        self.undo_last()
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, ""))
+        self.assertEqual(
+            read.resolve_why_not,
+            words().workbench.target_unchosen.format(reason=self.refusal_of("Kael")),
+        )
+        Battle.objects.update(status=Battle.STATUS_FINISHED)
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
+
+    def test_the_actor_does_too(self):
+        self.missed(self.kael_ref, self.wolf_ref)
+        self.on_a_live_board(self.kael)
+        self.undo_last()
+        read = self.read()
+        self.assertEqual((read.actor, read.target), ("", ""))
+        self.assertEqual(
+            read.resolve_why_not,
+            words().workbench.actor_unchosen.format(reason=self.refusal_of("Kael")),
+        )
+        Battle.objects.update(status=Battle.STATUS_FINISHED)
+        read = self.read()
+        self.assertEqual((read.actor, read.target), (self.kael_ref, self.wolf_ref))
+
+
 class DiceAlreadyHeldTest(LiveBoard, ResolveTestCase):
     def test_the_pair_stays_chosen_with_why_and_the_dice_can_be_let_go(self):
         self.chosen()

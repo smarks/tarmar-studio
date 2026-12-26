@@ -871,8 +871,9 @@ def _read(
     )
     acted = _acted_this_turn(expedition, acting)
     next_actor = _next_in_order(acting, cards, draft.actor, acted)
-    if acted and not actor and not next_actor:
-        # Nobody chosen and nobody left to choose: Next turn is what is left.
+    if acting and not actor and not next_actor:
+        # Nobody chosen and nobody left to choose, whether they have acted or
+        # none of them can: Next turn is what is left.
         unchosen = said.turn_over.format(
             next_turn=words().combat_panel.next_turn_button
         )

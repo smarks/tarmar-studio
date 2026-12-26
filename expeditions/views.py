@@ -309,7 +309,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
     """
     party = services.live_party(expedition)
     # Who at the table a live battle on the hex board holds: read once, for
-    # the party's cards, the combat panel's and the workbench.
+    # the cards of all three panels, the workbench and Undo.
     fights = services.live_fights(expedition)
     said = words().dashboard
     context: dict[str, Any] = {
@@ -329,7 +329,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "log": newest_events(expedition),
         # What Undo would take back now, or why it is stopped: read when the
         # log is drawn.
-        "undo": functools.partial(offer, expedition),
+        "undo": functools.partial(offer, expedition, fights),
         "can_change": expedition.is_under_way,
         "words": said,
         "top_bar_words": words().top_bar,
@@ -374,7 +374,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "highest_initiative": initiative.HIGHEST_TOTAL,
         # Read when a template draws them, so an answer that carries the
         # party's panel alone does not read the monsters.
-        "encounter_groups": functools.partial(encounter_groups, expedition),
+        "encounter_groups": functools.partial(encounter_groups, expedition, fights),
         "terrains": TERRAINS,
         "categories": CATEGORY_CHOICES,
         "difficulties": list(DIFFICULTY_BANDS),

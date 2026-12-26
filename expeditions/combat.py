@@ -117,6 +117,7 @@ from .services import (
     member_character,
     open_fights,
     refuse_unless_seen,
+    save_why_not,
     saves_seen_of,
     saves_this_turn,
 )
@@ -1448,6 +1449,8 @@ class FighterCard:
             rule (:func:`expeditions.seating.save_due`); else ``""``.
         saves_seen: When they owe one, how many the log holds for them this
             turn, which the save's button sends back; else ``0``.
+        save_why_not: When they owe one, why it cannot be rolled here
+            (:func:`expeditions.services.save_why_not`); else ``""``.
         ready: The Game Master's "ready to shoot again", for a fighter in
             the fight whose weapon in hand is being reloaded or whose last
             shot is spent; else ``None``. How many turns the reload has left
@@ -1470,6 +1473,7 @@ class FighterCard:
     is_dead: bool = False
     save_due: str = ""
     saves_seen: int = 0
+    save_why_not: str = ""
     ready: ReadyControl | None = None
     carries_no_weapon: bool = False
     battle: Battle | None = None
@@ -1560,6 +1564,7 @@ def card_of(
         is_dead=fall.is_dead,
         save_due=said.save_due.format(name=name) if fall.save_due else "",
         saves_seen=_saves_seen(expedition, seat) if fall.save_due else 0,
+        save_why_not=save_why_not(character, fights) if fall.save_due else "",
         ready=(
             ReadyControl(label=said.ready_button, seen=ready_mark(figure))
             if figure.active and is_spent(figure)

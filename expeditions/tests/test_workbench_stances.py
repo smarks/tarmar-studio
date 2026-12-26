@@ -147,6 +147,21 @@ class TheStanceShownIsKeptTest(AStanceAlreadyHeldTestCase):
         self.assertEqual(self.wolf_stance(), STANCES[DEFENDING])
 
 
+class AStanceSwappedTest(ResolveTestCase):
+    def test_defend_chosen_over_a_dodge_held_and_undo_hands_the_dodge_back(self):
+        """Kael can do both: the one chosen replaces the one held."""
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.kael_ref, DODGING, True
+        )
+        self.assertEqual(self.kael_stance(), STANCES[DODGING])
+        self.chosen(DEFENDING)
+        event = self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        self.assertIn(combat.SETUP_STANCE, event.payload[PAYLOAD_SETUP])
+        self.assertEqual(self.kael_stance(), STANCES[DEFENDING])
+        self.undo_last()
+        self.assertEqual(self.kael_stance(), STANCES[DODGING])
+
+
 class WhatToChooseFirstTest(WorkbenchPanelTestCase):
     def boxes(self) -> tuple[str, str]:
         """The options box and the response box, as the page draws them."""
