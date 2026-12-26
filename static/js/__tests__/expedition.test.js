@@ -112,14 +112,14 @@ function foundRow(id) {
 const SET_URL = '/tarmar/gm/expeditions/4/workbench/set-damage/';
 const INITIATIVE_URL = '/tarmar/gm/expeditions/4/combat/set-initiative/';
 
-/** The initiative total set by hand, folded, as the server draws it: each
- *  fighter's total on their option, the first's in the box. */
-function initiativeFold(totals) {
+/** The initiative total set by hand, folded, as the server draws it for a
+ *  turn: each fighter's total on their option, the first's in the box. */
+function initiativeFold(totals, turn = 1) {
     const [[, first]] = totals;
     return `
         <details data-expedition-details="initiative-set">
             <summary data-focus-key="initiative-set-summary">Set a total by hand</summary>
-            <form action="${INITIATIVE_URL}" data-expedition-action>
+            <form action="${INITIATIVE_URL}" data-expedition-action data-expedition-typed-for="${turn}">
                 <select name="fighter" data-focus-key="initiative-fighter" data-expedition-initiative-fighter>
                     ${totals.map(([ref, total]) => `<option value="${ref}" data-total="${total}">${ref}</option>`).join('')}
                 </select>
@@ -313,8 +313,8 @@ describe('the initiative total set by hand', () => {
         fighter().dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    function redraw(totals) {
-        expedition.paint({ panels: { combat: initiativeFold(totals) } });
+    function redraw(totals, turn) {
+        expedition.paint({ panels: { combat: initiativeFold(totals, turn) } });
     }
 
     beforeEach(() => {
@@ -353,11 +353,117 @@ describe('the initiative total set by hand', () => {
         expect(total().value).toBe('12');
     });
 
+    // The list is on the fighter it was drawn on, never touched: Kael.
+    test('a total typed for the first fighter, fallen or gone since, is not left for the next', () => {
+        total().value = '30';
+        redraw([[WOLF, 7]]);
+        expect(fighter().value).toBe(WOLF);
+        expect(total().value).toBe('7');
+    });
+
+    test('a total typed for the first fighter stays theirs when another comes first', () => {
+        total().value = '30';
+        redraw([[WOLF, 15], [KAEL, 12]]);
+        expect(fighter().value).toBe(KAEL);
+        expect(total().value).toBe('30');
+    });
+
+    test('nothing typed, the list begins with whoever comes first now', () => {
+        redraw([[WOLF, 15], [KAEL, 12]]);
+        expect(fighter().value).toBe(WOLF);
+        expect(total().value).toBe('15');
+    });
+
+    test('a total typed for one turn is not left for the next turn\'s roll', () => {
+        choose(WOLF);
+        total().value = '30';
+        redraw([[KAEL, 12], [WOLF, 9]], 2);
+        expect(fighter().value).toBe(KAEL);
+        expect(total().value).toBe('12');
+    });
+
     test('any other list or box changed leaves it alone', () => {
         total().value = '30';
         byKey('encounter-terrain').dispatchEvent(new Event('change', { bubbles: true }));
         total().dispatchEvent(new Event('change', { bubbles: true }));
         expect(total().value).toBe('30');
+    });
+});
+
+describe('what is typed for one blow, pair, roll or attack is never left in another\'s box', () => {
+    /** The last blow's damage form, as the server draws it. */
+    const damageOf = (action, fatigue, body) => `
+        <details data-expedition-details="workbench-set-${action}">
+            <summary>Set the damage by hand</summary>
+            <form action="${SET_URL}" data-expedition-action>
+                <input type="number" name="fatigue" value="${fatigue}" data-focus-key="workbench-set-fatigue-${action}">
+                <input type="number" name="body" value="${body}" data-focus-key="workbench-set-body-${action}">
+            </form>
+        </details>`;
+    /** The workbench's facts, and the box for a die thrown at the table. */
+    const bench = (pair, roll) => `
+        <form action="/choose/" data-expedition-action data-expedition-typed-for="${pair}">
+            <select name="arc" data-focus-key="workbench-arc"><option>front</option><option>rear</option></select>
+            <input type="number" name="range" value="1" data-focus-key="workbench-range">
+            <input type="number" name="modifier" value="0" data-focus-key="workbench-modifier">
+        </form>
+        <form action="/state/" data-expedition-action data-expedition-typed-for="${pair},${roll}">
+            <input type="number" name="total" data-focus-key="workbench-stated">
+        </form>`;
+    const draw = (combat) => expedition.paint({ panels: { combat } });
+    const values = (...keys) => keys.map((key) => byKey(key).value);
+    const FACTS = ['workbench-arc', 'workbench-range', 'workbench-modifier'];
+    const type = (typed) => Object.entries(typed).forEach(([key, value]) => { byKey(key).value = value; });
+
+    test('the damage of the next blow resolved is the server\'s, its fold shut', () => {
+        loadPage(undefined, { combat: damageOf(5, 4, 0) });
+        document.querySelector('[data-expedition-details="workbench-set-5"]').open = true;
+        type({ 'workbench-set-fatigue-5': '50', 'workbench-set-body-5': '20' });
+        draw(damageOf(5, 4, 0));
+        expect(values('workbench-set-fatigue-5', 'workbench-set-body-5')).toEqual(['50', '20']);
+        draw(damageOf(9, 7, 1));
+        expect(values('workbench-set-fatigue-9', 'workbench-set-body-9')).toEqual(['7', '1']);
+        expect(document.querySelector('[data-expedition-details="workbench-set-9"]').open).toBe(false);
+    });
+
+    test('the arc, the range and the modifier stay with their pair', () => {
+        const typed = { 'workbench-arc': 'rear', 'workbench-range': '12', 'workbench-modifier': '99' };
+        loadPage(undefined, { combat: bench('1,member-7,figure-21', '1d20') });
+        type(typed);
+        byKey('workbench-modifier').focus();
+        draw(bench('1,member-7,figure-21', '1d20'));
+        expect(values(...FACTS)).toEqual(['rear', '12', '99']);
+        draw(bench('1,figure-21,member-7', '1d20'));
+        expect(values(...FACTS)).toEqual(['front', '1', '0']);
+        // The focus passes on where what was typed does not.
+        expect(document.activeElement).toBe(byKey('workbench-modifier'));
+    });
+
+    test('a die typed stays with its roll, and the focus passes to the next', () => {
+        loadPage(undefined, { combat: bench('1,member-7,figure-21', ',1d20') });
+        type({ 'workbench-stated': '14' });
+        byKey('workbench-stated').focus();
+        draw(bench('1,member-7,figure-21', ',1d20'));
+        expect(values('workbench-stated')).toEqual(['14']);
+        draw(bench('1,member-7,figure-21', '9,2d6'));
+        expect(values('workbench-stated')).toEqual(['']);
+        expect(document.activeElement).toBe(byKey('workbench-stated'));
+        type({ 'workbench-stated': '5' });
+        draw(bench('1,figure-21,member-7', '9,2d6'));
+        expect(values('workbench-stated')).toEqual(['']);
+    });
+
+    test('what is typed over one attack is not left for the one that moved into its place', () => {
+        const refine = (attacks) => attacks.map((name, place) => `
+            <fieldset data-expedition-typed-for="${name}">
+                <input type="text" value="1d6" data-focus-key="refine-attack-${place + 1}-damage-21">
+            </fieldset>`).join('');
+        loadPage(undefined, { combat: `<form>${refine(['Bite', 'Claw'])}</form>` });
+        type({ 'refine-attack-1-damage-21': '3d6' });
+        draw(`<form>${refine(['Bite', 'Claw', 'Tail'])}</form>`);
+        expect(values('refine-attack-1-damage-21')).toEqual(['3d6']);
+        draw(`<form>${refine(['Claw', 'Tail'])}</form>`);
+        expect(values('refine-attack-1-damage-21')).toEqual(['1d6']);
     });
 });
 

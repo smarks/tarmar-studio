@@ -715,6 +715,8 @@ class ThePanelTest(CombatPanelTestCase):
         )
         offered = re.findall(r'<option value="([^"]+)" data-total="([^"]+)">', fold)
         expedition = Expedition.objects.get(pk=self.expedition.pk)
+        # What is typed and not sent is for this turn's roll alone.
+        self.assertIn(f'data-expedition-typed-for="{expedition.turn}"', fold)
         self.assertEqual(
             {ref: int(total) for ref, total in offered},
             {

@@ -9,9 +9,10 @@ before anything is written; Resolve the attack writes it, or with no die held ro
 every die on the site's roller and writes it in one press. Every post
 carries the draft, the dice
 held and the roll asked for as this page shows them, so a page another tab
-has moved on is refused and drawn again.
+has moved on is refused and drawn again. A total typed and not sent is for
+the one roll of the turn its form names (data-expedition-typed-for).
 
-Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
+Takes bench, table, expedition, combat_words, workbench_words and edit_panel_words.
 {% endcomment %}
 {% load signed_numbers wording %}
 {% with exchange=bench.exchange %}
@@ -32,7 +33,8 @@ Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
     </form>
     {% if not bench.dice_why_not %}
     <form method="post" action="{% url 'expeditions:workbench_state' expedition.pk %}" class="expedition-control-form" id="expedition-workbench-state" data-expedition-action
-          data-owed-dice="{{ owed.dice }}" data-owed-purpose="{{ owed.purpose }}">
+          data-owed-dice="{{ owed.dice }}" data-owed-purpose="{{ owed.purpose }}"
+          data-expedition-typed-for="{{ table.turn }},{{ bench.actor_box.card.ref }},{{ bench.target_box.card.ref }},{{ exchange.stated_mark }},{{ bench.asked_mark }}">
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <input type="hidden" name="held" value="{{ exchange.stated|length }}">
         <input type="hidden" name="asked" value="{{ bench.asked_mark }}">

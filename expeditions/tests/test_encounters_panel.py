@@ -118,7 +118,12 @@ class EncountersPanelTest(ControlsReading):
                 opening = found(r"<details[^>]*>", fold)
                 self.assertNotIn(" open", opening)
                 self.assertIn("data-expedition-error-scope", opening)
-                self.assertIn(f">{escape(summary)}</summary>", fold)
+                # A heading, for a reader who moves by them.
+                self.assertRegex(
+                    fold,
+                    r"<summary[^>]*><h3[^>]*>"
+                    rf"{re.escape(escape(summary))}</h3></summary>",
+                )
                 self.assertIn("data-expedition-error-text", fold)
                 self.assertIn(f'id="{form_id}"', fold)
                 self.assertNotIn("expedition-encounter-roll", fold)

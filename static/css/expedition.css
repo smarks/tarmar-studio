@@ -417,6 +417,13 @@
     text-decoration: underline;
 }
 
+/* A line that is also a heading, for a reader who moves by them, is drawn
+   as every other is. */
+.expedition-panel .expedition-control-title {
+    margin: 0;
+    font: inherit;
+}
+
 .expedition-control-form {
     display: flex;
     flex-direction: row;
@@ -1252,6 +1259,21 @@
 
     .expedition-pool meter {
         width: 5rem;
+    }
+
+    /* The damage set by hand stays on one row: its boxes give up the room
+       it needs, and still show five digits. */
+    form[data-damage-set] .expedition-control-row {
+        gap: 0.5rem 0.4rem;
+    }
+
+    form[data-damage-set] .expedition-control-row label {
+        gap: 0.25rem;
+    }
+
+    form[data-damage-set] input[type="number"] {
+        width: 4rem;
+        padding: 0.4rem 0.3rem;
     }
 }
 

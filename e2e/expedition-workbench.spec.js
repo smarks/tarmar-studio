@@ -499,12 +499,29 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(fatigue).toHaveValue(String(rules.fatigue));
         await expect(body).toHaveValue(String(rules.body));
         await expect(setButton).toBeEnabled();
-        const middles = [];
-        for (const part of [fatigue, body, setButton]) {
-            const box = await part.boundingBox();
-            middles.push(box.y + box.height / 2);
+        // A phone's width too, each as tall as a thumb needs there and the
+        // boxes still showing five digits.
+        const window = page.viewportSize();
+        for (const width of [window.width, 390]) {
+            await page.setViewportSize({ width, height: window.height });
+            const boxes = [];
+            for (const part of [fatigue, body, setButton]) boxes.push(await part.boundingBox());
+            const middles = boxes.map((box) => box.y + box.height / 2);
+            expect(Math.max(...middles) - Math.min(...middles), `one row at ${width}`).toBeLessThan(3);
+            if (width !== 390) continue;
+            for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(44);
+            for (const typed of [fatigue, body]) {
+                const room = await typed.evaluate((box) => {
+                    const drawn = getComputedStyle(box);
+                    const ruler = document.createElement('canvas').getContext('2d');
+                    ruler.font = drawn.font;
+                    return box.clientWidth - parseFloat(drawn.paddingLeft) - parseFloat(drawn.paddingRight)
+                        - ruler.measureText('32767').width;
+                });
+                expect(room, 'room for five digits').toBeGreaterThanOrEqual(0);
+            }
         }
-        expect(Math.max(...middles) - Math.min(...middles), 'the boxes and Set on one row').toBeLessThan(3);
+        await page.setViewportSize(window);
 
         // Set with what the blow already takes: said beside Set as an
         // answer, and nothing written.
@@ -559,6 +576,36 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(control).toBeVisible();
         await expect(control).not.toHaveAttribute('open', '');
         await expect(fatigue).toBeHidden();
+    });
+
+    test('damage typed for one blow and not set is not in the next blow\'s boxes', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Workbench typed for a blow');
+        expeditionNames.push(name);
+        const { dashboard, bench } = await aTable(page, name);
+        const refOf = (list, kind) => bench.locator(`${list} option[value^="${kind}-"]:not([disabled])`).first().getAttribute('value');
+        const resolve = async (choices) => {
+            await chooseThePricedAttack(page, dashboard, choices);
+            await typeAHit(page);
+            await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        };
+        const beastRef = await refOf(ACTOR, 'figure');
+        const memberRef = await refOf(ACTOR, 'member');
+        await resolve({ actor: beastRef, target: memberRef });
+        const control = await openDamageSet(page);
+        const fatigue = control.locator('input[name="fatigue"]');
+        const body = control.locator('input[name="body"]');
+        await fatigue.fill('50');
+        await body.fill('60');
+
+        // Kept while that blow is the last one, through each choice's redraw.
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
+        await expect(fatigue).toHaveValue('50');
+        await resolve({ actor: memberRef, target: beastRef });
+        const { setting } = onTheRecord(dashboard);
+        await expect(fatigue).toHaveValue(String(setting.fatigue));
+        await expect(body).toHaveValue(String(setting.body));
+        await expect(control).not.toHaveAttribute('open', '');
     });
 
     test('a loss past the target\'s whole Body is set, shown on the card and in the log, and Undo takes it back', async ({ page }) => {

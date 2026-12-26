@@ -1075,6 +1075,33 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
         )
         self.assertNotIn("<label", box)
 
+    def typed_for(self, bench: str, form_id: str) -> str:
+        form = found(rf'<form[^>]*id="{form_id}"[^>]*>', bench)
+        return found(r'(?<=data-expedition-typed-for=")[^"]*', form)
+
+    def test_what_is_typed_is_for_the_turn_the_pair_and_the_roll(self):
+        """Issue #553: the page puts back what was typed and not sent only
+        where these are what they were."""
+        choices, die = "expedition-workbench-form", "expedition-workbench-state"
+        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
+        turn = self.fresh(self.mine).expedition.turn
+        pair_mark = f"{turn},{self.kael_ref},{self.wolf_ref}"
+        self.assertEqual(self.typed_for(bench, choices), pair_mark)
+        first = read_exchange(self.fresh(self.mine))
+        self.assertEqual(
+            self.typed_for(bench, die), escape(f"{pair_mark},,{first.asked_mark}")
+        )
+        answer = self.state({**self.box(bench), "total": first.face})
+        self.assertEqual(answer.status_code, 200)
+        bench = self.bench(answer.json()["panels"]["combat"])
+        second = read_exchange(self.fresh(self.mine))
+        self.assertNotEqual(second.asked_mark, first.asked_mark)
+        self.assertEqual(self.typed_for(bench, choices), pair_mark)
+        self.assertEqual(
+            self.typed_for(bench, die),
+            escape(f"{pair_mark},{first.face},{second.asked_mark}"),
+        )
+
     def test_a_total_from_a_page_the_dice_have_left_behind_is_refused(self):
         """The box as drawn says the draft, how many dice it shows as held
         and the roll it asks for. A second tab's box, drawn before the d20

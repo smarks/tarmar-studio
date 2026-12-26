@@ -47,7 +47,7 @@ dashboard.html), drawn once.
 </form>
 
 <details class="expedition-control" data-expedition-details="beast-by-name" data-expedition-error-scope>
-    <summary data-focus-key="beast-by-name-summary">{{ encounters_words.by_hand_summary }}</summary>
+    <summary data-focus-key="beast-by-name-summary"><h3 class="expedition-control-title">{{ encounters_words.by_hand_summary }}</h3></summary>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:beasts_add' expedition.pk %}" class="expedition-control-form" id="expedition-beast-by-name" data-expedition-action
           data-expedition-add data-list-only data-why-empty="{{ refusal_words.beast_name_required }}" data-why-unknown="{{ refusal_words.unknown_beast }}" data-why-count="{{ why_count }}">
@@ -63,7 +63,7 @@ dashboard.html), drawn once.
 </details>
 
 <details class="expedition-control" data-expedition-details="beast-at-random" data-expedition-error-scope>
-    <summary data-focus-key="beast-at-random-summary">{{ encounters_words.random_summary }}</summary>
+    <summary data-focus-key="beast-at-random-summary"><h3 class="expedition-control-title">{{ encounters_words.random_summary }}</h3></summary>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:beasts_add_random' expedition.pk %}" class="expedition-control-form" id="expedition-beast-at-random" data-expedition-action
           data-expedition-add data-why-count="{{ why_count }}" data-random-picks="{{ random_picks }}" data-why-no-beast="{{ refusal_words.no_beast_matches }}" data-why-unreadable="{{ encounters_words.picks_unreadable }}">
@@ -92,7 +92,7 @@ dashboard.html), drawn once.
 </details>
 
 <details class="expedition-control" data-expedition-details="people-by-hand" data-expedition-error-scope>
-    <summary data-focus-key="people-by-hand-summary">{{ encounters_words.person_summary }}</summary>
+    <summary data-focus-key="people-by-hand-summary"><h3 class="expedition-control-title">{{ encounters_words.person_summary }}</h3></summary>
     {% include "expeditions/_refusal.html" with message="" %}
     <form method="post" action="{% url 'expeditions:people_add' expedition.pk %}" class="expedition-control-form" id="expedition-people-by-hand" data-expedition-action
           data-expedition-add data-why-empty="{{ refusal_words.person_required }}" data-why-count="{{ why_count }}"

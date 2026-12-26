@@ -571,6 +571,12 @@ class RefineFormTest(PanelTestCase):
             list(MATRIX),
         )
         self.assertEqual(form_fields(form), as_the_form_sends(stats))
+        # What is typed over an attack and not sent is that attack's, and
+        # the spare's nobody's (issue #553).
+        self.assertEqual(
+            re.findall(r'data-expedition-typed-for="([^"]*)"', form),
+            [html.escape(attack["name"]) for attack in stats["attacks"]] + [""],
+        )
 
     def test_the_form_sent_back_as_drawn_changes_nothing_and_says_so(self):
         response = self.post_json(

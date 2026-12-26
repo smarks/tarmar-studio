@@ -46,7 +46,7 @@ workbench_words, edit_panel_words, party_words and words.
     {# The Game Master's own total for one fighter, over the dice; the order as this page shows it goes with it. The box holds the total of the fighter the list shows (expedition.js follows the list as it changes). #}
     <details class="expedition-control" id="expedition-initiative-set" data-expedition-details="initiative-set">
         <summary data-focus-key="initiative-set-summary">{{ combat_words.set_initiative_summary }}</summary>
-        <form method="post" action="{% url 'expeditions:set_initiative' expedition.pk %}" class="expedition-control-form expedition-control-row" id="expedition-initiative-set-form" data-expedition-action>
+        <form method="post" action="{% url 'expeditions:set_initiative' expedition.pk %}" class="expedition-control-form expedition-control-row" id="expedition-initiative-set-form" data-expedition-action data-expedition-typed-for="{{ table.turn }}">
             <input type="hidden" name="seen" value="{{ reading.mark }}">
             <label>{{ combat_words.set_initiative_fighter_label }}
                 <select name="fighter" id="expedition-initiative-fighter" autocomplete="off" data-focus-key="initiative-fighter" data-expedition-initiative-fighter>

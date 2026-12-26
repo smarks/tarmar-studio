@@ -1039,6 +1039,10 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             f">{escape(words().workbench.set_summary.format(target='Kael'))}</summary>",
             form,
         )
+        for pool in ("fatigue", "body"):
+            self.assertIn(
+                f'data-focus-key="workbench-set-{pool}-{action.sequence}"', form
+            )
         # The boxes hold what the blow took, 0 of a pool it took nothing
         # from, and nothing is off, Set included.
         self.assertRegex(form, rf'name="fatigue" value="{BITE}"')
