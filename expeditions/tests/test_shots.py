@@ -608,12 +608,6 @@ class OneLastShotTest(ShotsTestCase):
     def last_shot(self):
         return self.act(A_MISS, self.at_kael, letter="l")
 
-    def test_chosen_the_line_prices_it_by_its_own_name(self):
-        """The last shot chosen, the row names the attack it prices as the
-        engine names it, beside its letter."""
-        read = read_exchange(self.at_kael, letter="l")
-        self.assertEqual((read.priced_letter, read.priced_attack), ("l", ONE_LAST_SHOT))
-
     def test_spent_it_is_not_offered_until_a_turn_begins_disengaged(self):
         self.last_shot()
         self.assertTrue(self.archer_seat().table_state[LAST_SHOT_SPENT])
@@ -773,6 +767,52 @@ class OneLastShotTest(ShotsTestCase):
         undo.undo(self.expedition.pk, self.game_master, self.shown_undo_now())
         self.assertNotIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
         self.assertIn(ONE_LAST_SHOT, self.offered(self.at_kael))
+
+
+class ThePricedAttackTest(ShotsTestCase):
+    """Kael with a bow, hand to hand with the wolf: the row prices a blow in
+    close until another attack is chosen, and names whichever it prices as
+    the engine does, beside its letter."""
+
+    def setUp(self):
+        super().setUp()
+        self.kael_holds("longbow")
+        self.close = self.at_range(self.kael_at_wolf, None)
+        attacker = seated(self.close.attacker, ATTACKER_ID)
+        laid = lay_pairing(self.close, attacker, seated(self.close.target, TARGET_ID))
+        self.menu = combat.menu_for(laid, attacker)
+        paired = combat.paired_attack(self.close, self.menu)
+        assert paired is not None
+        self.paired = paired
+
+    def priced(self, letter: str = "") -> tuple[str, str]:
+        read = read_exchange(self.close, letter=letter)
+        return read.priced_letter, read.priced_attack
+
+    def test_unchosen_it_names_the_pairing_s_own_attack(self):
+        self.assertEqual(self.priced(), (self.paired.letter, self.paired.name))
+
+    def test_each_attack_chosen_is_the_one_named(self):
+        chosen = [
+            option
+            for option in self.menu
+            if option.target_id == TARGET_ID
+            and combat.option_meant(self.close, self.menu, option.letter) is option
+        ]
+        # Something to prove: an attack the row does not price unchosen.
+        self.assertTrue(
+            [option for option in chosen if option.name != self.paired.name]
+        )
+        for option in chosen:
+            with self.subTest(letter=option.letter):
+                self.assertEqual(
+                    self.priced(option.letter), (option.letter, option.name)
+                )
+
+    def test_the_last_shot_chosen_is_named_in_place_of_the_blow(self):
+        self.assertNotEqual(self.priced(), ("l", ONE_LAST_SHOT))
+        self.assertNotEqual(self.paired.name, ONE_LAST_SHOT)
+        self.assertEqual(self.priced("l"), ("l", ONE_LAST_SHOT))
 
 
 class ALastShotStatedTest(StatedTestCase):
