@@ -66,6 +66,7 @@ from expeditions.services import (
     POOL_DAMAGE_FIELDS,
     ExpeditionRefusal,
     MovedOn,
+    Unchanged,
 )
 from expeditions.table import (
     ENGINE_EVENT_TYPE,
@@ -131,7 +132,17 @@ class DamageSetTestCase(ResolveTestCase):
         self.expedition.refresh_from_db()
         return damage_set.setting(self.expedition, action)
 
-    def set(self, action: ExpeditionEvent, fatigue: Any, body: Any, **kwargs: Any):
+    def set(
+        self, action: ExpeditionEvent, fatigue: Any, body: Any, **kwargs: Any
+    ) -> ExpeditionEvent:
+        """Set the damage to another loss: the line it writes."""
+        line = self.press(action, fatigue, body, **kwargs)
+        assert isinstance(line, ExpeditionEvent)
+        return line
+
+    def press(
+        self, action: ExpeditionEvent, fatigue: Any, body: Any, **kwargs: Any
+    ) -> ExpeditionEvent | Unchanged:
         return damage_set.set_damage(
             self.expedition.pk,
             self.game_master,
@@ -546,16 +557,19 @@ class AmountTest(DamageSetTestCase):
                     )
         self.assertEqual((self.kinds(), self.kael_pools()), (kinds, pools))
 
-    def test_the_loss_it_takes_now_is_refused_as_no_change(self):
+    def test_the_loss_it_takes_now_changes_nothing_and_is_said(self):
+        """Issue #553: an answer, not a refusal, and no line, for the blow as
+        the rules left it and as an earlier setting did."""
         action = self.bitten()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.set(action, BITE, 0)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.damage_set_same.format(
-                target="Kael", fatigue=BITE, body=0
-            ),
-        )
+        self.assert_unchanged(action, BITE)
+        self.set(action, 1, 0)
+        self.assert_unchanged(action, 1)
+
+    def assert_unchanged(self, action: ExpeditionEvent, loss: int) -> None:
+        kinds, pools = self.kinds(), self.kael_pools()
+        said = words().workbench.set_same.format(target="Kael", fatigue=loss, body=0)
+        self.assertEqual(self.press(action, loss, 0), Unchanged(said))
+        self.assertEqual((self.kinds(), self.kael_pools()), (kinds, pools))
 
 
 @dataclass(frozen=True)
@@ -1013,22 +1027,23 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
 
     def test_the_control_sets_the_damage_and_the_party_row_shows_it(self):
         bench = self.resolved()
-        form = found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
-        self.assertNotRegex(form, r"<fieldset[^>]* disabled")
-        self.assertRegex(form, rf'name="fatigue" value="{BITE}"')
-        # Set waits, its reason beside it, until a box differs from the loss
-        # now (the page turns it on as one is typed in).
-        self.assertRegex(form, rf'data-fatigue="{BITE}" data-body="0"')
+        form = found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
+        # Folded away under its one line, named for the blow (issue #553).
+        action = self.expedition.events.filter(kind=KIND_ACTION).get()
         self.assertRegex(
             form,
-            r'id="expedition-workbench-set-button"[^>]* disabled '
-            r'aria-describedby="expedition-workbench-set-unchanged"',
+            r'<details class="expedition-control"[^>]*'
+            rf'data-expedition-details="workbench-set-{action.sequence}">\s*<summary',
         )
-        self.assertIn(escape(words().workbench.set_unchanged), form)
-        # The reason the page shows if it cannot read the form, as configured.
         self.assertIn(
-            f'data-unreadable="{escape(words().workbench.set_unreadable)}"', form
+            f">{escape(words().workbench.set_summary.format(target='Kael'))}</summary>",
+            form,
         )
+        # The boxes hold what the blow took, 0 of a pool it took nothing
+        # from, and nothing is off, Set included.
+        self.assertRegex(form, rf'name="fatigue" value="{BITE}"')
+        self.assertRegex(form, r'name="body" value="0"')
+        self.assertNotIn("disabled", form)
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )
@@ -1046,7 +1061,7 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
         self.assertIn(KIND_DAMAGE_SET, self.kinds())
 
     def set_form(self, bench: str) -> str:
-        return found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
+        return found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
 
     def test_a_loss_past_the_whole_body_is_set_and_shown_true(self):
         """Issue #552: the boxes carry no most, and the party row, the
@@ -1104,7 +1119,7 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             True,
         )
         bench = self.bench()
-        form = found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
+        form = found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
         self.assertRegex(
             form,
             r'<fieldset[^>]* disabled aria-describedby="expedition-workbench-set-why-not"',
@@ -1113,17 +1128,36 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             attacker=self.wolf.display_name, target="Kael"
         )
         self.assertIn(escape(reason), form)
-        # The fieldset gives the reason; Set says nothing of its own.
-        self.assertNotIn(escape(words().workbench.set_unchanged), form)
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )
         self.assert_refused(answer, reason)
 
+    def test_the_loss_the_blow_already_takes_is_answered_and_writes_nothing(self):
+        form = form_fields(self.set_form(self.resolved()))
+        kinds = self.kinds()
+        answer = self.post(
+            "workbench_set_damage", {**form, "fatigue": str(BITE), "body": "0"}
+        )
+        self.assertEqual(answer.status_code, 200)
+        told = answer.json()
+        self.assertIs(told["success"], True)
+        self.assertIs(told["unchanged"], True)
+        self.assertEqual(
+            told["said"],
+            words().workbench.set_same.format(target="Kael", fatigue=BITE, body=0),
+        )
+        # The place beside Set the page writes it in.
+        self.assertIn(
+            "data-expedition-unchanged",
+            self.set_form(self.bench(told["panels"]["combat"])),
+        )
+        self.assertEqual(self.kinds(), kinds)
+
     def test_a_post_from_a_page_showing_the_blow_before_is_refused_and_redrawn(self):
         bench = self.resolved()
         form = form_fields(
-            found(r'<form[^>]*id="expedition-workbench-set".*?</form>', bench)
+            found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
         )
         self.post("workbench_set_damage", {**form, "fatigue": "1", "body": "0"})
         answer = self.post(

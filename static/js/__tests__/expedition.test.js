@@ -109,6 +109,7 @@ function foundRow(id) {
         </form>`;
 }
 
+const SET_URL = '/tarmar/gm/expeditions/4/workbench/set-damage/';
 const ROLL_URL = '/tarmar/gm/expeditions/4/encounters/roll/';
 const clearUrl = (id) => `/tarmar/gm/expeditions/4/encounters/${id}/clear/`;
 const figureRemoveUrl = (id) => `/tarmar/gm/expeditions/4/figures/${id}/remove/`;
@@ -321,6 +322,35 @@ describe('an action form', () => {
         await flush();
 
         expect(statusText()).toBe('Member 7: set by the Game Master to Fatigue 40/44');
+    });
+
+    test('an answer that changed nothing is said beside the form too, and stays', async () => {
+        const set = `${refusal()}
+            <form id="set-form" action="${SET_URL}" data-expedition-action>
+                <input type="number" name="fatigue" value="4" data-focus-key="set-fatigue">
+                <button type="submit" data-focus-key="set">Set</button>
+                <p data-expedition-unchanged hidden></p>
+            </form>`;
+        loadPage(undefined, { combat: set });
+        const note = () => document.querySelector('[data-expedition-unchanged]');
+        global.fetch.mockReturnValue(jsonResponse({
+            success: true, said: 'It takes 4 already', unchanged: true, panels: { combat: set },
+        }));
+
+        await submit(SET_URL);
+        await flush();
+
+        expect(note().hidden).toBe(false);
+        expect(note().textContent).toBe('It takes 4 already');
+        expect(statusText()).toBe('It takes 4 already');
+
+        // A change is said by the log and the figures it moved: the place
+        // beside the form is drawn empty again.
+        global.fetch.mockReturnValue(recorded({ combat: set }, 'It takes 5'));
+        await submit(SET_URL);
+        await flush();
+        expect(note().hidden).toBe(true);
+        expect(statusText()).toBe('It takes 5');
     });
 
     test('says the same words again when the next change writes the same line', async () => {

@@ -174,7 +174,7 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         """That bite's damage set by hand, to more than it took."""
         blow = self.a_blow()
         shown = damage_set.setting(Expedition.objects.get(pk=self.expedition.pk), blow)
-        return damage_set.set_damage(
+        line = damage_set.set_damage(
             self.expedition.pk,
             self.game_master,
             blow.sequence,
@@ -182,6 +182,8 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
             shown.fatigue + 1,
             shown.body,
         )
+        assert isinstance(line, ExpeditionEvent)
+        return line
 
     def a_made_save(self) -> ExpeditionEvent:
         """Kael, dying, makes his survival save."""

@@ -52,6 +52,7 @@ const {
     armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
     WORKBENCH_LINE, chooseThePricedAttack, inTheDatabase, memberRow, LOG_ENTRY,
+    DAMAGE_SET, openDamageSet,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -438,7 +439,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(last.locator('.expedition-workbench-outcome-heading')).toHaveText(record.lastBlow.heading);
         await expect(last.locator('.expedition-workbench-outcome-summary')).toHaveText(record.lastBlow.summary);
         await expect(last.locator(LAST_BLOW_DETAILS)).toHaveText(record.lastBlow.details);
-        await expect(last.locator('#expedition-workbench-set')).toBeVisible();
+        await expect(last.locator(DAMAGE_SET)).toBeVisible();
         await expect(bench.locator(WORKBENCH_OUTCOME)).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-next-actor')).toHaveCount(1);
 
@@ -462,7 +463,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         test.setTimeout(180000);
         const name = uniqueName('E2E Workbench damage');
         expeditionNames.push(name);
-        const { dashboard, bench } = await aTable(page, name);
+        const { dashboard, member, bench } = await aTable(page, name);
         const beastRef = await bench.locator(`${ACTOR} option[value^="figure-"]:not([disabled])`).first().getAttribute('value');
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         const memberRef = await bench.locator(`${TARGET} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
@@ -484,33 +485,63 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         record = onTheRecord(dashboard);
         const rules = record.setting;
         expect(rules.whyNot).toBe('');
-        const control = bench.locator('#expedition-workbench-set');
+        const control = bench.locator(DAMAGE_SET);
+        const fatigue = control.locator('input[name="fatigue"]');
+        const body = control.locator('input[name="body"]');
+        const setButton = control.locator('button[type="submit"]');
+
+        // Folded under one line that names it until it is opened (issue
+        // #553); then the boxes and Set on one row, on.
+        await expect(control.locator('summary')).toHaveText(`Set the damage to ${member} by hand`);
+        await expect(fatigue).toBeHidden();
+        await openDamageSet(page);
         await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
-        await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
+        await expect(fatigue).toHaveValue(String(rules.fatigue));
+        await expect(body).toHaveValue(String(rules.body));
+        await expect(setButton).toBeEnabled();
+        const middles = [];
+        for (const part of [fatigue, body, setButton]) {
+            const box = await part.boundingBox();
+            middles.push(box.y + box.height / 2);
+        }
+        expect(Math.max(...middles) - Math.min(...middles), 'the boxes and Set on one row').toBeLessThan(3);
+
+        // Set with what the blow already takes: said beside Set as an
+        // answer, and nothing written.
+        const settle = () => untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => setButton.click());
+        await settle();
+        const note = control.locator('[data-expedition-unchanged]');
+        await expect(note).toBeVisible();
+        await expect(note).toContainText(member);
+        await expect(page.locator(`${COMBAT} [data-expedition-error]:visible`)).toHaveCount(0);
+        expect(onTheRecord(dashboard)).toMatchObject({ settings: 0, actions: 1, memberFatigue: unhurt - rules.fatigue });
 
         // Set to a loss the rules did not give: the record and the party
-        // row hold it.
-        // Set waits, its reason beside it, until a box differs from the
-        // loss now, and waits again when the box is put back.
-        const setButton = control.locator('button[type="submit"]');
-        const unchanged = control.locator('#expedition-workbench-set-unchanged');
-        await expect(setButton).toBeDisabled();
-        await expect(unchanged).toBeVisible();
+        // row hold it, and the control stays open.
         const set = rules.fatigue === 2 ? 3 : 2;
-        await control.locator('input[name="fatigue"]').fill(String(set));
-        await expect(setButton).toBeEnabled();
-        await expect(unchanged).toBeHidden();
-        await control.locator('input[name="fatigue"]').fill(String(rules.fatigue));
-        await expect(setButton).toBeDisabled();
-        await expect(unchanged).toBeVisible();
-        await control.locator('input[name="fatigue"]').fill(String(set));
-        await control.locator('input[name="body"]').fill('0');
-        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => control.locator('button[type="submit"]').click());
+        await fatigue.fill(String(set));
+        await body.fill('0');
+        await settle();
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ settings: 1, actions: 1, memberFatigue: unhurt - set });
         expect(record.setting).toMatchObject({ fatigue: set, body: 0, whyNot: '' });
         await expect(fatigueBox).toHaveValue(String(unhurt - set));
-        await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(set));
+        await expect(fatigue).toHaveValue(String(set));
+        await expect(note).toBeHidden();
+
+        // A box is never left empty: emptied, it goes to 0 when it is left;
+        // and one still empty when Enter is pressed in it is sent as 0.
+        await body.fill('');
+        await fatigue.focus();
+        await expect(body).toHaveValue('0');
+        await fatigue.fill('');
+        await untilPainted(page, EXPEDITION_POSTS.workbenchSetDamage, () => fatigue.press('Enter'));
+        record = onTheRecord(dashboard);
+        expect(record.memberFatigue).toBe(unhurt);
+        expect(record.setting).toMatchObject({ fatigue: 0, body: 0 });
+        await expect(fatigue).toHaveValue('0');
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(fatigue).toHaveValue(String(set));
 
         // Undo takes the setting back, and the bite stands as the rules gave it.
         await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
@@ -518,6 +549,16 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(record).toMatchObject({ settings: 0, actions: 1, memberFatigue: unhurt - rules.fatigue });
         await expect(fatigueBox).toHaveValue(String(unhurt - rules.fatigue));
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
+        await expect(control).toHaveAttribute('open', '');
+
+        // The next blow resolved is another: its control starts folded.
+        await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
+        await typeAHit(page);
+        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
+        expect(onTheRecord(dashboard)).toMatchObject({ actions: 2 });
+        await expect(control).toBeVisible();
+        await expect(control).not.toHaveAttribute('open', '');
+        await expect(fatigue).toBeHidden();
     });
 
     test('a loss past the target\'s whole Body is set, shown on the card and in the log, and Undo takes it back', async ({ page }) => {
@@ -546,7 +587,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // Three times the whole Body: the box takes it, Set is on, and the
         // card and the log say the true numbers.
         const loss = most * 3;
-        const control = bench.locator('#expedition-workbench-set');
+        const control = await openDamageSet(page);
         const bodyBox = control.locator('input[name="body"]');
         await expect(control.locator('input[max]')).toHaveCount(0);
         await bodyBox.fill(String(loss));
@@ -605,7 +646,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const rules = record.setting;
         expect(rules.whyNot).toBe('');
         expect(rules.fatigue).toBeGreaterThan(0);
-        const control = bench.locator('#expedition-workbench-set');
+        const control = await openDamageSet(page);
         await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
 

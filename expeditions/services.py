@@ -1032,6 +1032,19 @@ class MovedOn(ExpeditionRefusal):
 
 
 @dataclass(frozen=True)
+class Unchanged:
+    """A press that asked for what the record already holds: nothing is
+    written, and it is answered, not refused.
+
+    Attributes:
+        said: What the page says of it, beside the control pressed and in
+            its live status.
+    """
+
+    said: str
+
+
+@dataclass(frozen=True)
 class SaveSeen:
     """What the page that asked for a survival save was showing.
 

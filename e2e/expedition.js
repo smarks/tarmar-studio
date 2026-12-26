@@ -277,6 +277,32 @@ async function typeAHit(page, end = 'min') {
     }
 }
 
+/** The control on the workbench that sets the damage of the blow last
+ *  resolved by hand, folded under its one line (issue #553). */
+const DAMAGE_SET = '#expedition-workbench-set';
+
+/**
+ * Open one of the dashboard's folds, if it is not open already.
+ * @param {import('@playwright/test').Locator} fold - its `details`
+ * @returns {Promise<import('@playwright/test').Locator>} the fold
+ */
+async function openFold(fold) {
+    if (!await fold.evaluate((details) => details.open)) {
+        await fold.locator(':scope > summary').click();
+    }
+    await expect(fold).toHaveAttribute('open', '');
+    return fold;
+}
+
+/**
+ * Open the control that sets the last blow's damage by hand.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Locator>} the control
+ */
+function openDamageSet(page) {
+    return openFold(page.locator(`${COMBAT} ${DAMAGE_SET}`));
+}
+
 /** The page's confirm panel (static/js/notify.js), and the buttons in it
  *  that say yes and no. */
 const CONFIRM_PANEL = '.notice-confirm';
@@ -323,8 +349,7 @@ async function choosePartyNamed(page, partyName) {
  */
 async function setFatigue(page, characterName, fatigue, options = {}) {
     const row = memberRow(page, characterName);
-    const pools = row.locator('details.expedition-control').first();
-    if (!await pools.evaluate((details) => details.open)) await pools.locator('summary').click();
+    await openFold(row.locator('details.expedition-control').first());
     await untilPainted(page, EXPEDITION_POSTS.pools, async () => {
         await row.locator('input[name="fatigue"]').fill(String(fatigue));
         await row.locator('form[action$="/pools/"] button[type="submit"]').click();
@@ -912,6 +937,9 @@ module.exports = {
     choosePartyNamed,
     memberRow,
     addMember,
+    DAMAGE_SET,
+    openFold,
+    openDamageSet,
     setFatigue,
     fatigueOf,
     daysCount,

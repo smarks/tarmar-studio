@@ -395,6 +395,27 @@
     color: var(--colour-ink-secondary);
 }
 
+/* The controls of a form that sets a value by hand, in one row, each box
+   beside its own name; a narrow screen wraps it. A fieldset, so one word
+   switches them all off, with no frame of its own. */
+.expedition-control-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.expedition-control-row label {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+}
+
 .expedition-control-form select {
     padding: 0.4rem 0.5rem;
     max-width: 100%;

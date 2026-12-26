@@ -39,7 +39,7 @@ const {
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
-    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint,
+    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint, DAMAGE_SET, openDamageSet,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -328,8 +328,10 @@ dead.save(update_fields=["is_dead"])
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         await expect(bench.locator('#expedition-workbench-last-blow')).toHaveAttribute('data-written', 'true');
         await expect(outcome).toHaveCount(0);
-        await expect(bench.locator('#expedition-workbench-set')).toBeVisible();
+        await expect(bench.locator(DAMAGE_SET)).toBeVisible();
         await atEveryWidth('its outcome written');
+        await openDamageSet(page);
+        await atEveryWidth('its damage being set by hand');
 
         // Nobody the target for whoever the workbench is on: their own
         // options, and the responses off with their reason in their place.

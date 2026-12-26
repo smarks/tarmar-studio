@@ -32,7 +32,7 @@ const {
     PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
     stateOnTheWorkbench, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
-    daysThatMeetNothing, untilPainted, chooseAndPaint,
+    daysThatMeetNothing, untilPainted, chooseAndPaint, openDamageSet,
 } = require('./expedition');
 
 /** The numbers the workbench's line carries on the page. */
@@ -450,7 +450,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
         }
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
-        await expect(combat.locator('#expedition-workbench-set-fatigue')).toBeVisible();
+        await expect((await openDamageSet(page)).locator('#expedition-workbench-set-fatigue')).toBeVisible();
         await thumbSized('the blow written');
     });
 });

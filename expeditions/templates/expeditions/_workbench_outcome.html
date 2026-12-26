@@ -18,24 +18,25 @@ Takes outcome, outcome_id, expedition and workbench_words.
     {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
     {% with setting=outcome.setting %}
     {% if setting %}
-    {# The Game Master's override of the blow's damage: disabled, with the reason above it, while the blow cannot be played again with its damage set. #}
-    {# Set stays off while both boxes hold the loss the blow takes now, the reason beside it; expedition-combat.js turns it on once a box differs. #}
-    <form method="post" action="{% url 'expeditions:workbench_set_damage' expedition.pk %}" class="expedition-control-form expedition-workbench-set" id="expedition-workbench-set" data-expedition-action data-damage-set data-fatigue="{{ setting.fatigue }}" data-body="{{ setting.body }}">
-        <input type="hidden" name="sequence" value="{{ setting.action }}">
-        <input type="hidden" name="seen" value="{{ setting.seen }}">
-        <fieldset id="expedition-workbench-set-fields"{% if setting.why_not %} disabled aria-describedby="expedition-workbench-set-why-not"{% endif %}>
-            <legend>{% filled workbench_words.set_legend target=setting.target %}</legend>
-            {% if setting.why_not %}<p class="expedition-saves-note" id="expedition-workbench-set-why-not">{{ setting.why_not }}</p>{% endif %}
-            <label>{{ workbench_words.set_fatigue_label }}
-                <input type="number" name="fatigue" value="{{ setting.fatigue }}" min="0" required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-fatigue" data-focus-key="workbench-set-fatigue">
-            </label>
-            <label>{{ workbench_words.set_body_label }}
-                <input type="number" name="body" value="{{ setting.body }}" min="0" required inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body">
-            </label>
-            <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set"{% if not setting.why_not %} disabled aria-describedby="expedition-workbench-set-unchanged"{% endif %}>{{ workbench_words.set_button }}</button>
-            {% if not setting.why_not %}<span class="expedition-saves-note" id="expedition-workbench-set-unchanged" data-damage-set-unchanged data-unreadable="{{ workbench_words.set_unreadable }}">{{ workbench_words.set_unchanged }}</span>{% endif %}
-        </fieldset>
-    </form>
+    {# The Game Master's override of the blow's damage, folded away and named for the blow, so the next one's starts shut. The controls are off, with the reason over them, while the blow cannot be played again with its damage set. #}
+    <details class="expedition-control" id="expedition-workbench-set" data-expedition-details="workbench-set-{{ setting.action }}">
+        <summary id="expedition-workbench-set-summary" data-focus-key="workbench-set-summary">{% filled workbench_words.set_summary target=setting.target %}</summary>
+        <form method="post" action="{% url 'expeditions:workbench_set_damage' expedition.pk %}" class="expedition-control-form" id="expedition-workbench-set-form" data-expedition-action data-damage-set>
+            <input type="hidden" name="sequence" value="{{ setting.action }}">
+            <input type="hidden" name="seen" value="{{ setting.seen }}">
+            <fieldset class="expedition-control-row" id="expedition-workbench-set-fields" aria-labelledby="expedition-workbench-set-summary"{% if setting.why_not %} disabled aria-describedby="expedition-workbench-set-why-not"{% endif %}>
+                {% if setting.why_not %}<p class="control-why" id="expedition-workbench-set-why-not">{{ setting.why_not }}</p>{% endif %}
+                <label>{{ workbench_words.set_fatigue_label }}
+                    <input type="number" name="fatigue" value="{{ setting.fatigue }}" min="0" inputmode="numeric" autocomplete="off" id="expedition-workbench-set-fatigue" data-focus-key="workbench-set-fatigue">
+                </label>
+                <label>{{ workbench_words.set_body_label }}
+                    <input type="number" name="body" value="{{ setting.body }}" min="0" inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body">
+                </label>
+                <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set">{{ workbench_words.set_button }}</button>
+                <p class="control-why" data-expedition-unchanged hidden></p>
+            </fieldset>
+        </form>
+    </details>
     {% endif %}
     {% endwith %}
 </div>

@@ -157,6 +157,7 @@ from .services import (
     PAYLOAD_FIGURE,
     POOL_DAMAGE_FIELDS,
     ExpeditionRefusal,
+    Unchanged,
     locked,
     refuse_unless_seen,
     turn_began,
@@ -733,7 +734,7 @@ def set_damage(
     body: object,
     *,
     roller: Roller | None = None,
-) -> ExpeditionEvent:
+) -> ExpeditionEvent | Unchanged:
     """Set the damage of a blow resolved here by hand, for a Game Master.
 
     The action is played again from before the blow with its own option and
@@ -753,14 +754,14 @@ def set_damage(
             when not given (a test names the dice through this).
 
     Returns:
-        The setting's line, the engine's own lines under it.
+        The setting's line, the engine's own lines under it; or, where the
+        loss is what the blow takes now, that nothing changed.
 
     Raises:
         PermissionDenied: ``actor`` is not a Game Master or an admin.
         ExpeditionRefusal: No such action stands; the loss is no whole
-            number from 0 up, is what the blow takes now, or is more than
-            the target's record can hold; or any reason :func:`setting`
-            shows.
+            number from 0 up, or is more than the target's record can hold;
+            or any reason :func:`setting` shows.
         MovedOn: The page showed the blow's damage standing on another
             line.
     """
@@ -791,8 +792,8 @@ def set_damage(
         name = seat_name(target_seat)
         now = ready.back[target_seat.pk]
         if (set_fatigue, set_body) == now:
-            raise ExpeditionRefusal(
-                refusals.damage_set_same.format(
+            return Unchanged(
+                words().workbench.set_same.format(
                     target=name, fatigue=now[0], body=now[1]
                 )
             )

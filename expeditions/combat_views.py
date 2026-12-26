@@ -27,6 +27,7 @@ from .views import (
     panels_answer,
     said_answer,
     save_seen,
+    set_answer,
     whole_number,
 )
 from .wording import words
@@ -242,7 +243,7 @@ def workbench_set_damage(request: HttpRequest, pk: int) -> HttpResponseBase:
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = damage_set.set_damage(
+    outcome = damage_set.set_damage(
         pk,
         request.user,
         whole_number(data.get(SEQUENCE)),
@@ -250,7 +251,7 @@ def workbench_set_damage(request: HttpRequest, pk: int) -> HttpResponseBase:
         whole_number(data.get(FATIGUE)),
         whole_number(data.get(BODY)),
     )
-    return panels_answer(request, pk, event, ACTION_PANELS)
+    return set_answer(request, pk, outcome, ACTION_PANELS)
 
 
 @game_master_endpoint

@@ -96,10 +96,6 @@ if (typeof module !== 'undefined' && module.exports) {
   /** What the edit panel fires on the document when a member's sheet was
    *  saved (expedition-edit-panel.js reads it from the api below). */
   const CHARACTER_SAVED_EVENT = 'expedition:character-saved';
-  /** What paint fires on the document once a change's answer is drawn and
-   *  what was typed is put back (expedition-combat.js reads it from the api
-   *  below, to work out again what a box's value decides). */
-  const PAINTED_EVENT = 'expedition:painted';
   /** A member's card and the address it is drawn again from. */
   const REPAINTED_CARD = '[data-expedition-repaint]';
   /** The sheet drawer's id (expedition-menu.js reads it from the api below,
@@ -107,6 +103,9 @@ if (typeof module !== 'undefined' && module.exports) {
   const DRAWER_ID = 'expedition-sheet-drawer';
   const DRAWER_BODY = '[data-expedition-drawer-body]';
   const DRAWER_CLOSE = '[data-expedition-drawer-close]';
+  /** Where a form says, beside its controls, that pressing it changed
+   *  nothing (an answer marked `unchanged`). */
+  const UNCHANGED = '[data-expedition-unchanged]';
   /** What Tab moves between. A hidden input is a value a form carries,
    *  not a control. */
   const FOCUSABLE = [
@@ -675,8 +674,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * on one card when another member is removed) is put back afterwards.
    *
    * @param {{panels?: Object<string, string>, cards?: Object<string, string>,
-   *     said?: string}} answer - Markup by panel name and by card name, and
-   *     the line the change wrote.
+   *     said?: string, unchanged?: boolean}} answer - Markup by panel name
+   *     and by card name, the line the change wrote, and whether the press
+   *     changed nothing.
    * @param {HTMLFormElement} [sent] - The form whose answer this is.
    */
   function paint(answer, sent) {
@@ -717,8 +717,24 @@ if (typeof module !== 'undefined' && module.exports) {
     refreshDaysControls(page);
     refreshEncounterAdds(page);
     restoreFocus(page, before);
+    if (answer.unchanged) sayUnchanged(sent, answer.said);
     say(page, answer.said);
-    root.document.dispatchEvent(new root.CustomEvent(PAINTED_EVENT));
+  }
+
+  /**
+   * Say beside a form's controls that pressing it changed nothing: no log
+   * line and no figure moved, so nothing else in view would show the press
+   * was heard. The form is found again by its id, its panel having been
+   * drawn anew, and the words stay until it is drawn again.
+   * @param {HTMLFormElement} [sent] - The form as it was when it was sent.
+   * @param {string} said
+   */
+  function sayUnchanged(sent, said) {
+    const form = sent && sent.id ? root.document.getElementById(sent.id) : null;
+    const place = form ? form.querySelector(UNCHANGED) : null;
+    if (!place) return;
+    place.textContent = said;
+    place.hidden = false;
   }
 
   /**
@@ -1084,7 +1100,7 @@ if (typeof module !== 'undefined' && module.exports) {
   const api = {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
-    CHARACTER_SAVED_EVENT, PAINTED_EVENT, DRAWER_ID, repaintMember,
+    CHARACTER_SAVED_EVENT, DRAWER_ID, repaintMember,
     whyCountIsOff, whyTerrainIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,
   };
   if (typeof module !== 'undefined' && module.exports) {

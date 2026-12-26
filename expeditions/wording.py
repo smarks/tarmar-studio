@@ -135,7 +135,6 @@ class RefusalWords:
     damage_set_not_aimed: str = sentence()
     damage_set_amount: str = sentence()
     damage_set_past_record: str = sentence("target")
-    damage_set_same: str = sentence("target", "fatigue", "body")
     damage_set_moved_on: str = sentence()
 
 
@@ -662,12 +661,11 @@ class WorkbenchWords:
     outcome_would_take: str = sentence("name", "fatigue", "body")
     outcome_took: str = sentence("name", "fatigue", "body")
     outcome_unhurt: str = sentence()
-    set_legend: str = sentence("target")
+    set_summary: str = sentence("target")
     set_fatigue_label: str = sentence()
     set_body_label: str = sentence()
     set_button: str = sentence()
-    set_unchanged: str = sentence()
-    set_unreadable: str = sentence()
+    set_same: str = sentence("target", "fatigue", "body")
 
 
 @dataclass(frozen=True)
