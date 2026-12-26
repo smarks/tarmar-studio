@@ -31,6 +31,7 @@ from typing import Any
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState
 
+from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from common.rolling import Roller, roll_payload
@@ -64,6 +65,7 @@ from .services import (
     save_for_character,
     saves_this_turn,
 )
+from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
 from .wording import words
 
 
@@ -160,7 +162,13 @@ def _monster_s_save(
             PAYLOAD_SAVED: survived,
             PAYLOAD_ROLLS: roll_payload(dice.records),
         },
-        lines=[event["message"] for event in told],
+        # The roll alone: the engine's line for what came of it says what the
+        # line above it says (tarmar-studio #521).
+        lines=[
+            event[ENGINE_MESSAGE]
+            for event in told
+            if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
+        ],
         name=name,
         note=said.save_made if survived else said.save_failed,
     )

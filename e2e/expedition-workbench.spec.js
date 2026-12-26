@@ -38,8 +38,8 @@ const {
 const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, onTheRecord, COMBAT, WORKBENCH_STATE, stateOnTheWorkbench, setFatigue,
-    untilPainted, chooseAndPaint,
+    armWithASword, onTheRecord, COMBAT, stateOnTheWorkbench, setFatigue,
+    untilPainted, chooseAndPaint, typeAHit,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -57,21 +57,6 @@ async function aTable(page, name) {
     const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
     await addBeastNamed(page, beast, 1);
     return { dashboard, member, bench: page.locator(COMBAT).locator(BENCH) };
-}
-
-/**
- * Type the d20 the line says hits, short of a natural 20, then every die
- * still owed at the least it can show, or with `end` 'max' the most: the
- * same blow on every run.
- */
-async function typeAHit(page, bench, end = 'min') {
-    const face = await bench.locator('#expedition-workbench-line').getAttribute('data-face');
-    expect(Number(face)).toBeLessThan(20);
-    await stateOnTheWorkbench(page, face);
-    const owed = bench.locator(WORKBENCH_STATE);
-    while (await owed.count()) {
-        await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute(end));
-    }
 }
 
 test.describe('The adventure dashboard: the combat workbench', () => {
@@ -315,7 +300,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // Acted, by a blow typed so that it leaves the member standing and
         // chosen: Resolve is off and act again is on.
-        await typeAHit(page, bench);
+        await typeAHit(page);
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
         await expect(resolve).toBeDisabled();
         await expect(actAgain).toBeEnabled();
@@ -361,7 +346,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(memberRef));
         await chooseAndPaint(page, () => bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first().check());
         await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
-        await typeAHit(page, bench);
+        await typeAHit(page);
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         let record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actions: 1, pairings: 1, memberDefends: false });
@@ -417,9 +402,12 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const fatigueBox = page.locator(`[data-expedition-card="member-${record.memberId}"] input[name="fatigue"]`);
         await expect(fatigueBox).toHaveValue(String(unhurt));
 
-        // The site rolls every die; whatever the bite did, felling the
-        // member included, the control beside the outcome offers to set it,
-        // the loss now in its boxes.
+        // A hit typed, each die the least it can show, so the bite is the
+        // same on every run and leaves the member standing: rolled, a
+        // natural 1 or 20 would change what the control offers (#527). The
+        // control beside the outcome offers to set it, the loss now in its
+        // boxes.
+        await typeAHit(page);
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         record = onTheRecord(dashboard);
         const rules = record.setting;
@@ -476,7 +464,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await chooseAndPaint(page, () => bench.locator('#expedition-workbench-responses input[value="none"]').check());
 
         // A hit with the most its damage dice show, typed, fells them.
-        await typeAHit(page, bench, 'max');
+        await typeAHit(page, 'max');
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         let record = onTheRecord(dashboard);
         expect(record.memberFatigue).toBeLessThan(1);

@@ -47,6 +47,7 @@ from typing import Any
 
 from tarmar_engine.state import BattleState, CombatantState
 
+from battle.models import BattleEvent
 from characters import services as character_services
 from characters.models import Character
 from common.rolling import roll_payload
@@ -89,7 +90,7 @@ from .services import (
     STARTED_FATIGUE,
     ExpeditionRefusal,
 )
-from .table import ENGINE_PAYLOAD, play
+from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD, play
 from .wording import words
 
 #: What an action's event keeps, beside the dice (``rolls``).
@@ -121,7 +122,12 @@ ROLL_STATED = "stated"
 #: The engine's own events for the action, each as the engine wrote it: what
 #: kind it is, who acted, its numbers and its line.
 PAYLOAD_ENGINE = "engine"
-ENGINE_EVENT_KEPT: tuple[str, ...] = ("event_type", "actor", ENGINE_PAYLOAD, "message")
+ENGINE_EVENT_KEPT: tuple[str, ...] = (
+    ENGINE_EVENT_TYPE,
+    "actor",
+    ENGINE_PAYLOAD,
+    ENGINE_MESSAGE,
+)
 
 
 @dataclass
@@ -363,14 +369,18 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
     """
     flags = dice.stated_rolls
     if not any(flags):
-        return [event["message"] for event in told]
+        return [event[ENGINE_MESSAGE] for event in told]
     # Each roll line is matched to the first roll kept for it, in the order
     # the engine asked: one thrown here keeps its line as written.
     waiting = list(zip(dice.records, flags, strict=True))
     lines = []
     for event in told:
-        line = event["message"]
-        rolled = event[ENGINE_PAYLOAD] if event["event_type"] == "roll" else None
+        line = event[ENGINE_MESSAGE]
+        rolled = (
+            event[ENGINE_PAYLOAD]
+            if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
+            else None
+        )
         kept = next(
             (
                 (record, stated)

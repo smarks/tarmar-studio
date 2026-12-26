@@ -253,6 +253,25 @@ async function stateOnTheWorkbench(page, total, options = {}) {
     }, options);
 }
 
+/**
+ * Type the d20 the workbench's line says hits, short of a natural 20, then
+ * every die still owed at the least it can show, or with `end` 'max' the
+ * most: the same blow on every run, where dice the site rolled could miss,
+ * fumble or fell (#527).
+ * @param {import('@playwright/test').Page} page
+ * @param {'min'|'max'} [end]
+ */
+async function typeAHit(page, end = 'min') {
+    const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
+    const face = await bench.locator(WORKBENCH_LINE).getAttribute('data-face');
+    expect(Number(face)).toBeLessThan(20);
+    await stateOnTheWorkbench(page, face);
+    const owed = bench.locator(WORKBENCH_STATE);
+    while (await owed.count()) {
+        await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute(end));
+    }
+}
+
 /** The button that says yes in the page's confirm panel. */
 const CONFIRM_YES = '.notice-confirm .confirm-actions button:not(.secondary)';
 
@@ -600,11 +619,11 @@ function onTheRecord(dashboard) {
 import json
 from tarmar_engine import hexes
 from tarmar_engine.actions import ENGAGED_OPTIONS
-from expeditions.combat import ATTACKER_ID, TARGET_ID, combat_table, lay_pairing, members_at_the_table, menu_for, paired_attack, read_exchange
+from expeditions.combat import combat_table, members_at_the_table, read_exchange
 from expeditions import damage_set, workbench
-from expeditions.models import Expedition, Seat
+from expeditions.models import KIND_ACT_AGAIN, KIND_ACTION, KIND_DAMAGE_SET, KIND_DICE_SET_ASIDE, Expedition, Seat
 from expeditions.resolve import PAYLOAD_PAIRING, PAYLOAD_SEATS, ROLLS
-from expeditions.seating import DEFENDING, seated
+from expeditions.seating import DEFENDING
 from expeditions.wording import words
 
 expedition = Expedition.objects.get(pk=${id})
@@ -613,19 +632,16 @@ draft = expedition.workbenches.first()
 bench = workbench.reading(expedition, draft.game_master) if draft else None
 member_seat = Seat.objects.filter(expedition=expedition, member__isnull=False).first()
 member = next(iter(members_at_the_table(expedition)), None)
-action = expedition.events.filter(kind="action", undone_at__isnull=True).order_by("-sequence").first()
+action = expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).order_by("-sequence").first()
 setting = damage_set.setting(expedition, action) if action else None
 
-def attack_named(pairing):
-    """The engine's name for the attack a priced row resolves."""
-    attacker = seated(pairing.attacker, ATTACKER_ID)
-    laid = lay_pairing(pairing, attacker, seated(pairing.target, TARGET_ID))
-    return paired_attack(pairing, menu_for(laid, attacker)).name
 print("COMBAT_RECORD " + json.dumps({
     "turn": table.turn,
     # What Select target sends for Nobody, the actor's own action.
     "nobody": workbench.NOBODY,
     "kinds": list(expedition.events.values_list("kind", flat=True)),
+    # The kind an action's line is written with, as the log marks it.
+    "kindAction": KIND_ACTION,
     "exchanges": [
         {
             "attacker": exchange.attacker,
@@ -635,7 +651,7 @@ print("COMBAT_RECORD " + json.dumps({
             "modifier": exchange.pairing.modifier,
             "line": exchange.line,
             # A priced row has both its fighters seated.
-            "attack": attack_named(exchange.pairing) if exchange.line else None,
+            "attack": exchange.priced_attack if exchange.line else None,
             "why_not": exchange.why_not,
             "face": exchange.face,
             "target_number": exchange.target_number,
@@ -651,11 +667,18 @@ print("COMBAT_RECORD " + json.dumps({
         "range": bench.range_hexes,
         "modifier": bench.modifier,
         "line": bench.exchange.line,
+        # The engine's name for the attack the line prices, before anything
+        # is thrown: a throw can change it (a fumble that drops the weapon).
+        "attack": bench.exchange.priced_attack if bench.exchange.line else None,
         "face": bench.exchange.face,
         "target_number": bench.exchange.target_number,
         "bonus": bench.exchange.bonus,
         "options": [option.letter for option in bench.options],
-        "outcome": list(bench.outcome.lines) if bench.outcome else [],
+        # The outcome as the workbench draws it: the summary, and the lines under it.
+        "outcome": {
+            "heading": bench.outcome.entry.heading,
+            "details": [detail.text for detail in bench.outcome.entry.details],
+        } if bench.outcome else None,
         "acted": bench.actor_acted,
         # The most the die still owed can come to, the roll's own addition
         # with it, or null with none owed.
@@ -694,10 +717,10 @@ print("COMBAT_RECORD " + json.dumps({
     "defendLetter": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
     "defendingWord": words().combat_panel.defending,
     "seats": expedition.seats.count(),
-    "actions": expedition.events.filter(kind="action", undone_at__isnull=True).count(),
-    "setAside": expedition.events.filter(kind="dice_set_aside").count(),
-    "settings": expedition.events.filter(kind="damage_set", undone_at__isnull=True).count(),
-    "leaves": expedition.events.filter(kind="act_again", undone_at__isnull=True).count(),
+    "actions": expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).count(),
+    "setAside": expedition.events.filter(kind=KIND_DICE_SET_ASIDE).count(),
+    "settings": expedition.events.filter(kind=KIND_DAMAGE_SET, undone_at__isnull=True).count(),
+    "leaves": expedition.events.filter(kind=KIND_ACT_AGAIN, undone_at__isnull=True).count(),
     # The newest action's line: the pairing it was for, its sides and rolls.
     "newestPairing": action.payload.get(PAYLOAD_PAIRING) if action else None,
     "newestSides": len(action.payload.get(PAYLOAD_SEATS, [])) if action else 0,
@@ -719,7 +742,7 @@ print("COMBAT_RECORD " + json.dumps({
     "newest_action_rolls": [
         {"purpose": roll["purpose"], "stated": roll["stated"]}
         for roll in (
-            expedition.events.filter(kind="action").order_by("-sequence").values_list("payload", flat=True).first()
+            expedition.events.filter(kind=KIND_ACTION).order_by("-sequence").values_list("payload", flat=True).first()
             or {"rolls": []}
         )["rolls"]
     ],
@@ -819,6 +842,7 @@ module.exports = {
     chooseThePricedAttack,
     setOnTheWorkbench,
     stateOnTheWorkbench,
+    typeAHit,
     untilPainted,
     chooseAndPaint,
     OTHERS_SIDE,

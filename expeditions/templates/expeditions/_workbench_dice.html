@@ -49,7 +49,9 @@ Takes bench, expedition, combat_words, workbench_words and edit_panel_words.
     {% if outcome %}
     <div class="expedition-workbench-outcome" id="expedition-workbench-outcome" data-written="{{ outcome.written|yesno:'true,false' }}">
         <p class="expedition-workbench-outcome-heading">{% if outcome.written %}{{ workbench_words.outcome_written_heading }}{% else %}{{ workbench_words.outcome_before_heading }}{% endif %}</p>
-        <ul class="expedition-workbench-outcome-lines">{% for line in outcome.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+        {# Drawn as the log draws the action's line: one summary, its dice and damage under it. #}
+        {% if outcome.entry.heading %}<p class="expedition-workbench-outcome-summary">{{ outcome.entry.heading }}</p>{% endif %}
+        {% include "expeditions/_log_details.html" with details=outcome.entry.details %}
         {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
         {% with setting=outcome.setting %}
         {% if setting %}

@@ -125,9 +125,9 @@ class RolledByTheEngineTest(InitiativeTestCase):
                 order=words().combat_panel.initiative_joiner.join(names),
             ),
         )
-        # The engine's lines under it: one a roll, and its order; not the
-        # line that opens the phase.
-        self.assertEqual(len(line.lines), 4)
+        # The engine's lines under it: one a roll; not the line that opens
+        # the phase, nor its order, which the line itself gives (#521).
+        self.assertEqual(len(line.lines), 3)
 
     def test_each_total_is_the_die_and_the_engine_s_modifier(self):
         """What a fighter adds is the engine's: their DEX step, less what
@@ -341,8 +341,8 @@ class JoinedSinceTest(InitiativeTestCase):
             words().log.initiative_joined.format(names=newcomer.display_name),
             line.message,
         )
-        # One roll line, for the newcomer, and the order.
-        self.assertEqual(len(line.lines), 2)
+        # One roll line, for the newcomer; the order is the line's own.
+        self.assertEqual(len(line.lines), 1)
         # The order is the engine's: highest total first.
         totals = [after[ref][initiative.TOTAL] for ref in self.order()]
         self.assertEqual(totals, sorted(totals, reverse=True))
