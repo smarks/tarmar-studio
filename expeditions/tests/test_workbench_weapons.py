@@ -17,6 +17,7 @@ from expeditions.resolve import PAYLOAD_AIMED, PAYLOAD_LETTER, PAYLOAD_PAIRING
 from expeditions.seating import (
     DEFENDING,
     DODGING,
+    seat_ref,
     seated,
     weapon_held,
     weapon_kept,
@@ -161,7 +162,9 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         """The wolf has bitten at Kael already, so both are seated before the
         change, and the wolf is defending. Undo leaves the seats and puts
         each back as it was: his broadsword in hand, nothing on the ground,
-        the wolf still defending."""
+        the wolf still defending. Of the pairings, the wolf's at Kael from
+        the bite stays with its facts as they were, and Kael's at the wolf,
+        which the change made, goes with it."""
         self.chosen()
         self.resolve_now(Named((self.hit() - 1,)))
         combat.set_stance(
@@ -170,9 +173,18 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         kael_before = self.kael_seat()
         wolf_state = Seat.objects.get(figure=self.wolf).table_state
         self.assertIs(wolf_state.get(DEFENDING), True)
+        pairings_before = self.pairings()
+        self.assertEqual(
+            [(attacker, target) for _pk, attacker, target, *_facts in pairings_before],
+            [(self.wolf_ref, self.kael_ref)],
+        )
         self.facing_the_wolf()
         event = self.take(CHANGE)
         self.assertEqual(seated(self.kael_seat(), 1).weapon.item_id, MACE)
+        self.assertIn(
+            (self.kael_ref, self.wolf_ref),
+            [(attacker, target) for _pk, attacker, target, *_facts in self.pairings()],
+        )
         undo.undo(self.expedition.pk, self.game_master, event.sequence)
         seat = self.kael_seat()
         self.assertEqual(seat.pk, kael_before.pk)
@@ -180,6 +192,24 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         self.assertEqual(seat.ground_weapons, [])
         self.assertEqual(seat.table_state, kael_before.table_state)
         self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, wolf_state)
+        self.assertEqual(self.pairings(), pairings_before)
+
+    def pairings(self) -> list[tuple]:
+        """Each pairing at the table: its key, attacker and target, and the
+        facts the Game Master states of it (arc, range, modifier)."""
+        return [
+            (
+                pairing.pk,
+                seat_ref(pairing.attacker),
+                seat_ref(pairing.target),
+                pairing.arc,
+                pairing.range_hexes,
+                pairing.modifier,
+            )
+            for pairing in Pairing.objects.select_related(
+                "attacker", "target"
+            ).order_by("pk")
+        ]
 
     def test_the_next_blow_is_struck_with_the_weapon_drawn(self):
         self.facing_the_wolf(range="3")
