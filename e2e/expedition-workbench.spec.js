@@ -713,7 +713,13 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(control.locator('summary')).toContainText(member);
         const { whyNot } = onTheRecord(dashboard).setting;
         expect(whyNot).not.toBe('');
-        await expect(bench.locator('#expedition-workbench-set-why-not')).toHaveText(whyNot);
+        // Read with the fold shut, as the page drawn anew has it, and open.
+        const reason = bench.locator('#expedition-workbench-set-why-not');
+        await expect(control).not.toHaveAttribute('open', '');
+        await expect(reason).toBeVisible();
+        await expect(reason).toHaveText(whyNot);
+        await openDamageSet(page);
+        await expect(reason).toBeVisible();
     });
 
     test('a blow that fells its target keeps its outcome and the control, and the damage set lower stands the target up chosen', async ({ page }) => {

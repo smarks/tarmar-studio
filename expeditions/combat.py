@@ -1382,8 +1382,7 @@ def fight_to_end(expedition: Expedition, seats: Iterable[Seat]) -> bool:
     The one test of it: :func:`end_combat` does nothing without it, and the
     combat panel's button is off without it (:attr:`CombatTable.end_why_not`),
     so the button is never on for a press that would change nothing (issue
-    #544). It makes no query of its own; ``seats`` is read only when no
-    fight is on.
+    #544). It makes no query of its own.
 
     Args:
         expedition: The expedition.

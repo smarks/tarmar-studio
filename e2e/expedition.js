@@ -1027,7 +1027,6 @@ module.exports = {
     BY_HAND,
     foldOf,
     openByHand,
-    openFold,
     openDamageSet,
     setFatigue,
     fatigueOf,

@@ -73,12 +73,13 @@ async function rowsInView(list, name) {
  * drawn, not over which they are: a row drawn twice (one made between pages)
  * counts once, and one deleted since is left out. A row the paging skipped
  * leaves the order as it was. And when more are made between the two pages
- * than a page holds, the second brings some of them: a row brought after the
- * first page and newer than all of it was made since, and is left out (#556).
+ * than a page holds, the second brings some of them: a row made after the
+ * page was asked for is left out (#556).
  * @param {import('@playwright/test').Locator} rows
- * @param {number} firstPage - how many rows were drawn before the list grew
+ * @param {number} askedAt - when the page was asked for, in seconds, by the
+ *   server's clock
  */
-async function drawnNewestFirst(rows, firstPage) {
+async function drawnNewestFirst(rows, askedAt) {
     const shownIds = await rows.locator('input[name="character_id"]').evaluateAll(
         (inputs) => [...new Set(inputs.map((input) => Number(input.value)))],
     );
@@ -89,10 +90,7 @@ shown = ${JSON.stringify(shownIds)}
 made = dict(Character.objects.filter(pk__in=shown).values_list("pk", "created_at"))
 def age(pk):
     return (made[pk], pk)
-still = [pk for pk in shown if pk in made]
-newest = max(age(pk) for pk in shown[:${firstPage}] if pk in made)
-since = {pk for pk in shown[${firstPage}:] if pk in made and age(pk) > newest}
-listed = [pk for pk in still if pk not in since]
+listed = [pk for pk in shown if pk in made and made[pk].timestamp() < ${askedAt}]
 print("ORDER " + json.dumps({
     "shown": listed,
     "newest_first": sorted(listed, key=age, reverse=True),
@@ -131,6 +129,10 @@ for name in ${JSON.stringify(names)}:
     create_character(owner, name=name)
 `);
         await loginAs(page, TEST_ADMIN);
+        const askedAt = readDjangoJson(`
+import json, time
+print("ASKED " + json.dumps(time.time()))
+`, 'ASKED');
         await startExpedition(page, named('E2E Listed Expedition'));
         const list = page.locator('#expedition-addable-list');
         const rows = list.locator('.party-addable-row');
@@ -163,7 +165,7 @@ for name in ${JSON.stringify(names)}:
         const firstShown = await rows.first().locator('input[name="character_id"]').inputValue();
         await scrollForMore(list, rows);
         await expect(rows.first().locator('input[name="character_id"]')).toHaveValue(firstShown);
-        await drawnNewestFirst(rows, shownAtFirst);
+        await drawnNewestFirst(rows, askedAt);
 
         // Typing narrows that same list, in place: to this test's twelve,
         // every one offered, newest first.

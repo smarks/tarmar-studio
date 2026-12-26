@@ -1131,7 +1131,13 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
         reason = words().refusals.damage_set_later.format(
             attacker=self.wolf.display_name, target="Kael"
         )
-        self.assertIn(escape(reason), form)
+        # Under the fold and not in it, so it is read while the fold is shut.
+        self.assertNotIn(escape(reason), form)
+        self.assertIn(
+            f'</details>\n    <p class="control-why"'
+            f' id="expedition-workbench-set-why-not">{escape(reason)}</p>',
+            bench,
+        )
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}
         )
