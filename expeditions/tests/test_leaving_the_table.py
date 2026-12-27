@@ -21,6 +21,7 @@ from django.test import SimpleTestCase
 
 from characters.models import Character
 from expeditions import combat, damage_set, encounters, seating, services, workbench
+from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_FIGHT_CLOSED,
     Expedition,
@@ -34,7 +35,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import Party, PartyMembership, seat_character
 
-from .helpers import pair
+from .helpers import hold_total, pair
 from .test_create_character import CreateCharacterTestCase
 from .test_resolve import Named
 from .test_workbench_resolve import DAMAGE_FACE
@@ -137,15 +138,20 @@ class TheWorkbenchAfterItsTargetHasLeftTest(MiraIsTheTargetTestCase):
         of date, which this one is not."""
         for name, press in (
             (
-                "state",
-                lambda mark: workbench.state_held_die(
+                "accept",
+                lambda mark: hold_total(
                     self.expedition.pk, self.game_master, mark, 10, 0, ""
                 ),
             ),
             (
-                "roll",
-                lambda mark: workbench.roll_dice(
-                    self.expedition.pk, self.game_master, mark, 0, ""
+                "accept all",
+                lambda mark: workbench.resolve_chosen(
+                    self.expedition.pk,
+                    self.game_master,
+                    mark,
+                    0,
+                    "",
+                    accepted=HeldDie(10),
                 ),
             ),
             (
@@ -306,10 +312,18 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
     """A control read from a seat or a pairing of one who has left says what
     its press does, though the press takes the seat first."""
 
-    def assert_resolve_does_as_shown(self) -> None:
-        """Resolve pressed is refused in the words beside it, or, with none
-        beside it, taken."""
+    def why_no_press(self) -> str:
+        """Why the action chosen cannot be taken: ``""`` with a roll to
+        accept, else as beside Resolve."""
         read = self.read()
+        return read.resolve_why_not if read.dice_why_not else ""
+
+    def assert_resolve_does_as_shown(self) -> None:
+        """Accept all, or Resolve where no roll waits, pressed is refused in
+        the words beside it, or, with none beside it, taken."""
+        read = self.read()
+        rolls = not read.dice_why_not
+        why_not = self.why_no_press()
         try:
             workbench.resolve_chosen(
                 self.expedition.pk,
@@ -317,12 +331,13 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
                 read.mark,
                 0,
                 read.asked_mark,
-                roller=Named((A_HIT_FACE,), (DAMAGE_FACE,)),
+                accepted=HeldDie(A_HIT_FACE, (A_HIT_FACE,)) if rolls else None,
+                roller=Named((DAMAGE_FACE,)),
             )
         except ExpeditionRefusal as refusal:
-            self.assertEqual(str(refusal), read.resolve_why_not)
+            self.assertEqual(str(refusal), why_not)
         else:
-            self.assertEqual(read.resolve_why_not, "")
+            self.assertEqual(why_not, "")
 
     def an_archer_held_by_mira(self) -> list[str]:
         """Kael, a bow in hand, set against the wolf six hexes off and hand
@@ -352,7 +367,7 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
                     self.change(letter=letter)
                     if self.read().responses:
                         self.answers(workbench.RESPONSE_NONE)
-                    self.assertEqual(self.read().resolve_why_not, "")
+                    self.assertEqual(self.why_no_press(), "")
                     gone()
                     offered = self.offered()
                     self.assertNotEqual(offered, engaged)
@@ -364,7 +379,7 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
                     self.assertEqual(self.offered(), offered)
                     self.change(letter=self.the_attack(self.read()).letter)
                     self.answers(workbench.RESPONSE_NONE)
-                    self.assertEqual(self.read().resolve_why_not, "")
+                    self.assertEqual(self.why_no_press(), "")
                     self.assert_resolve_does_as_shown()
 
     def test_an_archer_with_her_still_beside_him_stays_engaged(self):

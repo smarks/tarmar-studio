@@ -64,7 +64,7 @@ BITE_FROM_THE_REAR = "Test Wolf attacks Kael from the rear with Bite at 1 hex: m
 SHOT_HIT = "Kael attacks Test Wolf with Longbow at 6 hexes: hit"
 SHOT_MISS = "Kael attacks Test Wolf with Longbow at 6 hexes: miss"
 THROW_MISS = "Kael attacks Test Wolf with Dagger at 3 hexes: miss"
-STATED = ", dice stated at the table"
+STATED = ", dice typed in"
 
 #: An action's line as production keeps it from before #521, from the
 #: issue's own example: the sentence named the option in capitals, and the

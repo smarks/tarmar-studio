@@ -798,6 +798,7 @@ if (typeof module !== 'undefined' && module.exports) {
     putBack(page, typed, sent);
     refreshDaysControls(page);
     refreshEncounterAdds(page);
+    if (root.expeditionRoll) root.expeditionRoll.refresh(page);
     restoreFocus(page, before);
     if (answer.unchanged) sayUnchanged(sent, answer.said);
     say(page, answer.said);
@@ -837,9 +838,11 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Post an action form and show what the server answered.
    * @param {HTMLFormElement} form
+   * @param {HTMLButtonElement} [pressed] - The button that sent it: one with
+   *     an address of its own (formaction) posts there.
    * @returns {Promise<boolean>} Whether the change was recorded.
    */
-  async function submitAction(form) {
+  async function submitAction(form, pressed) {
     if (form.dataset.expeditionPending === 'yes') return false;
     const question = form.dataset.expeditionConfirm;
     if (question) {
@@ -850,13 +853,14 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!confirmed) return false;
       // The question took the focus; the answer finds it back on the form's
       // own button, so the panel drawn next knows which card it was on.
-      const pressed = form.querySelector('button[type="submit"]');
-      if (pressed) pressed.focus();
+      const button = form.querySelector('button[type="submit"]');
+      if (button) button.focus();
     }
+    const address = (pressed && pressed.getAttribute('formaction')) || form.action;
     form.dataset.expeditionPending = 'yes';
     let answer;
     try {
-      answer = await postJson(form.action, bodyOf(form));
+      answer = await postJson(address, bodyOf(form));
     } catch (error) {
       showError(form, requestFailedWords());
       return false;
@@ -1155,7 +1159,7 @@ if (typeof module !== 'undefined' && module.exports) {
       const form = submitted ? submitted.closest(ACTION_FORM) : null;
       if (!form) return;
       event.preventDefault();
-      submitAction(form);
+      submitAction(form, event.submitter);
     });
     page.addEventListener('click', (event) => {
       const target = event.target instanceof root.Element ? event.target : null;

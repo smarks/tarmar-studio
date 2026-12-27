@@ -535,8 +535,8 @@ set_initiative_button = "Set total"
 # Said when Set total is pressed with the total the fighter has. {name}: the
 # fighter. {total}: it.
 initiative_total_same = "{name}'s initiative is already {total}."
-# {roll}: the workbench's roll_button; {state}: state_button below.
-no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: “{roll}” rolls them here, or type what their player's dice showed on the workbench and press “{state}”."
+# {roll}, {accept}, {accept_all}: the buttons of a roll ([roll] below).
+no_dice_note = "Each roll on the workbench is thrown here and shown before it counts. “{accept}” takes it, “{roll}” throws it again, and a number typed over it, what a player's dice showed, is taken in its place. “{accept_all}” takes it and rolls the rest of the blow."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -655,18 +655,8 @@ no_combat_to_end = "There is no fight to end"
 stance_unchanged = "Nothing to change: that is how they stand already"
 # Why a fight closed by itself, after "is closed:".
 closed_left = "they are no longer at the table"
-# The box's label. {dice}: the dice to throw (1d20, 2d6). {purpose}: the
-# rules' word for the roll (attack, confirm, fumble, damage). {minimum},
-# {maximum}: what those dice can show.
-state_label = "{dice} for the {purpose}: what the dice show ({minimum} to {maximum})"
-# After the label when the roll adds to the dice. {modifier}: signed.
-state_adds = "{modifier} is added here."
-# And the rules' own word on the roll, when they give one.
-state_note = "{note}."
-# Beside the box for one die thrown at the table: holds the total typed.
-state_button = "Use this roll"
-# {totals}: the dice stated so far for the blow being entered.
-stated_so_far = "Stated so far: {totals}"
+# {totals}: the dice accepted so far for the blow being entered.
+stated_so_far = "Accepted so far: {totals}"
 start_over_button = "Start over"
 started_over = "The dice are let go"
 nothing_held = "No dice are held for those two"
@@ -676,7 +666,7 @@ stated_stale_changed = "The figures have changed since they were thrown."
 # Said when a die is taken and another is owed.
 owed_said = "Taken. Next: {dice} for the {purpose}"
 # What a die of a quick archer's second shot in one action is for, in the
-# box's label and in owed_said. {purpose}: the rules' word for the roll
+# roll's label and in owed_said. {purpose}: the rules' word for the roll
 # (attack, damage, confirm, fumble).
 second_shot_purpose = "{purpose} of the second shot"
 # On a card when a fighter is deep enough below nothing to owe
@@ -743,7 +733,32 @@ percentile = "percentile dice"
 # Roll or Accept pressed on a page that shows the roll as it no longer is: it
 # was rolled again or accepted in another tab, or is no longer asked for.
 moved_on = "This roll has changed since the page was drawn. Nothing was rolled or taken; here it is as it now stands."
-# What the number showing on an attack's d20 does.
+# Over the roll. {dice}: the dice thrown (1d20, 2d6). {purpose}: the rules'
+# word for the roll (attack, confirm, fumble, damage). {minimum}, {maximum}:
+# what those dice can show.
+label = "{dice} for the {purpose} ({minimum} to {maximum})"
+roll_button = "Roll"
+accept_button = "Accept"
+# Takes the number shown and rolls every die that follows it.
+accept_all_button = "Accept all"
+# Said when Roll is pressed. {total}: what the dice now show.
+thrown_again = "Rolled {total}"
+# Under the roll: the number needed, when it can fail. {lowest}: it.
+needs = "Needs {lowest} or more on the die."
+# After it, when the roll adds to the die. {modifier}: signed.
+counted = "The {modifier} added to it is counted in that."
+# When a roll that cannot fail adds to the dice. {modifier}: signed.
+adds = "{modifier} is added to the dice."
+# And the rules' own word on the roll, when they give one.
+note = "{note}."
+# In place of what the number does, when those dice cannot show it: Accept is
+# off.
+cannot_show = "{dice} shows {minimum} to {maximum}"
+# What a number comes to when the roll neither passes nor fails. {total}: the
+# number with what is added. {purpose}: as above.
+comes_to = "Comes to {total} for the {purpose}"
+# What the number showing on an attack's d20 does. The confirming roll and the
+# fumble are said in the rules' own words.
 miss = "Miss"
 hit = "Hit"
 critical = "Critical hit"
@@ -969,12 +984,17 @@ damage_set_line = "{name} takes {fatigue} Fatigue and {body} Body, set by the {g
 # rolls than the blow did, and some of the blow's dice answered nothing.
 # {totals}: each die's total, joined by dice_set_aside_joiner.
 damage_set_left_over = "The blow's dice the setting no longer asked for, set aside: {totals}"
-# Ends the line when the dice were thrown at the table and typed in, not
+# Ends the line when dice of it were thrown at the table and typed in, not
 # rolled here; else nothing.
-action_stated = ", dice stated at the table"
-# In the rules' own line for a roll, where the dice rolled here would be
-# listed. {total}: what the dice thrown at the table showed.
-stated_faces = "{total} stated at the table"
+action_stated = ", dice typed in"
+# In the rules' own line for a roll, where it lists the dice: a number typed
+# in, and dice rolled here. {total}: what the dice thrown at the table showed.
+# {faces}: each die. {again}: one of the two below, or nothing when Roll was
+# not pressed before the number was accepted.
+stated_faces = "{total} (typed in{again})"
+rolled_faces = "[{faces}] (rolled{again})"
+rolled_again_once = ", Roll pressed once"
+rolled_again = ", Roll pressed {times} times"
 # After a monster's name on its survival save's line; the rules' own lines
 # for the roll are under it. A character's line is their sheet's own.
 save_made = "survival save made"
@@ -990,9 +1010,9 @@ marked_dead = "marked dead: {cause}"
 # The words in it the log colours. A character's line is their sheet's own.
 marked_dead_outcome = "marked dead"
 monster_revived = "brought back to life, as hurt as it was"
-# A stated roll's line when the rules' own line lists no faces to replace.
-# {line}: the rules' line. {stated}: the words above.
-stated_marked = "{line} ({stated})"
+# A roll's line when the rules' own line lists no dice to replace. {line}: the
+# rules' line. {roll}: the words above.
+roll_marked = "{line}: {roll}"
 
 [return_link]
 # On a character page reached with a dashboard as the way back. The link's
@@ -1122,13 +1142,11 @@ rolls_no_dice = "The option chosen rolls no dice here."
 # Above the locked choices while dice are held for the pair.
 dice_held = "Dice are held for {actor} against {target}: Start over to change the choices."
 dice_legend = "Dice"
-# Rolls every die the attack still owes on the site's roller.
-roll_button = "Roll for me"
+# For an action that rolls no dice.
 resolve_button = "Resolve the attack"
-# Beside that button while some of the dice are held and one is still owed.
-# {resolve}: resolve_button; {dice}: the dice to throw; {purpose}: what they
-# are for.
-resolve_waits = "“{resolve}” waits for the die still owed: {dice} for {purpose}."
+# Beside that button while a roll waits to be accepted. {accept},
+# {accept_all}: that roll's own buttons.
+resolve_waits = "Accepting the last roll resolves it: “{accept}”, or “{accept_all}”."
 # Under the dice: what every die held would do, nothing written yet.
 outcome_before_heading = "If resolved now:"
 # Above the choices once an action is resolved, as its line was written,

@@ -79,9 +79,6 @@ test.describe('The adventure dashboard: an action in the log', () => {
         // The hit typed, each die the least it can show: the same blow on
         // every run, where dice the site rolled could miss or fumble (#527).
         await typeAHit(page);
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
-            page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
-        ));
         await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
 
         const action = newestAction(dashboard);

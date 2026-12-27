@@ -59,7 +59,7 @@ from tarmar_engine.state import BODY_POOL, FATIGUE_POOL, CombatantState
 from battle.models import BattleEvent
 from characters.models import MAX_INT_FIELD_VALUE
 from characters.services import MAX_POOL_DAMAGE
-from common.rolling import Roller, roll_payload
+from common.rolling import Roller
 
 from .combat import (
     ATTACKER_ID,
@@ -131,6 +131,7 @@ from .resolve import (
     PAYLOAD_LETTER,
     PAYLOAD_PAIRING,
     PAYLOAD_SEATS,
+    ROLL_AGAIN,
     ROLL_STATED,
     ROLLS,
     SEAT,
@@ -139,6 +140,7 @@ from .resolve import (
     engine_lines,
     live_fight_refusal,
     pairing_of,
+    rolls_kept,
     settle,
 )
 from .seating import (
@@ -423,6 +425,7 @@ def _kept(rolls: Sequence[Mapping[str, Any]]) -> list[KeptRoll]:
             die=HeldDie(
                 sum(roll["faces"]),
                 None if roll.get(ROLL_STATED) else tuple(roll["faces"]),
+                roll.get(ROLL_AGAIN, 0),
             ),
         )
         for roll in rolls
@@ -908,13 +911,8 @@ def _record(
             },
             PAYLOAD_SET_LOSS: {LOSS_FATIGUE: loss[0], LOSS_BODY: loss[1]},
             ROLLS: [
-                {**roll, ROLL_STATED: stated, ROLL_NEW: new}
-                for roll, stated, new in zip(
-                    roll_payload(dice.records),
-                    dice.stated_rolls,
-                    dice.new_rolls,
-                    strict=True,
-                )
+                {**roll, ROLL_NEW: new}
+                for roll, new in zip(rolls_kept(dice), dice.new_rolls, strict=True)
             ],
             PAYLOAD_LEFT_OVER: left_over,
             PAYLOAD_ENGINE: [

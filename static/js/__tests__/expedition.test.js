@@ -400,7 +400,7 @@ describe('what is typed for one blow, pair, roll or attack is never left in anot
                 <input type="number" name="body" value="${body}" data-focus-key="workbench-set-body-${action}">
             </form>
         </details>`;
-    /** The workbench's facts, and the box for a die thrown at the table. */
+    /** The workbench's facts, and the box of the roll it asks for. */
     const bench = (pair, roll) => `
         <form action="/choose/" data-expedition-action data-expedition-typed-for="${pair}">
             <select name="arc" data-focus-key="workbench-arc"><option>front</option><option>rear</option></select>
@@ -408,7 +408,7 @@ describe('what is typed for one blow, pair, roll or attack is never left in anot
             <input type="number" name="modifier" value="0" data-focus-key="workbench-modifier">
         </form>
         <form action="/state/" data-expedition-action data-expedition-typed-for="${pair},${roll}">
-            <input type="number" name="total" data-focus-key="workbench-stated">
+            <input type="number" name="total" data-focus-key="expedition-workbench-roll-total">
         </form>`;
     const draw = (combat) => expedition.paint({ panels: { combat } });
     const values = (...keys) => keys.map((key) => byKey(key).value);
@@ -441,16 +441,16 @@ describe('what is typed for one blow, pair, roll or attack is never left in anot
 
     test('a die typed stays with its roll, and the focus passes to the next', () => {
         loadPage(undefined, { combat: bench('1,member-7,figure-21', ',1d20') });
-        type({ 'workbench-stated': '14' });
-        byKey('workbench-stated').focus();
+        type({ 'expedition-workbench-roll-total': '14' });
+        byKey('expedition-workbench-roll-total').focus();
         draw(bench('1,member-7,figure-21', ',1d20'));
-        expect(values('workbench-stated')).toEqual(['14']);
+        expect(values('expedition-workbench-roll-total')).toEqual(['14']);
         draw(bench('1,member-7,figure-21', '9,2d6'));
-        expect(values('workbench-stated')).toEqual(['']);
-        expect(document.activeElement).toBe(byKey('workbench-stated'));
-        type({ 'workbench-stated': '5' });
+        expect(values('expedition-workbench-roll-total')).toEqual(['']);
+        expect(document.activeElement).toBe(byKey('expedition-workbench-roll-total'));
+        type({ 'expedition-workbench-roll-total': '5' });
         draw(bench('1,figure-21,member-7', '9,2d6'));
-        expect(values('workbench-stated')).toEqual(['']);
+        expect(values('expedition-workbench-roll-total')).toEqual(['']);
     });
 
     test('what is typed over one attack is not left for the one that moved into its place', () => {

@@ -9,12 +9,16 @@ shoot again and a turn begun do, and arranging the table does not.
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat, damage_set, falls, initiative, workbench
+from . import combat, damage_set, due, falls, initiative, workbench
 from . import undo as undoing
+from .due import ASKED, HELD, KEY, SEEN, SHOWN, TOTAL
+from .models import ExpeditionEvent
 from .panels import (
     ACTION_PANELS,
     ARRANGED_PANELS,
@@ -36,9 +40,7 @@ from .wording import words
 FIGHTER = "fighter"
 STANCE = "stance"
 TAKEN = "taken"
-TOTAL = "total"
 CAUSE = "cause"
-HELD = "held"
 TURN = "turn"
 #: The fighters a roll for initiative names as not rolled.
 FIGHTERS = "fighters"
@@ -47,10 +49,7 @@ SEQUENCE = "sequence"
 FATIGUE = "fatigue"
 BODY = "body"
 
-#: What a form sends back to say what it was showing when it was pressed:
-#: a pairing's facts, the roll its box asked for, the dice it held.
-SEEN = "seen"
-ASKED = "asked"
+#: The dice Start over's page showed as held.
 STATED = "stated"
 
 
@@ -180,58 +179,63 @@ def workbench_next_actor(request: HttpRequest, pk: int) -> HttpResponseBase:
     return said_answer(request, pk, workbench.said_of(read), ARRANGED_PANELS)
 
 
+def _bench_shown(data: dict[str, Any]) -> due.BenchShown:
+    """What the page was showing of the workbench and of its roll."""
+    return due.BenchShown(
+        seen=data.get(SEEN),
+        held=whole_number(data.get(HELD)),
+        asked=data.get(ASKED),
+        key=data.get(KEY),
+        shown=data.get(SHOWN),
+    )
+
+
 @game_master_endpoint
 def workbench_state(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Hold one total thrown at the table (``total``) for the attack chosen
-    on the workbench; the first commits the choices. The page sends the
-    draft, the dice held and the roll asked for as it showed them."""
+    """Accept the roll the workbench shows (``key``, as ``shown``) with the
+    number in its box (``total``): the site's own, or one thrown at the table.
+    The first commits the choices, and the last writes the action. The page
+    sends the draft, the dice held and the roll asked for as it showed them."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    read = workbench.state_held_die(
-        pk,
-        request.user,
-        data.get(SEEN),
-        whole_number(data.get(TOTAL)),
-        whole_number(data.get(HELD)),
-        data.get(ASKED),
+    accepted = due.accept(
+        pk, request.user, _bench_shown(data), whole_number(data.get(TOTAL))
     )
-    return said_answer(request, pk, workbench.dice_said(read), ARRANGED_PANELS)
+    if isinstance(accepted, ExpeditionEvent):
+        return panels_answer(request, pk, accepted, ACTION_PANELS)
+    return said_answer(request, pk, workbench.dice_said(accepted), ARRANGED_PANELS)
 
 
 @game_master_endpoint
 def workbench_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Roll every die the attack chosen on the workbench still owes, on the
-    site's roller, and hold them; the first commits the choices."""
+    """Throw the roll the workbench shows (``key``, as ``shown``) again,
+    before it is accepted. Nothing is held and no line is written."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    read = workbench.roll_dice(
-        pk,
-        request.user,
-        data.get(SEEN),
-        whole_number(data.get(HELD)),
-        data.get(ASKED),
-    )
-    return said_answer(request, pk, workbench.dice_said(read), ARRANGED_PANELS)
+    proposal = due.reroll(pk, request.user, data.get(KEY), data.get(SHOWN))
+    said = words().roll.thrown_again.format(total=due.shown_total(proposal))
+    return said_answer(request, pk, said, ARRANGED_PANELS)
 
 
 @game_master_endpoint
 def workbench_resolve(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Resolve the action chosen on the workbench: with the dice held, or
-    with none held, every die rolled on the site's roller in the same press.
-    The page sends the draft, the dice held and the roll asked for as it
-    showed them."""
+    """Resolve the action chosen on the workbench: one that rolls no dice, or
+    whose dice are all held. From a roll's Accept all, which names the roll
+    (``key``), the number in its box (``total``) is accepted and the site
+    rolls every die that follows, in the same press. The page sends the
+    draft, the dice held and the roll asked for as it showed them."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = workbench.resolve_chosen(
-        pk,
-        request.user,
-        data.get(SEEN),
-        whole_number(data.get(HELD)),
-        data.get(ASKED),
-    )
+    page = _bench_shown(data)
+    if page.key is None:
+        event = workbench.resolve_chosen(
+            pk, request.user, page.seen, page.held, page.asked
+        )
+    else:
+        event = due.accept_all(pk, request.user, page, whole_number(data.get(TOTAL)))
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 

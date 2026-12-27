@@ -241,7 +241,7 @@ class TheRuleTableTest(SimpleTestCase):
 
     def test_dice_whose_faces_were_not_listed_are_marked_before_the_note(self):
         event = blow("hit", MONSTER, MEMBER)
-        event.lines[0] += " (17 stated at the table)"
+        event.lines[0] += ": 17 (typed in)"
         self.assertEqual(marks_of(event), ([("hit", BAD)], [[("hit", BAD)]]))
 
 

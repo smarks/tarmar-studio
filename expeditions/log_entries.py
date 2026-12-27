@@ -70,7 +70,7 @@ from characters.services import (
     SURVIVAL_SAVE_MADE,
 )
 
-from .combat import TARGET_ID
+from .combat import AT_A_TARGET, FUMBLE, TARGET_ID
 from .days import checks_met
 from .encounters import PAYLOAD_FIGURE
 from .events import kind_sentence
@@ -96,16 +96,11 @@ ENGINE_DICE_CLAUSE = " (d20 {bonus:+d} vs TN {target_number})"
 ENGINE_BONUS = "to_hit_bonus"
 ENGINE_TARGET_NUMBER = "target_number"
 
-#: The engine's word for an attack roll of a natural 1, and the purpose of the
-#: roll on the fumble table after it, whose outcome names what the fumble did.
-FUMBLE = "fumble"
 #: The rolls an action's own figure makes, whose outcomes are coloured. The
 #: engine names no figure on a roll but by its name, which two figures may
 #: share; these it rolls for the figure taking the action and no other, among
 #: the options the dashboard resolves. Any other roll's is left plain.
-CONFIRM_PURPOSE = "confirm"
 DRAW_PURPOSE = "draw dagger"
-AT_A_TARGET = frozenset({ATTACK_PURPOSE, CONFIRM_PURPOSE})
 ACTING_PURPOSES = AT_A_TARGET | {FUMBLE, DRAW_PURPOSE}
 
 #: The engine's words for how a survival save came out, by whether it was

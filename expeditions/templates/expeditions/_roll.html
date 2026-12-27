@@ -1,0 +1,34 @@
+{% comment %}
+One roll the dashboard asks for (issue #561), already thrown and not yet
+accepted: Roll, which throws it again; the box, holding what it shows, where
+what a player's dice showed may be typed; Accept; and Accept all, which takes
+the number and rolls every die that follows. Beneath: the number needed, what
+is added, and what the number now in the box comes to, in words, or why it
+cannot be accepted.
+
+Every word and number is the server's: static/js/expedition-roll.js looks the
+number in the box up in data-bands and switches Accept, and knows no rule. A
+number typed and not sent is for this roll as it was thrown
+(data-expedition-typed-for), so Roll puts its own in its place.
+
+Takes roll (expeditions.due.RollView), roll_id (the element's id, which the
+ids and focus keys of its parts begin with) and roll_words.
+{% endcomment %}
+<div class="expedition-roll" id="{{ roll_id }}" data-roll data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
+    <label class="expedition-roll-label" for="{{ roll_id }}-total">{{ roll.label }}</label>
+    <form method="post" action="{{ roll.urls.roll }}" class="expedition-control-form" data-expedition-action>
+        <input type="hidden" name="key" value="{{ roll.key }}">
+        <input type="hidden" name="shown" value="{{ roll.mark }}">
+        <button type="submit" class="button secondary" id="{{ roll_id }}-again" data-focus-key="{{ roll_id }}-again" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.roll_button }}</button>
+    </form>
+    <form method="post" action="{{ roll.urls.accept }}" class="expedition-control-form" id="{{ roll_id }}-accept-form" data-expedition-action data-expedition-typed-for="{{ roll.key }},{{ roll.mark }}">
+        {% for name, value in roll.sends.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <input type="hidden" name="key" value="{{ roll.key }}">
+        <input type="hidden" name="shown" value="{{ roll.mark }}">
+        <input type="number" name="total" id="{{ roll_id }}-total" value="{{ roll.value }}" min="{{ roll.minimum }}" max="{{ roll.maximum }}" step="1" required inputmode="numeric" autocomplete="off" data-focus-key="{{ roll_id }}-total" data-empty-is-zero aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">
+        <button type="submit" class="button" id="{{ roll_id }}-accept" data-focus-key="{{ roll_id }}-accept" data-roll-accept aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.accept_button }}</button>
+        <button type="submit" class="button secondary" id="{{ roll_id }}-accept-all" data-focus-key="{{ roll_id }}-accept-all" data-roll-accept formaction="{{ roll.urls.accept_all }}" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.accept_all_button }}</button>
+    </form>
+    <p class="expedition-roll-verdict" id="{{ roll_id }}-verdict" data-roll-verdict aria-live="polite">{{ roll.verdict }}</p>
+    {% if roll.terms %}<p class="expedition-saves-note" id="{{ roll_id }}-needs">{{ roll.terms }}</p>{% endif %}
+</div>

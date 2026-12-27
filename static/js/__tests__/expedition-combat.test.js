@@ -66,6 +66,15 @@ describe('the damage set by hand', () => {
         expect(box('body').value).toBe('12');
     });
 
+    test('a roll\'s box emptied goes to 0 too, and what follows the box hears it', () => {
+        box('other').insertAdjacentHTML('beforeend', '<input type="number" id="roll" value="9" data-empty-is-zero>');
+        const heard = jest.fn();
+        document.body.addEventListener('input', heard, { once: true });
+        leave('roll', '');
+        expect(box('roll').value).toBe('0');
+        expect(heard).toHaveBeenCalledTimes(1);
+    });
+
     test('a box of any other form may be left empty', () => {
         leave('elsewhere', '');
         expect(box('elsewhere').value).toBe('');

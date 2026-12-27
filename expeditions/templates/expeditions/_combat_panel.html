@@ -3,7 +3,7 @@ The combat panel's contents (issue #427): the turn and its initiative, the
 combat workbench, the fighters on two sides, the party and everyone else, and
 under them who is set against whom. Every figure and every number is the
 server's, read from the records each time this is drawn
-(expeditions.combat.combat_table, expeditions.workbench.reading): what a
+(expeditions.combat.combat_table, expeditions.due.bench_drawn): what a
 fighter has left, what an actor needs on the d20 and what a hit does are the
 hex board's own seat and the engine's own arithmetic, and the template
 computes none.
@@ -15,11 +15,11 @@ Part; each is disabled, with the reason beside it, while it cannot be used.
 Rendered for the dashboard and again, from the records, in the answer to
 every change that touches a fighter. Takes combat (a CombatTable), expedition,
 can_change, arcs (each arc and its word), max_range, max_modifier,
-bench (the combat workbench, read when drawn), combat_words,
-workbench_words, edit_panel_words, party_words and words.
+bench_drawn (the combat workbench with the roll it asks for, read when
+drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words and words.
 {% endcomment %}
 {% load wording %}
-{% with table=combat bench=bench %}
+{% with table=combat drawn=bench_drawn %}{% with bench=drawn.read roll=drawn.roll %}
 {% include "expeditions/_refusal.html" with message="" %}
 <div class="expedition-combat-turn">
     <strong id="expedition-turn" data-turn="{{ table.turn }}">{% filled combat_words.turn turn=table.turn %}</strong>
@@ -93,7 +93,7 @@ workbench_words, edit_panel_words, party_words and words.
 {# One action chosen at a time: the actor, the target, the option and the response (expeditions.workbench). #}
 {% if can_change %}{% include "expeditions/_workbench.html" with bench=bench %}{% endif %}
 {% if can_change %}
-<p class="expedition-saves-note" id="expedition-combat-note">{% filled combat_words.no_dice_note roll=workbench_words.roll_button state=combat_words.state_button %}</p>
+<p class="expedition-saves-note" id="expedition-combat-note">{% filled combat_words.no_dice_note roll=roll_words.roll_button accept=roll_words.accept_button accept_all=roll_words.accept_all_button %}</p>
 {% else %}
 <p class="party-none" id="expedition-combat-ended">{{ combat_words.ended }}</p>
 {% endif %}
@@ -138,4 +138,4 @@ workbench_words, edit_panel_words, party_words and words.
     <li class="party-none" id="expedition-no-exchanges">{{ combat_words.none }}</li>
     {% endfor %}
 </ul>
-{% endwith %}
+{% endwith %}{% endwith %}

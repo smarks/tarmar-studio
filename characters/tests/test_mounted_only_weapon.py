@@ -142,11 +142,12 @@ class LancesPutDownMigrationTest(TransactionTestCase):
         return state
 
     def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it."""
+        """Leave the database where the rest of the suite expects it: every
+        app at its newest, for running this one back takes back those that
+        depend on it."""
         executor = MigrationExecutor(connection)
         executor.loader.build_graph()
-        newest = executor.loader.graph.leaf_nodes("characters")
-        self.migrate_to(newest[0][1])
+        executor.migrate(executor.loader.graph.leaf_nodes())
         super().tearDown()
 
     def test_only_the_lance_is_put_down(self) -> None:

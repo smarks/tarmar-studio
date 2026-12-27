@@ -122,6 +122,13 @@ class KeptRolls:
         """For each roll kept, whether it was stated at the table: none."""
         return [False] * len(self.records)
 
+    @property
+    def held(self) -> list[HeldDie]:
+        """The dice kept, each with its faces."""
+        return [
+            HeldDie(sum(record.faces), tuple(record.faces)) for record in self.records
+        ]
+
     def roll(self, specification: str, **asked: Any) -> RollRecord:
         """Roll as the roller under this one does, and keep the record."""
         record = self._roller.roll(specification, **asked)
@@ -182,6 +189,7 @@ class StatedDice:
 
     def __init__(self, totals: Sequence[int] = ()) -> None:
         self._waiting = list(totals)
+        self.held: list[HeldDie] = []
         self.records: list[RollRecord] = []
 
     @property
@@ -212,7 +220,9 @@ class StatedDice:
         asked = _Asked(specification, purpose, modifier, target_number, outcome)
         if not self._waiting:
             raise DieOwed(asked.owed())
-        record = asked.stated(self._waiting.pop(0))
+        die = HeldDie(self._waiting.pop(0))
+        record = asked.stated(die.total)
+        self.held.append(die)
         self.records.append(record)
         return record
 
@@ -226,10 +236,13 @@ class HeldDie:
             the roll adds.
         faces: The faces the site rolled, in order; ``None`` for a total
             stated at the table, whose dice were not seen one by one.
+        rolled_again: How many times Roll was pressed before it was accepted
+            (:mod:`expeditions.due`).
     """
 
     total: int
     faces: tuple[int, ...] | None = None
+    rolled_again: int = 0
 
     @property
     def rolled_here(self) -> bool:
@@ -237,15 +250,21 @@ class HeldDie:
         return self.faces is not None
 
 
-def held_dice(stated: Sequence[int], faces: Sequence[object]) -> list[HeldDie]:
-    """The dice a pairing holds, from its totals and the faces kept beside
-    them (``Pairing.stated`` and ``Pairing.held_faces``).
+def held_dice(
+    stated: Sequence[int],
+    faces: Sequence[object],
+    rolled_again: Sequence[int] = (),
+) -> list[HeldDie]:
+    """The dice a pairing holds, from its totals and what is kept beside
+    them (``Pairing.stated``, ``Pairing.held_faces`` and
+    ``Pairing.held_rolled_again``).
 
     A release that predates the faces writes totals without them: a list of
     faces shorter than the totals reads the rest as stated, and a longer one
     is cut to the totals. Faces that do not add up to their total (left
     behind by such a release letting the dice go and stating others) read
-    as stated too: the total is what the table holds.
+    as stated too: the total is what the table holds. A die with no count of
+    the times Roll was pressed was accepted as first thrown.
     """
     held = []
     for index, total in enumerate(stated):
@@ -258,7 +277,8 @@ def held_dice(stated: Sequence[int], faces: Sequence[object]) -> list[HeldDie]:
             and sum(given) == total
             else None
         )
-        held.append(HeldDie(total, rolled))
+        again = rolled_again[index] if index < len(rolled_again) else 0
+        held.append(HeldDie(total, rolled, again))
     return held
 
 

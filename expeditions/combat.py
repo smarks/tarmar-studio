@@ -427,9 +427,10 @@ def even_the_reverse(pairing: Pairing, reverse: Pairing | None) -> bool:
 
 
 def asked_mark(owed: Owed) -> str:
-    """The roll a pairing's dice ask for as one mark, which the workbench's box sends back with
-    the total typed (:func:`expeditions.workbench.state_held_die`): the
-    dice and what they are for."""
+    """The roll a pairing's dice ask for as one mark, which the workbench's
+    roll sends back with the number accepted
+    (:func:`expeditions.workbench.hold_die`): the dice and what they are
+    for."""
     return f"{owed.dice}{MARK_JOINER}{owed.purpose}"
 
 
@@ -640,6 +641,11 @@ def hand_back_seats(seat_ids: Iterable[int]) -> None:
             seat.delete()
 
 
+def dice_held(pairing: Pairing) -> list[HeldDie]:
+    """The dice a pairing holds, in the order they were taken."""
+    return held_dice(pairing.stated, pairing.held_faces, pairing.held_rolled_again)
+
+
 def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetGo:
     """Let go of the dice held for a pairing's blow, and hand back what the
     combat workbench changed to hold the first of them
@@ -654,11 +660,7 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
         pairing: The pairing, which holds dice.
     """
     setup = pairing.held_setup
-    rolled = tuple(
-        die.total
-        for die in held_dice(pairing.stated, pairing.held_faces)
-        if die.rolled_here
-    )
+    rolled = tuple(die.total for die in dice_held(pairing) if die.rolled_here)
     attacker, target = seat_name(pairing.attacker), seat_name(pairing.target)
     answer = Answer(seat_ref(pairing.attacker), pairing.held_response)
     # Saving no dice lets go of what they were held for, the setup with them.
@@ -835,11 +837,25 @@ def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> Played:
     )
 
 
+#: The engine's word for a natural 20's confirming roll.
+CONFIRM_PURPOSE = "confirm"
+#: The engine's word for a blow a natural 1 spoils, and for the roll that says
+#: what comes of it.
+FUMBLE = "fumble"
+#: What a figure rolls against another: the attack and its confirming roll.
+AT_A_TARGET = frozenset({ATTACK_PURPOSE, CONFIRM_PURPOSE})
+#: A blow's rolls whose number decides something: whether it lands, whether a
+#: natural 20 is severe, and what a natural 1 comes to. The rest add up
+#: (damage).
+JUDGED_PURPOSES = AT_A_TARGET | {FUMBLE}
+
+
 def attack_outcomes(
     pairing: Pairing, letter: str, owed: Owed, *, response: str | None = None
 ) -> dict[int, str]:
-    """What the engine calls an attack roll that is owed, for each total its
-    dice can show: ``"miss"``, ``"hit"`` and the rest of its own words.
+    """What the engine calls a roll that is owed and that it judges
+    (:data:`JUDGED_PURPOSES`), for each total its dice can show: ``"miss"``,
+    ``"hit"`` and the rest of its own words.
 
     Each total is played on a copy of the pairing's scratch table after the
     dice held, and the outcome read off the engine's line for that roll.
@@ -856,14 +872,14 @@ def attack_outcomes(
         response: How the target answers, in place of the stance they hold.
 
     Returns:
-        The engine's word for each total, lowest first; empty when the die
-        owed is no attack roll (a confirming roll, damage).
+        The engine's word for each total, lowest first; empty when the
+        engine does not judge the roll owed (damage).
 
     Raises:
         ExpeditionRefusal: The attacker's menu offers no such attack at the
             target, or a die held is one its roll cannot show.
     """
-    held = held_dice(pairing.stated, pairing.held_faces)
+    held = dice_held(pairing)
     laid, attack = _laid_attack(pairing, letter, response)
     outcomes: dict[int, str] = {}
     for total in range(owed.minimum, owed.maximum + 1):
@@ -877,7 +893,7 @@ def attack_outcomes(
             if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
         ]
         tried = rolls[len(held)]
-        if tried[PURPOSE_KEY] != ATTACK_PURPOSE:
+        if tried[PURPOSE_KEY] not in JUDGED_PURPOSES:
             return {}
         outcomes[total] = tried[OUTCOME_KEY]
     return outcomes
@@ -1873,7 +1889,7 @@ def table_mark(laid: Table, attack: Any) -> str:
     numbers. Whatever changes any of it, by whichever path (a stance, a
     blow on another row, a sheet, a pairing made or parted, a figure gone),
     changes the mark, and dice held against the old one go no further
-    (:func:`read_exchange`, :func:`expeditions.workbench.state_held_die`).
+    (:func:`read_exchange`, :func:`expeditions.workbench.hold_die`).
 
     The pairing's own facts (arc, range and modifier, which the runner
     applies) are not in it: the workbench locks its choices while dice are
@@ -1929,7 +1945,7 @@ def _owed(
         longer fit the figures as they now stand (a weapon changed on the
         sheet, a stance taken since).
     """
-    dice = HeldDice(held_dice(pairing.stated, pairing.held_faces))
+    dice = HeldDice(dice_held(pairing))
     try:
         play(laid.state, attacker, attack, dice, modifier=pairing.modifier)
     except DieOwed as asked:

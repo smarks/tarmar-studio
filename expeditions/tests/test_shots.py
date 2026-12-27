@@ -55,6 +55,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
 from .helpers import (
+    hold_total,
     pair,
     ready_on_the_workbench,
     set_facts,
@@ -985,7 +986,7 @@ class HeldWhileShootingStatedTest(HeldWhileShootingScene, StatedTestCase):
         )
         stood = self.what_stands()
         with self.assertRaises(ExpeditionRefusal) as refused:
-            workbench.state_held_die(
+            hold_total(
                 self.expedition.pk,
                 self.game_master,
                 read.mark,
@@ -1529,7 +1530,7 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
         assert bench is not None
         self.assertIn(escape(combat.stale_words()), bench.group(0))
         self.assertIn(self.url("start_over", self.shooting.pk), bench.group(0))
-        self.assertNotIn('id="expedition-workbench-state"', bench.group(0))
+        self.assertNotIn("data-roll", bench.group(0))
         self.assertRegex(
-            bench.group(0), r'id="expedition-workbench-roll"[^>]* disabled'
+            bench.group(0), r'id="expedition-workbench-resolve"[^>]* disabled'
         )

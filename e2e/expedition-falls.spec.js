@@ -214,7 +214,8 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.figures[0].save_due).toBe(false);
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveText(record.figures[0].state);
         await expect(beastCard(page).locator('.expedition-fighter-state')).toHaveText(record.figures[0].state);
-        await expect(combat.locator('#expedition-workbench-roll')).toBeDisabled();
+        await expect(combat.locator('#expedition-workbench-roll')).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-resolve')).toBeDisabled();
         await expect(page.locator(SAVE_DUE)).toHaveCount(0);
 
         // Deep below nothing it owes a save: said, and offered, on its card

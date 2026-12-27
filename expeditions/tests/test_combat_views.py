@@ -52,6 +52,7 @@ from expeditions.workbench import RESPONSE_NONE
 from parties.models import PartyMembership
 
 from .helpers import (
+    accept_form,
     pair,
     survival_save_showing,
     without_colour,
@@ -165,7 +166,9 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertIn(
             escape(
                 said.no_dice_note.format(
-                    roll=words().workbench.roll_button, state=said.state_button
+                    roll=words().roll.roll_button,
+                    accept=words().roll.accept_button,
+                    accept_all=words().roll.accept_all_button,
                 )
             ),
             panel,
@@ -363,7 +366,7 @@ class ThePanelTest(CombatPanelTestCase):
         self.choose(self.priced(self.kael_at_the_wolf()), response=RESPONSE_NONE)
         boxes = re.findall(r'<input type="number"[^>]*>|<select[^>]*>', self.panel())
         # The workbench's Select actor and Select target, its arc, range and
-        # modifier, and its box for a die thrown at the table.
+        # modifier, and the box of the roll it asks for.
         self.assertEqual(len(boxes), 6)
         for box in boxes:
             with self.subTest(box=box):
@@ -750,7 +753,7 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
     def test_resolving_answers_with_every_panel_a_blow_may_touch(self):
         bench = self.choose(self.priced(self.at_kael), response=RESPONSE_NONE)
         response = self.post_json(
-            self.url("workbench_resolve"), self.resolve_form(bench)
+            self.url("workbench_resolve"), form_fields(accept_form(bench))
         )
         self.assertEqual(response.status_code, 200)
         answer = response.json()
@@ -790,7 +793,7 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         bench = self.choose(bench, target=workbench.NOBODY)
         bench = self.choose(bench, letter="k")
         self.assertNotRegex(bench, r'id="expedition-workbench-resolve"[^>]* disabled')
-        self.assertRegex(bench, r'id="expedition-workbench-roll"[^>]* disabled')
+        self.assertNotIn("data-roll", bench)
         self.assertIn(escape(words().workbench.rolls_no_dice), bench)
         response = self.post_json(
             self.url("workbench_resolve"), self.resolve_form(bench)
@@ -1037,42 +1040,38 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
     def setUp(self):
         super().setUp()
         self.mine = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
-        never = mock.patch.object(
-            Roller,
-            "roll",
-            side_effect=AssertionError("the site's roller was asked for a stated die"),
-        )
-        never.start()
-        self.addCleanup(never.stop)
+        # What the site throws for each roll is no number a test here types.
+        thrown = mock.patch("common.rolling.random.randint", return_value=1)
+        thrown.start()
+        self.addCleanup(thrown.stop)
 
     def box(self, bench: str) -> dict[str, str]:
-        """The fields the box for a die thrown at the table sends, as drawn."""
-        return form_fields(
-            found(r'<form[^>]*id="expedition-workbench-state".*?</form>', bench)
-        )
+        """The fields the roll's Accept sends, as drawn."""
+        return form_fields(accept_form(bench))
 
     def state(self, fields: Mapping[str, object]):
         return self.post_json(self.url("workbench_state"), fields)
 
     def test_the_box_is_named_by_its_label_above_the_row(self):
-        """The label stands above the row of dice controls, outside the
-        box's form so the box sits on one line with the buttons (#519), and
-        still names the box."""
+        """The label stands above the row of the roll's controls, outside
+        the box's form so the box sits on one line with the buttons (#519),
+        and still names the box."""
         bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
         owed = read_exchange(self.fresh(self.mine)).owed
         assert owed is not None
-        said = words().combat_panel.state_label.format(
+        said = words().roll.label.format(
             dice=owed.dice,
             purpose=owed.purpose,
             minimum=owed.minimum,
             maximum=owed.maximum,
         )
-        label = found(r'<label class="expedition-workbench-state-label"[^>]*>', bench)
-        self.assertIn('for="expedition-workbench-stated"', label)
+        label = found(r'<label class="expedition-roll-label"[^>]*>', bench)
+        self.assertIn('for="expedition-workbench-roll-total"', label)
         self.assertIn(f"{label}{escape(said)}</label>", bench)
-        box = found(r'<form[^>]*id="expedition-workbench-state".*?</form>', bench)
+        box = accept_form(bench)
         self.assertRegex(
-            box, r'<input type="number" name="total" id="expedition-workbench-stated"'
+            box,
+            r'<input type="number" name="total" id="expedition-workbench-roll-total"',
         )
         self.assertNotIn("<label", box)
 
@@ -1082,26 +1081,32 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
 
     def test_what_is_typed_is_for_the_turn_the_pair_and_the_roll(self):
         """Issue #553: the page puts back what was typed and not sent only
-        where these are what they were."""
-        choices, die = "expedition-workbench-form", "expedition-workbench-state"
+        where these are what they were. A number typed over a roll is for
+        that throw of it: Roll puts its own in its place."""
+        choices = "expedition-workbench-form"
+        die = "expedition-workbench-roll-accept-form"
         bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
         turn = self.fresh(self.mine).expedition.turn
         pair_mark = f"{turn},{self.kael_ref},{self.wolf_ref}"
         self.assertEqual(self.typed_for(bench, choices), pair_mark)
         first = read_exchange(self.fresh(self.mine))
+        thrown = self.box(bench)
         self.assertEqual(
-            self.typed_for(bench, die), escape(f"{pair_mark},,{first.asked_mark}")
+            self.typed_for(bench, die), f"{thrown['key']},{thrown['shown']}"
         )
+        answer = self.post_json(self.url("workbench_roll"), thrown)
+        bench = self.bench(answer.json()["panels"]["combat"])
+        again = self.box(bench)
+        self.assertEqual(again["key"], thrown["key"])
+        self.assertNotEqual(again["shown"], thrown["shown"])
+        self.assertEqual(self.typed_for(bench, die), f"{again['key']},{again['shown']}")
         answer = self.state({**self.box(bench), "total": first.face})
         self.assertEqual(answer.status_code, 200)
         bench = self.bench(answer.json()["panels"]["combat"])
         second = read_exchange(self.fresh(self.mine))
         self.assertNotEqual(second.asked_mark, first.asked_mark)
         self.assertEqual(self.typed_for(bench, choices), pair_mark)
-        self.assertEqual(
-            self.typed_for(bench, die),
-            escape(f"{pair_mark},{first.face},{second.asked_mark}"),
-        )
+        self.assertNotEqual(self.box(bench)["key"], thrown["key"])
 
     def test_a_total_from_a_page_the_dice_have_left_behind_is_refused(self):
         """The box as drawn says the draft, how many dice it shows as held
@@ -1111,7 +1116,7 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
         stale = self.box(bench)
         self.assertEqual(
             {key: stale[key] for key in ("held", "asked", "total")},
-            {"held": "0", "asked": "1d20,attack", "total": ""},
+            {"held": "0", "asked": "1d20,attack", "total": "1"},
         )
         face = read_exchange(self.fresh(self.mine)).face
         assert face is not None and face < 20
@@ -1124,7 +1129,9 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
         )
         refusals = words().refusals
         for body, refusal in (
-            ({**stale, "total": "3"}, refusals.stated_out_of_step),
+            ({**stale, "total": "3"}, words().roll.moved_on),
+            ({**now, "total": "3", "key": stale["key"]}, words().roll.moved_on),
+            ({**now, "total": "3", "shown": "9,6,6"}, words().roll.moved_on),
             ({**now, "total": "3", "held": "one"}, refusals.stated_out_of_step),
             ({**now, "total": "3", "held": "9" * 5000}, refusals.stated_out_of_step),
             # As many held as the workbench holds, and another roll asked for.
@@ -1147,13 +1154,14 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
                     "2d6,damage",
                 )
         # A page that says nothing of what it showed holds nothing either.
-        for missing in ("seen", "held", "asked"):
+        for missing in ("seen", "held", "asked", "shown"):
             body = {key: value for key, value in now.items() if key != missing}
             with self.subTest(missing=missing):
                 response = self.state({**body, "total": "3"})
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], refusals.nothing_seen)
-        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [face])
+        stored = Pairing.objects.get(pk=self.mine.pk)
+        self.assertEqual((stored.stated, stored.held_faces), ([face], [None]))
 
     def test_a_body_that_is_not_json_states_nothing(self):
         response = self.client.post(
@@ -1168,7 +1176,7 @@ class StatedDiceEndpointTest(CombatPanelTestCase):
         bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
         fields = self.box(bench)
         services.end_expedition(self.expedition.pk, self.game_master)
-        self.assertNotIn('id="expedition-workbench-state"', self.panel())
+        self.assertNotIn("data-roll", self.panel())
         response = self.state({**fields, "total": "15"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], words().refusals.ended)

@@ -15,7 +15,7 @@ const { uniqueName } = require('./unique-name');
 const { PHONE_SCREEN } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, COMBAT, WORKBENCH, WORKBENCH_STATE, partyCards, othersCards, fighterRef,
+    armWithASword, COMBAT, WORKBENCH, WORKBENCH_ROLL, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, stateOnTheWorkbench, untilPainted,
 } = require('./expedition');
 
@@ -261,7 +261,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
         ));
         await expect(changed).toHaveCount(0);
         await page.reload();
-        await expect(bench.locator(WORKBENCH_STATE)).toBeVisible();
+        await expect(bench.locator(WORKBENCH_ROLL)).toBeVisible();
         await expect(changed).toHaveCount(0);
     });
 

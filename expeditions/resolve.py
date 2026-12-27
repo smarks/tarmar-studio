@@ -34,9 +34,10 @@ situational one, in a runner that differs from the hex board's in that alone
 Whose dice: the site's roller throws them, for a monster, a person or a
 party member; or they were thrown at the table, by a player or by the Game
 Master, and he types what they showed, one roll at a time as the engine asks
-for them. The workbench holds every die until Resolve
-(:func:`expeditions.workbench.resolve_chosen`), which replays them here; a
-die typed in is marked as stated on the line.
+for them. The workbench holds each die as it is accepted
+(:func:`expeditions.due.accept`), and with the last they are replayed here
+(:func:`expeditions.workbench.resolve_chosen`); the line says of each whether
+it was rolled or typed in.
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ from tarmar_engine.state import BattleState, CombatantState
 from battle.models import BattleEvent
 from characters import services as character_services
 from characters.models import Character
-from common.rolling import roll_payload
+from common.rolling import RollRecord, roll_payload
 
 from .combat import (
     ATTACKER_ID,
@@ -69,6 +70,7 @@ from .combat import (
 from .dice import (
     DieOwed,
     HeldDice,
+    HeldDie,
     KeptRolls,
     MatchedDice,
     StatedDice,
@@ -131,6 +133,9 @@ FIGHT_CLOSED = "fight_closed"
 ROLLS = "rolls"
 #: On each roll kept: whether it was stated at the table, not thrown here.
 ROLL_STATED = "stated"
+#: And how many times Roll was pressed before it was accepted (#561); a line
+#: written before that was counted lacks it.
+ROLL_AGAIN = "rolled_again"
 #: The engine's own events for the action, each as the engine wrote it: what
 #: kind it is, who acted, its numbers and its line.
 PAYLOAD_ENGINE = "engine"
@@ -365,20 +370,51 @@ def pairing_of(expedition: Expedition, pairing_id: int) -> Pairing:
 Dice = KeptRolls | StatedDice | HeldDice | MatchedDice
 
 
+def rolls_kept(dice: Dice) -> list[dict[str, Any]]:
+    """The dice of an action as its line keeps them: each roll as the record
+    writes it, with whether it was typed in and how many times Roll was
+    pressed for it."""
+    return [
+        {**roll, ROLL_STATED: not die.rolled_here, ROLL_AGAIN: die.rolled_again}
+        for roll, die in zip(roll_payload(dice.records), dice.held, strict=True)
+    ]
+
+
+def _as_accepted(record: RollRecord, die: HeldDie) -> str:
+    """What a roll's line says the dice showed: the faces rolled here or the
+    total typed in, which of the two it was, and how many times Roll was
+    pressed first."""
+    said = words().log
+    if not die.rolled_again:
+        again = ""
+    elif die.rolled_again == 1:
+        again = said.rolled_again_once
+    else:
+        again = said.rolled_again.format(times=die.rolled_again)
+    if die.rolled_here:
+        return said.rolled_faces.format(faces=_faces(record), again=again)
+    return said.stated_faces.format(total=die.total, again=again)
+
+
+def _faces(record: RollRecord) -> str:
+    """A roll's faces as the engine's line lists them."""
+    return ", ".join(map(str, record.faces))
+
+
 def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
     """The engine's lines for an action, as the log shows them.
 
-    A roll thrown here is the engine's line as written, its faces with it.
-    The engine prints a stated roll the same way, as if the server had
-    thrown it, so each stated roll's line, die by die, has its faces
-    replaced by the configured words for a total stated at the table.
+    The engine prints every roll as if it had just thrown it, so on each
+    roll's line the faces are replaced by the configured words for a die
+    rolled here or a total typed in (:func:`_as_accepted`). The dice of a
+    survival save (``KeptRolls``) are nobody's to accept, and its lines stand
+    as written.
     """
-    flags = dice.stated_rolls
-    if not any(flags):
+    if isinstance(dice, KeptRolls):
         return [event[ENGINE_MESSAGE] for event in told]
     # Each roll line is matched to the first roll kept for it, in the order
-    # the engine asked: one thrown here keeps its line as written.
-    waiting = list(zip(dice.records, flags, strict=True))
+    # the engine asked.
+    waiting = list(zip(dice.records, dice.held, strict=True))
     lines = []
     for event in told:
         line = event[ENGINE_MESSAGE]
@@ -389,8 +425,8 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
         )
         kept = next(
             (
-                (record, stated)
-                for record, stated in waiting
+                (record, die)
+                for record, die in waiting
                 if rolled is not None
                 and (record.purpose, record.specification, record.total)
                 == (rolled["purpose"], rolled["specification"], rolled["total"])
@@ -399,14 +435,13 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
         )
         if kept is not None:
             waiting.remove(kept)
-        record = kept[0] if kept is not None and kept[1] else None
-        if record is not None:
-            stated = words().log.stated_faces.format(total=record.faces[0])
-            as_thrown = f"{record.specification}: [{record.faces[0]}]"
+            record, die = kept
+            accepted = _as_accepted(record, die)
+            as_thrown = f"{record.specification}: [{_faces(record)}]"
             if as_thrown in line:
-                line = line.replace(as_thrown, f"{record.specification}: {stated}", 1)
+                line = line.replace(as_thrown, f"{record.specification}: {accepted}", 1)
             else:
-                line = words().log.stated_marked.format(line=line, stated=stated)
+                line = words().log.roll_marked.format(line=line, roll=accepted)
         lines.append(line)
     return lines
 
@@ -577,7 +612,6 @@ def _take_action(
     """
     told = play(state, acting.figure, option, dice, modifier=modifier)
     settled = [settle(expedition, actor, state, side) for side in sides]
-    flags = dice.stated_rolls
     return record_event(
         expedition,
         KIND_ACTION,
@@ -588,10 +622,7 @@ def _take_action(
             PAYLOAD_OPTION: option.name,
             PAYLOAD_AIMED: option.target_id is not None,
             PAYLOAD_SEATS: settled,
-            ROLLS: [
-                {**roll, ROLL_STATED: stated}
-                for roll, stated in zip(roll_payload(dice.records), flags, strict=True)
-            ],
+            ROLLS: rolls_kept(dice),
             PAYLOAD_ENGINE: [
                 {key: event[key] for key in ENGINE_EVENT_KEPT} for event in told
             ],
@@ -602,5 +633,5 @@ def _take_action(
         option=option.name,
         where=where,
         against=against,
-        stated=words().log.action_stated if any(flags) else "",
+        stated=words().log.action_stated if any(dice.stated_rolls) else "",
     )

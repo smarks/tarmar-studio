@@ -1,7 +1,7 @@
 /**
  * Shots and throws on the adventure dashboard's combat panel (tarmar-studio
  * #427, slice 10): a shot from a stated range resolved with the server's
- * dice, a player's d20 for a shot stated at the table, and a crossbow that
+ * dice, a player's d20 for a shot typed over the site's roll, and a crossbow that
  * reloads over the turns until the Game Master makes it ready again. Each
  * shot is chosen and resolved on the workbench.
  *
@@ -19,12 +19,13 @@
 const {
     test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
 } = require('./fixtures');
+const { pinDice } = require('./dice');
 const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, addPeople, deleteExpeditionsNamed,
-    armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE, WORKBENCH_STATE,
+    armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE, WORKBENCH_ROLL, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED,
     WORKBENCH_LAST_BLOW, partyCards, othersCards, fighterRef, chooseThePricedAttack,
-    stateOnTheWorkbench, LOG_UNDER, untilPainted,
+    stateOnTheWorkbench, acceptAll, asksFor, LOG_UNDER, untilPainted,
 } = require('./expedition');
 
 /** The engine's name for a shot, as its menu names it. */
@@ -61,11 +62,8 @@ test.describe('The adventure dashboard: shots and throws', () => {
         await addBeastNamed(page, beast, 1);
     }
 
-    /** Press the workbench's Resolve and wait for the line it writes. */
-    async function resolve(page) {
-        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => (
-            page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
-        ));
+    /** The shot written, its last die accepted. */
+    async function expectWritten(page) {
         await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
     }
 
@@ -89,14 +87,13 @@ test.describe('The adventure dashboard: shots and throws', () => {
         expect(record.bench.range).toBe(4);
         expect(record.bench.attack).toBe(MISSILE_ATTACK);
         await expect(combat.locator(WORKBENCH_LINE)).toHaveText(record.bench.line);
-        await expect(combat.locator('#expedition-workbench-resolve')).toBeEnabled();
 
-        // Resolve with no die held: the site rolls every die. The log has
+        // Accept all, with no die held: the site rolls every die. The log has
         // the action, with the engine's lines under it, the rolls the site's,
         // and the pairing it set stands at that range. Only what holds for
         // every throw is asserted: a natural 1 can fumble the bow out of the
         // archer's hands, and then the pairing prices no shot (#527).
-        await resolve(page);
+        await acceptAll(page);
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
         expect(await page.locator(LOG_ENTRY).first().locator(LOG_UNDER).count()).toBeGreaterThan(0);
         record = onTheRecord(dashboard);
@@ -108,6 +105,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
     test('a player\'s d20 for a shot is stated at the table and the box then asks for the damage', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard } = await aTable(page, 'E2E Shot Stated', 'longbow');
+        await pinDice(page, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED);
         await aBeast(page);
         const combat = page.locator(COMBAT);
         await chooseThePricedAttack(page, dashboard, {
@@ -115,13 +113,12 @@ test.describe('The adventure dashboard: shots and throws', () => {
             target: await fighterRef(othersCards(page).first()),
             range: '6',
         });
-        const box = combat.locator(WORKBENCH_STATE);
+        const box = combat.locator(WORKBENCH_ROLL);
         const total = box.locator('input[name="total"]');
 
         let record = onTheRecord(dashboard);
         await expect(combat.locator(WORKBENCH_LINE)).toHaveText(record.bench.line);
-        await expect(box).toHaveAttribute('data-owed-dice', '1d20');
-        await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
+        await asksFor(page, 'attack', '1d20');
 
         // The face the line names hits: the die is held, nothing is
         // written, and the same box asks for the shot's damage.
@@ -131,16 +128,16 @@ test.describe('The adventure dashboard: shots and throws', () => {
         expect(face).toBeLessThan(20);
         await total.fill(String(face));
         await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => total.press('Enter'));
-        await expect(box).toHaveAttribute('data-owed-purpose', 'damage');
+        await asksFor(page, 'damage');
         record = onTheRecord(dashboard);
         expect(record.held).toEqual([[face]]);
         expect(record.exchanges[0].attack).toBe(MISSILE_ATTACK);
         expect(record.kinds).not.toContain(record.kindAction);
 
-        // The damage, then Resolve: the shot is written, its rolls marked
-        // as stated.
+        // The damage, the last die: the shot is written, its rolls marked
+        // as typed in.
         await stateOnTheWorkbench(page, await total.getAttribute('max'));
-        await resolve(page);
+        await expectWritten(page);
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
         record = onTheRecord(dashboard);
         expect(record.held).toEqual([[]]);
@@ -159,7 +156,6 @@ test.describe('The adventure dashboard: shots and throws', () => {
         const chips = card.locator('.expedition-chip');
         const ready = card.locator('form[action$="/combat/ready/"] button');
         await chooseThePricedAttack(page, dashboard, { actor: ref, target, range: '4' });
-        const box = combat.locator(WORKBENCH_STATE);
         await expect(ready).toHaveCount(0);
 
         // A face below the one that hits, and no natural 1 (the only face
@@ -167,7 +163,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
         let record = onTheRecord(dashboard);
         expect(record.bench.face).toBeGreaterThan(2);
         await stateOnTheWorkbench(page, 2);
-        await resolve(page);
+        await expectWritten(page);
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
 
         // The bolt is spent: the card says how long the reload has to go,
@@ -197,7 +193,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
         await expect(chips).toHaveText(record.cards[ref].chips);
         await expect(ready).toHaveCount(0);
         await chooseThePricedAttack(page, dashboard, { actor: ref, target, range: '4' });
-        await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
+        await asksFor(page, 'attack');
         expect(onTheRecord(dashboard).exchanges[0].attack).toBe(MISSILE_ATTACK);
     });
 });

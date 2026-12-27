@@ -329,7 +329,7 @@ class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):
             yield action, "data-expedition-action" in form, fields
 
     def test_every_post_the_page_offers_with_two_held_and_dying(self):
-        """Kael's blow at the wolf is chosen, so that Resolve is on, and the
+        """Kael's blow at the wolf is chosen, so that its roll waits, and the
         newest line set Mira's pools, so that Undo would write to her."""
         pair(self.expedition.pk, self.mira_ref, self.wolf_ref)
         for name, value in (
@@ -357,7 +357,7 @@ class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):
         }
         posts = list(self.enabled_posts(self.content()))
         addresses = [address for address, _as_json, _fields in posts]
-        for name in ("workbench_resolve", "next_turn", "stance"):
+        for name in ("workbench_state", "workbench_roll", "next_turn", "stance"):
             self.assertIn(self.url(name), addresses)
         for address, as_json, fields in posts:
             with self.subTest(address=address, fields=fields):

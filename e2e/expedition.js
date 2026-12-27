@@ -80,7 +80,7 @@ const DAYS_PANEL = panel('days');
 const MONSTERS_PANEL = panel('monsters');
 /**
  * The combat panel; in it the list of who is set against whom, and the
- * workbench with its line, its box for a die thrown at the table, the
+ * workbench with its line, the roll it asks for (issue #561), the
  * outcome of the dice held before Resolve, and the action last resolved,
  * kept above the choices as the workbench moves on (issue #520).
  */
@@ -88,7 +88,16 @@ const COMBAT = panel('combat');
 const PAIRING = '.expedition-pairing';
 const WORKBENCH = '#expedition-workbench';
 const WORKBENCH_LINE = '#expedition-workbench-line';
-const WORKBENCH_STATE = '#expedition-workbench-state';
+const WORKBENCH_ROLL = '#expedition-workbench-roll';
+/** Every post at which the workbench may throw a die, for pinDice, and seeds
+ *  for it. A number typed is taken for the site's own roll when it is the one
+ *  the site threw, so a spec that says its dice were typed pins the site's to
+ *  numbers it does not type: a low d20 above the 2, and damage dice that show
+ *  neither their least nor their most. */
+const WORKBENCH_THROWS = '**/combat/workbench/**';
+const SEED_OF_NO_NUMBER_TYPED = 1;
+const SEED_OF_A_NATURAL_20 = 5;
+const SEED_OF_A_NATURAL_1 = 31;
 const WORKBENCH_OUTCOME = '#expedition-workbench-outcome';
 const WORKBENCH_LAST_BLOW = '#expedition-workbench-last-blow';
 /**
@@ -249,23 +258,47 @@ async function setOnTheWorkbench(page, name, value) {
 }
 
 /**
- * Type a total thrown at the table into the workbench's box and send it.
+ * Type a total thrown at the table into the box of the workbench's roll and
+ * accept it. Accepted as the blow's last die, it writes the action.
  * @param {import('@playwright/test').Page} page
  * @param {string|number} total
  * @param {object} [options] - as untilAnswered takes them
  */
 async function stateOnTheWorkbench(page, total, options = {}) {
-    const box = page.locator(`${COMBAT} ${WORKBENCH_STATE}`);
+    const roll = page.locator(`${COMBAT} ${WORKBENCH_ROLL}`);
     await untilPainted(page, EXPEDITION_POSTS.workbenchState, async () => {
-        await box.locator('input[name="total"]').fill(String(total));
-        await box.locator('button[type="submit"]').click();
+        await roll.locator('input[name="total"]').fill(String(total));
+        await roll.locator(`${WORKBENCH_ROLL}-accept`).click();
     }, options);
+}
+
+/**
+ * Accept the number the workbench's roll shows and let the site roll the rest
+ * of the blow: the action written by one press.
+ * @param {import('@playwright/test').Page} page
+ */
+async function acceptAll(page) {
+    await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => (
+        page.locator(`${COMBAT} ${WORKBENCH_ROLL}-accept-all`).click()
+    ));
+    await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
+}
+
+/**
+ * Hold the workbench's roll to being for something, as its form names it.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} purpose - the rules' word: attack, confirm, fumble, damage
+ * @param {string} [dice] - the dice it throws, when they are known
+ */
+async function asksFor(page, purpose, dice = '.+') {
+    await expect(page.locator(`${COMBAT} ${WORKBENCH_ROLL} input[name="asked"]`))
+        .toHaveValue(new RegExp(`^${dice},${purpose}$`));
 }
 
 /**
  * Type the d20 the workbench's line says hits, short of a natural 20, then
  * every die still owed at the least it can show, or with `end` 'max' the
- * most: the same blow on every run, where dice the site rolled could miss,
+ * most, the last of them writing the action: the same blow on every run, where dice the site rolled could miss,
  * fumble or fell (#527).
  * @param {import('@playwright/test').Page} page
  * @param {'min'|'max'} [end]
@@ -275,7 +308,7 @@ async function typeAHit(page, end = 'min') {
     const face = await bench.locator(WORKBENCH_LINE).getAttribute('data-face');
     expect(Number(face)).toBeLessThan(20);
     await stateOnTheWorkbench(page, face);
-    const owed = bench.locator(WORKBENCH_STATE);
+    const owed = bench.locator(WORKBENCH_ROLL);
     while (await owed.count()) {
         await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute(end));
     }
@@ -877,7 +910,7 @@ print("COMBAT_RECORD " + json.dumps({
         for figure in expedition.figures.order_by("pk")
     ],
     "newest_action_rolls": [
-        {"purpose": roll["purpose"], "stated": roll["stated"]}
+        {key: roll[key] for key in ("purpose", "faces", "stated", "rolled_again")}
         for roll in (
             expedition.events.filter(kind=KIND_ACTION).order_by("-sequence").values_list("payload", flat=True).first()
             or {"rolls": []}
@@ -997,7 +1030,11 @@ module.exports = {
     PAIRING,
     WORKBENCH,
     WORKBENCH_LINE,
-    WORKBENCH_STATE,
+    WORKBENCH_ROLL,
+    WORKBENCH_THROWS,
+    SEED_OF_NO_NUMBER_TYPED,
+    SEED_OF_A_NATURAL_20,
+    SEED_OF_A_NATURAL_1,
     WORKBENCH_OUTCOME,
     WORKBENCH_LAST_BLOW,
     PARTY_SIDE,
@@ -1008,6 +1045,8 @@ module.exports = {
     chooseThePricedAttack,
     setOnTheWorkbench,
     stateOnTheWorkbench,
+    acceptAll,
+    asksFor,
     typeAHit,
     untilPainted,
     chooseAndPaint,
