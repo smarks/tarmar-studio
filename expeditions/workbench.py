@@ -907,7 +907,8 @@ def _choices_why_not(read: WorkbenchReading) -> str:
         # the table moved under them, whatever the choices read as now.
         return exchange.stated_note
     if not read.actor:
-        return read.unchosen_why_not or said.choose_actor_first
+        # In the words the actor's options wait in, for the same thing.
+        return read.options_why_not
     if read.actor_acted:
         return read.actor_acted
     if not read.target:
@@ -996,12 +997,14 @@ def _read(
     )
     acted = _acted_this_turn(expedition, acting)
     next_actor = _next_in_order(acting, cards, draft.actor, acted)
-    if draft.first_mover_open and order.is_owed:
-        # Next turn left the first mover open (:func:`begin_turn`).
+    # Next turn left the first mover open (:func:`begin_turn`).
+    waits = draft.first_mover_open and order.is_owed
+    if waits:
         unchosen = said.waits_for_initiative.format(next_actor=said.next_actor_button)
     if acting and not actor and not next_actor:
         # Nobody chosen and nobody left to choose, whether they have acted or
         # none of them can: Next turn is what is left.
+        waits = False
         unchosen = said.turn_over.format(
             next_turn=words().combat_panel.next_turn_button
         )
@@ -1028,8 +1031,11 @@ def _read(
     )
     if not actor:
         first = unchosen or said.choose_actor_first
+        # Why who moves first is not known is said in full once, under Select
+        # target; what else waits for it says so in a few words.
+        after = said.waits_too if waits else first
         return replace(
-            base, target_why_not=first, options_why_not=first, responses_why_not=first
+            base, target_why_not=first, options_why_not=after, responses_why_not=after
         )
     target = draft.target
     if held_for is None and target != NOBODY:

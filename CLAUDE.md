@@ -189,7 +189,8 @@ The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anythin
 - `/tarmar/export/` - Character export
 - `/tarmar/gm/expeditions/` - Adventure dashboard: the list of expeditions (DM/admin only)
 - `/tarmar/gm/expeditions/<id>/` - One expedition's dashboard: the party panel, encounters and monsters, the days in the wilderness, the notes and the log
-- `/tarmar/gm/expeditions/<id>/combat/roll-initiative/` - Put rolls for the turn's initiative on the record: one fighter's as shown and accepted (`key`), every one owed together (`rolls`), or, with neither, thrown now by the site for the fighters the page showed as not rolled (POST)
+- `/tarmar/gm/expeditions/<id>/combat/next-turn/` - Next turn: begin the turn after the one the page showed, for which every fighter who can act owes a roll for initiative, thrown and shown at once and waiting to be accepted; the workbench goes to the first to move once every one is in (POST)
+- `/tarmar/gm/expeditions/<id>/combat/roll-initiative/` - Put rolls for the turn's initiative on the record: one fighter's as shown and accepted (`key`), or every one owed together (`rolls`), each at the number in its box (POST)
 - `/tarmar/gm/expeditions/<id>/rolls/reroll/` - Roll: throw a roll the dashboard shows outside the workbench again, before it is accepted (POST; writes no line)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/` - The combat workbench's draft: the actor, the target, the option, the response and the facts, sent whole as each control changes (POST; writes no line)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/next-actor/` - Choose the next fighter in the turn's order who can act and has not acted this turn, round to the top of the order: the movement order once initiative is rolled, the Actions order before (POST)

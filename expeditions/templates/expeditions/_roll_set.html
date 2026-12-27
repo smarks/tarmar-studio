@@ -1,0 +1,27 @@
+{% comment %}
+Several rolls waiting to be accepted together (issue #561), one row each
+(_roll.html), and one Accept all, which takes every one of them at the number
+in its box in one press.
+
+Accept all sends what each row's own Accept would, as a list
+(data-expedition-gathers names it; expedition.js reads the forms marked
+data-expedition-gathered beside it). It is off, the reason under it, while the
+number in any row is none its dice can show, and that row says so itself
+(expedition-roll.js, which writes data-why-not there only while it is off, so
+a button that can be pressed is never described as one that cannot). A row accepted passes the keyboard's place to the same
+control of the next (data-expedition-row), and the last to go passes it to
+the control focus_after names (data-expedition-focus-after).
+
+Takes rolls (an expeditions.due.RollSet), set_id (the element's id, which its
+rows' ids begin with, each ending in RollView.row), set_title (what they are
+for, in words), focus_after (a control's focus key) and roll_words.
+{% endcomment %}
+<div class="expedition-roll-set" id="{{ set_id }}" role="group" aria-labelledby="{{ set_id }}-title" data-roll-set data-why-not="{{ roll_words.set_why_not }}" data-expedition-focus-after="{{ focus_after }}">
+    <p class="expedition-roll-set-title" id="{{ set_id }}-title">{{ set_title }}</p>
+    {% for roll in rolls.rolls %}{% with row_id=set_id|add:"-"|add:roll.row %}{% include "expeditions/_roll.html" with roll_id=row_id %}{% endwith %}
+    {% endfor %}
+    <form method="post" action="{{ rolls.accept_all }}" class="expedition-control-form" id="{{ set_id }}-form" data-expedition-action data-expedition-gathers="rolls">
+        <button type="submit" class="button" id="{{ set_id }}-accept-all" data-focus-key="{{ set_id }}-accept-all" data-roll-set-accept aria-describedby="{{ set_id }}-title {{ set_id }}-why-not">{{ roll_words.accept_all_button }}</button>
+        <p class="control-why" id="{{ set_id }}-why-not" data-roll-set-why-not aria-live="polite" hidden></p>
+    </form>
+</div>

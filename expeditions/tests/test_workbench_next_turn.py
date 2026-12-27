@@ -7,6 +7,8 @@ act, with nothing chosen for them, and to moving nobody else's.
 
 from typing import Any
 
+from django.utils.html import escape
+
 from characters.models import Character
 from expeditions import combat, due, initiative, workbench
 from expeditions.models import (
@@ -29,6 +31,8 @@ from .test_workbench_resolve import ResolveTestCase
 #: Initiative dice, in the table's order (Kael, Mira, the wolf), that put
 #: Mira first; each test that turns on it holds the order kept to it.
 MIRA_FIRST = ((2,), (6,), (1,))
+#: Where the workbench writes what it waits for before anyone is chosen.
+WAITS_FOR = "expedition-workbench-target-why-not"
 #: What a draft holds of everything chosen after the actor, with nothing
 #: chosen.
 NOTHING_CHOSEN = ("", "", "", workbench.ARC_FRONT, None, 0)
@@ -93,17 +97,28 @@ class WaitingForInitiativeTest(NextTurnTestCase):
     def assert_says(self, sentence: str) -> None:
         """What the page says in place of the choices that wait for an
         actor; with none of its own to say, that one is to be chosen, or,
-        with one chosen, a target."""
+        with one chosen, a target. The rolls for initiative are named in
+        full once, and in a few words wherever else they are waited for."""
         said = words().workbench
         read = self.read()
         self.assertEqual(read.unchosen_why_not, sentence)
         first = said.choose_target_first if read.actor else said.choose_actor_first
-        self.assertEqual(read.options_why_not, sentence or first)
+        rest = said.waits_too if sentence == self.waits() else sentence or first
+        self.assertEqual(
+            {
+                read.options_why_not,
+                read.responses_why_not,
+                read.dice_why_not,
+                read.resolve_why_not,
+            },
+            {rest},
+        )
 
     def owing(self) -> list[str]:
         expedition = Expedition.objects.get(pk=self.expedition.pk)
+        order = initiative.of_turn(expedition) or ()
         seats = combat.seats_at_the_table(expedition)
-        return [one.ref for one in initiative.reading(expedition, seats).joined]
+        return [seat_ref(seat) for seat in initiative.joined(seats, order)]
 
     def accept_all_but(self, last: str) -> None:
         """Accept every roll owed but one fighter's, Mira's a 6 and the rest
@@ -292,16 +307,7 @@ class WaitingForInitiativeTest(NextTurnTestCase):
             expedition=self.expedition, game_master=another, actor=self.wolf_ref
         )
         self.begin()
-        reading = combat.combat_table(
-            Expedition.objects.get(pk=self.expedition.pk)
-        ).initiative
-        combat.roll_initiative(
-            self.expedition.pk,
-            another,
-            1,
-            initiative.named_refs(reading.joined_refs),
-            roller=Named(*MIRA_FIRST),
-        )
+        self.roll_initiative_as_shown(Named(*MIRA_FIRST), actor=another)
         self.assert_on(self.mira_ref)
         self.assertEqual(self.read_by(another).actor, self.wolf_ref)
 
@@ -476,13 +482,21 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         panels = answer.json()["panels"]
         self.assertEqual(set(panels), set(TURN_PANELS))
         # Rolls for initiative are owed: nobody is chosen until they are in.
-        self.assertEqual(self.form(self.bench(panels["combat"]))["actor"], "")
-        reading = combat.combat_table(
-            Expedition.objects.get(pk=self.expedition.pk)
-        ).initiative
-        answer = self.post(
-            "roll_initiative", {"turn": "1", "fighters": reading.joined_refs}
-        )
+        bench = self.bench(panels["combat"])
+        self.assertEqual(self.form(bench)["actor"], "")
+        # What everything after the actor waits for is written in full once,
+        # under Select target; the two boxes, still drawn, and the dice, where
+        # Resolve is off, each say it in a few words.
+        said = words().workbench
+        waits = said.waits_for_initiative.format(next_actor=said.next_actor_button)
+        self.assertEqual(panels["combat"].count(escape(waits)), 1)
+        self.assertIn(f'id="{WAITS_FOR}">{escape(waits)}</p>', bench)
+        self.assertEqual(bench.count(f'disabled aria-describedby="{WAITS_FOR}"'), 1)
+        self.assertEqual(self.why_resolve_is_off(bench), said.waits_too)
+        self.assertEqual(bench.count(f">{escape(said.waits_too)}</p>"), 3)
+        for box in ("actor", "target"):
+            self.assertIn(f'id="expedition-workbench-{box}-box"', bench)
+        answer = self.post("roll_initiative", self.initiative_sent())
         self.assertEqual(answer.status_code, 200)
         panels = answer.json()["panels"]
         self.assertEqual(set(panels), set(TURN_PANELS))

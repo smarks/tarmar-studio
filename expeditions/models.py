@@ -66,7 +66,7 @@ KIND_CHARACTER_CREATED = "character_created"
 #: in hand loaded and a spent last shot given back (#427).
 KIND_READIED = "readied"
 #: Initiative rolled for a turn by the engine's own rule, each fighter's 1d6
-#: on the site's roller (expeditions.initiative).
+#: as the Game Master accepted it (expeditions.initiative).
 KIND_INITIATIVE_ROLLED = "initiative_rolled"
 #: One fighter's initiative total for a turn set by the Game Master's hand,
 #: and everyone ordered again by the engine.

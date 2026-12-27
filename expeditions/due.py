@@ -26,12 +26,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.urls import reverse
+from django.utils.html import format_html
+from django.utils.safestring import SafeString
 from django.utils.text import capfirst
 
 from battle.models import Battle
 from characters.rules import DiceRollRules
 from common.rolling import Roller
 from common.signed_numbers import signed
+from common.wording import fill_with_markup
 
 from . import initiative, workbench
 from .combat import (
@@ -95,7 +98,7 @@ class RollUrls:
         accept: Take the number in its box.
         accept_all: Take it and let the site roll all that follows; ``""``
             for one of a set, whose Accept all stands once for them all
-            (:attr:`InitiativeSet.accept_all`).
+            (:attr:`RollSet.accept_all`).
     """
 
     roll: str
@@ -111,7 +114,8 @@ class RollView:
 
     Attributes:
         key: The roll (:attr:`DieDue.key`).
-        label: What to throw, what for and what it can show.
+        label: What to throw, what for and what it can show; for one of
+            several, whose it is first.
         value: What the site threw, the dice alone.
         minimum: The least the dice can show.
         maximum: The most.
@@ -124,6 +128,12 @@ class RollView:
         urls: Where its buttons post.
         sends: What else the page was showing that a press sends back, by
             name.
+        row: Which of its set it is, for one of several (the fighter, as the
+            page names them): its element's id ends in it, so what is typed
+            in one row and the keyboard's place in it outlast another row's
+            going. ``""`` for a roll that stands alone.
+        name: Whose it is, for one of several; ``""`` for one alone.
+        dice: The dice to throw.
     """
 
     key: str
@@ -138,6 +148,19 @@ class RollView:
     mark: str
     urls: RollUrls
     sends: Mapping[str, str | int]
+    row: str = ""
+    name: str = ""
+    dice: str = ""
+
+    @property
+    def row_label(self) -> SafeString:
+        """The label as it is shown on one of several, whose title says what
+        they are for: whose it is, set apart, and the dice."""
+        return fill_with_markup(
+            words().roll.row_label,
+            name=format_html("<strong>{}</strong>", self.name),
+            roll=self.dice,
+        )
 
     @property
     def terms(self) -> str:
@@ -163,12 +186,12 @@ class RollView:
 
 
 @dataclass(frozen=True)
-class InitiativeSet:
-    """The turn's rolls for initiative still to be accepted, as the combat
-    panel draws them.
+class RollSet:
+    """Several rolls waiting to be accepted together, as the page draws them
+    (``expeditions/_roll_set.html``): a row each, and one Accept all.
 
     Attributes:
-        rolls: Each fighter's, in the list written before the fight.
+        rolls: The rolls, in the order the page lists them.
         accept_all: Where Accept all posts every one of them together
             (:data:`SET_OF_ROLLS`).
     """
@@ -193,7 +216,7 @@ class BenchDrawn:
 
     read: workbench.WorkbenchReading
     roll: RollView | None
-    initiative: InitiativeSet | None = None
+    initiative: RollSet | None = None
 
 
 def _key(*parts: str | int) -> str:
@@ -437,10 +460,9 @@ def _initiative_asked(owed: Owed) -> str:
     return MARK_JOINER.join((asked_mark(owed), str(owed.modifier)))
 
 
-def _initiative_set(
-    expedition: Expedition, standing: _Standing
-) -> InitiativeSet | None:
-    """The rolls for the turn's initiative as the page draws them."""
+def _initiative_set(expedition: Expedition, standing: _Standing) -> RollSet | None:
+    """The rolls for the turn's initiative as the page draws them, in the
+    list written before the fight."""
     due = standing.for_initiative
     if not due:
         return None
@@ -453,7 +475,7 @@ def _initiative_set(
         shown = {"minimum": owed.minimum, "maximum": owed.maximum}
         return RollView(
             key=die.key,
-            label=said.fighter_label.format(
+            label=said.row_label.format(
                 name=die.name,
                 roll=said.label.format(dice=owed.dice, purpose=owed.purpose, **shown),
             ),
@@ -469,10 +491,13 @@ def _initiative_set(
             mark=proposal_mark(proposal),
             urls=urls,
             sends={ASKED: _initiative_asked(owed)},
+            row=die.fighter,
+            name=die.name,
+            dice=owed.dice,
             **shown,
         )
 
-    return InitiativeSet(rolls=tuple(view(die) for die in due), accept_all=accept)
+    return RollSet(rolls=tuple(view(die) for die in due), accept_all=accept)
 
 
 def _workbench_roll(
@@ -517,7 +542,8 @@ def _workbench_roll(
             HELD: len(read.exchange.stated),
             ASKED: read.asked_mark,
         },
-        **shown,
+        minimum=owed.minimum,
+        maximum=owed.maximum,
     )
 
 
@@ -913,15 +939,3 @@ def _accept_for_initiative(
         lines=engine_lines(rolled.told, answers),
         rolls=rolls_kept(answers),
     )
-
-
-def drop_initiative(expedition: Expedition) -> None:
-    """Drop the proposal of everyone who has rolled for the turn, by whatever
-    way: thrown and shown, and not what was taken. Called with the
-    expedition's row locked, once the turn's initiative is kept."""
-    expedition.rolls_due.filter(
-        key__in=[
-            _initiative_key(expedition.turn, entry[initiative.REF])
-            for entry in initiative.of_turn(expedition) or ()
-        ]
-    ).delete()

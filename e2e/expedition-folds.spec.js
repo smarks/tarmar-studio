@@ -15,6 +15,7 @@ const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed, DAYS_PANEL,
     COMBAT, EXPEDITION_MENU, BY_HAND, foldOf, openByHand, untilPainted, chooseAndPaint, figureCards,
+    nextTurnAndItsInitiative,
 } = require('./expedition');
 
 /** Every fold on the page but the top bar's menu, which keeps its own mark. */
@@ -40,7 +41,7 @@ test.describe('The adventure dashboard: what is folded away', () => {
         await addMember(page, member);
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 2);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await nextTurnAndItsInitiative(page);
         await page.reload();
     }
 

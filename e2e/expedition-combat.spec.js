@@ -34,6 +34,7 @@ const {
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
     stateOnTheWorkbench, acceptAll, asksFor, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
     daysThatMeetNothing, untilPainted, chooseAndPaint, openDamageSet,
+    acceptEveryInitiative,
 } = require('./expedition');
 
 /** The numbers the workbench's line carries on the page. */
@@ -207,7 +208,9 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         record = onTheRecord(dashboard);
         expect(record.turn).toBe(1);
         expect(Object.values(record.stances)).not.toContainEqual({ defending: true });
-        // The turn's line, and the initiative it rolls for the turn after it.
+        // The turn's line, and, its rolls accepted, the initiative's after it.
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'turn');
+        await acceptEveryInitiative(page);
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'initiative_rolled');
         await expect(page.locator(LOG_ENTRY).nth(1)).toHaveAttribute('data-event-kind', 'turn');
 

@@ -15,7 +15,7 @@ from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat, damage_set, due, falls, initiative, workbench
+from . import combat, damage_set, due, falls, workbench
 from . import undo as undoing
 from .due import ASKED, HELD, KEY, SEEN, SET_OF_ROLLS, SHOWN, TOTAL
 from .models import ExpeditionEvent
@@ -43,8 +43,6 @@ STANCE = "stance"
 TAKEN = "taken"
 CAUSE = "cause"
 TURN = "turn"
-#: The fighters a roll for initiative names as not rolled.
-FIGHTERS = "fighters"
 SEQUENCE = "sequence"
 #: The losses a blow's damage is set to by hand.
 FATIGUE = "fatigue"
@@ -129,25 +127,16 @@ def roll_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
 
     Accept sends one fighter's roll as the page showed it (``key``,
     ``shown``, ``asked``) and the number in its box (``total``). Accept all
-    sends every one of them together (``rolls``, a list of the same). With
-    neither, the site throws for the fighters the page showed as not rolled
-    (``fighters``) in the turn it was showing (``turn``)."""
+    sends every one of them together (``rolls``, a list of the same)."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    if KEY in data:
-        event = due.accept_initiative(pk, request.user, _roll_shown(data))
-    elif SET_OF_ROLLS in data:
+    if SET_OF_ROLLS in data:
         event = due.accept_all_initiative(
             pk, request.user, _set_shown(data[SET_OF_ROLLS])
         )
     else:
-        event = combat.roll_initiative(
-            pk,
-            request.user,
-            whole_number(data.get(TURN)),
-            initiative.named_refs(data.get(FIGHTERS)),
-        )
+        event = due.accept_initiative(pk, request.user, _roll_shown(data))
     return panels_answer(request, pk, event, TURN_PANELS)
 
 

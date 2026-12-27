@@ -1432,9 +1432,10 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         # the encounters panel; a monster's Fatigue, Body, name and the
         # cause of its death; and its Refine form: a box for each whole
         # number of its stat block, and a name and a damage for each attack
-        # and for the spare one.
+        # and for the spare one. And the rolls for initiative the two members
+        # and the monster owe.
         self.assertEqual(
-            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1)
+            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1) + 3
         )
         for box in boxes:
             with self.subTest(box=box):

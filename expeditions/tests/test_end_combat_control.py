@@ -191,13 +191,7 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
         return self.panel_after("stance", fighter=ref, stance=DODGING, taken="1")
 
     def initiative_panel(self) -> str:
-        expedition = Expedition.objects.get(pk=self.expedition.pk)
-        shown = combat.combat_table(expedition)
-        return self.panel_after(
-            "roll_initiative",
-            turn=str(shown.turn),
-            fighters=shown.initiative.joined_refs,
-        )
+        return self.panel_after("roll_initiative", **self.initiative_sent())
 
     def test_a_stance_turns_it_on_and_end_combat_turns_it_off(self):
         self.assert_on(self.stance_panel(self.kael_ref), END_COMBAT)

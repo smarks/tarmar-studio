@@ -16,7 +16,7 @@ from tarmar_engine.state import BattleState
 from battle.profiles import tarmar_engine_profile
 from characters.models import Character
 from common.rolling import Roller
-from expeditions import combat, initiative, undo
+from expeditions import combat, due, initiative, services, undo
 from expeditions import days as day_count
 from expeditions.combat import figure_ref, member_ref
 from expeditions.models import (
@@ -98,7 +98,7 @@ class RolledByTheEngineTest(InitiativeTestCase):
         self.assertEqual(len(order), 3)
 
     def next_turn_with(self, roller: Roller):
-        """Next turn, then the initiative it asks for rolled in one press."""
+        """Next turn, then every roll for initiative it asks for accepted."""
         turn = self.next_turn()
         self.roll_now(roller)
         return turn
@@ -248,52 +248,30 @@ class KeptForTheTurnTest(InitiativeTestCase):
         )
         self.assertEqual((self.kept(), self.kinds()), (kept, kinds))
 
-    def test_a_press_from_a_page_the_turn_has_left_behind_rolls_nothing(self):
+    def test_a_press_from_a_page_the_turn_has_left_behind_keeps_nothing(self):
+        stale = list(self.initiative_shown().values())
         self.next_turn()
-        self.roll_now(Named(*[(1,)] * 3))
-        undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
-        refusals = words().refusals
-        for stale, refusal in (
-            (0, refusals.initiative_turn_moved_on.format(turn=1)),
-            (True, refusals.initiative_turn_moved_on.format(turn=1)),
-            (None, refusals.nothing_seen),
-        ):
-            with (
-                self.subTest(seen=stale),
-                self.assertRaises(ExpeditionRefusal) as refused,
-            ):
-                combat.roll_initiative(
-                    self.expedition.pk, self.game_master, stale, self.everyone()
-                )
-            self.assertEqual(str(refused.exception), refusal)
+        self.assert_a_stale_page_is_refused(stale)
         self.expedition.refresh_from_db()
         self.assertIsNone(initiative.of_turn(self.expedition))
 
-    def everyone(self) -> list[str]:
-        return [
-            member_ref(self.kael.pk),
-            member_ref(self.mira.pk),
-            figure_ref(self.wolf.pk),
-        ]
-
-    def test_a_press_naming_other_fighters_than_the_table_holds_rolls_nothing(self):
-        """A page drawn before a figure stood names fewer than would roll:
-        it throws for nobody, and says the table moved on."""
-        refusals = words().refusals
-        named = self.everyone()
+    def test_a_press_showing_other_fighters_than_the_table_holds_keeps_nothing(self):
+        """A page drawn before a figure stood shows fewer than owe a roll:
+        none of its rolls is taken, and it says the table moved on."""
+        stale = list(self.initiative_shown().values())
         self.stand()
-        for stale, refusal in (
-            (named, refusals.initiative_fighters_moved_on),
-            (None, refusals.nothing_seen),
-        ):
-            with (
-                self.subTest(named=stale),
-                self.assertRaises(ExpeditionRefusal) as refused,
-            ):
-                combat.roll_initiative(self.expedition.pk, self.game_master, 0, stale)
-            self.assertEqual(str(refused.exception), refusal)
+        self.assert_a_stale_page_is_refused(stale)
         self.assertEqual(self.kept(), {})
-        self.assertEqual(initiative.named_refs(None), None)
+
+    def assert_a_stale_page_is_refused(self, stale: list[due.RollShown]) -> None:
+        """Accept all pressed on a page that shows other rolls than are owed
+        now."""
+        self.assertEqual(len(stale), 3)
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            due.accept_all_initiative(self.expedition.pk, self.game_master, stale)
+        self.assertEqual(
+            str(refused.exception), words().refusals.initiative_fighters_moved_on
+        )
 
     def test_end_combat_lets_it_go(self):
         self.roll_now(Named((1,), (2,), (3,)))
@@ -318,11 +296,7 @@ class JoinedSinceTest(InitiativeTestCase):
         self.expedition.refresh_from_db()
         self.assertEqual(
             combat.combat_table(self.expedition).initiative.joined,
-            (
-                initiative.Joined(
-                    ref=figure_ref(newcomer.pk), name=newcomer.display_name
-                ),
-            ),
+            (newcomer.display_name,),
         )
         line = self.roll_now(Named((6,)))
         after = {
@@ -610,15 +584,62 @@ class ThePanelTest(CombatPanelTestCase):
             panel if panel is not None else self.panel(),
         )
 
-    def test_with_none_rolled_it_says_so_and_offers_the_roll(self):
-        strip = self.strip()
-        self.assertIn(
-            escape(words().combat_panel.initiative_none.format(turn=0)), strip
-        )
-        self.assertIn(f'action="{self.url("roll_initiative")}"', strip)
-        self.assertIn('name="turn" value="0"', strip)
+    def rows(self, strip: str) -> list[str]:
+        """The rolls the strip shows, by fighter."""
+        return re.findall(r'id="expedition-initiative-rolls-([a-z]+-\d+)"', strip)
 
-    def test_with_no_fight_to_order_there_is_no_button_and_it_says_why(self):
+    def test_with_none_accepted_it_shows_a_roll_for_each_and_no_order(self):
+        strip = self.strip()
+        self.assertEqual(
+            self.rows(strip), [self.kael_ref, member_ref(self.mira.pk), self.wolf_ref]
+        )
+        said = words().combat_panel
+        self.assertIn(escape(said.initiative_heading.format(turn=0)), strip)
+        self.assertIn(escape(said.initiative_waiting), strip)
+        self.assertNotIn("data-initiative-ref", strip)
+        self.assertNotIn(escape(said.initiative_none.format(turn=0)), strip)
+
+    def test_every_roll_and_accept_all_are_sent_where_they_are_taken(self):
+        strip = self.strip()
+        take = f'action="{self.url("roll_initiative")}"'
+        self.assertEqual(strip.count(f'action="{self.url("reroll")}"'), 3)
+        self.assertEqual(strip.count(take), 4)
+        whole = found(r"<form[^>]*data-expedition-gathers=.*?</form>", strip)
+        self.assertIn(take, whole)
+        # The reason it would be off waits for the script, and the line that
+        # describes the button holds no words while it is on.
+        self.assertIn(f'data-why-not="{escape(words().roll.set_why_not)}"', strip)
+        self.assertRegex(whole, r"<p[^>]*data-roll-set-why-not[^>]* hidden></p>")
+
+    def test_with_some_in_the_order_so_far_stands_over_those_still_owed(self):
+        shown = self.initiative_shown()
+        due.accept_initiative(
+            self.expedition.pk, self.game_master, shown[self.wolf_ref]
+        )
+        strip = self.strip()
+        self.assertEqual(
+            re.findall(r'data-initiative-ref="([^"]+)"', strip), [self.wolf_ref]
+        )
+        self.assertEqual(self.rows(strip), [self.kael_ref, member_ref(self.mira.pk)])
+        # Each row names its fighter: who still owes is not said again.
+        self.assertNotIn('id="expedition-initiative-joined"', strip)
+
+    def test_once_the_expedition_has_ended_who_has_not_rolled_is_only_named(self):
+        shown = self.initiative_shown()
+        due.accept_initiative(
+            self.expedition.pk, self.game_master, shown[self.wolf_ref]
+        )
+        services.end_expedition(self.expedition.pk, self.game_master)
+        strip = self.strip()
+        self.assertEqual(self.rows(strip), [])
+        self.assertIn(
+            escape(
+                words().combat_panel.initiative_not_rolled.format(names="Kael, Mira")
+            ),
+            strip,
+        )
+
+    def test_with_no_fight_to_order_no_roll_is_shown_and_it_says_why(self):
         self.wolf.is_dead = True
         self.wolf.save(update_fields=["is_dead"])
         strip = self.strip()
@@ -632,10 +653,8 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertIn(escape(words().refusals.initiative_no_party), strip)
 
     def roll(self):
-        form = found(
-            r'<form[^>]*action="[^"]*/roll-initiative/".*?</form>', self.strip()
-        )
-        return self.post_json(self.url("roll_initiative"), form_fields(form))
+        """Accept all, from the page just drawn."""
+        return self.post_json(self.url("roll_initiative"), self.initiative_sent())
 
     def test_once_rolled_the_order_is_listed_with_each_total(self):
         response = self.roll()
@@ -659,23 +678,15 @@ class ThePanelTest(CombatPanelTestCase):
             ],
         )
 
-    def test_one_who_joined_since_is_named_and_offered_the_roll(self):
+    def test_one_who_joined_since_has_a_roll_of_their_own_under_the_order(self):
         self.roll()
         (newcomer,) = self.stand()
         strip = self.strip()
-        self.assertIn(
-            escape(
-                words().combat_panel.initiative_not_rolled.format(
-                    names=newcomer.display_name
-                )
-            ),
-            strip,
-        )
-        form = found(r'<form[^>]*action="[^"]*/roll-initiative/".*?</form>', strip)
-        self.assertEqual(
-            form_fields(form), {"turn": "0", "fighters": figure_ref(newcomer.pk)}
-        )
+        self.assertEqual(len(re.findall(r'data-initiative-ref="', strip)), 3)
+        self.assertEqual(self.rows(strip), [figure_ref(newcomer.pk)])
+        self.assertIn(escape(newcomer.display_name), strip)
         self.assertEqual(self.roll().status_code, 200)
+        self.assertEqual(self.rows(self.strip()), [])
 
     def test_a_total_set_from_the_form_reorders_the_list(self):
         self.roll()

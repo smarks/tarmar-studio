@@ -54,7 +54,6 @@ from battle.roll_outcomes import ATTACK_PURPOSE
 from battle.turn_menu import player_menu
 from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
-from common.rolling import Roller, roll_payload
 from common.signed_numbers import signed
 
 from . import initiative
@@ -1159,13 +1158,11 @@ def keep_initiative(
     rolls: Sequence[dict[str, Any]],
 ) -> ExpeditionEvent:
     """Keep initiative rolled for the turn the table is in, and write its
-    line: the one way a roll is kept, whether the site threw it at a press
-    (:func:`roll_initiative`) or it was shown and accepted
+    line: the one way a roll is kept, once it has been shown and accepted
     (:mod:`expeditions.due`). Called with the expedition's row locked.
 
-    What was thrown and shown for those who rolled now, and not accepted, is
-    dropped. A workbench Next turn left open needs no word of it: it reads
-    who moves first each time (:func:`expeditions.workbench.draft_of`).
+    A workbench Next turn left open needs no word of it: it reads who moves
+    first each time (:func:`expeditions.workbench.draft_of`).
 
     Args:
         expedition: The expedition, its row locked.
@@ -1174,13 +1171,9 @@ def keep_initiative(
         lines: The lines under the line, one a die thrown now.
         rolls: The dice thrown now, as the line keeps them.
     """
-    # Imported here: it is built on this module and imports it.
-    from . import due
-
     before = expedition.initiative
     expedition.initiative = rolled.kept
     expedition.save(update_fields=["initiative", "updated_at"])
-    due.drop_initiative(expedition)
     joiner = words().combat_panel.initiative_joiner
     return record_event(
         expedition,
@@ -1200,77 +1193,6 @@ def keep_initiative(
             else ""
         ),
     )
-
-
-def roll_initiative(
-    expedition_id: int,
-    actor: Any,
-    seen: object,
-    named: object,
-    *,
-    roller: Roller | None = None,
-) -> ExpeditionEvent:
-    """Roll initiative for the turn the table is in, all in one press: for
-    everyone when the turn has none yet, or for those who have not rolled,
-    each of the rest keeping what they rolled.
-
-    The site throws afresh for each of them. A roll shown and waiting to be
-    accepted (:mod:`expeditions.due`) is dropped, not taken.
-
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        seen: The turn the page that asked was showing: a page drawn before
-            the turn moved on would roll for a turn it never showed.
-        named: The fighters the page showed as not rolled
-            (:func:`expeditions.initiative.named_refs`): the ones the press
-            throws for. A page drawn before another fighter joined, or
-            before another tab rolled, would throw for others than it named.
-        roller: What throws the dice; the site's own when not given.
-
-    Returns:
-        The line, the engine's own lines under it.
-
-    Raises:
-        ExpeditionRefusal: The page did not say which turn or which fighters
-            it showed, or the table has moved on from either; there is no
-            fight to order (nobody of the party, or nobody set against them,
-            who can act); or everyone who can act has rolled already.
-    """
-    refusals = words().refusals
-    with locked(expedition_id, actor) as expedition:
-        refuse_unless_seen(
-            seen,
-            expedition.turn,
-            refusals.initiative_turn_moved_on.format(turn=expedition.turn),
-            TURN_PANELS,
-        )
-        clear_departed(expedition, actor)
-        seats = seats_at_the_table(expedition)
-        rolled_already = initiative.of_turn(expedition)
-        refuse_unless_seen(
-            named,
-            [seat_ref(seat) for seat in initiative.joined(seats, rolled_already or ())],
-            refusals.initiative_fighters_moved_on,
-            TURN_PANELS,
-        )
-        why_not = initiative.why_not_roll(seats)
-        if why_not:
-            raise ExpeditionRefusal(why_not)
-        rolled = initiative.roll(
-            seats, expedition.turn, roller or Roller(), rolled_already or ()
-        )
-        if rolled is None:
-            raise ExpeditionRefusal(
-                refusals.initiative_already_rolled.format(turn=expedition.turn)
-            )
-        return keep_initiative(
-            expedition,
-            actor,
-            rolled,
-            lines=rolled.lines,
-            rolls=roll_payload(rolled.rolls),
-        )
 
 
 def set_initiative(
@@ -1362,7 +1284,6 @@ def set_initiative(
                 initiative.PAYLOAD_BEFORE: before,
                 initiative.PAYLOAD_AFTER: rolled.kept,
             },
-            lines=rolled.lines,
             name=entry[initiative.NAME],
             turn=expedition.turn,
             total=total,

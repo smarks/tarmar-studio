@@ -946,6 +946,63 @@
     font-weight: 600;
 }
 
+/* A number its dice cannot show, which its line says in words. */
+.expedition-roll[data-roll-impossible] .expedition-roll-verdict {
+    color: var(--colour-danger);
+}
+
+.expedition-roll[data-roll-impossible] input[type="number"] {
+    border-color: var(--colour-danger);
+}
+
+/* Several rolls waiting together: a row each, ruled apart. Who it is for and
+   what is thrown, Roll, and the box with Accept stand on one line, and what
+   the number comes to and what is added to it on one beneath. */
+.expedition-roll-set {
+    margin: 0 0 0.5rem;
+}
+
+.expedition-roll-set-title {
+    margin: 0;
+    font-weight: 600;
+}
+
+.expedition-roll-set .expedition-roll {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.1rem 0.5rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--colour-hairline);
+}
+
+.expedition-roll-set .expedition-control-form {
+    padding: 0;
+}
+
+/* It holds its own hidden words (.sr-only is absolute). */
+.expedition-roll-set .expedition-roll-label {
+    position: relative;
+    overflow-wrap: anywhere;
+}
+
+.expedition-roll-set .expedition-roll-label strong {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--colour-ink);
+}
+
+.expedition-roll-set .expedition-roll > .expedition-saves-note {
+    grid-column: 2 / -1;
+}
+
+.expedition-roll-set > .expedition-control-form {
+    padding: 0.5rem 0 0;
+}
+
+.expedition-roll-set > .expedition-control-form .button {
+    margin: 0;
+}
+
 .expedition-workbench-next {
     margin-top: 0.5rem;
 }
@@ -1366,6 +1423,21 @@
 
     .expedition-pool meter {
         width: 5rem;
+    }
+
+    /* A roll of a set: who it is for on a line of its own, then Roll, the
+       box and Accept on one, then what the number comes to and what is added,
+       each on its own. */
+    .expedition-roll-set .expedition-roll {
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 0.35rem;
+        padding: 0.6rem 0;
+    }
+
+    .expedition-roll-set .expedition-roll-label,
+    .expedition-roll-set .expedition-roll > p.expedition-roll-verdict,
+    .expedition-roll-set .expedition-roll > p.expedition-saves-note {
+        grid-column: 1 / -1;
     }
 
     /* The damage set by hand stays on one row: its boxes give up the room

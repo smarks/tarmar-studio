@@ -32,7 +32,7 @@ const {
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
     fighterRef, inTheDatabase, endExpedition, reopenExpedition,
     NEW_EXPEDITION, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITIONS_PATH,
-    BY_HAND, openByHand,
+    BY_HAND, openByHand, nextTurnAndItsInitiative,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
@@ -301,7 +301,7 @@ test.describe('The adventure dashboard: the top bar and the three parts', () => 
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 2);
         await addPeople(page, 'guard', 1);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await nextTurnAndItsInitiative(page);
         await chooseOnTheWorkbench(page, {
             actor: await fighterRef(partyCards(page).first()),
             target: await fighterRef(othersCards(page).first()),

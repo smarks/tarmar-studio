@@ -40,7 +40,7 @@ const {
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
     onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
-    DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand,
+    DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -193,6 +193,34 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
             const open = await violations(page);
             expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
+        }
+    });
+
+    test('the rolls for initiative have no axe violations at any of the three widths, one accepted and one that cannot be', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('Axe Roller');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        expeditionName = uniqueName('Axe Initiative');
+        const dashboard = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 3);
+        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        const rows = page.locator(INITIATIVE_ROW);
+        await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
+            rows.first().locator('button[data-roll-accept]').click()
+        ));
+        await expect(rows).toHaveCount(3);
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(dashboard);
+            const waiting = await violations(page);
+            expect(waiting, `${viewport.name}, waiting:\n${describe(waiting)}`).toEqual([]);
+            await rows.nth(1).locator('input[name="total"]').fill('9');
+            await expect(page.locator(`${INITIATIVE_ROLLS}-accept-all`)).toBeDisabled();
+            const off = await violations(page);
+            expect(off, `${viewport.name}, one that cannot be:\n${describe(off)}`).toEqual([]);
         }
     });
 

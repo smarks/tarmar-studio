@@ -10,6 +10,7 @@ from typing import Any
 from unittest import mock
 
 from django.core.exceptions import PermissionDenied
+from django.utils.html import escape
 
 from characters.models import Character
 from common.signed_numbers import signed
@@ -24,7 +25,7 @@ from expeditions.models import (
 )
 from expeditions.panels import ARRANGED_PANELS, TURN_PANELS
 from expeditions.resolve import ROLL_AGAIN, ROLL_STATED
-from expeditions.seating import DEFENDING, figure_ref, seat_ref, seated
+from expeditions.seating import DEFENDING, figure_ref, seat_name, seat_ref, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
@@ -57,22 +58,7 @@ class InitiativeDueTestCase(ResolveTestCase):
 
     def shown(self) -> dict[str, due.RollShown]:  # type: ignore[override]
         """Each roll as a page just drawn would accept it, by fighter."""
-        drawn = due.bench_drawn(self.fresh(), self.game_master).initiative
-        if drawn is None:
-            return {}
-        fighters = [
-            die.fighter
-            for die in due._initiative_due(self.fresh())  # noqa: SLF001
-        ]
-        return {
-            fighter: due.RollShown(
-                key=roll.key,
-                total=roll.value,
-                shown=roll.mark,
-                asked=roll.sends[due.ASKED],
-            )
-            for fighter, roll in zip(fighters, drawn.rolls, strict=True)
-        }
+        return self.initiative_shown()
 
     def accept(self, roll: due.RollShown, by: Any = None) -> ExpeditionEvent:
         return due.accept_initiative(self.expedition.pk, by or self.game_master, roll)
@@ -165,6 +151,15 @@ class TheSetTest(InitiativeDueTestCase):
                     ),
                     roll.label,
                 )
+                # Shown, the name set apart and the dice; heard, all of it.
+                name = seat_name(seat)
+                self.assertTrue(roll.label.startswith(name))
+                self.assertEqual(
+                    roll.row_label,
+                    said.row_label.format(
+                        name=f"<strong>{escape(name)}</strong>", roll="1d6"
+                    ),
+                )
                 self.assertEqual((roll.minimum, roll.maximum, roll.needs), (1, 6, ""))
                 self.assertEqual(
                     roll.adds, said.adds.format(modifier=signed(adds)) if adds else ""
@@ -238,9 +233,7 @@ class AcceptOneTest(InitiativeDueTestCase):
         self.assertEqual(left[self.kael_ref].pk, rows[self.kael_ref].pk)
         reading = combat.combat_table(self.fresh()).initiative
         self.assertTrue(reading.rolled and reading.is_owed)
-        self.assertEqual(
-            [one.ref for one in reading.joined], [self.kael_ref, self.wolf_ref]
-        )
+        self.assertEqual(reading.joined, (self.kael.name, self.wolf.display_name))
 
     def test_the_line_says_rolled_or_typed_and_how_often_roll_was_pressed(self):
         log = words().log
@@ -282,10 +275,6 @@ class AcceptOneTest(InitiativeDueTestCase):
         self.next_turn()
         self.throw(4, 4, 1)
         self.accept_all(*self.shown().values())
-        self.assertEqual(self.order(), singly)
-        # And as the site's own press orders the same dice.
-        self.next_turn()
-        self.roll_initiative_as_shown(Named((4,), (4,), (1,)))
         self.assertEqual(self.order(), singly)
 
     def test_the_last_one_in_puts_the_workbench_on_the_first_to_move(self):
@@ -496,22 +485,21 @@ class WhoeverComesAndGoesTest(InitiativeDueTestCase):
         self.assertFalse(combat.combat_table(self.fresh()).initiative.is_owed)
 
 
-class TheOtherPathsTest(InitiativeDueTestCase):
-    """What writes initiative besides Accept: the site's roll for everyone
-    in one press, and a total set by hand."""
+class OnceAcceptedTest(InitiativeDueTestCase):
+    """What becomes of the rolls shown once they are accepted, and the total
+    set by hand, the one other way initiative is written."""
 
-    def test_the_site_s_own_press_drops_what_was_shown(self):
+    def test_the_rolls_shown_are_spent_and_a_page_showing_one_is_refused(self):
         self.throw(2, 5, 3)
         stale = self.shown()[self.kael_ref]
-        self.roll_initiative_as_shown(Named((1,), (1,), (1,)))
+        self.accept_all(*self.shown().values())
         self.assertFalse(RollDue.objects.exists())
-        self.assertEqual(set(self.faces().values()), {1})
         with self.assertRaises(MovedOn):
             self.accept(stale)
 
-    def test_undone_at_once_the_dropped_rolls_are_not_shown_again(self):
+    def test_undone_at_once_the_spent_rolls_are_not_shown_again(self):
         first = self.throw(2, 5, 3)
-        self.roll_initiative_as_shown(Named((1,), (1,), (1,)))
+        self.accept_all(*self.shown().values())
         self.undo_the_turn_s_initiative()
         again = self.throw(4, 4, 4)
         self.assertEqual({row.faces[0] for row in again.values()}, {4})

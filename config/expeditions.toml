@@ -193,18 +193,17 @@ undo_changed_since = "This cannot be undone: what it changed has been changed ag
 # reloaded and gave back last shots by what stood then, which nothing can now
 # replay. {name}: the fighter.
 undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
-# Roll initiative pressed on a page drawn before the turn moved on. {turn}: the turn the table is in now.
-initiative_turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No initiative was rolled."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
 # Initiative is rolled only once there is a fight to order: one of the party
-# and one figure set against them, each able to act. Shown where the roll
+# and one figure set against them, each able to act. Shown where the rolls
 # would stand, and the answer to a press.
 initiative_no_party = "Nobody of the party at the table can act, so there is no fight to roll initiative for."
 initiative_no_foe = "Nobody set against the party at the table can act, so there is no fight to roll initiative for."
-# Roll initiative, Roll for those who joined, or Accept all pressed on a page
-# that named other fighters as not rolled than the table now holds.
-initiative_fighters_moved_on = "Who has yet to roll for initiative has changed since this page was drawn. Nothing was rolled."
+# Accept all pressed on a page that showed other rolls for initiative than are
+# owed now: a fighter joined, fell or left, another tab accepted one, or the
+# turn moved on.
+initiative_fighters_moved_on = "Who has yet to roll for initiative has changed since this page was drawn. No roll was taken."
 # A total set by hand from a page drawn before the order changed.
 initiative_order_moved_on = "The initiative order has changed since this page was drawn. Nothing was set."
 # {turn}: the turn the table is in.
@@ -523,11 +522,15 @@ initiative_entry = "{name} {total}"
 initiative_joiner = ", "
 # {turn}: the turn the table is in.
 initiative_none = "No initiative has been rolled for turn {turn}."
-initiative_note = "Initiative sets the order the fighters move in, and is rolled again each turn. Blows are struck in order of adjusted DEX, highest first."
-roll_initiative_button = "Roll initiative"
-# Under the order, for those at the table who joined since it was rolled. {names}: them.
+# Under it all, and what a screen reader hears of Next turn. {next_turn}:
+# next_turn_button. {accept_all}: the button of that name ([roll] below).
+initiative_note = "Every fighter who can act rolls for initiative as a fight is set up, and again each time “{next_turn}” begins a turn. A roll counts once it is accepted, and “{accept_all}” takes every one as it stands. Initiative sets the order the fighters move in. Blows are struck in order of adjusted DEX, highest first."
+# Over the rolls for initiative thrown and not yet accepted, a row a fighter:
+# it says what they are for, and each row only whose it is and the dice.
+initiative_waiting = "Rolls for initiative, waiting to be accepted"
+# Under the order where no roll can be taken (the expedition has ended, or
+# there is no fight to order), for those who have none. {names}: them.
 initiative_not_rolled = "Not rolled for this turn: {names}."
-roll_joined_button = "Roll for those who joined"
 # Beside a fighter in the order who has fallen since they rolled. {state}: unconscious or dead.
 initiative_fallen = "({state} since)"
 # The Game Master's own total for one fighter, over the dice.
@@ -539,7 +542,7 @@ set_initiative_button = "Set total"
 # fighter. {total}: it.
 initiative_total_same = "{name}'s initiative is already {total}."
 # {roll}, {accept}, {accept_all}: the buttons of a roll ([roll] below).
-no_dice_note = "Each roll on the workbench is thrown here and shown before it counts. “{accept}” takes it, “{roll}” throws it again, and a number typed over it, what a player's dice showed, is taken in its place. “{accept_all}” takes it and rolls the rest of the blow."
+no_dice_note = "Each roll is thrown here and shown before it counts. “{accept}” takes it, “{roll}” throws it again, and a number typed over it, what a player's dice showed, is taken in its place. On the workbench, “{accept_all}” takes it and rolls the rest of the blow."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -740,13 +743,17 @@ moved_on = "This roll has changed since the page was drawn. Nothing was rolled o
 # word for the roll (attack, confirm, fumble, damage, initiative). {minimum}, {maximum}:
 # what those dice can show.
 label = "{dice} for the {purpose} ({minimum} to {maximum})"
-# Over one fighter's roll, where several fighters owe one. {name}: the
-# fighter. {roll}: the label above.
-fighter_label = "{name}: {roll}"
+# Over one of several rolls that wait together. {name}: whose it is (the
+# fighter). {roll}: the dice alone as shown, since the set's title says what
+# they are for; the label above as a screen reader hears it.
+row_label = "{name}: {roll}"
 roll_button = "Roll"
 accept_button = "Accept"
 # Takes the number shown and rolls every die that follows it.
 accept_all_button = "Accept all"
+# Under Accept all where several rolls wait together and it takes them all: why
+# it is off, while the number in any of their boxes is none its dice can show.
+set_why_not = "A number above is one its dice cannot show. Its row says what they can show."
 # Said when Roll is pressed. {total}: what the dice now show.
 thrown_again = "Rolled {total}"
 # Under the roll: the number needed, when it can fail. {lowest}: it.
@@ -1108,6 +1115,9 @@ turn_over = "Everyone in the turn's order has acted this turn or cannot act: {ne
 # In place of the choices after Next turn, while rolls for initiative wait to
 # be accepted and no actor is chosen. {next_actor}: next_actor_button.
 waits_for_initiative = "Who moves first is not known until every roll for initiative is accepted; the first to move is then chosen here. To go on without them, choose an actor or press {next_actor}."
+# Meanwhile, in the actor's options, the target's response and the dice, which
+# wait for the same.
+waits_too = "Waiting for the rolls for initiative."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 # In place of those two when the actor or the target chosen can no longer

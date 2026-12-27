@@ -539,18 +539,10 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
         self.assertNotIn(FACT_COMBAT, ended)
 
     def roll_initiative(self) -> str:
-        """Press Roll initiative as the combat panel offers it, and return
-        the bar the answer carries."""
-        expedition = Expedition.objects.get(pk=self.expedition.pk)
-        shown = combat.combat_table(expedition)
+        """Accept every roll for initiative the combat panel shows, and
+        return the bar the answer carries."""
         return self.bar_after(
-            self.post_json(
-                self.url("roll_initiative"),
-                {
-                    "turn": str(shown.turn),
-                    "fighters": shown.initiative.joined_refs,
-                },
-            )
+            self.post_json(self.url("roll_initiative"), self.initiative_sent())
         )
 
     def test_the_first_initiative_brings_the_fight_and_its_undo_takes_it_away(self):
