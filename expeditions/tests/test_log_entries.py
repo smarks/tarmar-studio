@@ -503,9 +503,8 @@ class TheEngineSOtherSummariesTest(ResolveTestCase):
         self.seat(member=self.kael)
         self.seat(figure=self.wolf)
         self.next_turn()
-        line = self.expedition.events.filter(kind=KIND_INITIATIVE_ROLLED).latest(
-            "sequence"
-        )
+        line = self.roll_initiative_as_shown()
+        self.assertEqual(line.kind, KIND_INITIATIVE_ROLLED)
         # One line a roll, and nothing else: the order is the line's own.
         self.assertEqual(len(line.lines), len(line.payload[initiative.PAYLOAD_ROLLS]))
         self.assertTrue(line.lines)

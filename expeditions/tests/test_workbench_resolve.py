@@ -1186,6 +1186,37 @@ class ResolvePanelTest(HeldDicePanelTestCase):
         )
         self.assertNotIn('id="expedition-workbench-resolve-why-not"', bench)
 
+    def test_wherever_resolve_is_off_why_is_written_beside_it(self):
+        """From an empty workbench to a roll waiting, one choice at a time,
+        then on one who has acted. (After Next turn: test_workbench_next_turn.)"""
+        said = words().workbench
+        roll = words().roll
+        waits = said.resolve_waits.format(
+            accept=roll.accept_button, accept_all=roll.accept_all_button
+        )
+        bench = self.bench()
+        for given, why_not in (
+            ({}, said.choose_actor_first),
+            ({"actor": self.kael_ref}, said.choose_target_first),
+            ({"target": self.wolf_ref}, said.choose_option_first),
+            ({"letter": ""}, said.choose_response_first),
+            ({"response": workbench.RESPONSE_NONE}, waits),
+        ):
+            with self.subTest(given=given):
+                if "letter" in given:
+                    read = workbench.reading(self.expedition, self.game_master)
+                    assert read.exchange is not None
+                    given = {"letter": read.exchange.priced_letter}
+                if given:
+                    bench = self.choose(bench, **given)
+                self.assertEqual(self.why_resolve_is_off(bench), why_not)
+        answer = self.post("workbench_resolve", form_fields(accept_form(bench)))
+        bench = self.bench(answer.json()["panels"]["combat"])
+        bench = self.choose(bench, actor=self.kael_ref)
+        acted = workbench.reading(self.expedition, self.game_master).actor_acted
+        self.assertTrue(acted)
+        self.assertEqual(self.why_resolve_is_off(bench), acted)
+
     def test_partly_held_resolve_names_the_buttons_to_press_beside_it(self):
         bench = self.chosen()
         state = accept_form(bench)

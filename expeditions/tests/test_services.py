@@ -81,6 +81,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         stranger = create_character(self.player, name="Stranger")
         (self.wolf,) = self.stand()
         page_shown = due.BenchShown(seen="", held=0, asked="", key="", shown="")
+        roll_shown = due.RollShown(key="", total=3, shown="", asked="")
         return {
             "create_expedition": lambda: services.create_expedition(
                 self.player, "Mine", None
@@ -179,8 +180,11 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, combat.member_ref(self.kael.pk), ""
             ),
             "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player, 0),
-            "roll_initiative": lambda: combat.roll_initiative(
-                self.expedition.pk, self.player, 0, []
+            "accept_initiative": lambda: due.accept_initiative(
+                self.expedition.pk, self.player, roll_shown
+            ),
+            "accept_all_initiative": lambda: due.accept_all_initiative(
+                self.expedition.pk, self.player, [roll_shown]
             ),
             "set_initiative": lambda: combat.set_initiative(
                 self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
@@ -278,7 +282,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # let_go_of_dice, resolve_action, resolve_own_action and settle are
         # parts of a change, each called by a service that has the row locked
         # and the gate behind it, and take the actor only to name whose
-        # change it was; so are leave_table, take_off_roster and
+        # change it was; so are keep_initiative, leave_table, take_off_roster and
         # roll_encounter_on, which roll_encounter and a day's check call with
         # the row locked.
         elsewhere = {
@@ -301,6 +305,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "save_for_character",
             "take_off_roster",
             "leave_table",
+            "keep_initiative",
             "roll_encounter_on",
         }
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))

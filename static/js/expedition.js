@@ -18,8 +18,10 @@
  * - A panel drawn again leaves each disclosure as it was, open or shut
  *   (`data-expedition-details`), but for one a refusal is written in, which
  *   is opened so it is read, and gives the keyboard focus back: to the
- *   same control (`data-focus-key`) if it is still there; if not, to the card
- *   it was on (`data-expedition-card`: a member's, a monster's), to the next
+ *   same control (`data-focus-key`) if it is still there; if not, to the same
+ *   control of the row beside it (`data-expedition-row`), or, the last of the
+ *   rows gone, to the control they name (`data-expedition-focus-after`); to
+ *   the card it was on (`data-expedition-card`: a member's, a monster's), to the next
  *   card when that one is gone, or to its panel's search box a result was
  *   added from. What the change did, the log line it wrote
  *   (`said`), goes into the page's live status, so it is heard as well.
@@ -85,6 +87,19 @@ if (typeof module !== 'undefined' && module.exports) {
   const TYPED = 'input[data-focus-key], select[data-focus-key], textarea[data-focus-key]';
   /** What the boxes inside it are typed for, where their keys do not say. */
   const TYPED_FOR = '[data-expedition-typed-for]';
+  /** One of several like rows a press may take away (a roll of a set). Its
+   *  value begins the focus key of each control in it. */
+  const ROW = '[data-expedition-row]';
+  /** What holds such rows, and names the focus key of the control the
+   *  keyboard goes to once none is left. */
+  const FOCUS_AFTER = '[data-expedition-focus-after]';
+  /** A form that sends the fields of others with its own, as a list by the
+   *  name it carries, and each of those, which stand beside it. */
+  const GATHERS = 'data-expedition-gathers';
+  const GATHERED = 'form[data-expedition-gathered]';
+  /** The form each of whose controls sends it as it changes
+   *  (expedition-combat.js), so that it has no button to send it by. */
+  const SENDS_ITSELF = 'form[data-workbench-form]';
   const SHEET_CONTROL = '[data-expedition-sheet]';
   /** A searchable picker and its search box (picker.js). */
   const PICKER = '[data-picker]';
@@ -517,8 +532,9 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * A form's fields as the JSON body its endpoint reads. The forms carry no
-   * token field: postJson sends the page's token in the request's header.
+   * A form's fields as the JSON body its endpoint reads, with the fields of
+   * each form it gathers as they stand now. The forms carry no token field:
+   * postJson sends the page's token in the request's header.
    * @param {HTMLFormElement} form
    * @returns {object}
    */
@@ -527,6 +543,10 @@ if (typeof module !== 'undefined' && module.exports) {
     new FormData(form).forEach((value, name) => {
       body[name] = value;
     });
+    const gathered = form.getAttribute(GATHERS);
+    if (gathered) {
+      body[gathered] = Array.from(form.parentElement.querySelectorAll(GATHERED)).map(bodyOf);
+    }
     return body;
   }
 
@@ -593,10 +613,13 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /**
    * Where the focus was, in the terms a panel drawn again can answer: the
-   * control's own key, the member whose card it was on and the members beside
+   * control's own key, the keys of the same control in the rows after its
+   * own and then those before, nearest first, the control its rows name for
+   * when none is left, the member whose card it was on and the members beside
    * that one, whether it was in the search, and the key of the first
    * control of the form it was in.
-   * @returns {{key: string, member: string, neighbours: string[], inSearch: boolean, formStart: string}}
+   * @returns {{key: string, rowKeys: string[], focusAfter: string, card: string,
+   *     neighbours: string[], inSearch: boolean, panel: string, formStart: string}}
    */
   function focusBeforePaint() {
     const focused = root.document.activeElement;
@@ -611,9 +634,14 @@ if (typeof module !== 'undefined' && module.exports) {
       });
     }
     const panel = within ? within.closest(PANEL) : null;
+    const key = within && within.dataset ? within.dataset.focusKey || '' : '';
+    const row = within ? within.closest(ROW) : null;
+    const rows = within ? within.closest(FOCUS_AFTER) : null;
     return {
       element: within,
-      key: within && within.dataset ? within.dataset.focusKey || '' : '',
+      key,
+      rowKeys: row && rows ? sameInRowsBeside(row, rows, key) : [],
+      focusAfter: rows ? rows.dataset.expeditionFocusAfter : '',
       card: card ? card.dataset.expeditionCard : '',
       neighbours,
       inSearch: Boolean(within && within.closest(PICKER)),
@@ -623,8 +651,26 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * Give the focus back after a panel was drawn again: the same control; or
-   * the card it was on (a member's, a monster's); or, that card gone, the one
+   * The focus keys of a control's like in the other rows: those after its
+   * own, then those before, nearest first.
+   * @param {HTMLElement} row
+   * @param {HTMLElement} rows - what holds them all
+   * @param {string} key - the control's own
+   * @returns {string[]}
+   */
+  function sameInRowsBeside(row, rows, key) {
+    const names = Array.from(rows.querySelectorAll(ROW)).map((one) => one.dataset.expeditionRow);
+    const own = row.dataset.expeditionRow;
+    const at = names.indexOf(own);
+    return [...names.slice(at + 1), ...names.slice(0, at).reverse()]
+      .map((name) => name + key.slice(own.length));
+  }
+
+  /**
+   * Give the focus back after a panel was drawn again: the same control; or,
+   * its row gone, the same control of the row beside it, or that control's
+   * form where the control is off; or, the last row gone, the control its
+   * rows name; or the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
    * added from; or, with none of those left, that panel itself. A control that came back switched off (a day more, at
    * the most the count holds) cannot hold the focus, so the first control of
@@ -642,9 +688,15 @@ if (typeof module !== 'undefined' && module.exports) {
       ? page.querySelector(`[data-expedition-panel="${before.panel}"]`)
       : null;
     const fromACard = before.inSearch || before.card;
+    const keyed = (key) => (key ? elementByFocusKey(page, key) : null);
     const candidates = [
-      () => usable(before.key ? elementByFocusKey(page, before.key) : null),
-      () => usable(before.formStart ? elementByFocusKey(page, before.formStart) : null),
+      () => usable(keyed(before.key)),
+      () => usable(keyed(before.formStart)),
+      () => {
+        const beside = before.rowKeys.map(keyed).find(Boolean);
+        return usable(beside) || (beside ? firstFocusable(beside.form) : null);
+      },
+      () => usable(keyed(before.focusAfter)),
       () => (before.card && card(before.card) ? firstFocusable(card(before.card)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
       () => (fromACard && drawn ? drawn.querySelector(PICKER_SEARCH) : null),
@@ -697,12 +749,12 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /**
    * What the reader has typed and not sent: each named box whose value is no
-   * longer the one the server drew. The form just sent is left out, since
-   * its answer is what is about to be drawn. The fighter an initiative total
+   * longer the one the server drew. The form whose change was taken is left
+   * out, since its answer is what is about to be drawn. The fighter an initiative total
    * was typed for goes with it, even the one the list was drawn on: drawn
    * again, the list may begin with another.
    * @param {HTMLElement} page
-   * @param {HTMLFormElement} [sent]
+   * @param {HTMLFormElement} [sent] - The form whose change was taken.
    * @returns {Map<string, {value: string, typedFor: string}>} Each such
    *     box's value and what it was typed for, by its focus key.
    */
@@ -729,7 +781,7 @@ if (typeof module !== 'undefined' && module.exports) {
    * @param {HTMLElement} page
    * @param {Map<string, {value: string, typedFor: string}>} typed - As
    *     typedAndNotSent gives it, in the order the page holds the boxes.
-   * @param {HTMLFormElement} [sent] - The form whose answer was drawn.
+   * @param {HTMLFormElement} [sent] - The form whose change was taken.
    */
   function putBack(page, typed, sent) {
     const boxes = Array.from(typed)
@@ -762,7 +814,9 @@ if (typeof module !== 'undefined' && module.exports) {
    *     said?: string, unchanged?: boolean}} answer - Markup by panel name
    *     and by card name, the line the change wrote, and whether the press
    *     changed nothing.
-   * @param {HTMLFormElement} [sent] - The form whose answer this is.
+   * @param {HTMLFormElement} [sent] - The form whose change was taken. A
+   *     refusal gives none: what was typed there was not taken, and is kept
+   *     as in any other form.
    */
   function paint(answer, sent) {
     const page = dashboard();
@@ -872,10 +926,13 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!answer.ok && answer.data.panels) {
         // A refusal that carries the record as it now stands (a count gone
         // stale): the panels are drawn again from it, and the refusal is
-        // said on the panel the form was on, which is drawn anew.
+        // said on the panel the form was on, which is drawn anew. What was
+        // typed in the form was not taken, so it is kept like anything else
+        // typed; but not where each control sends itself as it changes: a
+        // choice put back there would look chosen, with nothing to send it.
         const panel = form.closest(PANEL);
         const name = panel ? panel.dataset.expeditionPanel : null;
-        paint({ panels: answer.data.panels }, form);
+        paint({ panels: answer.data.panels }, form.matches(SENDS_ITSELF) ? form : undefined);
         const page = dashboard();
         const again = name && page
           ? page.querySelector(`[data-expedition-panel="${name}"]`)

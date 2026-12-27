@@ -21,7 +21,7 @@ from bestiary.models import Beast
 from characters import services as character_services
 from characters.combat import MATRIX
 from characters.models import Character
-from common.rolling import Roller
+from common.rolling import Roller, RollRecord
 from common.test_helpers import (
     BaseTestCase,
     FacesRoller,
@@ -41,7 +41,7 @@ from expeditions import (
     undo,
     workbench,
 )
-from expeditions.dice import HeldDie, KeptRolls, Owed
+from expeditions.dice import HeldDie, KeptRolls, LowestFaces, Owed
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -60,6 +60,7 @@ from expeditions.models import (
     ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
+    RollDue,
     Seat,
 )
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
@@ -72,6 +73,10 @@ from parties.models import Party, PartyMembership
 with_fixed_wording = override_settings(
     EXPEDITIONS_WORDING=fixed_wording(ExpeditionsWording)
 )
+
+
+#: What the engine calls a roll for initiative.
+INITIATIVE_PURPOSE = "initiative"
 
 
 def without_colour(markup: str) -> str:
@@ -212,18 +217,58 @@ class ExpeditionTestCase(BaseTestCase):
         offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
         return offered.sequence if offered is not None else None
 
-    def roll_initiative_as_shown(self, roller: Any = None) -> Any:
-        """Press Roll initiative (or Roll for those who joined) as the combat
-        panel draws it now: for the turn it shows and the fighters it names
-        as not rolled."""
-        expedition = Expedition.objects.get(pk=self.expedition.pk)
-        reading = combat.combat_table(expedition).initiative
-        return combat.roll_initiative(
-            self.expedition.pk,
-            self.game_master,
-            expedition.turn,
-            initiative.named_refs(reading.joined_refs),
-            roller=roller,
+    def initiative_shown(self, actor: Any = None) -> dict[str, due.RollShown]:
+        """Each roll owed for the turn's initiative as a page just drawn for
+        ``actor`` (the Game Master when not given) would accept it, by
+        fighter."""
+        drawn = due.bench_drawn(
+            Expedition.objects.get(pk=self.expedition.pk), actor or self.game_master
+        ).initiative
+        return {
+            roll.row: due.RollShown(
+                key=roll.key,
+                total=roll.value,
+                shown=roll.mark,
+                asked=roll.sends[due.ASKED],
+            )
+            for roll in (() if drawn is None else drawn.rolls)
+        }
+
+    def initiative_sent(self) -> dict[str, list[dict[str, object]]]:
+        """What Accept all posts from a page just drawn, each box as it was
+        drawn."""
+        return {
+            due.SET_OF_ROLLS: [
+                {
+                    due.KEY: roll.key,
+                    due.TOTAL: str(roll.total),
+                    due.SHOWN: roll.shown,
+                    due.ASKED: roll.asked,
+                }
+                for roll in self.initiative_shown().values()
+            ]
+        }
+
+    def roll_initiative_as_shown(
+        self, roller: Roller | None = None, actor: Any = None
+    ) -> ExpeditionEvent:
+        """Press Accept all on the rolls the combat panel shows as owed for
+        the turn's initiative.
+
+        Args:
+            roller: What throws them, in place of any thrown already; the
+                site's own when not given.
+            actor: Who presses it; the Game Master when not given.
+        """
+        by = actor or self.game_master
+        if roller is not None:
+            expedition = Expedition.objects.get(pk=self.expedition.pk)
+            RollDue.objects.filter(
+                key__in=[die.key for die in due._initiative_due(expedition)]  # noqa: SLF001
+            ).delete()
+            due.ensure(expedition, by, roller=NamedFor(roller, initiative=True))
+        return due.accept_all_initiative(
+            self.expedition.pk, by, list(self.initiative_shown(by).values())
         )
 
     def set_initiative_as_shown(self, fighter: str, total: object) -> Any:
@@ -238,9 +283,8 @@ class ExpeditionTestCase(BaseTestCase):
         )
 
     def undo_the_turn_s_initiative(self) -> None:
-        """Take back the initiative the last Next turn rolled, which is the
-        newest line Undo offers after it, so that Undo reaches the lines
-        before the turn."""
+        """Take back the turn's initiative, which is the newest line Undo
+        offers once it is rolled, so that Undo reaches the lines before it."""
         offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
         assert offered is not None
         self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
@@ -546,13 +590,37 @@ def roll_and_hold(
     return read
 
 
+class NamedFor(Roller):
+    """Hands a named roller to one part of what a page throws, and to
+    nothing else: the die its workbench owes, or the rolls owed for
+    initiative (:mod:`expeditions.due`). The other part's dice each show
+    their lowest face, so a test names the dice it is about."""
+
+    def __init__(self, named: Roller, *, initiative: bool) -> None:
+        super().__init__()
+        self._named = named
+        self._initiative = initiative
+        self._other = LowestFaces()
+
+    def roll(self, specification: str, *, purpose: str, **asked: Any) -> RollRecord:
+        """Answer from the named roller, or with the lowest face."""
+        for_initiative = purpose == INITIATIVE_PURPOSE
+        roller = self._named if for_initiative == self._initiative else self._other
+        return roller.roll(specification, purpose=purpose, **asked)
+
+
 def bench_as_shown(
     expedition: Expedition, actor: Any, roller: Roller | None = None
 ) -> tuple[due.BenchShown, int]:
     """What a page just drawn shows of the workbench and the roll it asks
     for, thrown by ``roller`` if it has not been; and the number showing."""
     read = workbench.reading(expedition, actor)
-    (proposal,) = due.ensure(expedition, actor, roller=roller)
+    # The workbench's roll comes before any owed for initiative.
+    proposal, *_for_initiative = due.ensure(
+        expedition,
+        actor,
+        roller=None if roller is None else NamedFor(roller, initiative=False),
+    )
     assert read.exchange is not None
     return (
         due.BenchShown(

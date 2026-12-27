@@ -57,7 +57,7 @@ const {
     armWithASword, onTheRecord, COMBAT, WORKBENCH_ROLL, stateOnTheWorkbench, acceptAll, asksFor, setFatigue,
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
     WORKBENCH_LINE, chooseThePricedAttack, setOnTheWorkbench, inTheDatabase, memberRow, LOG_ENTRY,
-    CONFIRM_YES, DAMAGE_SET, openDamageSet, SEED_OF_A_NATURAL_20,
+    CONFIRM_YES, DAMAGE_SET, openDamageSet, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED, SEED_OF_A_NATURAL_20,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -216,6 +216,9 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         test.setTimeout(180000);
         const name = uniqueName('E2E Workbench dice');
         expeditionNames.push(name);
+        // The site's throw is none the test types, or the die typed would be
+        // held as the site's own and Start over would log it as set aside.
+        await pinDice(page, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED);
         const { dashboard, bench } = await aTable(page, name);
         const actorRef = await bench.locator(`${ACTOR} option:not([disabled])`).nth(1).getAttribute('value');
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(actorRef));

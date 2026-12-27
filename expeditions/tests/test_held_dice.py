@@ -702,6 +702,11 @@ class HeldDicePanelTestCase(WorkbenchPanelTestCase):
 
 
 class HeldDicePanelTest(HeldDicePanelTestCase):
+    def setUp(self):
+        """The turn's initiative in: the workbench's is the one roll due."""
+        super().setUp()
+        self.roll_initiative_as_shown()
+
     def test_a_die_typed_on_the_page_is_held_and_start_over_lets_it_go(self):
         bench = self.chosen()
         state = accept_form(bench)

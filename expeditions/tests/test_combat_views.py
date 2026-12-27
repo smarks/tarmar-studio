@@ -365,9 +365,10 @@ class ThePanelTest(CombatPanelTestCase):
     def test_no_box_of_the_panel_is_refilled_by_the_browser(self):
         self.choose(self.priced(self.kael_at_the_wolf()), response=RESPONSE_NONE)
         boxes = re.findall(r'<input type="number"[^>]*>|<select[^>]*>', self.panel())
-        # The workbench's Select actor and Select target, its arc, range and
+        # The box of each of the three fighters' roll for initiative; the
+        # workbench's Select actor and Select target, its arc, range and
         # modifier, and the box of the roll it asks for.
-        self.assertEqual(len(boxes), 6)
+        self.assertEqual(len(boxes), 3 + 6)
         for box in boxes:
             with self.subTest(box=box):
                 self.assertIn('autocomplete="off"', box)

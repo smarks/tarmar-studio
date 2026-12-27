@@ -60,7 +60,7 @@ from .helpers import (
     ready_on_the_workbench,
     set_facts,
 )
-from .test_resolve import A_HIT, A_MISS, DAMAGE, ResolveTestCase
+from .test_resolve import A_HIT, A_MISS, DAMAGE, Named, ResolveTestCase
 from .test_stated import StatedTestCase
 
 #: The engine's names for the two shots.
@@ -379,7 +379,6 @@ class ACrossbowTest(CrossbowTestCase):
         """The turn's step follows from the shot, so it goes with it."""
         self.act(A_MISS, self.shooting)
         self.next_turn()
-        self.undo_the_turn_s_initiative()
         self.assertEqual(self.reload_left(), self.cycle - 1)
         undone = undo.undo(self.expedition.pk, self.game_master, self.shown_undo_now())
         self.assertEqual(self.kael_seat().table_state, {})
@@ -393,7 +392,6 @@ class ACrossbowTest(CrossbowTestCase):
         and its line says so."""
         self.act(A_MISS, self.shooting)
         self.next_turn()
-        self.undo_the_turn_s_initiative()
         seat = self.kael_seat()
         changed = {**seat.table_state[WEAPON], "reload_turns_left": 0, "stressed": True}
         seat.table_state = {WEAPON: changed}
@@ -499,7 +497,6 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         assert ready is not None
         line = self.make_ready(ready.seen)
         self.next_turn()
-        self.undo_the_turn_s_initiative()
         with self.assertRaises(undo.SetAside) as refused:
             undo.undo(self.expedition.pk, self.game_master, line.sequence)
         self.assertEqual(
@@ -720,7 +717,6 @@ class OneLastShotTest(ShotsTestCase):
         )
         self.at_range(self.at_kael, 3)
         self.next_turn()
-        self.undo_the_turn_s_initiative()
         with self.assertRaises(undo.SetAside):
             undo.undo(self.expedition.pk, self.game_master, line.sequence)
         self.assertNotIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
@@ -1521,6 +1517,8 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
         self.stance(self.other_ref, PRONE, True)
         self.hold(self.shooting)
         self.stance(self.other_ref, PRONE, False)
+        # The turn's initiative in, so the page has no die of its own to throw.
+        self.roll_initiative_as_shown(Named(*[(1,)] * 5))
         self.login_as(self.game_master)
         page = self.client.get(self.url("dashboard")).content.decode()
         # The workbench holding them says so, and offers Start over alone.

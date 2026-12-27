@@ -15,9 +15,9 @@ from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat, damage_set, due, falls, initiative, workbench
+from . import combat, damage_set, due, falls, workbench
 from . import undo as undoing
-from .due import ASKED, HELD, KEY, SEEN, SHOWN, TOTAL
+from .due import ASKED, HELD, KEY, SEEN, SET_OF_ROLLS, SHOWN, TOTAL
 from .models import ExpeditionEvent
 from .panels import (
     ACTION_PANELS,
@@ -26,6 +26,7 @@ from .panels import (
     TURN_PANELS,
     UNDO_PANELS,
 )
+from .services import ExpeditionRefusal
 from .views import (
     game_master_endpoint,
     panels_answer,
@@ -42,8 +43,6 @@ STANCE = "stance"
 TAKEN = "taken"
 CAUSE = "cause"
 TURN = "turn"
-#: The fighters a roll for initiative names as not rolled.
-FIGHTERS = "fighters"
 SEQUENCE = "sequence"
 #: The losses a blow's damage is set to by hand.
 FATIGUE = "fatigue"
@@ -123,19 +122,44 @@ def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def roll_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Roll initiative for the turn the page was showing (``turn``), for the
-    fighters it showed as not rolled (``fighters``). Draws again what Next
-    turn does, since both are begun from the same page."""
+    """Put rolls for the turn's initiative on the record. Draws again what
+    Next turn does, since both are begun from the same page.
+
+    Accept sends one fighter's roll as the page showed it (``key``,
+    ``shown``, ``asked``) and the number in its box (``total``). Accept all
+    sends every one of them together (``rolls``, a list of the same)."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = combat.roll_initiative(
-        pk,
-        request.user,
-        whole_number(data.get(TURN)),
-        initiative.named_refs(data.get(FIGHTERS)),
-    )
+    if SET_OF_ROLLS in data:
+        event = due.accept_all_initiative(
+            pk, request.user, _set_shown(data[SET_OF_ROLLS])
+        )
+    else:
+        event = due.accept_initiative(pk, request.user, _roll_shown(data))
     return panels_answer(request, pk, event, TURN_PANELS)
+
+
+def _roll_shown(data: dict[str, Any]) -> due.RollShown:
+    """One roll as the page showed it, and the number in its box."""
+    return due.RollShown(
+        key=data.get(KEY),
+        total=whole_number(data.get(TOTAL)),
+        shown=data.get(SHOWN),
+        asked=data.get(ASKED),
+    )
+
+
+def _set_shown(given: object) -> list[due.RollShown]:
+    """The rolls of a set as the page showed them.
+
+    Raises:
+        ExpeditionRefusal: They are not a list of rolls, which no page of the
+            dashboard's own sends.
+    """
+    if not isinstance(given, list) or not all(isinstance(one, dict) for one in given):
+        raise ExpeditionRefusal(words().refusals.nothing_seen)
+    return [_roll_shown(one) for one in given]
 
 
 @game_master_endpoint
@@ -208,9 +232,10 @@ def workbench_state(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 
 @game_master_endpoint
-def workbench_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Throw the roll the workbench shows (``key``, as ``shown``) again,
-    before it is accepted. Nothing is held and no line is written."""
+def reroll(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Throw a roll the page shows (``key``, as ``shown``) again, before it
+    is accepted: the workbench's, or a fighter's for initiative. Nothing is
+    held and no line is written."""
     data, error = _parse_json_body(request)
     if error:
         return error

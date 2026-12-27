@@ -1350,6 +1350,22 @@ describe('an answer draws only what the change touched', () => {
         expect(fatigueBox(7).value).toBe('40');
     });
 
+    test('a workbench choice refused is not put back: nothing would send it', async () => {
+        const choices = `
+            <form action="/choose/" data-expedition-action data-workbench-form data-expedition-typed-for="1,,">
+                <select name="actor" data-focus-key="workbench-actor"><option value="">Choose</option><option value="member-7">M</option></select>
+                <button type="submit">Choose</button>
+            </form>`;
+        loadPage(undefined, { combat: choices });
+        byKey('workbench-actor').value = 'member-7';
+        global.fetch.mockReturnValue(jsonResponse(
+            { error: 'moved on', panels: { combat: choices } }, { ok: false, status: 409 },
+        ));
+        byKey('workbench-actor').form.requestSubmit();
+        await flush();
+        expect(byKey('workbench-actor').value).toBe('');
+    });
+
     test('a figure typed for a card that is gone is dropped with the card', async () => {
         loadPage();
         fatigueBox(7).value = '7';

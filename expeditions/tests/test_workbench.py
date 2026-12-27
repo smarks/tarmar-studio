@@ -7,6 +7,8 @@ their guards, and hold that choosing writes nothing at the table.
 """
 
 import re
+from collections.abc import Mapping
+from html import unescape
 from typing import Any
 from unittest import mock
 
@@ -618,6 +620,7 @@ class ResponsesTest(WorkbenchTestCase):
         self.next_turn()
         # The new turn's initiative orders the workbench (issue #517): pin
         # Kael ahead of the wolf, whatever the dice gave.
+        self.roll_initiative_as_shown()
         self.set_initiative_as_shown(self.kael_ref, 50)
         # Next turn let the choices go (issue #545).
         self.chose_the_attack()
@@ -784,8 +787,21 @@ class TurnAndFightTest(WorkbenchTestCase):
 class WorkbenchPanelTestCase(CombatPanelTestCase):
     """The workbench as the dashboard draws it, and posts from its forms."""
 
-    def post(self, name: str, fields: dict[str, str]):
+    def post(self, name: str, fields: Mapping[str, object]):
         return self.post_json(self.url(name), fields)
+
+    def why_resolve_is_off(self, bench: str) -> str:
+        """The reason Resolve gives, as written among the dice with it;
+        ``""`` when it can be pressed."""
+        dice = found(
+            r'<fieldset[^>]*id="expedition-workbench-dice".*?</fieldset>', bench
+        )
+        button = found(r'<button[^>]*id="expedition-workbench-resolve"[^>]*>', dice)
+        if " disabled" not in button:
+            self.assertNotIn("aria-describedby", button)
+            return ""
+        named = found(r'(?<=aria-describedby=")[^"]*', button)
+        return unescape(found(rf'(?<=id="{named}">)[^<]*', dice))
 
 
 class WorkbenchPanelTest(WorkbenchPanelTestCase):

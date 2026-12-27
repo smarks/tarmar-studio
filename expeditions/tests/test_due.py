@@ -36,7 +36,7 @@ from expeditions.models import (
     RollDue,
     Seat,
 )
-from expeditions.panels import ARRANGED_PANELS
+from expeditions.panels import TURN_PANELS
 from expeditions.resolve import ROLL_AGAIN, ROLL_STATED, ROLLS
 from expeditions.seating import DEFENDING, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
@@ -55,11 +55,20 @@ NO_KEY = "0" * 64
 
 
 class DueTestCase(HeldDiceTestCase):
-    """The wolf's attack on Kael chosen, its d20 due."""
+    """The wolf's attack on Kael chosen, its d20 due, and the turn's
+    initiative in, so that the workbench's roll is the only one due
+    (:mod:`expeditions.tests.test_due_initiative` holds the others)."""
 
     def setUp(self) -> None:
         super().setUp()
+        self.roll_initiative_as_shown()
         self.letter = self.chosen()
+
+    def next_turn(self) -> ExpeditionEvent:
+        """Begin the next turn, and roll the initiative it asks for."""
+        begun = super().next_turn()
+        self.roll_initiative_as_shown()
+        return begun
 
     def fresh(self) -> Expedition:
         return Expedition.objects.get(pk=self.expedition.pk)
@@ -308,14 +317,14 @@ class RerollTest(DueTestCase):
         self.assertEqual(self.proposal().faces, [SECOND])
         self.assertEqual(self.kinds(), kinds)
 
-    def test_a_page_out_of_step_is_refused_and_the_panel_drawn_again(self):
+    def test_a_page_out_of_step_is_refused_and_its_panels_drawn_again(self):
         row = self.proposal(FIRST)
         # The same face thrown again is a throw the page has not seen.
         self.reroll(row, FIRST)
         with self.assertRaises(MovedOn) as refused:
             self.reroll(row, SECOND)
         self.assertEqual(str(refused.exception), words().roll.moved_on)
-        self.assertEqual(refused.exception.panels, ARRANGED_PANELS)
+        self.assertEqual(refused.exception.panels, TURN_PANELS)
         self.assertEqual(self.proposal().faces, [FIRST])
 
     def test_a_roll_no_longer_due_is_refused(self):

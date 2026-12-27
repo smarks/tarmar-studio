@@ -5,13 +5,19 @@ movement order (``turn-sequence.md``: 1d6 plus their adjDEX on the attribute
 ladder, less what their wounds take off a roll, rerolled every turn; the
 higher total moves first, a tie to the higher adjDEX, then to the list
 written before the fight). Nothing of that is written here: the fighters are
-seated on a scratch table and the engine's own ``TurnRunner
-.phase_initiative`` rolls and orders them, with the site's roller.
+seated on a scratch table, and the engine's own ``TurnRunner
+.phase_initiative`` asks for each one's die, adds to it and orders them.
 
 The list written before the fight, which breaks the last tie, is the order
 the combat panel lists its fighters in: the party in the roster's order,
 then the figures in the order they stood. It is each fighter's id on the
 scratch table, which is what the engine breaks that tie on.
+
+A roll owed (:func:`owing`) is thrown and shown before it counts, and is
+kept once it is accepted (:mod:`expeditions.due`, #561), one fighter's at a
+time or all of them together (:func:`accepted`). Until every one is in, those
+who have rolled are ordered among themselves by the engine, and the rest
+follow them.
 
 What is kept is the turn it was rolled for and each fighter's die and total
 in the engine's order (:data:`ROLLED_FOR`, :data:`ORDER`), on
@@ -27,7 +33,7 @@ Before it is rolled they follow the Actions order, adjDEX high to low
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -37,11 +43,12 @@ from tarmar_engine.state import BattleState, CombatantState
 
 from battle.models import BattleEvent
 from battle.profiles import tarmar_engine_profile
-from common.rolling import Roller, RollRecord
+from common.rolling import RollRecord
 
+from .dice import HeldDice, HeldDie, LowestFaces, Owed
 from .models import Expedition, Seat
 from .seating import NotSeated, fall_of, seat_name, seat_ref, seated
-from .table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE
+from .table import ENGINE_EVENT_TYPE
 from .wording import words
 
 #: The keys of ``Expedition.initiative``: the turn it was rolled for, and
@@ -60,7 +67,7 @@ TOTAL = "total"
 #: figure off the page.
 LOWEST_TOTAL = -99
 HIGHEST_TOTAL = 99
-#: How a press names back the fighters it showed as not rolled.
+#: Between the fighters in the order's mark (:func:`mark`).
 REF_JOINER = " "
 #: Between a fighter and their total in the order's mark (:func:`mark`).
 TOTAL_JOINER = ":"
@@ -82,14 +89,17 @@ class Rolled:
 
     Attributes:
         kept: What ``Expedition.initiative`` keeps of it.
-        lines: The engine's own lines for the dice thrown now.
+        told: The engine's own events for the dice thrown now.
         rolls: Every die thrown now, in the order the engine asked for them.
-        joined: The names of those who rolled now for a turn others had
-            rolled for already; empty for a roll of the whole table.
+        joined: The names of those who rolled now, when they are not
+            everyone who rolls for the turn: others had rolled for it
+            already, or have yet to. Empty for a roll of the whole table.
+        fallen: Who is kept in the order though they have fallen since they
+            rolled, as the page names them.
     """
 
     kept: dict[str, Any]
-    lines: list[str]
+    told: list[dict[str, Any]]
     rolls: list[RollRecord]
     joined: list[str]
     fallen: frozenset[str] = frozenset()
@@ -115,7 +125,9 @@ class _KeptTotals:
     """
 
     def __init__(
-        self, roller: Roller | None, kept: Sequence[dict[str, Any] | None]
+        self,
+        roller: LowestFaces | HeldDice | None,
+        kept: Sequence[dict[str, Any] | None],
     ) -> None:
         self._roller = roller
         self._kept = list(kept)
@@ -182,7 +194,7 @@ def _ordered(
     figures: list[CombatantState],
     by_id: dict[int, Seat],
     turn: int,
-    roller: Roller | None,
+    roller: LowestFaces | HeldDice | None,
     known: dict[str, dict[str, Any]],
 ) -> Rolled:
     """Run the engine's initiative phase over ``figures``: each fighter in
@@ -224,14 +236,14 @@ def _ordered(
     # above the rolls already says what they are, and the order, which that
     # line gives (tarmar-studio #521).
     thrown_now = iter(kept_by_id[identity] is None for identity in ids)
-    lines = [
-        event[ENGINE_MESSAGE]
+    thrown = [
+        event
         for event in told
         if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL and next(thrown_now)
     ]
     return Rolled(
         kept={ROLLED_FOR: turn, ORDER: [entry(figure) for figure in order]},
-        lines=lines,
+        told=thrown,
         rolls=dice.thrown,
         joined=(
             [
@@ -245,42 +257,58 @@ def _ordered(
     )
 
 
-def roll(
+def accepted(
     seats: Sequence[Seat],
     turn: int,
-    roller: Roller,
-    rolled_already: Sequence[dict[str, Any]] = (),
-) -> Rolled | None:
-    """Roll initiative for one turn, by the engine's own rule.
+    dice: Mapping[str, HeldDie],
+    rolled_already: Sequence[dict[str, Any]],
+) -> tuple[Rolled, HeldDice]:
+    """The turn's initiative with the rolls just accepted in it, ordered by
+    the engine: one fighter's, or several together.
+
+    Everyone who has rolled keeps their die and total. One who rolled and
+    cannot act now is not ordered, as the engine orders only those who can,
+    but keeps their entry, after everyone who is
+    (:func:`_keeping_the_fallen`). Anyone who has not rolled, and is not in
+    ``dice``, is not ordered and still owes their roll. The list written
+    before the fight breaks the last tie whatever order the rolls were
+    accepted in. A fighter who cannot be seated (a character deleted or
+    unfinished) does not roll, and nor, by the engine's rule, does one who is
+    dead or unconscious.
 
     Args:
-        seats: Every fighter at the table, in the list written before the
-            fight; a seat never saved will do. One who cannot be seated (a
-            character deleted or unfinished) does not roll, and nor, by the
-            engine's rule, does one who is dead or unconscious.
-        turn: The turn it is rolled for.
-        roller: What throws the dice: the site's own, or one a test names.
-        rolled_already: The turn's initiative as kept, when some have rolled
-            for it already and others have joined the table since. Each who
-            rolled keeps their die and total, matched by who they are; only
-            those who joined throw, and the engine orders everyone. One who
-            rolled and cannot act now is not ordered, as the engine orders
-            only those who can, but keeps their entry, after everyone who
-            is (:func:`_keeping_the_fallen`).
+        seats: Every fighter at the table.
+        turn: The turn the initiative is for.
+        dice: The die accepted for each fighter, by how the page names them;
+            every one of them owes a roll (:func:`owing`).
+        rolled_already: The turn's initiative as kept.
 
     Returns:
-        What was rolled, or ``None`` when nobody at the table can act, or
-        nobody who can has yet to roll.
+        What was rolled, and the dice as they answered the engine.
     """
-    figures, by_id = _laid(seats)
     known = {entry[REF]: entry for entry in rolled_already}
-    if not any(
-        figure.active and seat_ref(by_id[figure.combatant_id]) not in known
+    figures, by_id = _laid(seats)
+    refs = {
+        figure.combatant_id: seat_ref(by_id[figure.combatant_id]) for figure in figures
+    }
+    rolled = [
+        figure
         for figure in figures
-    ):
-        return None
-    ordered = _ordered(figures, by_id, turn, roller, known)
-    return _keeping_the_fallen(ordered, figures, by_id, known)
+        if refs[figure.combatant_id] in known or refs[figure.combatant_id] in dice
+    ]
+    throwing = [
+        figure
+        for figure in rolled
+        if figure.active and refs[figure.combatant_id] not in known
+    ]
+    answers = HeldDice([dice[refs[figure.combatant_id]] for figure in throwing])
+    ordered = _ordered(rolled, by_id, turn, answers, known)
+    if any(figure.active and figure not in rolled for figure in figures):
+        ordered = replace(
+            ordered,
+            joined=[seat_name(by_id[figure.combatant_id]) for figure in throwing],
+        )
+    return _keeping_the_fallen(ordered, rolled, by_id, known), answers
 
 
 def _keeping_the_fallen(
@@ -351,8 +379,9 @@ def set_total(
 def joined(
     seats: Sequence[Seat], rolled_already: Sequence[dict[str, Any]]
 ) -> list[Seat]:
-    """Those at the table who can act and have not rolled for the turn: a
-    figure stood, or a member added, since the turn's initiative was rolled."""
+    """Those at the table who can act and have not rolled for the turn: some
+    of the turn's rolls are still to be accepted, or a figure stood, or a
+    member was added, since they were."""
     figures, by_id = _laid(seats)
     known = {entry[REF] for entry in rolled_already}
     return [
@@ -370,7 +399,11 @@ def why_not_roll(seats: Sequence[Seat]) -> str:
     party and at least one figure set against them who can act. A table of
     the party alone, or of figures alone, has nobody to fight.
     """
-    figures, by_id = _laid(seats)
+    return _why_no_fight(*_laid(seats))
+
+
+def _why_no_fight(figures: Sequence[CombatantState], by_id: dict[int, Seat]) -> str:
+    """:func:`why_not_roll`, for a table laid already."""
     sides = {
         by_id[figure.combatant_id].member is not None
         for figure in figures
@@ -382,6 +415,58 @@ def why_not_roll(seats: Sequence[Seat]) -> str:
     if False not in sides:
         return refusals.initiative_no_foe
     return ""
+
+
+@dataclass(frozen=True)
+class Owing:
+    """One fighter's roll for initiative, owed for the turn.
+
+    Attributes:
+        ref: How the page names them.
+        name: Their name now.
+        owed: The die, and what the engine adds to it for them now.
+    """
+
+    ref: str
+    name: str
+    owed: Owed
+
+
+def owing(
+    seats: Sequence[Seat], rolled_already: Sequence[dict[str, Any]]
+) -> tuple[Owing, ...]:
+    """The rolls for initiative owed at this table now, in the list written
+    before the fight: one for each who can act and has not rolled for the
+    turn, while there is a fight to order (:func:`why_not_roll`).
+
+    The die and what is added to it are what the engine asks for when it
+    runs its own phase over them.
+
+    Args:
+        seats: Every fighter at the table.
+        rolled_already: The turn's initiative as kept.
+    """
+    figures, by_id = _laid(seats)
+    if _why_no_fight(figures, by_id):
+        return ()
+    known = {entry[REF] for entry in rolled_already}
+    waiting = [
+        figure
+        for figure in figures
+        if figure.active and seat_ref(by_id[figure.combatant_id]) not in known
+    ]
+    if not waiting:
+        return ()
+    asked = LowestFaces()
+    # Only the asking is wanted: the turn it is for and the order it gives
+    # are thrown away.
+    _ordered(waiting, by_id, 0, asked, {})
+    return tuple(
+        Owing(ref=seat_ref(seat), name=seat_name(seat), owed=owed)
+        for seat, owed in zip(
+            (by_id[figure.combatant_id] for figure in waiting), asked.owed, strict=True
+        )
+    )
 
 
 def mark(order: Sequence[dict[str, Any]] | None) -> str:
@@ -421,9 +506,9 @@ def turn_order(seats: Sequence[Seat], reading: InitiativeReading) -> list[Seat]:
     movement order as kept (:attr:`InitiativeReading.entries`, the order the
     engine gave and the log prints), its ties broken as the engine broke
     them, with any who have fallen since in their place in it. Anyone who
-    has not rolled (joined since, or down when it was rolled) follows, in
-    the Actions order. Before it is rolled, everyone is in the Actions order
-    (:func:`actions_order`).
+    has not rolled (their roll not accepted yet, joined since, or down when
+    it was rolled) follows, in the Actions order. Before it is rolled,
+    everyone is in the Actions order (:func:`actions_order`).
 
     Args:
         seats: Those at the table, in the list written before the fight.
@@ -484,14 +569,6 @@ class InitiativeEntry:
 
 
 @dataclass(frozen=True)
-class Joined:
-    """One who can act and has not rolled for the turn."""
-
-    ref: str
-    name: str
-
-
-@dataclass(frozen=True)
 class InitiativeReading:
     """The turn's initiative as the panel shows it.
 
@@ -499,16 +576,17 @@ class InitiativeReading:
         rolled: Whether it has been rolled for the turn the table is in.
         entries: Each fighter still at the table who rolled, in the order
             they move. A fighter who has left since is passed over.
-        joined: Those at the table who can act and have not rolled for the
-            turn: everyone who can act, when it has not been rolled; when it
-            has, those who joined since. They may roll now.
+        joined: The names of those at the table who can act and have not
+            rolled for the turn: everyone who can act, when it has not been rolled; when it
+            has, those whose rolls are not accepted yet and those who joined
+            since.
         why_not: Why it cannot be rolled now, or ``""`` when it can.
         mark: The order as a change to it sends back (:func:`mark`).
     """
 
     rolled: bool
     entries: tuple[InitiativeEntry, ...] = ()
-    joined: tuple[Joined, ...] = ()
+    joined: tuple[str, ...] = ()
     why_not: str = ""
     mark: str = ""
 
@@ -520,6 +598,12 @@ class InitiativeReading:
         act (:func:`expeditions.combat.set_initiative` refuses them)."""
         return tuple(entry for entry in self.entries if not entry.down)
 
+    @property
+    def is_owed(self) -> bool:
+        """Whether anyone owes a roll for the turn: there is a fight to
+        order, and somebody who can act has not rolled (:func:`owing`)."""
+        return bool(self.joined) and not self.why_not
+
     def total_of(self, ref: str) -> int | None:
         """What a fighter rolled this turn, or ``None`` if they did not."""
         return next((entry.total for entry in self.entries if entry.ref == ref), None)
@@ -528,21 +612,7 @@ class InitiativeReading:
     def joined_names(self) -> str:
         """The names of those who have not rolled, as the panel lists them."""
         joiner = words().combat_panel.initiative_joiner
-        return joiner.join(one.name for one in self.joined)
-
-    @property
-    def joined_refs(self) -> str:
-        """The same fighters as a press names them back (:data:`REF_JOINER`)."""
-        return REF_JOINER.join(one.ref for one in self.joined)
-
-
-def named_refs(given: object) -> list[str] | None:
-    """The fighters a press named as not rolled, off the request, as
-    :attr:`InitiativeReading.joined_refs` wrote them; ``None`` when the
-    press named none, which is no page of this panel."""
-    if not isinstance(given, str):
-        return None
-    return [ref for ref in given.split(REF_JOINER) if ref]
+        return joiner.join(self.joined)
 
 
 def reading(expedition: Expedition, seats: Sequence[Seat]) -> InitiativeReading:
@@ -550,10 +620,7 @@ def reading(expedition: Expedition, seats: Sequence[Seat]) -> InitiativeReading:
     those at the table now."""
     order = of_turn(expedition)
     why_not = why_not_roll(seats)
-    not_rolled = tuple(
-        Joined(ref=seat_ref(seat), name=seat_name(seat))
-        for seat in joined(seats, order or ())
-    )
+    not_rolled = tuple(seat_name(seat) for seat in joined(seats, order or ()))
     if order is None:
         return InitiativeReading(rolled=False, joined=not_rolled, why_not=why_not)
     said = words().combat_panel

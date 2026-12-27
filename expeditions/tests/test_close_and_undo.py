@@ -1031,7 +1031,7 @@ class UndoEveryKindTest(FightTestCase):
         turn = combat.next_turn(self.expedition.pk, self.game_master, 0)
         self.assertFalse(turn.is_final)
         self.assertEqual(undo.offer(self.expedition).last_stands, "")
-        # The turn's line and the initiative line it wrote after it.
+        # The turn's line.
         ExpeditionEvent.objects.filter(
             expedition=self.expedition, sequence__gte=turn.sequence
         ).delete()

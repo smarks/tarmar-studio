@@ -7,12 +7,23 @@
  * to (`data-bands`, each a lowest, a highest and words) and what to say of any
  * other (`data-cannot-show`), and this file looks the number up. Roll, Accept
  * and Accept all are ordinary dashboard forms, which expedition.js posts.
+ *
+ * Several rolls may wait together as one set
+ * (expeditions/templates/expeditions/_roll_set.html), with one Accept all for
+ * them: it is off, the server's reason (`data-why-not`) written under it,
+ * while the number in any of their boxes is none its dice can show.
  */
 (function (root) {
   const ROLL = '[data-roll]';
   const TOTAL = 'input[name="total"]';
   const VERDICT = '[data-roll-verdict]';
   const ACCEPTS = 'button[data-roll-accept]';
+  /** Marks a roll whose box holds a number its dice cannot show. */
+  const IMPOSSIBLE = 'data-roll-impossible';
+  /** Several rolls waiting together, their one Accept all and why it is off. */
+  const SET = '[data-roll-set]';
+  const SET_ACCEPT = 'button[data-roll-set-accept]';
+  const SET_WHY_NOT = '[data-roll-set-why-not]';
   /** A whole number as typed: no point, no exponent, no sign but a minus. */
   const WHOLE = /^-?\d+$/;
 
@@ -41,18 +52,38 @@
     const line = roll.querySelector(VERDICT);
     const said = verdict === null ? roll.dataset.cannotShow : verdict;
     if (line.textContent !== said) line.textContent = said;
+    roll.toggleAttribute(IMPOSSIBLE, verdict === null);
+    roll.querySelector(TOTAL).setAttribute('aria-invalid', String(verdict === null));
     roll.querySelectorAll(ACCEPTS).forEach((button) => {
       button.disabled = verdict === null;
     });
   }
 
   /**
-   * Work out again every roll inside `scope`: when the page is drawn, and
-   * when a panel is drawn again with what was typed put back in its box.
+   * Switch a set's one Accept all, and write or put away why it is off, by
+   * the rolls in it as they were last worked out. The words are there only
+   * while it is off: they describe the button, and a description is read out
+   * even from a line that is hidden.
+   * @param {HTMLElement} set
+   */
+  function refreshSet(set) {
+    const off = Boolean(set.querySelector(`[${IMPOSSIBLE}]`));
+    set.querySelector(SET_ACCEPT).disabled = off;
+    const line = set.querySelector(SET_WHY_NOT);
+    const said = off ? set.dataset.whyNot : '';
+    if (line.textContent !== said) line.textContent = said;
+    line.hidden = !off;
+  }
+
+  /**
+   * Work out again every roll and every set inside `scope`: when the page is
+   * drawn, and when a panel is drawn again with what was typed put back in
+   * its box.
    * @param {ParentNode} scope
    */
   function refresh(scope) {
     scope.querySelectorAll(ROLL).forEach(refreshRoll);
+    scope.querySelectorAll(SET).forEach(refreshSet);
   }
 
   /**
@@ -62,7 +93,10 @@
   function onInput(event) {
     const box = event.target instanceof root.Element ? event.target : null;
     const roll = box && box.matches(TOTAL) ? box.closest(ROLL) : null;
-    if (roll) refreshRoll(roll);
+    if (!roll) return;
+    refreshRoll(roll);
+    const set = roll.closest(SET);
+    if (set) refreshSet(set);
   }
 
   function init() {

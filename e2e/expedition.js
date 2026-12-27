@@ -40,6 +40,8 @@ const EXPEDITION_POSTS = {
     nextTurn: '/combat/next-turn/',
     rollInitiative: '/combat/roll-initiative/',
     setInitiative: '/combat/set-initiative/',
+    /** Roll pressed for one of the rolls outside the workbench. */
+    reroll: '/rolls/reroll/',
     workbenchChoose: '/combat/workbench/',
     workbenchNextActor: '/combat/workbench/next-actor/',
     workbenchState: '/combat/workbench/state/',
@@ -100,6 +102,12 @@ const SEED_OF_A_NATURAL_20 = 5;
 const SEED_OF_A_NATURAL_1 = 31;
 const WORKBENCH_OUTCOME = '#expedition-workbench-outcome';
 const WORKBENCH_LAST_BLOW = '#expedition-workbench-last-blow';
+/** The turn's rolls for initiative waiting to be accepted: the set, and the
+ *  one fighter's row of it, whose parts' ids begin with the row's. */
+const INITIATIVE_ROLLS = '#expedition-initiative-rolls';
+const INITIATIVE_ROW = `${INITIATIVE_ROLLS} [data-roll]`;
+/** Where the workbench writes, once, that it waits for those rolls. */
+const WORKBENCH_WAITS = '#expedition-workbench-target-why-not';
 /**
  * The combat panel's two sides, the party's cards and everyone else's, and a
  * fighter's card.
@@ -282,6 +290,49 @@ async function acceptAll(page) {
         page.locator(`${COMBAT} ${WORKBENCH_ROLL}-accept-all`).click()
     ));
     await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
+}
+
+/**
+ * One fighter's row of the rolls for initiative.
+ * @param {string} ref - how the page names them, as fighterRef gives it
+ * @returns {string} the row's selector
+ */
+function initiativeRow(ref) {
+    return `${INITIATIVE_ROLLS}-${ref}`;
+}
+
+/**
+ * The rolls for initiative the page shows as waiting, by the fighter's ref:
+ * the number in each one's box.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<Object<string, number>>}
+ */
+function initiativeWaiting(page) {
+    return page.locator(INITIATIVE_ROW).evaluateAll((rows, set) => Object.fromEntries(rows.map((row) => [
+        row.id.slice(set.length), Number(row.querySelector('input[name="total"]').value),
+    ])), `${INITIATIVE_ROLLS}-`.slice(1));
+}
+
+/**
+ * Press Accept all on the rolls for initiative, each taken at the number in
+ * its box, and come back with none waiting.
+ * @param {import('@playwright/test').Page} page
+ */
+async function acceptEveryInitiative(page) {
+    await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
+        page.click(`${INITIATIVE_ROLLS}-accept-all`)
+    ));
+    await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
+}
+
+/**
+ * Begin the next turn and accept every roll for its initiative, so the
+ * workbench is on the first to move.
+ * @param {import('@playwright/test').Page} page
+ */
+async function nextTurnAndItsInitiative(page) {
+    await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+    await acceptEveryInitiative(page);
 }
 
 /**
@@ -1046,6 +1097,13 @@ module.exports = {
     setOnTheWorkbench,
     stateOnTheWorkbench,
     acceptAll,
+    INITIATIVE_ROLLS,
+    INITIATIVE_ROW,
+    WORKBENCH_WAITS,
+    initiativeRow,
+    initiativeWaiting,
+    acceptEveryInitiative,
+    nextTurnAndItsInitiative,
     asksFor,
     typeAHit,
     untilPainted,
