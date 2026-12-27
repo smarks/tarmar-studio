@@ -5,12 +5,14 @@ parts, the Consult DM rulings and a character's people.
 Issues #768, #769, #770, #772, #773, #801, #803, #806, #808, #810.
 """
 
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.urls import reverse
+from django.utils import timezone
 
 from battle.models import Battle, BattleCombatant
 from characters import services
@@ -462,6 +464,24 @@ class PriorExperienceInPlayTest(BaseTestCase):
         waiting.refresh_from_db()
         self.assertTrue(character_in_play(self.character))
         self.assertFalse(character_in_play(waiting))
+
+    def test_one_put_in_play_meanwhile_is_neither_marked_again_nor_counted(self):
+        """Another start puts the character in play after this one has read
+        who is not, and before it holds the lock."""
+        session = GMSession.objects.create(user=self.player, name="s")
+        session.characters.add(self.character)
+        entered = timezone.now() - timedelta(hours=1)
+
+        def other_start_first(character_ids):
+            self.assertEqual(list(character_ids), [self.character.pk])
+            Character.objects.filter(pk=self.character.pk).update(
+                entered_play_at=entered
+            )
+
+        with patch.object(services, "lock_characters", side_effect=other_start_first):
+            self.assertEqual(record_entry_into_play(session_id=session.pk), 0)
+        self.character.refresh_from_db()
+        self.assertEqual(self.character.entered_play_at, entered)
 
     def test_a_battle_created_with_the_character_starts_it_in_play(self):
         from battle.services import create_battle

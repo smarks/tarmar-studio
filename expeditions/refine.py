@@ -46,8 +46,10 @@ from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
     ExpeditionRefusal,
+    last_save_change,
     locked,
     one_line_breaks,
+    save_on_record,
 )
 from .wording import words
 
@@ -332,6 +334,7 @@ def refine_figure(
         # What the refusals above let through is a stat block the board can
         # seat; anything else is a fault here, not something he typed.
         validate_stats(after)
+        saved = save_on_record(figure)
         figure.stats = after
         figure.save(update_fields=["stats"])
         return record_event(
@@ -342,6 +345,7 @@ def refine_figure(
                 PAYLOAD_FIGURE: figure.pk,
                 PAYLOAD_BEFORE: before,
                 PAYLOAD_AFTER: after,
+                **last_save_change(saved, figure),
             },
             lines=_change_lines(before, after),
             name=figure.display_name,

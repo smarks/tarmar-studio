@@ -19,11 +19,10 @@
 const {
     test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
 } = require('./fixtures');
-const { pinDice } = require('./dice');
 const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, addPeople, deleteExpeditionsNamed,
-    armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE, WORKBENCH_ROLL, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED,
+    armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE, WORKBENCH_ROLL,
     WORKBENCH_LAST_BLOW, partyCards, othersCards, fighterRef, chooseThePricedAttack,
     stateOnTheWorkbench, acceptAll, asksFor, LOG_UNDER, untilPainted,
 } = require('./expedition');
@@ -105,7 +104,6 @@ test.describe('The adventure dashboard: shots and throws', () => {
     test('a player\'s d20 for a shot is stated at the table and the box then asks for the damage', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard } = await aTable(page, 'E2E Shot Stated', 'longbow');
-        await pinDice(page, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED);
         await aBeast(page);
         const combat = page.locator(COMBAT);
         await chooseThePricedAttack(page, dashboard, {

@@ -32,13 +32,11 @@ const {
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
     fighterRef, inTheDatabase, endExpedition, reopenExpedition,
     NEW_EXPEDITION, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITIONS_PATH,
-    BY_HAND, openByHand, nextTurnAndItsInitiative,
+    BY_HAND, openByHand, nextTurnAndItsInitiative, NEAR_THE_FOOT, standAt, STAGE_TITLE,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
 const STAGE = '#expedition-zone-stage';
-/** The stage's title: words only, so a press on it presses nothing. */
-const STAGE_TITLE = '#expedition-zone-stage-title';
 const SIDE = '#expedition-zone-side';
 const SIDE_FOLD = '#expedition-zone-side-fold';
 const SIDE_TITLE = '#expedition-zone-side-title';
@@ -547,13 +545,15 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
                     await page.keyboard.press('Escape');
 
                     // Asking moves none of the buttons in the bar. (The page
-                    // may scroll to show the question, on a small phone.)
+                    // scrolls to show the question: the button is near the
+                    // foot of the screen.)
                     const inTheBar = async () => {
                         const bar = await drawn(page, '#expedition-top-bar');
                         const boxes = await Promise.all(buttons.map((button) => drawn(page, button)));
                         return boxes.map((box) => [box.x - bar.x, box.y - bar.y].map(Math.round));
                     };
                     const before = await inTheBar();
+                    await standAt(page, last, NEAR_THE_FOOT);
                     await page.click(last);
                     await expectBarFits(page, buttons, `${at}, asked`, { asked: last });
                     expect(await inTheBar(), `the buttons stay ${at}`).toEqual(before);
@@ -726,6 +726,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         // sends the name, and the refusal that comes back opens the menu
         // again, so the reason is in view and not in a shut menu.
         await page.fill(NAME, '   ');
+        await standAt(page, EXPEDITION_MENU_BUTTON);
         await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click(STAGE_TITLE), { expectStatus: 400 });
         await expect(menu).toHaveAttribute('open', '');
         await expect(refusal).toBeVisible();

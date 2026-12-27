@@ -41,6 +41,7 @@ const {
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
     onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
     DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW,
+    SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE, saveRow, savesOf, acceptEverySave,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -301,7 +302,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         }
     });
 
-    test('the dashboard has no axe violations with one figure down and owing a survival save and another dead', async ({ page }) => {
+    test('the dashboard has no axe violations with a member and a monster dying, their saves waiting, and another dead', async ({ page }) => {
         test.setTimeout(120000);
         const member = uniqueName('Axe Member');
         await loginAs(page, TEST_ADMIN);
@@ -318,9 +319,9 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             actor: await fighterRef(partyCards(page).first()),
             target: await fighterRef(othersCards(page).first()),
         });
-        // The first deep enough below nothing to owe its save, the second
-        // dead: set on the records, since which dice kill is not this
-        // spec's to know.
+        // The member and the first beast deep enough below nothing to owe a
+        // save, the second dead: set on the records, since which dice kill
+        // is not this spec's to know.
         inTheDatabase(`
 from expeditions.models import Expedition
 
@@ -330,18 +331,46 @@ down.body_damage = down.body_maximum * 2
 down.save(update_fields=["body_damage"])
 dead.is_dead = True
 dead.save(update_fields=["is_dead"])
+character = expedition.party.memberships.get().character
+character.fatigue_damage = character.pools()[0] * 2
+character.save(update_fields=["fatigue_damage"])
 `);
+        const memberRef = await fighterRef(partyCards(page).first());
+        const beastRef = await fighterRef(othersCards(page).first());
+        const total = (ref) => page.locator(`${saveRow(ref)}-total`);
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
-            // The save said and offered on a card in each panel.
-            await expect(page.locator('[data-save-due]')).toHaveCount(2);
+            // The saves over the page, and who is dying named at each place
+            // that can make one due and on the card of each.
+            await expect(page.locator(SAVE_ROW)).toHaveCount(2);
+            await expect(page.locator(SAVES_WAITING)).toHaveCount(SAVES_PLACES.length + 2);
             await expect(page.locator('.expedition-figure form[action$="/combat/revive/"]')).toHaveCount(1);
             for (const summary of await figureCards(page).first().locator('details.expedition-control summary').all()) {
                 await summary.click();
             }
+            // One who lives beside one who dies, then a number no dice show.
+            await total(memberRef).fill(String((await savesOf(page, memberRef)).lives.total));
+            await total(beastRef).fill(String((await savesOf(page, beastRef)).dies.total));
+            await expect(page.locator(saveRow(beastRef))).toHaveAttribute(GRAVE, '');
             const found = await violations(page);
             expect(found, `${viewport.name}:\n${describe(found)}`).toEqual([]);
+            await total(memberRef).fill('2');
+            await expect(page.locator(`${saveRow(memberRef)}-accept`)).toBeDisabled();
+            const impossible = await violations(page);
+            expect(impossible, `${viewport.name}, impossible:\n${describe(impossible)}`).toEqual([]);
+        }
+
+        // Both made in one press: Undo says whom it takes back.
+        for (const ref of [memberRef, beastRef]) {
+            await total(ref).fill(String((await savesOf(page, ref)).lives.total));
+        }
+        await acceptEverySave(page);
+        await expect(page.locator('#expedition-undo-with-it')).toBeVisible();
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            const accepted = await violations(page);
+            expect(accepted, `${viewport.name}, accepted:\n${describe(accepted)}`).toEqual([]);
         }
     });
 

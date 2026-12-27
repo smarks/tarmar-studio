@@ -18,6 +18,7 @@ from common.helpers import _parse_json_body
 from . import combat, damage_set, due, falls, workbench
 from . import undo as undoing
 from .due import ASKED, HELD, KEY, SEEN, SET_OF_ROLLS, SHOWN, TOTAL
+from .log_entries import heading_of
 from .models import ExpeditionEvent
 from .panels import (
     ACTION_PANELS,
@@ -31,7 +32,6 @@ from .views import (
     game_master_endpoint,
     panels_answer,
     said_answer,
-    save_seen,
     set_answer,
     whole_number,
 )
@@ -110,8 +110,7 @@ def make_ready(request: HttpRequest, pk: int) -> HttpResponseBase:
 def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Begin the turn after the one the page was showing (``turn``).
 
-    Every panel that draws a survival save's button is drawn again, since
-    the button says the turn (:data:`expeditions.panels.TURN_PANELS`).
+    What is drawn again is :data:`expeditions.panels.TURN_PANELS`.
     """
     data, error = _parse_json_body(request)
     if error:
@@ -234,8 +233,8 @@ def workbench_state(request: HttpRequest, pk: int) -> HttpResponseBase:
 @game_master_endpoint
 def reroll(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Throw a roll the page shows (``key``, as ``shown``) again, before it
-    is accepted: the workbench's, or a fighter's for initiative. Nothing is
-    held and no line is written."""
+    is accepted: the workbench's, or a fighter's for initiative or a survival
+    save. Nothing is held and no line is written."""
     data, error = _parse_json_body(request)
     if error:
         return error
@@ -321,16 +320,21 @@ def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Roll the survival save a fighter (``fighter``) owes, asked from the
-    turn and the saves the page showed (``turn``, ``saves``).
+    """Make survival saves.
 
-    A press from a page that has not seen the fighter's last save rolls
-    nothing: it is refused with the panels drawn again from the record.
+    Accept sends one fighter's save as the page showed it (``key``,
+    ``shown``, ``asked``) and the number in its box (``total``). Accept all
+    sends every one of them together (``rolls``, a list of the same).
     """
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = falls.roll_save(pk, request.user, data.get(FIGHTER), save_seen(data))
+    if SET_OF_ROLLS in data:
+        lines = due.accept_all_saves(pk, request.user, _set_shown(data[SET_OF_ROLLS]))
+        return said_answer(
+            request, pk, "; ".join(map(heading_of, lines)), ACTION_PANELS
+        )
+    event = due.accept_save(pk, request.user, _roll_shown(data))
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 

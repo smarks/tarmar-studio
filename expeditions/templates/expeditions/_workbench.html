@@ -38,12 +38,13 @@ Takes bench (a WorkbenchReading), expedition, arcs, max_range,
 max_modifier, combat_words, workbench_words, edit_panel_words, party_words
 and words.
 {% endcomment %}
-{% load wording %}
+{% load expeditions wording %}
 <section class="expedition-workbench" id="expedition-workbench" aria-labelledby="expedition-workbench-heading" data-expedition-error-scope>
-    <h3 id="expedition-workbench-heading">{{ workbench_words.heading }}</h3>
+    <h3 id="expedition-workbench-heading" tabindex="-1" data-focus-key="workbench-heading">{{ workbench_words.heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
     {# The action last resolved, above the choices: it stays as the workbench moves on to the next actor, until the next is resolved or it is undone (issue #520). #}
     {% if bench.last_blow %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.last_blow outcome_id="expedition-workbench-last-blow" %}{% endif %}
+    {% saves_waiting_at "workbench" %}
     <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" id="expedition-workbench-form" class="expedition-workbench-form" data-expedition-action data-workbench-form data-expedition-typed-for="{{ bench.pair_mark }}">
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         {% if bench.held %}<p class="expedition-saves-note" id="expedition-workbench-held">{{ bench.held }}</p>{% endif %}

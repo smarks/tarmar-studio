@@ -23,7 +23,7 @@ const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
 const { readDjangoJson } = require('./django');
 const {
-    EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
+    EXPEDITION_POSTS, startExpedition, throwOtherNumbers, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, expeditionIdOf, untilPainted, chooseOnTheWorkbench, LOG_ENTRY, COMBAT, CONFIRM_YES,
     BY_HAND, openByHand, INITIATIVE_ROW, WORKBENCH_WAITS, initiativeRow, initiativeWaiting,
     acceptEveryInitiative, nextTurnAndItsInitiative,
@@ -158,6 +158,7 @@ test.describe('The adventure dashboard: initiative', () => {
 
         // A second beast stands in the middle of the turn: its roll alone
         // waits, under the order; the others keep their totals.
+        await throwOtherNumbers(page);
         await addBeastNamed(page, beast, 1);
         await expect(combat.locator(INITIATIVE_ROW)).toHaveCount(1);
         expect(await listed(page)).toEqual(before);

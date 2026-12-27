@@ -2789,6 +2789,7 @@ def results_recorded(battle: Battle) -> bool:
 
 def _write_back(reports: list[FightReport]) -> None:
     """Hand each report to the character record, in the caller's transaction."""
+    character_services.lock_characters([report.character_id for report in reports])
     for report in reports:
         character_services.record_fight(report)
 

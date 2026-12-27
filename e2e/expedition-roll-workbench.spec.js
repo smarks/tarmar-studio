@@ -19,10 +19,11 @@ const {
     PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
+    EXPEDITION_POSTS, startExpedition, throwOtherNumbers, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_ROLL, WORKBENCH_LINE, WORKBENCH_LAST_BLOW,
     SEED_OF_A_NATURAL_20, SEED_OF_A_NATURAL_1, partyCards, othersCards, fighterRef,
     chooseThePricedAttack, stateOnTheWorkbench, acceptAll, asksFor, untilPainted,
+    DOUBLE_PRESS_DAY, acceptWithADoublePress, tabWhileAnAcceptIsAwaited,
 } = require('./expedition');
 
 const TOTAL = `${WORKBENCH_ROLL}-total`;
@@ -30,6 +31,8 @@ const AGAIN = `${WORKBENCH_ROLL}-again`;
 const ACCEPT = `${WORKBENCH_ROLL}-accept`;
 const ACCEPT_ALL = `${WORKBENCH_ROLL}-accept-all`;
 const VERDICT = `${WORKBENCH_ROLL}-verdict`;
+const HEADING = '#expedition-workbench-heading';
+const START_OVER = '#expedition-workbench-start-over';
 
 test.describe('A roll the combat workbench asks for', () => {
     /** The expeditions each test starts, deleted when the test is over. */
@@ -91,6 +94,7 @@ test.describe('A roll the combat workbench asks for', () => {
         const thrown = await total.inputValue();
         expect(Number(thrown)).toBeGreaterThanOrEqual(1);
         await expect(verdict).toHaveText(await wordsFor(page, Number(thrown)));
+        await throwOtherNumbers(page);
         await page.reload();
         await expect(total).toHaveValue(thrown);
         await expect(verdict).toHaveText(await wordsFor(page, Number(thrown)));
@@ -142,6 +146,7 @@ test.describe('A roll the combat workbench asks for', () => {
         test.setTimeout(120000);
         const { dashboard } = await aBlowChosen(page, 'E2E Roll two tabs');
         const other = await context.newPage();
+        await throwOtherNumbers(other);
         await other.goto(dashboard);
         await expect(other.locator(TOTAL)).toHaveValue(await page.locator(TOTAL).inputValue());
 
@@ -205,6 +210,71 @@ test.describe('A roll the combat workbench asks for', () => {
         expect(attack).toMatchObject({ faces: [face], stated: true, rolled_again: 1 });
         expect(rest.length).toBeGreaterThan(0);
         expect(rest.every((roll) => !roll.stated)).toBe(true);
+    });
+
+    test('a double press of Accept takes the one die, never the damage nor the action after it', async ({ page }) => {
+        test.setTimeout(240000);
+        await page.clock.install({ time: DOUBLE_PRESS_DAY });
+        const { dashboard, bench, face } = await aBlowChosen(page, 'E2E Roll double press');
+        const presses = ['click', 'Enter'].flatMap((by) => [false, true].map((late) => ({ by, late })));
+        for (const [index, { by, late }] of presses.entries()) {
+            const accepted = { row: WORKBENCH_ROLL, post: EXPEDITION_POSTS.workbenchState, by, late };
+            // The number that hits: the damage takes the d20's place, thrown
+            // already, and is held for nobody.
+            await bench.locator(TOTAL).fill(String(face));
+            await acceptWithADoublePress(page, { ...accepted, next: WORKBENCH_ROLL, hour: index + 1 });
+            await asksFor(page, 'damage');
+            expect(onTheRecord(dashboard)).toMatchObject({ held: [[face]], actions: 0 });
+            await untilPainted(page, EXPEDITION_POSTS.startOver, () => page.click(START_OVER));
+            await asksFor(page, 'attack');
+        }
+    });
+
+    test('a double press of the last Accept, or of Accept all, writes the one action', async ({ page }) => {
+        test.setTimeout(240000);
+        await page.clock.install({ time: DOUBLE_PRESS_DAY });
+        const { dashboard, bench, face } = await aBlowChosen(page, 'E2E Roll double press last');
+        const memberRef = await fighterRef(partyCards(page).first());
+        const beastRef = await fighterRef(othersCards(page).first());
+        const presses = ['click', 'Enter'].flatMap((by) => [false, true].map((late) => ({ by, late })));
+        let hour = 0;
+        for (const { by, late } of presses) {
+            for (const button of ['accept', 'accept-all']) {
+                hour += 1;
+                if (button === 'accept') {
+                    await stateOnTheWorkbench(page, face);
+                    await asksFor(page, 'damage');
+                    await bench.locator(TOTAL).fill(await bench.locator(TOTAL).getAttribute('min'));
+                } else {
+                    await bench.locator(TOTAL).fill(String(face));
+                }
+                await acceptWithADoublePress(page, {
+                    row: WORKBENCH_ROLL,
+                    button,
+                    after: HEADING,
+                    post: button === 'accept' ? EXPEDITION_POSTS.workbenchState : EXPEDITION_POSTS.workbenchResolve,
+                    by,
+                    late,
+                    hour,
+                });
+                expect(onTheRecord(dashboard).actions, `${button} by ${by}`).toBe(1);
+                await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+                expect(onTheRecord(dashboard).actions).toBe(0);
+                await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
+            }
+        }
+    });
+
+    test('while an Accept is awaited nothing is heard, and Tab keeps its place', async ({ page }) => {
+        test.setTimeout(120000);
+        const { bench, face } = await aBlowChosen(page, 'E2E Roll awaited');
+        // From Accept to Accept all, whose die gives way to another: the
+        // keyboard is on that one, not on what would accept it.
+        await bench.locator(TOTAL).fill(String(face));
+        await tabWhileAnAcceptIsAwaited(page, {
+            row: WORKBENCH_ROLL, post: EXPEDITION_POSTS.workbenchState, tabbedTo: ACCEPT_ALL, then: WORKBENCH_ROLL,
+        });
+        await asksFor(page, 'damage');
     });
 
     test('its controls stand on one row on a tablet and wrap on a phone, each wide enough for a thumb', async ({ page }) => {

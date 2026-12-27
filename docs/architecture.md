@@ -2299,10 +2299,15 @@ and clears them when a gate passes.
 A roll the page makes through the server is pinned the same way (issue #959):
 the dev server starts with `E2E_DICE_SEEDING=true`, which installs
 `common.middleware.PinnedDiceMiddleware`, and `e2e/dice.js` adds an
-`X-E2E-Dice-Seed` header to the one request a spec names. Inside that request
-every unseeded `Roller` draws from `random.Random(seed)` (`common.rolling.pinned_dice`),
-so the spec asserts the exact faces rather than retrying until real dice
-cooperate. The pin is per request because four workers share one server,
+`X-E2E-Dice-Seed` header to the requests a spec names: one address, or for an
+expedition all of them. `startExpedition` (`e2e/expedition.js`) pins every
+request to an expedition, in every tab, because its rolls are thrown as a page is
+drawn; a spec pins one address, or one page, over that. Every request starts the
+seed afresh, so a roll thrown again shows the same number, and a test that a
+reload, a second tab or a redraw keeps a roll calls `throwOtherNumbers` first.
+Inside a pinned request every unseeded `Roller` draws from `random.Random(seed)`
+(`common.rolling.pinned_dice`), so the spec asserts the exact faces rather than
+retrying until real dice cooperate. The pin is per request because four workers share one server,
 and it ends when the view returns, so dice rolled while a streamed response's
 body is being generated are not pinned. `settings.py` refuses the switch unless
 `DEBUG` is on.

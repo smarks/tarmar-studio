@@ -36,6 +36,7 @@ from expeditions.models import (
     KIND_STARTED,
     ExpeditionFigure,
 )
+from expeditions.panels import PANEL_SAVES
 from expeditions.refine import (
     ATTACK_DAMAGE_MAX_LENGTH,
     ATTACK_NAME_MAX_LENGTH,
@@ -46,11 +47,17 @@ from expeditions.refine import (
     attack_field,
     refined_stats,
 )
-from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
+from expeditions.services import (
+    PAYLOAD_AFTER,
+    PAYLOAD_BEFORE,
+    PAYLOAD_LAST_SAVE_AFTER,
+    PAYLOAD_LAST_SAVE_BEFORE,
+    ExpeditionRefusal,
+)
 from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, as_the_form_sends, base_of
+from .helpers import NO_SAVE, ExpeditionTestCase, as_the_form_sends, base_of
 from .test_encounter_views import PanelTestCase, found
 
 A_CLASS, ANOTHER_CLASS = list(MATRIX)[:2]
@@ -357,6 +364,8 @@ class RefineFigureTest(ExpeditionTestCase):
                 PAYLOAD_FIGURE: self.wolf.pk,
                 PAYLOAD_BEFORE: self.before,
                 PAYLOAD_AFTER: after,
+                PAYLOAD_LAST_SAVE_BEFORE: NO_SAVE,
+                PAYLOAD_LAST_SAVE_AFTER: NO_SAVE,
             },
         )
         said = words().log
@@ -602,9 +611,10 @@ class RefineFormTest(PanelTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(answer["said"], words().monsters_panel.refine_unchanged)
-        # The card is drawn again and the log is not: nothing was written.
+        # The card is drawn again and the log is not: nothing was written. The
+        # survival saves are, since the card has a line that leads to them.
         self.assertEqual(set(answer["cards"]), {figure_card_name(self.wolf.pk)})
-        self.assertEqual(answer["panels"], {})
+        self.assertEqual(set(answer["panels"]), {PANEL_SAVES})
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED])
 
     def test_a_refinement_answers_with_the_card_as_the_record_now_holds_it(self):

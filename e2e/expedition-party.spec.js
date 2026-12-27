@@ -22,6 +22,7 @@ const {
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, NEW_EXPEDITION, END_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, memberRow, addMember,
     setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
+    SAVE_ROW, GRAVE, untilPainted, NEAR_THE_TOP, standAt,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
 
@@ -364,13 +365,16 @@ print("ASKED " + json.dumps(time.time()))
         // On a phone, where the cards stack: the last card's refusal must be
         // on that card, in view, not at the top of a panel scrolled away.
         await page.setViewportSize(PHONE_SCREEN);
-        await dying.scrollIntoViewIfNeeded();
         await dying.locator('details.expedition-control').first().locator('summary').click();
         // Both boxes emptied: nothing to set, which only the server can say.
         await dying.locator('input[name="fatigue"]').fill('');
         await dying.locator('input[name="body"]').fill('');
+        // Pressed near the top of the screen: the refusal, higher on the card,
+        // is out of sight until the page shows it.
+        const set = dying.locator('form[action$="/pools/"] button[type="submit"]');
+        await standAt(page, set, NEAR_THE_TOP);
         await untilAnswered(page, EXPEDITION_POSTS.pools, () => (
-            dying.locator('form[action$="/pools/"] button[type="submit"]').click()
+            set.click()
         ), { expectStatus: 400 });
         const refusal = dying.locator('[data-expedition-error]');
         await expect(refusal).toBeVisible();
@@ -388,23 +392,23 @@ print("ASKED " + json.dumps(time.time()))
 
         // Far enough down, the injury table has the member making survival
         // saves; the save is the server's one roll, and the log keeps it.
-        await expect(dying.locator('form[action$="/survival-save/"]')).toHaveCount(0);
+        const owed = page.locator(SAVE_ROW);
+        await expect(owed).toHaveCount(0);
         await setFatigue(page, names[2], -whole.maximum);
+        await expect(owed).toHaveCount(1);
+        await expect(owed.locator('[data-roll-verdict]')).toContainText(names[2]);
+        const toDie = await owed.getAttribute(GRAVE) !== null;
         const before = await page.locator(LOG_ENTRY).count();
-        await untilAnswered(page, EXPEDITION_POSTS.survivalSave, () => (
-            dying.locator('form[action$="/survival-save/"] button').click()
-        ));
+        await untilPainted(page, EXPEDITION_POSTS.fighterSave, () => owed.locator('[data-roll-accept]').click());
         await expect(page.locator(LOG_ENTRY)).toHaveCount(before + 1);
         const saveLine = page.locator(LOG_ENTRY).first();
         await expect(saveLine).toHaveAttribute('data-event-kind', 'survival_save');
         await expect(saveLine).toContainText(names[2]);
-        // Whichever way the dice fell, the card says what the record says.
-        const died = await dying.evaluate((card) => card.classList.contains('expedition-member-dead'));
-        if (died) {
-            await expect(dying.locator('form[action$="/revive/"]')).toHaveCount(1);
-        } else {
-            await expect(dying.locator('form[action$="/survival-save/"]')).toHaveCount(1);
-        }
+        await expect(owed).toHaveCount(0);
+        // Whichever way the dice fell, the card says what the roll said
+        // before it was accepted.
+        await expect(dying.locator('form[action$="/revive/"]')).toHaveCount(toDie ? 1 : 0);
+        expect(await dying.evaluate((card) => card.classList.contains('expedition-member-dead'))).toBe(toDie);
     });
 
     test('an expedition takes an existing party, and one press makes a character for it that Undo takes back after asking', async ({ page }) => {

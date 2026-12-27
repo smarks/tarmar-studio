@@ -413,7 +413,7 @@ class AcceptAllTest(InitiativeDueTestCase):
             self.accept_all(kael, self.typed(mira, "x"), wolf)
         self.assertEqual(
             str(refused.exception),
-            words().refusals.initiative_roll_refused.format(
+            words().refusals.roll_of_a_set_refused.format(
                 name="Mira", reason=words().refusals.stated_not_a_number
             ),
         )

@@ -16,6 +16,7 @@ happened. The notes are the one thing saved without a line.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from django.conf import settings
@@ -500,6 +501,13 @@ class ExpeditionFigure(models.Model):
     # (Character.is_alive), never this. db_default for the reason given at
     # Expedition.days_in_wilderness.
     is_dead = models.BooleanField(default=False, db_default=False)
+    # A monster's last survival save: the pools it was made against ("" for
+    # none) and when, as a character's record keeps its own
+    # (Character.last_survival_save_pools). Written through
+    # characters.services.keep_survival_save; a save lets it go once the pools
+    # are no longer those. expeditions.falls.saves_owed says what it is for.
+    last_survival_save_pools = models.TextField(blank=True, default="", db_default="")
+    last_survival_save_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -519,8 +527,12 @@ class ExpeditionFigure(models.Model):
         """Whether it fights from a stat block of its own, not a character's."""
         return self.stats is not None
 
-    def save(self, *args, **kwargs) -> None:
-        """Save the figure, a monster's stat block held to the shape it has.
+    def save(
+        self, *args: Any, update_fields: Iterable[str] | None = None, **kwargs: Any
+    ) -> None:
+        """Save the figure, a monster's stat block held to the shape it has,
+        and its last survival save let go once its pools are no longer those
+        the save was made against, whatever moved them.
 
         Raises:
             StatsInvalid: A monster's block is not one
@@ -530,7 +542,16 @@ class ExpeditionFigure(models.Model):
         """
         if self.is_monster:
             validate_stats(self.stats)
-        super().save(*args, **kwargs)
+            if self.last_survival_save_pools != self.pools:
+                self.last_survival_save_pools = ""
+                self.last_survival_save_at = None
+            if update_fields is not None:
+                update_fields = {
+                    *update_fields,
+                    "last_survival_save_pools",
+                    "last_survival_save_at",
+                }
+        super().save(*args, update_fields=update_fields, **kwargs)
 
     @property
     def fatigue_maximum(self) -> int:
@@ -553,6 +574,12 @@ class ExpeditionFigure(models.Model):
     def current_body(self) -> int:
         """Its Body now; below 0 for a figure hurt past its pool."""
         return self.body_maximum - self.body_damage
+
+    @property
+    def pools(self) -> str:
+        """A monster's Fatigue and Body now, as its last survival save keeps
+        them."""
+        return f"{self.current_fatigue},{self.current_body}"
 
 
 class Seat(models.Model):

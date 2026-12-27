@@ -1,0 +1,22 @@
+{% comment %}
+The survival saves waiting to be accepted (issue #561), over the rest of the
+dashboard, in a fight and out of one: a row for each fighter dying, already
+thrown, and one Accept all (_roll_set.html). Nobody lives or dies until a save
+is accepted, and when the last one is, the keyboard goes to the heading of
+what the saves held up: the combat while a fight is on, else the days. While
+nobody owes one, there is nothing but the place for a refusal.
+
+data-saves-shown says which saves these are, and expedition.js sends it back
+with every press, so the server can say who owes one the page was not showing.
+
+Drawn again with every panel that shows wounds, the day or the turn
+(expeditions.panels.drawn). Takes bench_drawn (its saves, an
+expeditions.due.RollSet), fight_is_on, roll_words and words.
+{% endcomment %}
+{% include "expeditions/_refusal.html" with message="" %}
+{% if bench_drawn.saves %}
+<div class="expedition-panel expedition-saves-owed" data-saves-shown="{{ bench_drawn.saves.shown }}">
+    {% if fight_is_on %}{% firstof "combat-heading" as comes_next %}{% else %}{% firstof "days-heading" as comes_next %}{% endif %}
+    {% include "expeditions/_roll_set.html" with rolls=bench_drawn.saves set_id="expedition-saves-rolls" set_title=roll_words.saves_waiting focus_after=comes_next %}
+</div>
+{% endif %}

@@ -51,8 +51,11 @@ from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
     PAYLOAD_CHARACTER,
+    PAYLOAD_LAST_SAVE_AFTER,
+    PAYLOAD_LAST_SAVE_BEFORE,
     PAYLOAD_SAVED,
     ExpeditionRefusal,
+    MovedOn,
     NotAMember,
 )
 from expeditions.wording import words
@@ -60,8 +63,8 @@ from parties.models import Party, PartyMembership
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .helpers import (
+    NO_SAVE,
     ExpeditionTestCase,
-    roll_fighter_save,
     roll_member_save,
     start_over,
     survival_save_showing,
@@ -106,9 +109,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             ),
             "set_member_pools": lambda: services.set_member_pools(
                 self.expedition.pk, self.player, self.kael.pk, fatigue=1
-            ),
-            "roll_member_survival_save": lambda: roll_member_save(
-                self.expedition.pk, self.player, self.kael.pk
             ),
             "mark_member_dead": lambda: services.mark_member_dead(
                 self.expedition.pk, self.player, self.kael.pk, "a fall"
@@ -186,6 +186,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "accept_all_initiative": lambda: due.accept_all_initiative(
                 self.expedition.pk, self.player, [roll_shown]
             ),
+            "accept_save": lambda: due.accept_save(
+                self.expedition.pk, self.player, roll_shown
+            ),
+            "accept_all_saves": lambda: due.accept_all_saves(
+                self.expedition.pk, self.player, [roll_shown]
+            ),
             "set_initiative": lambda: combat.set_initiative(
                 self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
             ),
@@ -219,9 +225,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             ),
             "undo": lambda: undo.undo(self.expedition.pk, self.player, 1),
             "start_over": lambda: start_over(self.expedition.pk, self.player, 1),
-            "roll_save": lambda: roll_fighter_save(
-                self.expedition.pk, self.player, "member-1"
-            ),
             "mark_dead": lambda: falls.mark_dead(
                 self.expedition.pk, self.player, "member-1", "a fall"
             ),
@@ -278,7 +281,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # is looking. reading, bench_drawn and draft_of only read for a
         # player (bench_drawn has tests of its own, in test_due). begin_turn
         # and return_to are the end of a turn begun and of an undo.
-        # save_for_character, close_fight, close_fights, clear_departed,
+        # save_for_character, make_accepted_save, close_fight, close_fights, clear_departed,
         # let_go_of_dice, resolve_action, resolve_own_action and settle are
         # parts of a change, each called by a service that has the row locked
         # and the gate behind it, and take the actor only to name whose
@@ -303,6 +306,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "resolve_own_action",
             "settle",
             "save_for_character",
+            "make_accepted_save",
             "take_off_roster",
             "leave_table",
             "keep_initiative",
@@ -442,7 +446,7 @@ class MemberRowsTest(ExpeditionTestCase):
         self.assertTrue(row.shown)
         self.assertIsNone(row.condition)
         self.assertFalse(row.has_pools)
-        self.assertFalse(row.save_due)
+        self.assertEqual(self.saves_shown(), {})
 
     def test_the_figures_are_the_record_s_own_for_each_state(self):
         fatigue, body = self.fatigue, self.body
@@ -460,7 +464,10 @@ class MemberRowsTest(ExpeditionTestCase):
                 row = self.rows()["Kael"]
                 record = Character.objects.get(pk=self.kael.pk).condition
                 self.assertEqual(row.condition, record)
-                self.assertEqual(row.save_due, state == "dying")
+                self.assertEqual(
+                    list(self.saves_shown()),
+                    [combat.member_ref(self.kael.pk)] * (state == "dying"),
+                )
 
     def test_the_weapon_in_hand_is_the_sheet_s(self):
         Character.objects.filter(pk=self.kael.pk).update(
@@ -511,6 +518,8 @@ class PoolsTest(ExpeditionTestCase):
                 PAYLOAD_CHARACTER: self.kael.pk,
                 PAYLOAD_BEFORE: {"fatigue_damage": 0, "body_damage": 0},
                 PAYLOAD_AFTER: {"fatigue_damage": 9, "body_damage": 0},
+                PAYLOAD_LAST_SAVE_BEFORE: NO_SAVE,
+                PAYLOAD_LAST_SAVE_AFTER: NO_SAVE,
             },
         )
 
@@ -580,9 +589,6 @@ class NotThisExpeditionsMemberTest(ExpeditionTestCase):
         return {
             "set_member_pools": lambda: services.set_member_pools(
                 expedition.pk, self.game_master, character.pk, fatigue=1
-            ),
-            "roll_member_survival_save": lambda: roll_member_save(
-                expedition.pk, self.game_master, character.pk
             ),
             "mark_member_dead": lambda: services.mark_member_dead(
                 expedition.pk, self.game_master, character.pk, "a fall"
@@ -676,8 +682,8 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
         self.assertFalse(event.undoable)
         self.assertFalse(event.payload[PAYLOAD_SAVED])
 
-    def test_no_save_is_rolled_for_someone_who_is_not_dying(self):
-        with self.assertRaises(CharacterChangeError):
+    def test_no_save_is_made_for_someone_who_is_not_dying(self):
+        with self.assertRaises(MovedOn):
             roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 

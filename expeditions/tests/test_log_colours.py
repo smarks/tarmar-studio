@@ -616,6 +616,8 @@ class SavesAndDeathsTest(FallTestCase):
                 self.assertEqual(
                     marks_of(event), ([(outcome, tone)], [[(engine_s, tone)]])
                 )
+                # The next turn asks for another.
+                self.next_turn()
 
     def test_a_member_s_save_is_marked_where_their_own_line_says_it(self):
         for faces, outcome, tone in (
@@ -627,6 +629,7 @@ class SavesAndDeathsTest(FallTestCase):
                 with survival_save_showing(*faces):
                     event = self.save(self.kael_ref)
                 self.assertEqual(marks_of(event), ([(outcome, tone)], []))
+                self.next_turn()
 
     def test_a_save_s_line_from_before_549_is_marked_as_a_new_one_is(self):
         for payload, tone in (

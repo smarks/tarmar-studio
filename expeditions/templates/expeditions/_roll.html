@@ -1,6 +1,7 @@
 {% comment %}
 One roll the dashboard asks for (issue #561), already thrown and not yet
-accepted: Roll, which throws it again; the box, holding what it shows, where
+accepted: Roll, which throws it again and may be pressed again at once
+(data-expedition-press-again, expedition.js); the box, holding what it shows, where
 what a player's dice showed may be typed; and Accept. A roll that others
 follow has Accept all beside it, which takes the number and rolls every die
 that follows; one of a set has none, the set's own standing once for them all
@@ -8,24 +9,32 @@ that follows; one of a set has none, the set's own standing once for them all
 number now in the box comes to, in words, or why it cannot be accepted.
 
 Every word and number is the server's: static/js/expedition-roll.js looks the
-number in the box up in data-bands and switches Accept, and knows no rule. A
-number typed and not sent is for this roll as it was thrown
+number in the box up in data-bands and switches Accept, and knows no rule. One
+a fighter dies of is marked besides (data-roll-grave), so it stands out from
+the rest. A number typed and not sent is for this roll as it was thrown
 (data-expedition-typed-for), so Roll puts its own in its place.
 
 Each button is named by its word and the roll's label, since several rolls may
 stand together. One of a set (roll.name) shows whose it is and the dice alone,
 the set's title saying what they are for; the label as a screen reader hears
-it says it all.
+it says it all. The roll is a group of its label's name, described by what its
+number comes to, and takes the keyboard's place when the one before it is
+accepted, whether that was the row above it or the die that stood here
+(data-expedition-row-of says which roll this is): nothing in it is pressed
+from there, and Tab goes on to its Roll.
+
+What holds it names itself with an id and data-expedition-focus-after: a set
+(_roll_set.html), or the workbench's dice (_workbench_dice.html).
 
 Takes roll (expeditions.due.RollView), roll_id (the element's id, which the
 ids and focus keys of its parts begin with) and roll_words.
 {% endcomment %}
-<div class="expedition-roll" id="{{ roll_id }}" data-roll data-expedition-row="{{ roll_id }}" data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
+<div class="expedition-roll" id="{{ roll_id }}" data-roll{% if roll.comes_to.grave %} data-roll-grave{% endif %} role="group" aria-labelledby="{{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict" tabindex="-1" data-focus-key="{{ roll_id }}" data-expedition-row="{{ roll_id }}" data-expedition-row-of="{{ roll.key }}" data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
     <label class="expedition-roll-label" id="{{ roll_id }}-label" for="{{ roll_id }}-total">{% if roll.name %}<span aria-hidden="true">{{ roll.row_label }}</span><span class="sr-only">{{ roll.label }}</span>{% else %}{{ roll.label }}{% endif %}</label>
     <form method="post" action="{{ roll.urls.roll }}" class="expedition-control-form" data-expedition-action>
         <input type="hidden" name="key" value="{{ roll.key }}">
         <input type="hidden" name="shown" value="{{ roll.mark }}">
-        <button type="submit" class="button secondary" id="{{ roll_id }}-again" data-focus-key="{{ roll_id }}-again" aria-labelledby="{{ roll_id }}-again {{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.roll_button }}</button>
+        <button type="submit" class="button secondary" id="{{ roll_id }}-again" data-expedition-press-again data-focus-key="{{ roll_id }}-again" aria-labelledby="{{ roll_id }}-again {{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.roll_button }}</button>
     </form>
     <form method="post" action="{{ roll.urls.accept }}" class="expedition-control-form" id="{{ roll_id }}-accept-form" data-expedition-action data-expedition-gathered data-expedition-typed-for="{{ roll.key }},{{ roll.mark }}">
         {% for name, value in roll.sends.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}

@@ -72,12 +72,16 @@ from expeditions.models import (
 from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
+    PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
+    PAYLOAD_LAST_SAVE_AFTER,
+    PAYLOAD_LAST_SAVE_BEFORE,
     ExpeditionRefusal,
 )
 from expeditions.wording import words
 
 from .helpers import (
+    NO_SAVE,
     ExpeditionTestCase,
     base_of,
     first_catalog_beast,
@@ -828,8 +832,11 @@ class FigurePoolsTest(FigureTestCase):
             event.payload,
             {
                 PAYLOAD_FIGURE: wolf.pk,
+                PAYLOAD_CHARACTER: None,
                 PAYLOAD_BEFORE: {FATIGUE_DAMAGE: 0, BODY_DAMAGE: 0},
                 PAYLOAD_AFTER: {FATIGUE_DAMAGE: 7, BODY_DAMAGE: 2},
+                PAYLOAD_LAST_SAVE_BEFORE: NO_SAVE,
+                PAYLOAD_LAST_SAVE_AFTER: NO_SAVE,
             },
         )
         self.assertEqual(

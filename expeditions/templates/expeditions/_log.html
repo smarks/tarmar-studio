@@ -11,8 +11,8 @@ out are coloured by what they mean for the party (issue #551); a line undone has
 none coloured.
 A line that has been undone stays, marked as undone; a line of a kind Undo
 takes back that it will not (a failed survival save, a line set aside) is
-marked too. Above the list, Undo and what it would take back now, or why it
-is stopped, and when the newest line is one it will not take back, that
+marked too. Above the list, Undo and every line it would take back now, or why
+it is stopped, and when the newest line is one it will not take back, that
 (expeditions.undo). While a live battle on the hex board holds a character
 that line's undo would write to, Undo is off, the reason beside it.
 Rendered for the dashboard and again in the answer to every change. Takes log
@@ -34,9 +34,11 @@ log_words.
     {% include "expeditions/_refusal.html" with message="" %}
     {# The line this page says Undo would take back; if the log has moved on, nothing is undone. #}
     <input type="hidden" name="sequence" value="{{ would.event.sequence }}">
-    <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo"{% if would.why_not %} disabled aria-describedby="expedition-undo-stopped"{% endif %}>{{ log_words.undo_button }}</button>
+    <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo" aria-describedby="expedition-undo-would{% if would.with_it %} expedition-undo-with-it{% endif %}{% if would.why_not %} expedition-undo-stopped{% endif %}"{% if would.why_not %} disabled{% endif %}>{{ log_words.undo_button }}</button>
     {# The newest line is one Undo will not take back: said, so the older line named is not read as the last thing that happened. #}
-    <span class="expedition-saves-note" id="expedition-undo-would">{% if would.last_stands %}{{ would.last_stands }}{% else %}{% with shown=would.event|heading_of %}{% filled log_words.undo_would line=shown %}{% endwith %}{% endif %}</span>
+    <span class="expedition-saves-note" id="expedition-undo-would">{% if would.last_stands %}{{ would.last_stands }}{% else %}{% filled log_words.undo_would line=would.line %}{% endif %}</span>
+    {# Survival saves accepted together go back together: whose, before it is pressed. #}
+    {% if would.with_it %}<div class="expedition-saves-note expedition-undo-with-it" id="expedition-undo-with-it">{{ log_words.undo_with_it }}<ul>{% for line in would.with_it %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
     {% if would.why_not %}<span class="expedition-saves-note" id="expedition-undo-stopped">{% filled log_words.undo_cannot reason=would.why_not %}</span>{% endif %}
 </form>
 {% else %}

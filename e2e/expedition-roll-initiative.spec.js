@@ -14,16 +14,15 @@
 const {
     test, expect, loginAs, TEST_ADMIN, createNamedCharacter, scrollsSideways,
 } = require('./fixtures');
-const { pinDice } = require('./dice');
 const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
 const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
+    EXPEDITION_POSTS, startExpedition, throwOtherNumbers, throwTheFirstNumbers, thrownFor, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
     armWithASword, partyCards, othersCards, fighterRef, untilPainted, setFatigue, LOG_ENTRY, COMBAT,
-    INITIATIVE_ROLLS, INITIATIVE_ROW, WORKBENCH_WAITS, initiativeRow, initiativeWaiting,
+    INITIATIVE_ROLLS, INITIATIVE_ROW, WORKBENCH_WAITS, DOUBLE_PRESS_DAY, acceptWithADoublePress, initiativeRow, initiativeWaiting,
     acceptEveryInitiative, chooseThePricedAttack, onTheRecord, setOnTheWorkbench, WORKBENCH_ROLL,
 } = require('./expedition');
 
@@ -116,22 +115,27 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
 
         // Typed over for the first beast; the member's accepted beside it.
         await box(page, first).fill('6');
+        await throwOtherNumbers(page);
         await expect(page.locator(`${initiativeRow(first)}-verdict`)).toHaveText(await wordsFor(page, first, 6));
         await accept(page, memberRef);
         expect(kept(dashboard)).toEqual({ [memberRef]: thrown[memberRef] });
         expect(await inOrder(page)).toEqual([memberRef]);
         await expect(page.locator(INITIATIVE_ROW)).toHaveCount(2);
         await expect(box(page, first)).toHaveValue('6');
+        for (const ref of [first, second]) {
+            expect(await thrownFor(page, initiativeRow(ref))).toBe(thrown[ref]);
+        }
         await expect(page.locator(WORKBENCH_WAITS)).toHaveText(waits);
 
         // Roll throws the second's again, with no line written, and leaves
         // what is typed beside it; the first's own Roll puts its throw there.
         const lines = await page.locator(LOG_ENTRY).count();
-        await pinDice(page, `**${EXPEDITION_POSTS.reroll}`, 427);
         const roll = (ref) => untilPainted(page, EXPEDITION_POSTS.reroll, () => page.click(`${initiativeRow(ref)}-again`));
         await roll(second);
         const again = Number(await box(page, second).inputValue());
+        expect(again).not.toBe(thrown[second]);
         await expect(box(page, first)).toHaveValue('6');
+        expect(await thrownFor(page, initiativeRow(first))).toBe(thrown[first]);
         await box(page, first).fill(again === 1 ? '2' : '1');
         await roll(first);
         await expect(box(page, first)).toHaveValue(String(again));
@@ -153,6 +157,8 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative impossible');
         const [memberRef, first] = refs;
         const why = await page.locator(initiativeRow(first)).getAttribute('data-cannot-show');
+        const thrown = await initiativeWaiting(page);
+        await throwOtherNumbers(page);
         // The row shows whose it is and the dice; its box is named for all of
         // it, what the roll is for included.
         const label = page.locator(`${initiativeRow(first)}-label`);
@@ -177,6 +183,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         // Another row goes on, and the number and its reason stand.
         await accept(page, memberRef);
         await expect(box(page, first)).toHaveValue('-1');
+        expect(await thrownFor(page, initiativeRow(first))).toBe(thrown[first]);
         await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
         await expect(page.locator(WHY_NOT)).toBeVisible();
         expect(Object.keys(kept(dashboard))).toEqual([memberRef]);
@@ -193,6 +200,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative refresh');
         const [memberRef, first, second] = refs;
         const thrown = await initiativeWaiting(page);
+        await throwOtherNumbers(page);
         await page.reload();
         expect(await initiativeWaiting(page)).toEqual(thrown);
 
@@ -215,6 +223,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         const [memberRef, first, second] = refs;
         const thrown = await initiativeWaiting(page);
         const other = await context.newPage();
+        await throwOtherNumbers(other);
         await other.goto(dashboard);
         expect(await initiativeWaiting(other)).toEqual(thrown);
 
@@ -228,6 +237,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         expect(Object.keys(kept(dashboard))).toEqual([memberRef]);
         expect(await inOrder(other)).toEqual([memberRef]);
         await expect(box(other, first)).toHaveValue(String(typed));
+        expect(await thrownFor(other, initiativeRow(first))).toBe(thrown[first]);
         await acceptEveryInitiative(other);
         expect(kept(dashboard)).toEqual({ ...thrown, [first]: typed });
 
@@ -245,35 +255,45 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         const { dashboard, member, refs } = await aTurnBegun(page, 'E2E Initiative wounded');
         const [memberRef, first] = refs;
         const other = await context.newPage();
+        for (const tab of [page, other]) await throwOtherNumbers(tab);
         const thrown = await initiativeWaiting(page);
         const typed = thrown[memberRef] === 1 ? 2 : 1;
         await box(page, memberRef).fill(String(typed));
         // A wound changes what is added to the member's die, not the die.
         await other.goto(dashboard);
         await setFatigue(other, member, 1);
+        expect(await initiativeWaiting(other)).toEqual(thrown);
         await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
             page.click(`${initiativeRow(memberRef)}-accept`)
         ), { expectStatus: 409 });
         await expect(page.locator(COMBAT_REFUSAL)).toBeVisible();
         expect(kept(dashboard)).toEqual({});
         await expect(box(page, memberRef)).toHaveValue(String(typed));
+        expect(await thrownFor(page, initiativeRow(memberRef))).toBe(thrown[memberRef]);
         await accept(page, memberRef);
         expect(kept(dashboard)).toEqual({ [memberRef]: typed });
         await acceptEveryInitiative(page);
 
+        // The blow's die is thrown on the first numbers, and all that draws it
+        // again is on the others.
+        await throwTheFirstNumbers(page);
         const bench = await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: first });
+        await throwOtherNumbers(page);
         const total = bench.locator(`${WORKBENCH_ROLL}-total`);
-        const blow = await total.inputValue() === '20' ? 19 : 20;
+        const die = await thrownFor(page, WORKBENCH_ROLL);
+        const blow = die === 20 ? 19 : 20;
         await total.fill(String(blow));
         // The blow's modifier changes the number needed, and keeps its die.
         await other.goto(dashboard);
         await setOnTheWorkbench(other, 'modifier', '1');
+        expect(await thrownFor(other, WORKBENCH_ROLL)).toBe(die);
         const acceptTheBlow = (options) => untilPainted(page, EXPEDITION_POSTS.workbenchState, () => (
             bench.locator(`${WORKBENCH_ROLL}-accept`).click()
         ), options);
         await acceptTheBlow({ expectStatus: 409 });
         expect(onTheRecord(dashboard).held).toEqual([]);
         await expect(total).toHaveValue(String(blow));
+        expect(await thrownFor(page, WORKBENCH_ROLL)).toBe(die);
         await acceptTheBlow();
         expect(onTheRecord(dashboard).held).toEqual([[blow]]);
         await other.close();
@@ -285,11 +305,16 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
             dashboard, member, beast, refs,
         } = await aTurnBegun(page, 'E2E Initiative joiner');
         await accept(page, refs[0]);
+        const thrown = await initiativeWaiting(page);
         await box(page, refs[1]).fill('4');
+        await throwOtherNumbers(page);
         await addBeastNamed(page, beast, 1);
         const joined = await fighterRef(othersCards(page).nth(2));
         expect(Object.keys(await initiativeWaiting(page))).toEqual([refs[1], refs[2], joined]);
         await expect(box(page, refs[1])).toHaveValue('4');
+        for (const ref of [refs[1], refs[2]]) {
+            expect(await thrownFor(page, initiativeRow(ref))).toBe(thrown[ref]);
+        }
         await acceptEveryInitiative(page);
         expect(Object.keys(kept(dashboard)).sort()).toEqual([...refs, joined].sort());
 
@@ -299,6 +324,31 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await setFatigue(page, member, 0);
         await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
         await expect(page.locator('#expedition-initiative-why-not')).toBeVisible();
+    });
+
+    test('a double press of Accept takes the one roll, and never the next that moves up', async ({ page }) => {
+        test.setTimeout(240000);
+        await page.clock.install({ time: DOUBLE_PRESS_DAY });
+        const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative double press');
+        const [memberRef, first, second] = refs;
+        let hour = 0;
+        for (const by of ['click', 'Enter']) {
+            for (const late of [false, true]) {
+                hour += 1;
+                const thrown = await initiativeWaiting(page);
+                await throwOtherNumbers(page);
+                await acceptWithADoublePress(page, {
+                    row: initiativeRow(memberRef), next: initiativeRow(first), post: EXPEDITION_POSTS.rollInitiative, by, late, hour,
+                });
+                expect(kept(dashboard)).toEqual({ [memberRef]: thrown[memberRef] });
+                for (const ref of [first, second]) {
+                    expect(await thrownFor(page, initiativeRow(ref))).toBe(thrown[ref]);
+                }
+                await throwTheFirstNumbers(page);
+                await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+                expect(Object.keys(await initiativeWaiting(page))).toEqual(refs);
+            }
+        }
     });
 
     test('the keyboard alone: from one Accept to the next, and on to the workbench', async ({ page }) => {
@@ -316,13 +366,19 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await expect(part(memberRef, 'total')).toBeFocused();
         await page.keyboard.press('ControlOrMeta+a');
         await page.keyboard.type('4');
-        // Enter in the box accepts it, and the next row's box is ready.
+        // Enter in the box accepts it, and the keyboard is on the next row
+        // itself, where Tab goes through its Roll and its box to its Accept.
+        const tabThrough = async (ref) => {
+            await expect(page.locator(initiativeRow(ref))).toBeFocused();
+            for (const name of ['again', 'total', 'accept']) {
+                await page.keyboard.press('Tab');
+                await expect(part(ref, name)).toBeFocused();
+            }
+        };
         await press('Enter', EXPEDITION_POSTS.rollInitiative);
-        await expect(part(first, 'total')).toBeFocused();
-        await page.keyboard.press('Tab');
-        await expect(part(first, 'accept')).toBeFocused();
+        await tabThrough(first);
         await press('Space', EXPEDITION_POSTS.rollInitiative);
-        await expect(part(second, 'accept')).toBeFocused();
+        await tabThrough(second);
         await page.keyboard.press('Tab');
         await expect(page.locator(ACCEPT_ALL)).toBeFocused();
         await press('Enter', EXPEDITION_POSTS.rollInitiative);

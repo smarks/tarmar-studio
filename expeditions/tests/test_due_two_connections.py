@@ -16,11 +16,24 @@ import pytest
 from django.db import connection, transaction
 from django.test import TransactionTestCase
 
-from expeditions import combat, due, initiative, workbench
+from battle.services import _write_back
+from characters import services as character_services
+from characters.models import Character
+from common.test_helpers import FacesRoller
+from expeditions import combat, due, initiative, services, undo, workbench
 from expeditions.dice import HeldDie
-from expeditions.models import KIND_INITIATIVE_ROLLED, Pairing, RollDue
-from expeditions.services import MovedOn
+from expeditions.models import (
+    KIND_INITIATIVE_ROLLED,
+    KIND_SURVIVAL_SAVE,
+    Expedition,
+    Pairing,
+    RollDue,
+    Seat,
+)
+from expeditions.services import STARTED_BODY, STARTED_FATIGUE, MovedOn
 from expeditions.wording import words
+from gm.models import GMSession
+from parties.models import Party, PartyMembership
 
 from .helpers import bench_as_shown
 from .test_due import DueTestCase
@@ -55,9 +68,15 @@ class TwoConnectionsTest(TransactionTestCase):
         self.addCleanup(self.table.doCleanups)
         self.table.setUp()
 
-    def while_held(self, first: Callable[[], Any], second: Callable[[], Any]) -> Any:
+    def while_held(
+        self,
+        first: Callable[[], Any],
+        second: Callable[[], Any],
+        then: Callable[[], Any] = lambda: None,
+    ) -> Any:
         """Run ``first``, start ``second`` on another connection, and commit
-        ``first`` once ``second`` is waiting for its lock.
+        ``first`` once ``second`` is waiting for its lock; with ``then``, run
+        that beside ``first`` before the commit, while ``second`` waits.
 
         Returns:
             What ``second`` returned, or the exception it raised.
@@ -77,6 +96,7 @@ class TwoConnectionsTest(TransactionTestCase):
             first()
             other.start()
             self.wait_for_the_lock(other)
+            then()
         other.join(PATIENCE_SECONDS)
         self.assertFalse(other.is_alive(), "the second request never ended")
         return ended[0]
@@ -288,3 +308,180 @@ class TwoConnectionsTest(TransactionTestCase):
             (self.rolled(), self.initiative_lines()), (len(rolls), before + 1)
         )
         self.assertFalse(RollDue.objects.exists())
+
+    def both_dying_in_another_expedition(self) -> Expedition:
+        """Kael and Mira both dying, and members of a second party too, which
+        lists them the other way round."""
+        self.low, self.high = sorted(
+            (self.table.kael, self.table.mira), key=lambda character: character.pk
+        )
+        party = Party.objects.create(name="The other table", owner=self.table.player)
+        for character in (self.high, self.low):
+            PartyMembership.objects.create(party=party, character=character)
+            Character.objects.filter(pk=character.pk).update(
+                fatigue_damage=character.pools()[0] * 2
+            )
+        return services.create_expedition(
+            self.table.game_master, "Another outing", party
+        )
+
+    def accept_all_saves(self, expedition: Expedition) -> Callable[[], Any]:
+        """Accept all, as a page of the expedition now drawn would press it,
+        with every save made."""
+        drawn = due.bench_drawn(expedition, self.table.game_master).saves
+        assert drawn is not None
+        self.assertEqual(len(drawn.rolls), 2)
+        rolls = [
+            due.RollShown(roll.key, 3, roll.mark, roll.sends[due.ASKED])
+            for roll in drawn.rolls
+        ]
+        return lambda: due.accept_all_saves(
+            expedition.pk, self.table.game_master, rolls
+        )
+
+    def test_two_expeditions_that_share_two_characters_do_not_deadlock(self) -> None:
+        """One undoes its set while the other accepts its own: they meet on
+        the character both take first. Had the undo begun with the newest
+        save, it would hold the one the other wants next."""
+        other = self.both_dying_in_another_expedition()
+        first_set = self.accept_all_saves(self.table.fresh())()
+        combat.next_turn(other.pk, self.table.game_master, 0)
+        accept = self.accept_all_saves(Expedition.objects.get(pk=other.pk))
+        undone = self.while_held(
+            lambda: character_services.lock_characters([self.low.pk]),
+            lambda: undo.undo(
+                self.table.expedition.pk, self.table.game_master, first_set[-1].sequence
+            ),
+            then=accept,
+        )
+        # The other's saves are the newer, so the undo finds the record changed.
+        self.assertIsInstance(undone, undo.SetAside)
+        self.assertEqual(other.events.filter(kind=KIND_SURVIVAL_SAVE).count(), 2)
+
+    def test_a_change_to_several_characters_takes_the_lowest_first(self) -> None:
+        """Each of these writes to the higher key first. While it waits for
+        the lower, the higher is still free."""
+        other = self.both_dying_in_another_expedition()
+        accept = self.accept_all_saves(other)
+
+        def open_their_fights() -> None:
+            for character in (self.high, self.low):
+                Seat.objects.create(
+                    expedition=other,
+                    member=character,
+                    started_pools={STARTED_FATIGUE: 1, STARTED_BODY: 1},
+                )
+
+        def write_back() -> None:
+            with transaction.atomic():
+                _write_back(
+                    [
+                        character_services.FightReport(
+                            character_id=character.pk,
+                            fight="a fight",
+                            turn=1,
+                            body_lost=1,
+                        )
+                        for character in (self.high, self.low)
+                    ]
+                )
+
+        for name, prepare, change in (
+            ("accept all", lambda: None, accept),
+            (
+                "end",
+                open_their_fights,
+                lambda: services.end_expedition(other.pk, self.table.game_master),
+            ),
+            ("a battle's turn", lambda: None, write_back),
+        ):
+            with self.subTest(change=name):
+                prepare()
+                ended = self.while_held(
+                    lambda: character_services.lock_characters([self.low.pk]),
+                    change,
+                    then=lambda: Character.objects.select_for_update(nowait=True).get(
+                        pk=self.high.pk
+                    ),
+                )
+                self.assertNotIsInstance(ended, Exception)
+
+    def test_two_starts_at_once_put_a_character_in_play_once(self) -> None:
+        kael = self.table.kael
+        Character.objects.filter(pk=kael.pk).update(entered_play_at=None)
+        session = GMSession.objects.create(user=kael.user, name="Two turns at once")
+        session.characters.add(kael)
+        first: list[tuple[int, Any]] = []
+
+        def start() -> int:
+            return character_services.record_entry_into_play(session_id=session.pk)
+
+        def start_first() -> None:
+            counted = start()
+            first.append((counted, Character.objects.get(pk=kael.pk).entered_play_at))
+
+        second = self.while_held(start_first, start)
+        ((counted, entered),) = first
+        self.assertEqual((counted, second), (1, 0))
+        self.assertIsNotNone(entered)
+        self.assertEqual(Character.objects.get(pk=kael.pk).entered_play_at, entered)
+
+    def kael_s_save(self) -> due.RollView:
+        """Kael dying, and the save a page then shows."""
+        kael = self.table.kael
+        assert kael.fatigue is not None
+        Character.objects.filter(pk=kael.pk).update(fatigue_damage=kael.fatigue * 2)
+        drawn = self.draw().saves
+        assert drawn is not None
+        (roll,) = drawn.rolls
+        return roll
+
+    def accept_save(self, roll: due.RollView, total: int, by: Any = None) -> Any:
+        return due.accept_save(
+            self.table.expedition.pk,
+            by or self.table.game_master,
+            due.RollShown(roll.key, total, roll.mark, roll.sends[due.ASKED]),
+        )
+
+    def save_on_the_sheet(self, *faces: int) -> Any:
+        """The player's own press of the sheet's button."""
+        return character_services.roll_survival_save(
+            self.table.kael.pk,
+            actor=self.table.kael.user,
+            roller=FacesRoller(*faces),
+        )
+
+    def assert_kael_lives_with(self, lines: int) -> None:
+        self.assertTrue(Character.objects.get(pk=self.table.kael.pk).is_alive)
+        self.assertEqual(
+            self.table.expedition.events.filter(kind=KIND_SURVIVAL_SAVE).count(), lines
+        )
+
+    def test_a_save_two_game_masters_accept_kills_or_spares_once(self) -> None:
+        roll = self.kael_s_save()
+        another = self.table.create_dm(username="another-gm")
+        refused = self.while_held(
+            lambda: self.accept_save(roll, 3),
+            lambda: self.accept_save(roll, 18, another),
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assert_kael_lives_with(1)
+
+    def test_a_save_accepted_while_the_sheet_makes_one_is_refused(self) -> None:
+        roll = self.kael_s_save()
+        refused = self.while_held(
+            lambda: self.save_on_the_sheet(1, 1, 1), lambda: self.accept_save(roll, 18)
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assert_kael_lives_with(0)
+
+    def test_the_sheet_s_save_while_one_is_accepted_is_refused(self) -> None:
+        roll = self.kael_s_save()
+        refused = self.while_held(
+            lambda: self.accept_save(roll, 3), lambda: self.save_on_the_sheet(6, 6, 6)
+        )
+        self.assertIsInstance(refused, character_services.CharacterChangeError)
+        self.assertEqual(
+            str(refused), character_services.survival_save_already_rolled()
+        )
+        self.assert_kael_lives_with(1)

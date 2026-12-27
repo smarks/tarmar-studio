@@ -18,13 +18,28 @@
  * - A panel drawn again leaves each disclosure as it was, open or shut
  *   (`data-expedition-details`), but for one a refusal is written in, which
  *   is opened so it is read, and gives the keyboard focus back: to the
- *   same control (`data-focus-key`) if it is still there; if not, to the same
- *   control of the row beside it (`data-expedition-row`), or, the last of the
- *   rows gone, to the control they name (`data-expedition-focus-after`); to
+ *   same control (`data-focus-key`) if it is still there; if not, to the row
+ *   beside its own (`data-expedition-row`), the row itself and no control in
+ *   it, or, the last of the rows gone, to what they name
+ *   (`data-expedition-focus-after`); to
  *   the card it was on (`data-expedition-card`: a member's, a monster's), to the next
  *   card when that one is gone, or to its panel's search box a result was
  *   added from. What the change did, the log line it wrote
  *   (`said`), goes into the page's live status, so it is heard as well.
+ * - Every answer is drawn as soon as it comes, so what stands under the
+ *   pointer, or holds the keyboard's focus, may be another control by the
+ *   second half of a double press. That half does nothing (onPress), whatever
+ *   it lands on, the same control and no control at all included. A press
+ *   elsewhere works at once, and so does a control marked
+ *   `data-expedition-press-again`, pressed again.
+ * - Two answers may come in another order than the server read them in. What
+ *   a panel shows is never drawn over with what was read before it
+ *   (`read_at`).
+ * - Each line that leads to the survival saves is put into the element of its
+ *   place (`saves_waiting`, `data-expedition-saves-waiting="<place>"`).
+ * - Every post says which survival saves the page is showing, and the live
+ *   status says after the change's own line whose are new, in the server's
+ *   words (`saves_due`).
  * - A refusal is written where its control is: in the nearest
  *   `data-expedition-error-scope` (a member's card, the Add a character part,
  *   the panel), brought into view, and it stays until its own button puts it
@@ -88,11 +103,25 @@ if (typeof module !== 'undefined' && module.exports) {
   /** What the boxes inside it are typed for, where their keys do not say. */
   const TYPED_FOR = '[data-expedition-typed-for]';
   /** One of several like rows a press may take away (a roll of a set). Its
-   *  value begins the focus key of each control in it. */
+   *  value is its own focus key, and begins that of each control in it. */
   const ROW = '[data-expedition-row]';
-  /** What holds such rows, and names the focus key of the control the
-   *  keyboard goes to once none is left. */
-  const FOCUS_AFTER = '[data-expedition-focus-after]';
+  /** A control the keyboard is given back to, by its key. */
+  const KEYED = '[data-focus-key]';
+  /** Which roll a row is, where another may come to stand in its place. */
+  const ROW_OF = 'data-expedition-row-of';
+  /** What holds such rows, or the one roll the workbench asks for, and names the focus key of what the keyboard goes
+   *  to once none is left. */
+  const ROWS = '[data-expedition-focus-after]';
+  /** How long after one press another is still the second half of a double
+   *  press, in milliseconds: what desktop systems allow unless told otherwise. */
+  const DOUBLE_PRESS_MS = 500;
+  /** How far apart two presses may fall and still be of one place on the
+   *  screen, in pixels: a finger's width, as the page's touch targets are. */
+  const FINGER_PX = 44;
+  /** Marks a control meant to be pressed again quickly. */
+  const PRESS_AGAIN = 'data-expedition-press-again';
+  /** Which survival saves the page is showing, as the server wrote it. */
+  const SAVES_SHOWN = '[data-saves-shown]';
   /** A form that sends the fields of others with its own, as a list by the
    *  name it carries, and each of those, which stand beside it. */
   const GATHERS = 'data-expedition-gathers';
@@ -100,6 +129,17 @@ if (typeof module !== 'undefined' && module.exports) {
   /** The form each of whose controls sends it as it changes
    *  (expedition-combat.js), so that it has no button to send it by. */
   const SENDS_ITSELF = 'form[data-workbench-form]';
+  /** What a press works. */
+  const PRESSED = 'button, a[href], input, select, textarea, summary, label';
+  /** What a press may have a second half after: whatever can change the page or
+   *  move it, so a link and a fold as well as every button, whichever script
+   *  hears it, and a choice that sends itself. Pressing any other field or
+   *  list moves nothing. */
+  const PRESSED_ONCE = 'button, input[type="submit"], input[type="button"], a[href], summary, '
+    + `${SENDS_ITSELF} input[type="radio"]`;
+  /** Where Enter or Space held down writes, over and over. */
+  const WRITES_ENTER = 'textarea';
+  const WRITES_SPACE = 'textarea, input:not([type="radio"], [type="checkbox"], [type="submit"], [type="button"])';
   const SHEET_CONTROL = '[data-expedition-sheet]';
   /** A searchable picker and its search box (picker.js). */
   const PICKER = '[data-picker]';
@@ -551,6 +591,130 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * Post to one of the dashboard's addresses, saying which survival saves the
+   * page is showing, so that the answer can say whose are new.
+   * @param {string} address
+   * @param {object} [body]
+   */
+  function send(address, body = {}) {
+    const page = dashboard();
+    const saves = page ? page.querySelector(SAVES_SHOWN) : null;
+    return postJson(address, saves ? { ...body, saves_shown: saves.dataset.savesShown } : body);
+  }
+
+  /** The last press of any of PRESSED_ONCE: where on the screen, unless by the keyboard,
+   *  when, and whether it may be pressed again quickly. */
+  let lastPress = null;
+  /** Whether the reader has typed, moved the focus or pressed elsewhere since:
+   *  any key but Enter and Space, or the mouse. */
+  let movedSince = false;
+  /** The box whose label was pressed, until the browser's own click on it. */
+  let labelled = null;
+
+  /** Whether a press at a time may still be one half of a double press with
+   *  the last of any of PRESSED_ONCE. */
+  function pressedLately(now = root.performance.now()) {
+    return lastPress !== null && now - lastPress.at <= DOUBLE_PRESS_MS;
+  }
+
+  /**
+   * Whether a press is the second half of a double one: at the same place on
+   * the screen, or, by the keyboard, with nothing done between, wherever a
+   * script has put the focus. A control meant to be pressed again is let
+   * through after itself or its like, and not after any other.
+   * @param {MouseEvent} event - A click by the keyboard has no `detail`.
+   * @param {boolean} again - Whether what it came to may be pressed again.
+   */
+  function isSecondHalf(event, again) {
+    if (!pressedLately(event.timeStamp) || (again && lastPress.again)) return false;
+    if (event.detail === 0) {
+      return !movedSince && root.document.activeElement !== root.document.body;
+    }
+    return Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) <= FINGER_PX;
+  }
+
+  /**
+   * Every press on the page, before anything else hears of it: stopped when it
+   * is a double press's second half, and noted otherwise if it may have one.
+   * The wait for quiet begins again with each one stopped. The mouse going
+   * down is stopped too, since that alone moves the focus and opens a list.
+   * On words or an empty part of the page it is stopped all the same: the page
+   * may have moved under the pointer to show a question, and the focus would
+   * leave it.
+   * @param {MouseEvent} event
+   */
+  function onPress(event) {
+    const control = event.target instanceof root.Element ? event.target.closest(PRESSED) : null;
+    if (event.type === 'click' && control && labelled === control) {
+      labelled = null;
+      return;
+    }
+    const again = control !== null && control.hasAttribute(PRESS_AGAIN);
+    if (isSecondHalf(event, again)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      lastPress.at = event.timeStamp;
+      return;
+    }
+    if (event.type !== 'click') {
+      movedSince = true;
+      return;
+    }
+    labelled = control && control.matches('label') ? control.control : null;
+    const pressed = labelled || control;
+    if (!pressed || !pressed.matches(PRESSED_ONCE)) return;
+    const byPointer = event.detail !== 0;
+    lastPress = {
+      x: byPointer ? event.clientX : NaN,
+      y: byPointer ? event.clientY : NaN,
+      at: event.timeStamp,
+      again,
+    };
+    movedSince = false;
+  }
+
+  /**
+   * Enter or Space held down is one press, however long: what it repeats is
+   * stopped, except where it writes.
+   * @param {KeyboardEvent} event
+   */
+  function onHeldKey(event) {
+    if (!event.repeat || !['Enter', ' '].includes(event.key)) return;
+    const target = event.target instanceof root.Element ? event.target : null;
+    if (target && target.matches(event.key === ' ' ? WRITES_SPACE : WRITES_ENTER)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  /** A key that is no press, or a character typed where the key says neither
+   *  (a phone's keyboard, a space in a box). */
+  function onReaderMoved(event) {
+    if (event.type === 'keydown' ? !['Enter', ' '].includes(event.key) : event instanceof root.InputEvent) {
+      movedSince = true;
+    }
+  }
+
+  /**
+   * What now stands for a control on the page: itself, or, its panel or card
+   * drawn again since, the form with the same control in it, or else its
+   * card, or else the page.
+   * @param {Element} control
+   * @returns {Element}
+   */
+  function standingFor(control) {
+    if (control.isConnected) return control;
+    const page = dashboard();
+    const keyed = control.matches(KEYED) ? control : control.querySelector(KEYED);
+    const again = page && keyed ? elementByFocusKey(page, keyed.dataset.focusKey) : null;
+    if (again) return again.closest('form') || again;
+    const card = control.closest(CARD);
+    const drawn = page && card
+      ? page.querySelector(`[data-expedition-card="${card.dataset.expeditionCard}"]`)
+      : null;
+    return drawn || page || control;
+  }
+
+  /**
    * The refusal element of the scope a control sits in: its card, its part
    * of the panel, or the panel. A scope's own element is the first one that
    * belongs to no scope nested inside it.
@@ -571,13 +735,13 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * Write a refusal where the control that was refused is, and bring it into
-   * view. It stays until its button puts it away or its panel is drawn again.
+   * Write a refusal where the control that was refused is, as it now stands
+   * on the page, and bring it into view. It stays until its button puts it away or its panel is drawn again.
    * @param {Element} control - The form or button the refusal answers.
    * @param {string} message
    */
   function showError(control, message) {
-    const element = errorElementFor(control);
+    const element = errorElementFor(standingFor(control));
     if (!element) return;
     const text = element.querySelector(ERROR_TEXT) || element;
     text.textContent = message;
@@ -601,8 +765,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (text) text.textContent = '';
     element.hidden = true;
     const scope = element.closest(ERROR_SCOPE);
-    const next = scope ? firstFocusable(scope) : null;
-    if (next) next.focus();
+    if (scope) (firstFocusable(scope) || scope).focus();
   }
 
   /** The first control in ``scope`` a reader can reach and see. */
@@ -613,12 +776,11 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /**
    * Where the focus was, in the terms a panel drawn again can answer: the
-   * control's own key, the keys of the same control in the rows after its
-   * own and then those before, nearest first, the control its rows name for
-   * when none is left, the member whose card it was on and the members beside
+   * control's own key, the roll it stood in and which one that was, the keys of the rows after its own and then those
+   * before, nearest first, what its rows name for when none is left, the member whose card it was on and the members beside
    * that one, whether it was in the search, and the key of the first
    * control of the form it was in.
-   * @returns {{key: string, rowKeys: string[], focusAfter: string, card: string,
+   * @returns {{key: string, row: string, rowOf: string|null, rowKeys: string[], focusAfter: string, card: string,
    *     neighbours: string[], inSearch: boolean, panel: string, formStart: string}}
    */
   function focusBeforePaint() {
@@ -636,11 +798,13 @@ if (typeof module !== 'undefined' && module.exports) {
     const panel = within ? within.closest(PANEL) : null;
     const key = within && within.dataset ? within.dataset.focusKey || '' : '';
     const row = within ? within.closest(ROW) : null;
-    const rows = within ? within.closest(FOCUS_AFTER) : null;
+    const rows = within ? within.closest(ROWS) : null;
     return {
       element: within,
       key,
-      rowKeys: row && rows ? sameInRowsBeside(row, rows, key) : [],
+      row: row ? row.dataset.expeditionRow : '',
+      rowOf: row ? row.getAttribute(ROW_OF) : null,
+      rowKeys: row && rows ? rowsBeside(row, rows) : [],
       focusAfter: rows ? rows.dataset.expeditionFocusAfter : '',
       card: card ? card.dataset.expeditionCard : '',
       neighbours,
@@ -651,25 +815,24 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * The focus keys of a control's like in the other rows: those after its
-   * own, then those before, nearest first.
+   * The focus keys of the other rows: those after this one, then those
+   * before, nearest first.
    * @param {HTMLElement} row
    * @param {HTMLElement} rows - what holds them all
-   * @param {string} key - the control's own
    * @returns {string[]}
    */
-  function sameInRowsBeside(row, rows, key) {
+  function rowsBeside(row, rows) {
     const names = Array.from(rows.querySelectorAll(ROW)).map((one) => one.dataset.expeditionRow);
-    const own = row.dataset.expeditionRow;
-    const at = names.indexOf(own);
-    return [...names.slice(at + 1), ...names.slice(0, at).reverse()]
-      .map((name) => name + key.slice(own.length));
+    const at = names.indexOf(row.dataset.expeditionRow);
+    return [...names.slice(at + 1), ...names.slice(0, at).reverse()];
   }
 
   /**
-   * Give the focus back after a panel was drawn again: the same control; or,
-   * its row gone, the same control of the row beside it, or that control's
-   * form where the control is off; or, the last row gone, the control its
+   * Give the focus back after a panel was drawn again: where another roll now
+   * stands in the place of the one it was in, that roll itself, since the
+   * same control there would accept it; or the same control; or,
+   * its row gone, the row beside it, and no control in it, which a second
+   * press of the same key would work; or, the last row gone, what its
    * rows name; or the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
    * added from; or, with none of those left, that panel itself. A control that came back switched off (a day more, at
@@ -689,13 +852,15 @@ if (typeof module !== 'undefined' && module.exports) {
       : null;
     const fromACard = before.inSearch || before.card;
     const keyed = (key) => (key ? elementByFocusKey(page, key) : null);
+    const anotherRoll = () => {
+      const row = keyed(before.row);
+      return row && row.getAttribute(ROW_OF) !== before.rowOf ? row : null;
+    };
     const candidates = [
+      anotherRoll,
       () => usable(keyed(before.key)),
       () => usable(keyed(before.formStart)),
-      () => {
-        const beside = before.rowKeys.map(keyed).find(Boolean);
-        return usable(beside) || (beside ? firstFocusable(beside.form) : null);
-      },
+      () => before.rowKeys.map(keyed).find(Boolean) || null,
       () => usable(keyed(before.focusAfter)),
       () => (before.card && card(before.card) ? firstFocusable(card(before.card)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
@@ -710,16 +875,6 @@ if (typeof module !== 'undefined' && module.exports) {
         return;
       }
     }
-  }
-
-  /**
-   * Put each re-rendered panel in place, wire what it holds, open what was
-   * open, give the keyboard focus back and say what the change did.
-   * @param {Object<string, string>} panels - Markup by panel name.
-   * @param {string} [said] - The log line the change wrote.
-   */
-  function paintPanels(panels, said) {
-    paint({ panels, said });
   }
 
   /**
@@ -799,6 +954,21 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
+  /** When the server read what each panel, card and line drawn from an answer
+   *  shows (`read_at`), by its element. */
+  const readAt = new WeakMap();
+
+  /**
+   * Whether an element, or the panel it is in, already shows what the server
+   * read later than an answer. An answer is read after its own change is on
+   * the record, so what was read later has that change in it.
+   * @param {Element} element
+   * @param {{read_at?: number}} answer
+   */
+  function isNewer(element, answer) {
+    return [element, element.closest(PANEL)].some((one) => readAt.get(one) > answer.read_at);
+  }
+
   /**
    * Draw a change's answer: each panel it carries and each card, in place.
    * Then leave everything else as the reader had it: each disclosure open or
@@ -811,9 +981,12 @@ if (typeof module !== 'undefined' && module.exports) {
    * on one card when another member is removed) is put back afterwards.
    *
    * @param {{panels?: Object<string, string>, cards?: Object<string, string>,
-   *     said?: string, unchanged?: boolean}} answer - Markup by panel name
-   *     and by card name, the line the change wrote, and whether the press
-   *     changed nothing.
+   *     saves_waiting?: Object<string, string>, said?: string,
+   *     saves_due?: string, unchanged?: boolean}} answer - Markup by panel
+   *     name, by card name and by the place of each line that leads to the
+   *     survival saves, the line the change wrote, who
+   *     owes a survival save the page was not showing, in words, and whether
+   *     the press changed nothing.
    * @param {HTMLFormElement} [sent] - The form whose change was taken. A
    *     refusal gives none: what was typed there was not taken, and is kept
    *     as in any other form.
@@ -830,16 +1003,25 @@ if (typeof module !== 'undefined' && module.exports) {
     const drawn = [];
     Object.entries(answer.panels || {}).forEach(([name, markup]) => {
       const element = page.querySelector(`[data-expedition-panel="${name}"]`);
-      if (!element) return;
+      if (!element || isNewer(element, answer)) return;
       element.innerHTML = markup;
+      readAt.set(element, answer.read_at);
       drawn.push(element);
     });
     Object.entries(answer.cards || {}).forEach(([name, markup]) => {
       const card = page.querySelector(`[data-expedition-card="${name}"]`);
-      if (!card) return;
+      if (!card || isNewer(card, answer)) return;
       card.outerHTML = markup;
       const again = page.querySelector(`[data-expedition-card="${name}"]`);
-      if (again) drawn.push(again);
+      if (!again) return;
+      readAt.set(again, answer.read_at);
+      drawn.push(again);
+    });
+    Object.entries(answer.saves_waiting || {}).forEach(([place, markup]) => {
+      const line = page.querySelector(`[data-expedition-saves-waiting="${place}"]`);
+      if (!line || isNewer(line, answer)) return;
+      line.innerHTML = markup;
+      readAt.set(line, answer.read_at);
     });
     drawn.forEach((element) => {
       if (root.picker) root.picker.initPickers(element);
@@ -855,7 +1037,9 @@ if (typeof module !== 'undefined' && module.exports) {
     if (root.expeditionRoll) root.expeditionRoll.refresh(page);
     restoreFocus(page, before);
     if (answer.unchanged) sayUnchanged(sent, answer.said);
-    say(page, answer.said);
+    say(page, answer.said && answer.saves_due
+      ? filledWords(page.dataset.saidWithSaves, { said: answer.said, saves: answer.saves_due })
+      : answer.said || answer.saves_due);
   }
 
   /**
@@ -880,7 +1064,8 @@ if (typeof module !== 'undefined' && module.exports) {
    * as the one before it (the same pools set twice) is still heard: a live
    * region announces what changes, and the same text set again is no change.
    * @param {HTMLElement} page
-   * @param {string} [said] - The log line the change wrote.
+   * @param {string} [said] - The log line the change wrote, and who newly
+   *     owes a survival save.
    */
   function say(page, said) {
     const status = page.querySelector(STATUS);
@@ -914,7 +1099,7 @@ if (typeof module !== 'undefined' && module.exports) {
     form.dataset.expeditionPending = 'yes';
     let answer;
     try {
-      answer = await postJson(address, bodyOf(form));
+      answer = await send(address, bodyOf(form));
     } catch (error) {
       showError(form, requestFailedWords());
       return false;
@@ -932,7 +1117,7 @@ if (typeof module !== 'undefined' && module.exports) {
         // choice put back there would look chosen, with nothing to send it.
         const panel = form.closest(PANEL);
         const name = panel ? panel.dataset.expeditionPanel : null;
-        paint({ panels: answer.data.panels }, form.matches(SENDS_ITSELF) ? form : undefined);
+        paint(answer.data, form.matches(SENDS_ITSELF) ? form : undefined);
         const page = dashboard();
         const again = name && page
           ? page.querySelector(`[data-expedition-panel="${name}"]`)
@@ -1101,7 +1286,7 @@ if (typeof module !== 'undefined' && module.exports) {
         repainting.set(characterId, false);
         let answer;
         try {
-          answer = await postJson(card.dataset.expeditionRepaint);
+          answer = await send(card.dataset.expeditionRepaint);
         } catch (error) {
           showError(card, requestFailedWords());
           return;
@@ -1145,7 +1330,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function onFieldSaved(field, value, data) {
     startedFrom[field] = data.value;
     if (field === NAME_FIELD) paintName(data.value);
-    if (data.panels) paintPanels(data.panels, data.said);
+    if (data.panels) paint(data);
   }
 
   /**
@@ -1206,6 +1391,10 @@ if (typeof module !== 'undefined' && module.exports) {
     page.addEventListener('input', onEncounterAddChanged);
     page.addEventListener('change', onEncounterAddChanged);
     page.addEventListener('change', onInitiativeFighterChanged);
+    // The whole page's, the site's own menu and notices with it.
+    ['mousedown', 'click'].forEach((type) => root.document.addEventListener(type, onPress, true));
+    root.document.addEventListener('keydown', onHeldKey, true);
+    ['keydown', 'input'].forEach((type) => root.document.addEventListener(type, onReaderMoved, true));
     page.addEventListener('submit', (event) => {
       const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
       if (submitted && submitted.matches(CHOOSE_PARTY)) {
@@ -1242,8 +1431,8 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   const api = {
-    init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
-    dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
+    init, submitAction, chooseParty, paint, openSheet, closeSheet, bodyOf, showError,
+    dismissError, pressedLately, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
     CHARACTER_SAVED_EVENT, DRAWER_ID, repaintMember,
     whyCountIsOff, whyTerrainIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,
   };

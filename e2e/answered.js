@@ -114,9 +114,50 @@ function isPostTo(post, request) {
     return isRequestTo(post, request, 'POST');
 }
 
+/** The pages where a press right after one of a button, a link or a fold, at the
+ *  same place, is its second half and does nothing, whatever it lands on but
+ *  a control marked data-expedition-press-again (issue #561). */
+const TAKES_DOUBLE_PRESSES = '/gm/expeditions/';
+
+/**
+ * Wait until the next press on the adventure dashboard is one of its own
+ * wherever it falls, and no longer the second half of the last.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<void>}
+ */
+async function untilTheNextPressCounts(page) {
+    await page.waitForFunction(() => !window.expedition?.pressedLately());
+}
+
+/**
+ * Have every spec press at a person's pace on the adventure dashboard: a click
+ * or a key given through a page or a locator waits until it counts. A press
+ * made with page.mouse, page.touchscreen or page.keyboard is as quick as the
+ * spec makes it.
+ * @param {import('@playwright/test').Page} page - any page: what is changed is
+ *   Playwright's own classes, once for each worker
+ */
+function pressAtAPersonsPace(page) {
+    const locators = Object.getPrototypeOf(page.locator('html'));
+    if (locators.pressesAtAPersonsPace) return;
+    locators.pressesAtAPersonsPace = true;
+    for (const presses of [Object.getPrototypeOf(page), locators]) {
+        for (const name of ['click', 'check', 'press']) {
+            const press = presses[name];
+            presses[name] = async function atAPersonsPace(...given) {
+                const on = pageOf(this);
+                if (on.url().includes(TAKES_DOUBLE_PRESSES)) await untilTheNextPressCounts(on);
+                return press.apply(this, given);
+            };
+        }
+    }
+}
+
 /**
  * Do something on a page that posts to the server, and come back once the
- * server has answered that post.
+ * server has answered that post, and, on the adventure dashboard, once the
+ * next press is one of its own wherever it falls: a spec presses the next
+ * control sooner than anyone could choose it.
  * @param {import('@playwright/test').Page|import('@playwright/test').Locator} target
  *   the page that posts, or a locator on it
  * @param {string|RegExp} post - one of POSTS
@@ -145,6 +186,9 @@ async function untilAnswered(target, post, action, { expectStatus, requestMatche
         expect(response.ok(), `${answer} is ${response.status()}${said}`).toBe(true);
     } else {
         expect(response.status(), answer).toBe(expectStatus);
+    }
+    if (new URL(response.url()).pathname.includes(TAKES_DOUBLE_PRESSES)) {
+        await untilTheNextPressCounts(pageOf(target));
     }
     return response;
 }
@@ -322,5 +366,5 @@ async function confirmTurn(confirm, options) {
 }
 
 module.exports = {
-    POSTS, isRequestTo, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+    POSTS, isRequestTo, untilAnswered, untilTheNextPressCounts, pressAtAPersonsPace, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 };

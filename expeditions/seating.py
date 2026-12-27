@@ -175,23 +175,20 @@ class Fall:
     Attributes:
         state: The words for it: unconscious, dead, or ``""`` for neither.
         is_dead: Whether they are dead.
-        save_due: Whether they owe a survival save now (:func:`save_due`).
     """
 
     state: str
     is_dead: bool
-    save_due: bool
 
 
 def fall_of(figure: CombatantState) -> Fall:
     """How a seated figure has fallen, read off the figure the engine holds."""
     said = words().combat_panel
     if figure.active:
-        return Fall(state="", is_dead=False, save_due=False)
+        return Fall(state="", is_dead=False)
     return Fall(
         state=said.unconscious if figure.alive else said.dead,
         is_dead=not figure.alive,
-        save_due=save_due(figure),
     )
 
 

@@ -549,7 +549,7 @@ class DrawnTest(LiveBoard, DueTestCase):
         self.assertEqual(
             json.loads(roll.bands_json),
             [
-                [band.lowest, band.highest, band.words]
+                [band.lowest, band.highest, band.words, False]
                 for band in workbench.verdict_bands(self.read())
             ],
         )
@@ -623,7 +623,9 @@ class DrawnTest(LiveBoard, DueTestCase):
 
     def test_every_control_is_described_by_what_is_on_the_page(self):
         """The verdict and the number needed, the field and its three
-        buttons alike; and by no line that is not drawn."""
+        buttons alike; and by no line that is not drawn. The roll as a whole,
+        where the keyboard comes when it takes another's place, is described
+        by its verdict alone."""
         self.proposal(FIRST)
         roll = self.drawn().roll
         assert roll is not None
@@ -640,7 +642,10 @@ class DrawnTest(LiveBoard, DueTestCase):
                     {"roll": shown, "roll_id": "at", "roll_words": words().roll},
                 )
                 described = re.findall(r'aria-describedby="([^"]*)"', markup)
-                self.assertEqual([one.split() for one in described], [lines] * 4)
+                self.assertEqual(
+                    [one.split() for one in described],
+                    [["at-verdict"], *[lines] * 4],
+                )
                 for line in lines:
                     self.assertEqual(markup.count(f'id="{line}"'), 1)
                 self.assertEqual('id="at-needs"' in markup, "at-needs" in lines)
@@ -677,8 +682,11 @@ class DrawnTest(LiveBoard, DueTestCase):
         ):
             self.assertIsNone(self.drawn().roll)
         self.assertEqual(list(RollDue.objects.all()), [kept])
-        # Ending it takes the row once, and the page once more.
-        self.assertEqual([model for model, _depth in locked], [Expedition] * 2)
+        # Ending it takes the row and then everybody's records; the page takes
+        # the row alone.
+        self.assertEqual(
+            [model for model, _depth in locked], [Expedition, Character, Expedition]
+        )
 
     def test_a_battle_ended_since_the_page_read_it_costs_no_roll(self):
         """The page read the battles while one held Kael. It has ended, and

@@ -19,6 +19,7 @@ from battle.models import Battle
 from characters import services as character_services
 from characters.models import Character
 from expeditions import damage_set, services, undo, workbench
+from expeditions.log_entries import heading_of
 from expeditions.models import Expedition, ExpeditionEvent
 from expeditions.resolve import FATIGUE_LOST, PAYLOAD_SEATS
 from expeditions.seating import figure_ref, member_ref
@@ -78,53 +79,26 @@ class ControlsInBattleTestCase(LiveBoard, WorkbenchPanelTestCase):
 
 
 class TheSaveIsTheBattlesTest(ControlsInBattleTestCase):
-    def cards(self) -> dict[str, tuple[str, str]]:
-        """Each card that offers a survival save: the card, and whose."""
-        content = self.content()
-        return {
-            "party row": (
-                found(
-                    rf'<li class="expedition-member[^>]*data-character-id="{self.mira.pk}".*?</li>',
-                    content,
-                ),
-                self.mira.name,
-            ),
-            "combat card": (self.card(self.mira_ref, self.panel(content)), "Mira"),
-            "person's combat card": (
-                self.card(self.person_ref, self.panel(content)),
-                self.character.name,
-            ),
-            "person's card": (
-                found(
-                    rf'<li class="expedition-figure expedition-person[^>]*data-figure-id="{self.person.pk}".*?</li>',
-                    content,
-                ),
-                self.character.name,
-            ),
-        }
+    """While a live battle on the hex board holds a dying character, that
+    battle rolls their save, so the dashboard shows none for them and their
+    cards say which battle it is."""
 
-    def button(self, card: str) -> str:
-        """The save's button, its opening tag."""
-        label = re.escape(escape(words().party_panel.survival_save_button))
-        return found(rf"<button[^>]*>{label}</button>", card)
+    def shown_saves(self) -> str:
+        return found(
+            r'<div class="expedition-zone" id="expedition-saves".*?'
+            r'(?=<div class="expedition-grid">)',
+            self.content(),
+        )
 
-    def test_each_button_is_off_with_the_refusal_beside_it(self):
+    def test_none_is_shown_for_whoever_a_battle_holds(self):
         self.on_a_live_board(self.mira, self.character)
-        self.dying(self.mira, self.character)
-        for name, (card, who) in self.cards().items():
-            with self.subTest(card=name):
-                button = self.button(card)
-                self.assertIn(" disabled", button)
-                described = found(r'(?<=aria-describedby=")[^"]+', button)
-                reason = found(rf'<p[^>]*id="{described}"[^>]*>.*?</p>', card)
-                refused = character_services.survival_save_on_the_board(who)
-                self.assertIn(escape(refused), reason)
-
-    def test_the_reason_is_what_the_save_is_refused_with(self):
-        self.on_a_live_board(self.mira, self.character)
-        self.dying(self.mira, self.character)
+        self.dying(self.mira, self.character, self.kael)
+        shown = self.shown_saves()
+        self.assertEqual(shown.count("data-roll "), 1)
+        self.assertIn("Kael", shown)
         for character in (self.mira, self.character):
             with self.subTest(character=character.name):
+                # What the record itself refuses a save with.
                 self.assertEqual(
                     character_services.survival_save_refusal(
                         Character.objects.get(pk=character.pk), is_game_master=True
@@ -132,28 +106,22 @@ class TheSaveIsTheBattlesTest(ControlsInBattleTestCase):
                     character_services.survival_save_on_the_board(character.name),
                 )
 
-    def test_with_no_battle_each_is_on(self):
-        self.dying(self.mira, self.character)
-        for name, (card, _who) in self.cards().items():
-            with self.subTest(card=name):
-                self.assertNotIn(" disabled", self.button(card))
-                self.assertNotIn("aria-describedby", self.button(card))
-
-    def test_each_is_on_again_at_the_next_draw_once_the_battle_has_finished(self):
+    def test_each_is_shown_at_the_next_draw_once_the_battle_has_finished(self):
         self.on_a_live_board(self.mira, self.character)
         self.dying(self.mira, self.character)
-        for name, (card, _who) in self.cards().items():
-            with self.subTest(card=name, battle="live"):
-                self.assertIn(" disabled", self.button(card))
+        self.assertNotIn("data-roll-set", self.shown_saves())
         Battle.objects.update(status=Battle.STATUS_FINISHED)
-        for name, (card, _who) in self.cards().items():
-            with self.subTest(card=name, battle="finished"):
-                self.assertNotIn(" disabled", self.button(card))
-                self.assertNotIn("aria-describedby", self.button(card))
+        shown = self.shown_saves()
+        for name in (self.mira.name, self.person.display_name):
+            with self.subTest(name=name):
+                self.assertIn(escape(name), shown)
 
     def test_the_person_s_card_links_the_battle(self):
         battle = self.on_a_live_board(self.character)
-        card, _who = self.cards()["person's card"]
+        card = found(
+            rf'<li class="expedition-figure expedition-person[^>]*data-figure-id="{self.person.pk}".*?</li>',
+            self.content(),
+        )
         address = reverse("battle:detail", args=[battle.pk])
         self.assertIn(f'<a href="{address}">{escape(battle.name)}</a>', card)
 
@@ -221,7 +189,7 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         self.assertEqual(offered.why_not, self.refused_with(offered))
         content = self.content()
         self.assertIn(
-            ' disabled aria-describedby="expedition-undo-stopped"',
+            'aria-describedby="expedition-undo-would expedition-undo-stopped" disabled',
             self.undo_button(content),
         )
         self.assert_page_says(offered.why_not, content)
@@ -294,8 +262,9 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
                     self.on_a_live_board(self.mira)
                 with CaptureQueriesContext(connection) as alone:
                     event, _why = undo.next_undo(expedition)
+                    assert event is not None
                     undo._question(expedition, event)
-                    undo._last_stands(expedition, event)
+                    undo._last_stands(expedition, heading_of(event))
                 with self.assertNumQueries(len(alone) + more):
                     undo.offer(expedition)
 

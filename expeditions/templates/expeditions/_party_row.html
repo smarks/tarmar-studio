@@ -3,15 +3,14 @@ One member of the party (issue #427). Three shapes:
 
 - a character that was deleted: the name and a note, nothing else to read;
 - a character whose pools are not known yet (it is not complete): the name,
-  what it still needs, and no pool or save controls;
+  what it still needs, and no pool controls;
 - everyone else: Fatigue and Body now against their maxima, the injury
   table's words for them, the weapon in hand, and the Game Master's controls.
 
 The dead of either of the last two say so, with the cause, and have Revive
 where the living have Mark dead; nobody sets a dead character's pools, which
 the record refuses. One a live battle on the hex board holds says so, the
-battle linked (_in_battle.html, issue #522), and the survival save such a
-one owes is off, the reason beside it: that battle rolls it.
+battle linked (_in_battle.html, issue #522).
 
 Every figure is the character's own record's (Character.condition); the
 template computes none. Takes row (expeditions.services.MemberRow).
@@ -23,7 +22,7 @@ Each control names itself (data-focus-key) and each disclosure too
 (data-expedition-details), so the card drawn again after a change opens what
 was open and gives the keyboard focus back.
 {% endcomment %}
-{% load wording %}
+{% load expeditions wording %}
 {% with character=row.character condition=row.condition %}
 <li class="expedition-member{% if not row.shown %} expedition-member-gone{% elif not character.is_alive %} expedition-member-dead{% endif %}" data-character-id="{{ character.pk }}" data-expedition-card="member-{{ character.pk }}"{% if row.shown %} data-expedition-repaint="{% url 'expeditions:member_sheet_changed' expedition.pk character.pk %}"{% endif %} data-expedition-error-scope>
     <div class="expedition-member-head">
@@ -52,6 +51,7 @@ was open and gives the keyboard focus back.
     {% elif row.has_pools %}
     <p class="expedition-member-state">{{ condition.state|capfirst }}</p>
     {% endif %}
+    {% saves_waiting_at row.ref %}
     {% if row.has_pools %}
     <p class="expedition-member-weapon">{% include "expeditions/_weapon_in_hand.html" with carries_none=row.carries_no_weapon weapon=row.weapon_in_hand %}</p>
     {% else %}
@@ -78,15 +78,6 @@ was open and gives the keyboard focus back.
                 <button type="submit" class="button" data-focus-key="set-{{ character.pk }}">{{ party_words.set_pools_button }}</button>
             </form>
         </details>
-        {% if row.save_due %}
-        <form method="post" action="{% url 'expeditions:member_survival_save' expedition.pk character.pk %}" data-expedition-action>
-            {# The turn and the member's saves this page shows: a press from a page that has not seen their last save rolls nothing. #}
-            <input type="hidden" name="turn" value="{{ expedition.turn }}">
-            <input type="hidden" name="saves" value="{{ row.saves_seen }}">
-            <button type="submit" class="button" data-focus-key="save-{{ character.pk }}"{% if row.save_why_not %} disabled aria-describedby="expedition-save-why-{{ character.pk }}"{% endif %}>{{ party_words.survival_save_button }}</button>
-            {% if row.save_why_not %}<p class="expedition-saves-note" id="expedition-save-why-{{ character.pk }}">{{ row.save_why_not }}</p>{% endif %}
-        </form>
-        {% endif %}
         {% endif %}
         <details class="expedition-control" data-expedition-details="dead-{{ character.pk }}">
             <summary data-focus-key="dead-{{ character.pk }}">{{ party_words.mark_dead_summary }}</summary>
