@@ -611,7 +611,7 @@ class PastTheWholePoolTest(DamageSetTestCase):
             actor, ref = self.wolf_ref, self.kael_ref
         record = figure.character or figure if figure is not None else self.kael
         record.fatigue_damage, record.body_damage = 2, 1
-        record.save(update_fields=["fatigue_damage", "body_damage"])
+        self.keep_a_save(record)
         before = seated(
             Seat(
                 expedition=self.expedition,
@@ -673,6 +673,41 @@ class PastTheWholePoolTest(DamageSetTestCase):
             attacker, struck.before, loss, raw=loss, reaches_body=True, chain=[1]
         )
         return struck.before
+
+    def keep_a_save(self, record: Character | ExpeditionFigure) -> None:
+        """Save a record with a survival save made at the pools it has."""
+        if isinstance(record, ExpeditionFigure):
+            pools = record.pools
+        else:
+            assert record.condition is not None
+            pools = record.condition.pools
+        character_services.keep_survival_save(record, pools)
+        record.save()
+
+    def last_save(self, struck: Struck) -> character_services.LastSave:
+        struck.record.refresh_from_db()
+        return character_services.last_save_of(struck.record)
+
+    def test_a_blow_set_to_nothing_or_undone_gives_the_last_save_back(self):
+        """Putting a blow right is no event: the save made at the pools it
+        found stands again (expeditions.falls.saves_owed)."""
+        none = character_services.LastSave("", None)
+        for kind in KINDS_OF_TARGET:
+            with self.subTest(kind=kind):
+                struck = self.struck(kind)
+                self.assertEqual(self.last_save(struck), none)
+                self.set(struck.action, 0, 0)
+                found_at = self.last_save(struck)
+                self.assertTrue(found_at.pools)
+                self.set(struck.action, BITE + 1, 0)
+                self.assertEqual(self.last_save(struck), none)
+                self.undo_last()
+                self.assertEqual(self.last_save(struck), found_at)
+                self.undo_last()
+                self.assertEqual(self.last_save(struck), none)
+                self.undo_last()
+                self.assertEqual(self.last_save(struck), found_at)
+                self.next_turn()
 
     def test_a_loss_past_both_pools_is_what_a_blow_of_that_size_gives(self):
         for kind in KINDS_OF_TARGET:

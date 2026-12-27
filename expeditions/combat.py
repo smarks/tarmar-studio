@@ -117,6 +117,7 @@ from .services import (
     Unchanged,
     leave_table,
     live_fights,
+    lock_everybody,
     locked,
     member_character,
     pairings_at_the_table,
@@ -279,7 +280,12 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
     read there of what this changes must read as if they had left already
     (:func:`expeditions.workbench.page_mark`), or every change sent from
     that page would be refused.
+
+    It locks everybody's record first (:func:`expeditions.services
+    .lock_everybody`): the fights closed here and what the change then writes
+    may be several characters'.
     """
+    lock_everybody(expedition)
     here = seats_at_the_table(expedition)
     kept = {seat.pk for seat in here}
     left = {seat_ref(seat) for seat in expedition.seats.all() if seat.pk not in kept}

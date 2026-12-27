@@ -968,6 +968,13 @@ class Character(models.Model):
     # a Game Master's import. Before #228 this was read out of the history,
     # whose cap dropped it after 50 other changes.
     last_survival_save_pools = models.TextField(blank=True, default="", db_default="")
+    # When that save was rolled, or None: written and cleared with the pools
+    # above, and carried over by nobody. The Game Master's adventure dashboard
+    # reads it to say who owes a save (expeditions.falls.saves_owed holds the
+    # rule, tarmar-studio #561). Never None beside pools: a save of no known
+    # time (one kept before this was, or brought in by an import) is taken to
+    # have been made when its time could first be written.
+    last_survival_save_at = models.DateTimeField(null=True, blank=True)
 
     # Skills data
     skills = models.JSONField(

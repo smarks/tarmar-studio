@@ -164,6 +164,7 @@ from .services import (
     locked,
     refuse_unless_seen,
     saved_seats_at_the_table,
+    saves_kept,
     turn_began,
 )
 from .table import (
@@ -850,7 +851,9 @@ def _settle_both(
     # Read afresh: the pairing's own seats were laid as they stood before.
     pairing = pairing_of(expedition, ready.pairing.pk)
     settled = []
-    for seat, figure in zip((pairing.attacker, pairing.target), played, strict=True):
+    for index, (seat, figure) in enumerate(
+        zip((pairing.attacker, pairing.target), played, strict=True)
+    ):
         now = seated(seat, figure.combatant_id, with_table_state=False)
         part = settle(
             expedition,
@@ -858,6 +861,9 @@ def _settle_both(
             laid.state,
             Side(
                 seat=seat, figure=figure, fatigue=now.fatigue, body=now.body, alive=True
+            ),
+            saves_put_back=saves_kept(
+                line.payload[PAYLOAD_SEATS][index] for line in reversed(ready.course)
             ),
         )
         taken = ready.back[seat.pk]

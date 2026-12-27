@@ -18,7 +18,7 @@ Nothing here runs for a GET: the readers (:func:`member_rows`,
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -41,6 +41,7 @@ from .forms import ExpeditionFieldsForm
 from .models import (
     EVENT_SEQUENCE,
     KIND_COMBAT_ENDED,
+    KIND_DAYS,
     KIND_DEATH,
     KIND_ENDED,
     KIND_FIGHT_CLOSED,
@@ -95,6 +96,22 @@ PAYLOAD_FIGURE = "figure_id"
 #: On a survival save's line: whether the save was made. One that was not is
 #: a death, and its line cannot be undone.
 PAYLOAD_SAVED = "saved"
+#: On a character's survival save's line, beside what the record held of the
+#: last save's pools before and after: when that save was. ``None`` for none,
+#: and for one of no known time; a line older than this keeps neither.
+PAYLOAD_SAVED_AT_BEFORE = "saved_at_before"
+PAYLOAD_SAVED_AT_AFTER = "saved_at_after"
+#: On a line of several saves accepted together: a mark they share, so that
+#: Undo takes them back together (:mod:`expeditions.undo`).
+PAYLOAD_SAVED_TOGETHER = "saved_together"
+#: On a line that moved somebody's pools: the last survival save their record
+#: held before the change, and after it (:func:`save_on_record`), for Undo to
+#: put back. A line older than this keeps neither.
+PAYLOAD_LAST_SAVE_BEFORE = "last_save_before"
+PAYLOAD_LAST_SAVE_AFTER = "last_save_after"
+#: What each of those holds.
+LAST_SAVE_POOLS = "pools"
+LAST_SAVE_AT = "at"
 
 
 class NotAMember(LookupError):
@@ -412,6 +429,36 @@ def locked(
         yield expedition
 
 
+def lock_everybody(expedition: Expedition, also: Iterable[int] = ()) -> None:
+    """Lock the record of every character an expedition has: its party's
+    members, whoever has a seat at its table and the people it stood.
+
+    For a change that may write to more than one of them, before it reads or
+    writes any (:func:`characters.services.lock_characters` says why): two
+    expeditions can share characters. One that writes to a single character
+    needs none of this.
+
+    Args:
+        expedition: The expedition, its row locked by the caller.
+        also: Other characters the change may write to: those its line of
+            the log is about, who may have left since.
+    """
+    character_services.lock_characters(
+        {
+            *also,
+            *PartyMembership.objects.filter(party=expedition.party_id).values_list(
+                "character", flat=True
+            ),
+            *expedition.seats.filter(member__isnull=False).values_list(
+                "member", flat=True
+            ),
+            *expedition.figures.filter(character__isnull=False).values_list(
+                "character", flat=True
+            ),
+        }
+    )
+
+
 def create_expedition(actor: Any, name: str, party: Party | None) -> Expedition:
     """Start an expedition for ``party``, or for a new party of its name.
 
@@ -478,6 +525,7 @@ def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     (:func:`expeditions.initiative.fight_is_on`).
     """
     with locked(expedition_id, actor) as expedition:
+        lock_everybody(expedition)
         closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.ended_at = timezone.now()
         expedition.save(update_fields=["ended_at", "updated_at"])
@@ -704,6 +752,7 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
     it was deleted, is kept on the expedition for the restore.
     """
     with locked(expedition_id, actor, under_way=False) as expedition:
+        lock_everybody(expedition)
         # Each fight still open writes its line while its character is there
         # to take it.
         close_fights(expedition, actor, open_fights(expedition))
@@ -740,7 +789,7 @@ def restore_expedition(expedition_id: int, actor: Any) -> None:
         }
         still_as_taken = [
             character.pk
-            for character in Character.objects.select_for_update().filter(
+            for character in Character.objects.locked().filter(
                 pk__in=list(taken), is_deleted=True
             )
             if character.deleted_at is not None
@@ -791,6 +840,7 @@ def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionE
 
     with locked(expedition_id, actor) as expedition:
         party = party_to_change(expedition)
+        lock_everybody(expedition, [character_id])
         # Whoever left on another page leaves the table before they are back
         # in the party, when nothing would say they had been gone.
         clear_departed(expedition, actor)
@@ -885,9 +935,11 @@ def set_member_pools(
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
         before: dict[str, int] = {}
+        saved: dict[str, str | None] = {}
 
         def read_before(locked: Character) -> None:
-            """Take the damage columns off the row the change has locked.
+            """Take the damage columns, and the last survival save, off the
+            row the change has locked.
 
             The character service hands its authorize hook the locked row
             before anything is changed. Read any earlier, off the row
@@ -896,6 +948,7 @@ def set_member_pools(
             undo would hand back the wrong pools.
             """
             before.update(damage_columns(locked))
+            saved.update(save_on_record(locked))
 
         result = character_services.set_current_pools(
             character.pk,
@@ -913,6 +966,7 @@ def set_member_pools(
                 PAYLOAD_CHARACTER: character.pk,
                 PAYLOAD_BEFORE: before,
                 PAYLOAD_AFTER: damage_columns(result.character),
+                **last_save_change(saved, result.character),
             },
             name=character.name,
             note=result.note,
@@ -955,36 +1009,36 @@ def roll_member_survival_save(
     """
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
-        return save_for_character(
+        hold_to_the_save_seen(
             expedition,
-            actor,
-            character,
             seen,
-            name=character.name,
-            seats=expedition.seats.filter(member_id=character.pk).select_related(
-                "member"
-            ),
+            character.name,
+            saves_this_turn(expedition, character=character),
         )
+        return save_for_character(expedition, actor, character, name=character.name)
 
 
 def save_for_character(
     expedition: Expedition,
     actor: Any,
     character: Character,
-    seen: SaveSeen,
     *,
     name: str,
-    seats: Iterable[Seat],
     payload: dict[str, Any] | None = None,
+    accepted: character_services.AcceptedSave | None = None,
+    still_as_shown: Callable[[Character], None] | None = None,
 ) -> ExpeditionEvent:
-    """Roll a character's survival save and write its line: a party
+    """Make a character's survival save and write its line: a party
     member's, or a person's whose numbers are a character's.
 
-    Called with the expedition's row locked. The save is the record's own
-    (:func:`characters.services.roll_survival_save`): the server's one roll,
-    by the rule the sheet rolls it by. A save failed is a death, and the
-    dead take no fight line, so the character's open fight is closed first,
-    while they live.
+    Called with the expedition's row locked, and what the page showed held
+    to the record. The save is the record's own
+    (:func:`characters.services.roll_survival_save`), by the rule the sheet
+    rolls it by: on the dice the Game Master accepted
+    (:mod:`expeditions.due`), or on one roll of the server's. A save failed
+    is a death, and the dead take no fight line, so the character's open
+    fight is closed first, while they live: in each of their seats, for a
+    person who is one of the party too has two.
 
     The line keeps what the save left on the record and what was there
     before, so a save that was made can be taken back. One that was failed
@@ -994,35 +1048,44 @@ def save_for_character(
         expedition: The expedition, its row locked.
         actor: The account making the change.
         character: The character who owes the save.
-        seen: What the page that asked was showing
-            (:func:`hold_to_the_save_seen`).
         name: What the table calls them.
-        seats: Their seat at the table, if they have one.
         payload: What else the line keeps: the figure, for a person.
+        accepted: The dice the Game Master accepted; rolled now when not
+            given.
+        still_as_shown: Called with the character's locked row before the
+            save is made; raises to refuse one whose wounds are no longer
+            those the dice were shown for. The sheet writes to that row
+            without the expedition's lock.
 
     Raises:
-        MovedOn: The page has not seen the character's last save, or the
-            turn has moved on. Nothing is rolled and no fight is closed.
-        CharacterChangeError: No save is due, or the character is on a live
-            board whose own turn rolls it.
+        CharacterChangeError: No save is due, the dice cannot show the number
+            accepted, or the character is on a live board whose own turn
+            rolls it. No fight is closed.
     """
-    hold_to_the_save_seen(
-        expedition, seen, name, saves_this_turn(expedition, character=character)
+    closed = close_fights(
+        expedition,
+        actor,
+        expedition.seats.filter(
+            Q(member=character) | Q(figure__character=character)
+        ).select_related("member", "figure__character"),
     )
-    closed = close_fights(expedition, actor, seats)
-    before: list[str] = []
+    before: list[character_services.LastSave] = []
 
     def read_before(held: Character) -> None:
         """What the record holds of its last save, off the locked row."""
-        before.append(held.last_survival_save_pools)
+        if still_as_shown is not None:
+            still_as_shown(held)
+        before.append(character_services.last_save_of(held))
 
     result = character_services.roll_survival_save(
         character.pk,
         actor=actor,
         authorize=read_before,
         is_game_master=actor.can_manage_users,
+        accepted=accepted,
     )
     survived = result.character.is_alive
+    (saved_before,) = before
     return record_event(
         expedition,
         KIND_SURVIVAL_SAVE,
@@ -1033,11 +1096,76 @@ def save_for_character(
             PAYLOAD_CHARACTER: character.pk,
             PAYLOAD_CLOSED: closed,
             PAYLOAD_SAVED: survived,
-            PAYLOAD_BEFORE: before[0],
-            PAYLOAD_AFTER: result.character.last_survival_save_pools,
+            **save_made(saved_before, result.character),
         },
         name=name,
         note=result.note,
+    )
+
+
+def last_save_at(record: character_services.HoldsLastSave) -> str | None:
+    """When the last survival save on a character's or a monster's record
+    was, as a line's payload keeps it."""
+    saved_at = record.last_survival_save_at
+    return None if saved_at is None else saved_at.isoformat()
+
+
+def save_made(
+    before: character_services.LastSave, record: character_services.HoldsLastSave
+) -> dict[str, str | None]:
+    """What a survival save's line keeps of the record it was written to: the
+    save it held before, and the one it holds now."""
+    return {
+        PAYLOAD_BEFORE: before.pools,
+        PAYLOAD_AFTER: record.last_survival_save_pools,
+        PAYLOAD_SAVED_AT_BEFORE: None if before.at is None else before.at.isoformat(),
+        PAYLOAD_SAVED_AT_AFTER: last_save_at(record),
+    }
+
+
+def save_on_record(record: character_services.HoldsLastSave) -> dict[str, str | None]:
+    """The last survival save a record holds, as the line of a change to its
+    pools keeps it (:data:`PAYLOAD_LAST_SAVE_BEFORE`)."""
+    return {
+        LAST_SAVE_POOLS: record.last_survival_save_pools,
+        LAST_SAVE_AT: last_save_at(record),
+    }
+
+
+def last_save_change(
+    before: Mapping[str, str | None], record: character_services.HoldsLastSave
+) -> dict[str, Mapping[str, str | None]]:
+    """What the line of a change to somebody's pools keeps of their last
+    survival save.
+
+    Args:
+        before: The save their record held (:func:`save_on_record`).
+        record: The record, changed.
+    """
+    return {
+        PAYLOAD_LAST_SAVE_BEFORE: before,
+        PAYLOAD_LAST_SAVE_AFTER: save_on_record(record),
+    }
+
+
+def saves_kept(
+    lines: Iterable[Mapping[str, Any]],
+) -> tuple[character_services.LastSave, ...]:
+    """The last survival saves that held before some changes, for
+    :func:`characters.services.put_back_last_save`.
+
+    Args:
+        lines: What the log keeps of each change: a line's payload, or one
+            figure's part of a blow's. One written before lines kept the save
+            says nothing.
+    """
+    return tuple(
+        character_services.LastSave(
+            kept[LAST_SAVE_POOLS],
+            datetime.fromisoformat(kept[LAST_SAVE_AT]) if kept[LAST_SAVE_AT] else None,
+        )
+        for line in lines
+        if (kept := line.get(PAYLOAD_LAST_SAVE_BEFORE))
     )
 
 
@@ -1170,6 +1298,53 @@ def turn_began(expedition: Expedition) -> int:
         .values_list(EVENT_SEQUENCE, flat=True)
         .first()
     ) or 0
+
+
+@dataclass(frozen=True)
+class SavePeriod:
+    """The turn or day a dying fighter owes one survival save in.
+
+    Attributes:
+        sequence: The log line it began with; 0 when no turn or day has
+            begun.
+        at: When it began; ``None`` when none has.
+    """
+
+    sequence: int
+    at: datetime | None
+
+
+def save_period(expedition: Expedition) -> SavePeriod:
+    """Where the turn or the day the table is in began, whichever is later;
+    neither, before the expedition's first of either.
+
+    What begins one, and so asks the dying for another survival save, is
+    ruled where the saves owed are read (:func:`expeditions.falls.saves_owed`).
+    A turn begins with its line. Setting the count lower takes back every day
+    above it, as if those had not been reached: so the day now shown began
+    with the newest line that brought the count up to it or past it. A line
+    undone brought it nowhere.
+    """
+    count = expedition.days_in_wilderness
+    newest_first = expedition.events.filter(undone_at__isnull=True).order_by(
+        f"-{EVENT_SEQUENCE}"
+    )
+    turn = newest_first.filter(kind=KIND_TURN).first()
+    day = newest_first.filter(
+        **{
+            f"payload__{PAYLOAD_BEFORE}__lt": count,
+            f"payload__{PAYLOAD_AFTER}__gte": count,
+        },
+        kind=KIND_DAYS,
+    ).first()
+    began = max(
+        (line for line in (turn, day) if line is not None),
+        key=lambda line: line.sequence,
+        default=None,
+    )
+    if began is None:
+        return SavePeriod(0, None)
+    return SavePeriod(began.sequence, began.created_at)
 
 
 def saves_this_turn(

@@ -46,11 +46,17 @@ from expeditions.refine import (
     attack_field,
     refined_stats,
 )
-from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
+from expeditions.services import (
+    PAYLOAD_AFTER,
+    PAYLOAD_BEFORE,
+    PAYLOAD_LAST_SAVE_AFTER,
+    PAYLOAD_LAST_SAVE_BEFORE,
+    ExpeditionRefusal,
+)
 from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, as_the_form_sends, base_of
+from .helpers import NO_SAVE, ExpeditionTestCase, as_the_form_sends, base_of
 from .test_encounter_views import PanelTestCase, found
 
 A_CLASS, ANOTHER_CLASS = list(MATRIX)[:2]
@@ -357,6 +363,8 @@ class RefineFigureTest(ExpeditionTestCase):
                 PAYLOAD_FIGURE: self.wolf.pk,
                 PAYLOAD_BEFORE: self.before,
                 PAYLOAD_AFTER: after,
+                PAYLOAD_LAST_SAVE_BEFORE: NO_SAVE,
+                PAYLOAD_LAST_SAVE_AFTER: NO_SAVE,
             },
         )
         said = words().log

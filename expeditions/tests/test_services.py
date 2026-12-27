@@ -51,6 +51,8 @@ from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
     PAYLOAD_CHARACTER,
+    PAYLOAD_LAST_SAVE_AFTER,
+    PAYLOAD_LAST_SAVE_BEFORE,
     PAYLOAD_SAVED,
     ExpeditionRefusal,
     NotAMember,
@@ -60,6 +62,7 @@ from parties.models import Party, PartyMembership
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .helpers import (
+    NO_SAVE,
     ExpeditionTestCase,
     roll_fighter_save,
     roll_member_save,
@@ -186,6 +189,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "accept_all_initiative": lambda: due.accept_all_initiative(
                 self.expedition.pk, self.player, [roll_shown]
             ),
+            "accept_save": lambda: due.accept_save(
+                self.expedition.pk, self.player, roll_shown
+            ),
+            "accept_all_saves": lambda: due.accept_all_saves(
+                self.expedition.pk, self.player, [roll_shown]
+            ),
             "set_initiative": lambda: combat.set_initiative(
                 self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
             ),
@@ -278,7 +287,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # is looking. reading, bench_drawn and draft_of only read for a
         # player (bench_drawn has tests of its own, in test_due). begin_turn
         # and return_to are the end of a turn begun and of an undo.
-        # save_for_character, close_fight, close_fights, clear_departed,
+        # save_for_character, make_accepted_save, close_fight, close_fights, clear_departed,
         # let_go_of_dice, resolve_action, resolve_own_action and settle are
         # parts of a change, each called by a service that has the row locked
         # and the gate behind it, and take the actor only to name whose
@@ -303,6 +312,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "resolve_own_action",
             "settle",
             "save_for_character",
+            "make_accepted_save",
             "take_off_roster",
             "leave_table",
             "keep_initiative",
@@ -511,6 +521,8 @@ class PoolsTest(ExpeditionTestCase):
                 PAYLOAD_CHARACTER: self.kael.pk,
                 PAYLOAD_BEFORE: {"fatigue_damage": 0, "body_damage": 0},
                 PAYLOAD_AFTER: {"fatigue_damage": 9, "body_damage": 0},
+                PAYLOAD_LAST_SAVE_BEFORE: NO_SAVE,
+                PAYLOAD_LAST_SAVE_AFTER: NO_SAVE,
             },
         )
 

@@ -9,13 +9,16 @@ Ruling: a survival save is rolled once, by code, and recorded.
 import math
 from unittest.mock import patch
 
+from django.core.exceptions import PermissionDenied
 from django.urls import reverse
+from django.utils import timezone
 
 from battle.models import Battle
 from battle.services import create_battle
 from characters import services
 from characters.models import Character
 from characters.services import (
+    AcceptedSave,
     CharacterChangeError,
     no_survival_save_due,
     roll_survival_save,
@@ -155,6 +158,71 @@ class SurvivalSaveTest(BaseTestCase):
                 Character.objects.get(pk=self.character.pk), is_game_master=True
             )
         )
+
+    def test_dice_a_game_master_accepted_are_held_to_the_same_rule(self) -> None:
+        """The adventure dashboard's save (tarmar-studio #561): the dice are
+        handed in, and what they come to is decided here as for any other."""
+        master = self.create_dm(username="master")
+        rolled = AcceptedSave(12, (6, 5, 1), "[6, 5, 1] (rolled)")
+        result = roll_survival_save(
+            self.character.pk, actor=master, is_game_master=True, accepted=rolled
+        )
+        self.assertTrue(result.character.is_alive)
+        self.assertEqual(
+            result.note,
+            "survival save, 3d6: [6, 5, 1] (rolled) = 12 vs CON 12 (need 12 or less): "
+            "survives this turn",
+        )
+        self.assertIn("3d6: [6, 5, 1] = 12", result.character.dice_log)
+        log = result.character.dice_log
+        typed = AcceptedSave(13, None, "13 (typed in)")
+        result = roll_survival_save(
+            self.character.pk, actor=master, is_game_master=True, accepted=typed
+        )
+        self.assertFalse(result.character.is_alive)
+        self.assertEqual(
+            result.character.death_cause, "Failed a survival save (13 > 12)"
+        )
+        self.assertEqual(
+            result.note,
+            "survival save, 3d6: 13 (typed in) vs CON 12 (need 12 or less): "
+            "fails, and dies",
+        )
+        self.assertEqual(result.character.dice_log, log)
+
+    def test_nobody_else_hands_dice_in_nor_any_the_dice_cannot_show(self) -> None:
+        with self.assertRaises(PermissionDenied):
+            roll_survival_save(
+                self.character.pk,
+                actor=self.player,
+                accepted=AcceptedSave(3, None, "3 (typed in)"),
+            )
+        for total in (2, 19):
+            with self.subTest(total=total), self.assertRaises(CharacterChangeError):
+                roll_survival_save(
+                    self.character.pk,
+                    actor=self.player,
+                    is_game_master=True,
+                    accepted=AcceptedSave(total, None, f"{total} (typed in)"),
+                )
+        self.character.refresh_from_db()
+        self.assertEqual(self.character.last_survival_save_pools, "")
+        self.assertIsNone(self.character.last_survival_save_at)
+        self.assertEqual(self.character.dice_log, "")
+
+    def test_the_record_says_when_and_lets_it_go_with_the_pools(self) -> None:
+        before = timezone.now()
+        character = roll_survival_save(
+            self.character.pk, actor=self.player, roller=FacesRoller(1, 1, 1)
+        ).character
+        assert character.last_survival_save_at is not None
+        self.assertGreaterEqual(character.last_survival_save_at, before)
+        services.set_current_pools(
+            character.pk, fatigue=0, body=0, actor=self.player, is_game_master=True
+        )
+        character.refresh_from_db()
+        self.assertEqual(character.last_survival_save_pools, "")
+        self.assertIsNone(character.last_survival_save_at)
 
     def test_no_save_from_the_sheet_while_the_board_rolls_it(self) -> None:
         battle = create_battle(

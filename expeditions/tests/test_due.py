@@ -677,8 +677,11 @@ class DrawnTest(LiveBoard, DueTestCase):
         ):
             self.assertIsNone(self.drawn().roll)
         self.assertEqual(list(RollDue.objects.all()), [kept])
-        # Ending it takes the row once, and the page once more.
-        self.assertEqual([model for model, _depth in locked], [Expedition] * 2)
+        # Ending it takes the row and then everybody's records; the page takes
+        # the row alone.
+        self.assertEqual(
+            [model for model, _depth in locked], [Expedition, Character, Expedition]
+        )
 
     def test_a_battle_ended_since_the_page_read_it_costs_no_roll(self):
         """The page read the battles while one held Kael. It has ended, and

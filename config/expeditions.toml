@@ -189,6 +189,9 @@ not_dead = "{name} is not dead"
 undo_dead = "{name} has died since; only a revive brings them back. Undo will pass over this line now."
 # What the line left is no longer what the record holds.
 undo_changed_since = "This cannot be undone: what it changed has been changed again since, somewhere else. Set it by hand. Undo will pass over this line now."
+# Undo of a figure's pools from an old line that names only the figure, which
+# is gone, or whose character is.
+undo_nobody_named = "This cannot be undone: the log does not say whose record it changed, and that can no longer be found out. Set their Fatigue and Body by hand if need be. Undo will pass over this line now."
 # Undo of "ready to shoot again" once a turn has begun after it: the turn
 # reloaded and gave back last shots by what stood then, which nothing can now
 # replay. {name}: the fighter.
@@ -212,9 +215,16 @@ initiative_not_in_order = "That fighter has not rolled for initiative this turn.
 # Setting the initiative of a fighter who has fallen since they rolled: the
 # engine orders only those who can act. {state}: unconscious or dead.
 initiative_set_fallen = "{name} cannot act ({state}): only a fighter who can act is ordered."
-# A roll for initiative that cannot be accepted. {name}: whose it is.
-# {reason}: why, in the words of the dice.
-initiative_roll_refused = "{name}: {reason}"
+# One of several rolls waiting together (for initiative, or survival saves)
+# that cannot be accepted. {name}: whose it is. {reason}: why, in the words of
+# the dice.
+roll_of_a_set_refused = "{name}: {reason}"
+# Accept all pressed on a page that showed other survival saves than are owed
+# now: a fighter was wounded, healed or revived, or saved on
+# their sheet; another tab accepted one; or a turn or a day began.
+saves_owed_moved_on = "The survival saves owed have changed since this page was drawn. None was taken."
+# And when none was shown and none is owed.
+no_saves_owed = "Nobody at the table owes a survival save now."
 # {lowest}, {highest}: the band a total set by hand is held to.
 initiative_total_out_of_range = "An initiative total is a whole number from {lowest} to {highest}."
 # A choice on the combat workbench from a page another tab has moved on
@@ -758,6 +768,19 @@ set_why_not = "A number above is one its dice cannot show. Its row says what the
 thrown_again = "Rolled {total}"
 # Under the roll: the number needed, when it can fail. {lowest}: it.
 needs = "Needs {lowest} or more on the die."
+# The same for a roll that must come in low, as a survival save must.
+# {highest}: the most that makes it.
+needs_or_less = "Needs {highest} or less on the dice."
+# In its place, when the wounds are too deep for any number to make the save.
+save_past_making = "No number on the dice makes this save."
+# After either, when the wounds lower the number. {constitution}: the
+# fighter's CON. {penalty}: signed.
+save_penalty = "That is CON {constitution}, with {penalty} for the wounds."
+# What a survival save is called where a roll says what it is for ({purpose}).
+save_purpose = "survival save"
+# What the number showing does for a survival save. {name}: whose it is.
+save_made = "The save is made: {name} lives"
+save_failed = "The save is failed, and {name} dies"
 # After it, when the roll adds to the die. {modifier}: signed.
 counted = "The {modifier} added to it is counted in that."
 # When a roll that cannot fail adds to the dice. {modifier}: signed.
@@ -1019,6 +1042,11 @@ save_made_outcome = "made"
 save_failed_outcome = "failed, and dies"
 # The line a character's history gains when Undo takes back a save.
 save_taken_back = "taken back by the {game_master} on the adventure dashboard"
+# Under an undo's line, for each other save accepted by the same Accept all:
+# one taken back with it, and one that is not, since something has changed it
+# since. {line}: that save's line. {reason}: why not.
+saves_undone_with = "Taken back with it: {line}"
+save_not_undone_with = "Left as it is: {line}. {reason}"
 # After a monster's name when the Game Master marks it dead. {cause}: his words.
 marked_dead = "marked dead: {cause}"
 # The words in it the log colours. A character's line is their sheet's own.

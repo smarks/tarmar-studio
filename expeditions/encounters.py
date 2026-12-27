@@ -84,18 +84,22 @@ from .seating import Fall, NotSeated, fall_of, figure_ref, seated
 from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
+    PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
     PAYLOAD_FIGURE,
     ExpeditionRefusal,
     close_fights,
     damage_columns,
+    last_save_change,
     leave_table,
     live_fights,
+    lock_everybody,
     locked,
     open_fights,
     pairings_at_the_table,
     retire_generated,
     retire_people,
+    save_on_record,
     save_why_not,
     saves_seen_of,
     weapon_in_hand_name,
@@ -754,6 +758,7 @@ def clear_encounter(
             standing.
     """
     with locked(expedition_id, actor) as expedition:
+        lock_everybody(expedition)
         encounter = expedition.encounters.get(pk=encounter_id, cleared_at__isnull=True)
         # Its people's fights close while their characters are there to
         # take the line, and its figures' places at the table go with it.
@@ -900,6 +905,7 @@ def set_figure_pools(
             FATIGUE_DAMAGE: figure.fatigue_damage,
             BODY_DAMAGE: figure.body_damage,
         }
+        saved = save_on_record(figure)
         figure.fatigue_damage = _damage_for(
             said.fatigue, figure.fatigue_maximum, fatigue, figure.fatigue_damage
         )
@@ -913,11 +919,14 @@ def set_figure_pools(
             actor=actor,
             payload={
                 PAYLOAD_FIGURE: figure.pk,
+                # On no character's record.
+                PAYLOAD_CHARACTER: None,
                 PAYLOAD_BEFORE: before,
                 PAYLOAD_AFTER: {
                     FATIGUE_DAMAGE: figure.fatigue_damage,
                     BODY_DAMAGE: figure.body_damage,
                 },
+                **last_save_change(saved, figure),
             },
             name=figure.display_name,
             fatigue=figure.current_fatigue,
@@ -947,9 +956,11 @@ def _set_person_pools(
     if figure.character_id is None:
         raise ExpeditionFigure.DoesNotExist(figure.display_name)
     before: dict[str, int] = {}
+    saved: dict[str, str | None] = {}
 
     def read_before(locked_character: Character) -> None:
         before.update(damage_columns(locked_character))
+        saved.update(save_on_record(locked_character))
 
     result = character_services.set_current_pools(
         figure.character_id,
@@ -967,8 +978,11 @@ def _set_person_pools(
         actor=actor,
         payload={
             PAYLOAD_FIGURE: figure.pk,
+            # Whose record holds the pools: what Undo writes to.
+            PAYLOAD_CHARACTER: figure.character_id,
             PAYLOAD_BEFORE: before,
             PAYLOAD_AFTER: damage_columns(result.character),
+            **last_save_change(saved, result.character),
         },
         name=figure.display_name,
         fatigue=condition.fatigue,
@@ -1023,6 +1037,7 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
         before = dict(figure.stats)
         draws = RollerDraws(Roller(), purpose=VARIATION_PURPOSE)
         after = {**before, **varied_fields(figure.beast, draws)}
+        saved = save_on_record(figure)
         figure.stats = after
         figure.save(update_fields=["stats"])
         change = words().log.stat_change
@@ -1040,6 +1055,7 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
                 PAYLOAD_BEFORE: before,
                 PAYLOAD_AFTER: after,
                 PAYLOAD_ROLLS: roll_payload(draws.records),
+                **last_save_change(saved, figure),
             },
             lines=lines,
             name=figure.display_name,

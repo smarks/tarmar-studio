@@ -1440,15 +1440,15 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         it would take in its place: without that the older line read as
         the last thing that happened."""
         said = words().log
+        (mate,) = self.stand()
         ExpeditionEvent.objects.filter(expedition=self.expedition).update(
             undone_at=timezone.now()
         )
+        # Another figure's: a save made since stops the undo of a figure's own.
         older = encounters.set_figure_pools(
-            self.expedition.pk,
-            self.game_master,
-            self.wolf.pk,
-            body=-self.wolf.body_maximum,
+            self.expedition.pk, self.game_master, mate.pk, body=1
         )
+        self.the_wolf_dying()
         with mock.patch.object(Roller, "roll", autospec=True) as rolled:
             rolled.side_effect = lambda roller, specification, **asked: Named(
                 (6,)

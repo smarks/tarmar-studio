@@ -90,9 +90,11 @@ from .seating import (
     weapon_kept,
 )
 from .services import (
+    PAYLOAD_LAST_SAVE_BEFORE,
     STARTED_BODY,
     STARTED_FATIGUE,
     ExpeditionRefusal,
+    save_on_record,
 )
 from .table import (
     ENGINE_ACTOR,
@@ -225,9 +227,18 @@ def _seat_both(pairing: Pairing) -> tuple[Side, Side]:
 
 
 def _write_wounds(
-    expedition: Expedition, actor: Any, side: Side
+    expedition: Expedition,
+    actor: Any,
+    side: Side,
+    saves_put_back: tuple[character_services.LastSave, ...],
 ) -> tuple[int, int, bool, bool]:
     """Write what the action took from one figure where its wounds live.
+
+    Args:
+        expedition: The expedition, its row locked.
+        actor: The account making the change.
+        side: The figure's part in the action.
+        saves_put_back: As :func:`settle` takes them.
 
     Returns:
         The Fatigue and the Body it lost, whether it died of it, and whether
@@ -246,6 +257,7 @@ def _write_wounds(
         assert monster is not None
         monster.fatigue_damage = max(0, monster.fatigue_damage + fatigue_lost)
         monster.body_damage = max(0, monster.body_damage + body_lost)
+        character_services.put_back_last_save(monster, monster.pools, saves_put_back)
         monster.save(update_fields=["fatigue_damage", "body_damage"])
         return fatigue_lost, body_lost, died, False
     opened = side.seat.started_pools is None
@@ -263,6 +275,7 @@ def _write_wounds(
             body_lost=body_lost,
             died=died,
             author=actor.username,
+            saves_put_back=saves_put_back,
         )
     )
     return fatigue_lost, body_lost, died, opened
@@ -283,17 +296,39 @@ def settle(
     actor: Any,
     state: BattleState,
     side: Side,
+    *,
+    saves_put_back: tuple[character_services.LastSave, ...] = (),
 ) -> dict[str, Any]:
     """Write one figure's part of an action, and say what was written.
 
     The wounds first; then, with the records as they now stand, the seat is
     read fresh and keeps only what the engine's figure has that a fresh one
     does not (:func:`expeditions.seating.kept_after`).
+
+    Args:
+        expedition: The expedition, its row locked, and every character's
+            record that is written to (:func:`expeditions.services
+            .lock_everybody`).
+        actor: The account making the change.
+        state: The engine's state of the table.
+        side: The figure's part in the action.
+        saves_put_back: For a blow's damage set by hand, the last survival
+            saves the figure's record held before the blow and before each
+            earlier setting of it, the newest first: pools set back to what
+            they were get their save back with them.
+
+    Returns:
+        What the line keeps of it, for the undo.
     """
     seat = side.seat
     table_state_before = dict(seat.table_state)
     ground_before = list(seat.ground_weapons)
-    fatigue_lost, body_lost, died, opened = _write_wounds(expedition, actor, side)
+    record = side.character or seat.figure
+    assert record is not None, "a seat is a member's or a figure's"
+    saved = save_on_record(record)
+    fatigue_lost, body_lost, died, opened = _write_wounds(
+        expedition, actor, side, saves_put_back
+    )
     if seat.figure is not None:
         seat.figure.refresh_from_db()
     if seat.member is not None:
@@ -316,6 +351,7 @@ def settle(
         GROUND_BEFORE: ground_before,
         GROUND_AFTER: seat.ground_weapons,
         OPENED_FIGHT: opened,
+        PAYLOAD_LAST_SAVE_BEFORE: saved,
     }
 
 
@@ -380,7 +416,7 @@ def rolls_kept(dice: Dice) -> list[dict[str, Any]]:
     ]
 
 
-def _as_accepted(record: RollRecord, die: HeldDie) -> str:
+def as_accepted(record: RollRecord, die: HeldDie) -> str:
     """What a roll's line says the dice showed: the faces rolled here or the
     total typed in, which of the two it was, and how many times Roll was
     pressed first."""
@@ -406,9 +442,9 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
 
     The engine prints every roll as if it had just thrown it, so on each
     roll's line the faces are replaced by the configured words for a die
-    rolled here or a total typed in (:func:`_as_accepted`). The dice of a
-    survival save (``KeptRolls``) are nobody's to accept, and its lines stand
-    as written.
+    rolled here or a total typed in (:func:`as_accepted`). Dice nobody was
+    shown first (``KeptRolls``) were not accepted, and their lines stand as
+    written.
     """
     if isinstance(dice, KeptRolls):
         return [event[ENGINE_MESSAGE] for event in told]
@@ -436,7 +472,7 @@ def engine_lines(told: list[dict[str, Any]], dice: Dice) -> list[str]:
         if kept is not None:
             waiting.remove(kept)
             record, die = kept
-            accepted = _as_accepted(record, die)
+            accepted = as_accepted(record, die)
             as_thrown = f"{record.specification}: [{_faces(record)}]"
             if as_thrown in line:
                 line = line.replace(as_thrown, f"{record.specification}: {accepted}", 1)

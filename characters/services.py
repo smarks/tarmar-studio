@@ -24,14 +24,16 @@ the character back (issue #932). :func:`changing` refuses one on every path;
 the few changes that may touch the dead name why (:class:`DeadCharacterWrite`).
 """
 
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import F, Q, QuerySet
 from django.utils import timezone
@@ -97,7 +99,12 @@ from .purse import (
     hold_purchase_to_wealth,
 )
 from .refusal_words import ServicesWords, refusal_words, unknown_starting_coin
-from .rules import D6_FACES, character_rules, game_master_origins_in_words
+from .rules import (
+    D6_FACES,
+    DiceRollRules,
+    character_rules,
+    game_master_origins_in_words,
+)
 from .skill_rules import skill_rules
 from .skills import (
     MAX_EXPERIENCE_YEARS_PER_RUN,
@@ -268,6 +275,7 @@ FIELD_RULES: Mapping[str, FieldRule] = MappingProxyType(
         # written by the save and cleared when the pools move; carried over
         # only by a Game Master's import.
         "last_survival_save_pools": _nobody(),
+        "last_survival_save_at": _nobody(),
         # What a player's import dropped (#744): written by the import,
         # cleared by the dismiss control.
         "import_notice": _nobody(),
@@ -770,6 +778,24 @@ class ChangeResult:
     granted: int = 0
 
 
+def lock_characters(character_ids: Collection[int]) -> None:
+    """Lock several characters' rows, in primary-key order, for a change that
+    writes to more than one.
+
+    Two changes that share characters and lock them one by one, each in an
+    order of its own, can each hold the row the other waits for, and Postgres
+    then ends one of them. So a change that will write to several takes all
+    of them here first, and may write to them in any order afterwards. Call it
+    inside ``transaction.atomic()``.
+    """
+    if character_ids:
+        list(
+            Character.objects.locked()
+            .filter(pk__in=character_ids)
+            .values_list("pk", flat=True)
+        )
+
+
 @contextmanager
 def changing(
     character_id: int,
@@ -1227,6 +1253,70 @@ FIGHT_RESTARTED = "restarted"
 
 
 @dataclass(frozen=True)
+class LastSave:
+    """The last survival save as a record holds it.
+
+    Attributes:
+        pools: The pools it was rolled against, ``""`` for no save.
+        at: When it was, or ``None`` for no save or one of no known time.
+    """
+
+    pools: str
+    at: datetime | None
+
+
+class HoldsLastSave(Protocol):
+    """What keeps a last survival save: a :class:`Character`, or a monster's
+    figure on the adventure dashboard (``expeditions.models
+    .ExpeditionFigure``)."""
+
+    last_survival_save_pools: Any
+    last_survival_save_at: Any
+
+
+def last_save_of(record: HoldsLastSave) -> LastSave:
+    """The last survival save a record holds."""
+    return LastSave(record.last_survival_save_pools, record.last_survival_save_at)
+
+
+def put_back_last_save(
+    record: HoldsLastSave, pools: str, saves: Iterable[LastSave]
+) -> None:
+    """Give a record back a save it held before a change now taken back, so
+    that putting a mistake right asks for no other.
+
+    Args:
+        record: The record, in memory, its pools put back already.
+        pools: The pools it has now.
+        saves: The saves it held before the change, the one wanted most
+            first. The first made against these pools is put back; with none,
+            the record is left as it is.
+    """
+    for save in saves:
+        if save.pools == pools:
+            keep_survival_save(record, save.pools, save.at)
+            return
+
+
+def keep_survival_save(
+    record: HoldsLastSave, pools: str, saved_at: datetime | None = None
+) -> None:
+    """Set the record of the last survival save: the pools it was rolled
+    against, and when. The one place either is written, so that neither is
+    ever held without the other.
+
+    Args:
+        record: The character or the monster's figure, in memory.
+        pools: The pools; ``""`` for no save.
+        saved_at: When. A save whose time nobody kept is taken to have been
+            made now (ruled in tarmar-studio #561), so that nobody is asked
+            twice for one they have made.
+    """
+    record.last_survival_save_pools = pools
+    record.last_survival_save_at = (saved_at or timezone.now()) if pools else None
+
+
+@dataclass(frozen=True)
 class FightReport:
     """What a fight on the hex board tells a character's record (#750, #751).
 
@@ -1296,6 +1386,9 @@ class FightReport:
             per state of the pools, so the record keeps these as
             ``Character.last_survival_save_pools``, as an off-board save
             does (:func:`apply_survival_save`).
+        saves_put_back: For a report that takes back what an earlier one
+            took: the last saves the record held before it
+            (:func:`put_back_last_save`).
     """
 
     character_id: int
@@ -1313,6 +1406,7 @@ class FightReport:
     started_debt: int | None = None
     author: str = ""
     survival_save_pools: tuple[int, int] | None = None
+    saves_put_back: tuple[LastSave, ...] = ()
 
     @property
     def changes_anything(self) -> bool:
@@ -1388,7 +1482,9 @@ def apply_fight_report(
             saved_fatigue, after.fatigue_maximum, saved_body, after.body_maximum
         )
         if saved_against == after.pools:
-            character.last_survival_save_pools = saved_against
+            keep_survival_save(character, saved_against)
+    if after is not None:
+        put_back_last_save(character, after.pools, report.saves_put_back)
     if not (report.closes or report.died) or before is None or after is None:
         return None
     pool = character.free_spell_points
@@ -1444,6 +1540,7 @@ def record_fight(report: FightReport) -> ChangeResult | None:
             character.mana_spent,
             character.mana_owed,
             character.last_survival_save_pools,
+            character.last_survival_save_at,
             character.is_alive,
         )
         line = apply_fight_report(character, report)
@@ -1453,6 +1550,7 @@ def record_fight(report: FightReport) -> ChangeResult | None:
             character.mana_spent,
             character.mana_owed,
             character.last_survival_save_pools,
+            character.last_survival_save_at,
             character.is_alive,
         )
         if was == now and line is None:
@@ -1573,10 +1671,13 @@ def set_current_pools(
     actor: User | None = None,
     authorize: Callable[[Character], None] | None = None,
     is_game_master: bool = False,
+    saves_put_back: tuple[LastSave, ...] = (),
 ) -> ChangeResult:
     """Set a saved character's current Fatigue, Body and/or Mana (issue #751).
 
-    See :func:`apply_current_pools`: a Game Master only.
+    See :func:`apply_current_pools`: a Game Master only. ``saves_put_back``
+    is for the adventure dashboard's Undo of such a change: the last saves
+    the record held before it (:func:`put_back_last_save`).
     """
     with changing(
         character_id, actor=actor, authorize=authorize, mark_played=False
@@ -1594,6 +1695,8 @@ def set_current_pools(
             owed=owed,
             is_game_master=is_game_master,
         )
+        if character.condition is not None:
+            put_back_last_save(character, character.condition.pools, saves_put_back)
         change.note("current pools", "; ".join(was), note)
     return ChangeResult(change.character, note)
 
@@ -1844,9 +1947,11 @@ def record_entry_into_play(
         rows = rows.filter(battle_combatants__battle_id=battle_id)
     else:
         return 0
-    return Character.objects.filter(
-        pk__in=list(rows.values_list("pk", flat=True))
-    ).update(entered_play_at=timezone.now())
+    entering = list(rows.values_list("pk", flat=True))
+    with transaction.atomic():
+        lock_characters(entering)
+        # Asked again: another start may have put one of them in play since.
+        return rows.filter(pk__in=entering).update(entered_play_at=timezone.now())
 
 
 def apply_experience_years(
@@ -3461,15 +3566,21 @@ def release_survival_save(character: Character) -> None:
     reconciled here first. Reconciling is idempotent, so the save then
     changes nothing more.
 
+    A save that is held keeps its time, and one brought in without a time
+    (an import's file carries none) is given one (:func:`keep_survival_save`).
+
     Args:
         character: The character about to be saved, in memory.
     """
-    if not character.last_survival_save_pools:
+    pools = character.last_survival_save_pools
+    if not pools:
         return
     character.reconcile_aging_penalties()
     condition = character.condition
-    if condition is None or condition.pools != character.last_survival_save_pools:
-        character.last_survival_save_pools = ""
+    held = condition is not None and condition.pools == pools
+    keep_survival_save(
+        character, pools if held else "", character.last_survival_save_at
+    )
 
 
 def live_fights_of(
@@ -3528,6 +3639,63 @@ def seated_in_a_live_fight(character: Character) -> bool:
     return live_fight_of(character) is not None
 
 
+@dataclass(frozen=True)
+class SurvivalSaveOwed:
+    """The survival save a character's wounds call for now.
+
+    Attributes:
+        pools: The pools it is rolled against (``CurrentCondition.pools``).
+        constitution: The CON the dice must come in at or under.
+        penalty: What the wounds take off that, 0 or less.
+    """
+
+    pools: str
+    constitution: int
+    penalty: int
+
+    @property
+    def target(self) -> int:
+        """The most the dice may show for the save to be made."""
+        return self.constitution + self.penalty
+
+
+def survival_save_owed(character: Character) -> SurvivalSaveOwed | None:
+    """The survival save a character's wounds call for now, by the injury
+    table, or ``None`` for one who is dead, not deep enough below nothing or
+    unfinished. Whether it may be rolled here and now is
+    :func:`survival_save_refusal`'s to say."""
+    condition = character.condition
+    if (
+        not character.is_alive
+        or condition is None
+        or condition.survival_save_penalty is None
+        or condition.survival_save_target is None
+    ):
+        return None
+    return SurvivalSaveOwed(
+        pools=condition.pools,
+        constitution=condition.survival_save_target,
+        penalty=condition.survival_save_penalty,
+    )
+
+
+@dataclass(frozen=True)
+class AcceptedSave:
+    """The dice of a survival save as a Game Master accepted them on the
+    adventure dashboard (:func:`apply_survival_save`).
+
+    Attributes:
+        total: What the dice showed.
+        faces: The faces the site rolled; ``None`` for a number typed in.
+        said: The dice as the save's line writes them, in the caller's
+            words: rolled or typed in, and how often Roll was pressed.
+    """
+
+    total: int
+    faces: tuple[int, ...] | None
+    said: str
+
+
 def survival_save_refusal(character: Character, *, is_game_master: bool) -> str | None:
     """Why the sheet may not roll a survival save now, or None (#839 review).
 
@@ -3545,25 +3713,24 @@ def survival_save_refusal(character: Character, *, is_game_master: bool) -> str 
     Returns:
         The refusal, or None when a save may be rolled.
     """
-    condition = character.condition
-    if (
-        not character.is_alive
-        or condition is None
-        or condition.survival_save_penalty is None
-        or condition.survival_save_target is None
-    ):
+    owed = survival_save_owed(character)
+    if owed is None:
         return no_survival_save_due()
     if seated_in_a_live_fight(character):
         return survival_save_on_the_board(character.name)
-    if not is_game_master and character.last_survival_save_pools == condition.pools:
+    if not is_game_master and character.last_survival_save_pools == owed.pools:
         return survival_save_already_rolled()
     return None
 
 
 def apply_survival_save(
-    character: Character, roller: Roller | None = None, *, is_game_master: bool = False
+    character: Character,
+    roller: Roller | None = None,
+    *,
+    is_game_master: bool = False,
+    accepted: AcceptedSave | None = None,
 ) -> tuple[str, str]:
-    """Roll one survival save off the board (issue #839).
+    """Make one survival save off the board (issue #839).
 
     The rule, from
     ``reference/content/public-rules/characters/injury-thresholds-death.md``:
@@ -3575,46 +3742,85 @@ def apply_survival_save(
     character the record says is dying off the board.
 
     Code owns the dice (Spencer's ruling: a survival save is rolled once, by
-    code, and recorded). Each call is one save, rolled once, into the dice
-    log, with the pools it was rolled against kept in
+    code, and recorded), everywhere but on the Game Master's adventure
+    dashboard. There, by his ruling of 2026-12-26 (tarmar-studio #561), the
+    save is shown before it counts: the Game Master accepts the roll, rolls
+    it again or types what the dice at the table showed, and hands the dice
+    in here as ``accepted``. The rule they are held to is the same.
+
+    Each call is one save, with the pools it was rolled against kept in
     ``Character.last_survival_save_pools`` (issue #228); a failure marks the
     character dead, which only a Game Master's revive undoes. What limits
     the calls is :func:`survival_save_refusal`, which reads those pools.
+    Dice the site threw go into the dice log; a number typed in was not
+    thrown here, and is in the history alone, as any stated total is.
 
     Args:
         character: The locked character.
         roller: Roll through this roller instead of the dice module default.
         is_game_master: Whether a Game Master called the save.
+        accepted: The dice a Game Master accepted on the dashboard, in place
+            of a throw.
 
     Returns:
         ``(pools, line)``: the pools the save was rolled against, and the
         save's line: the dice, what was needed, and the outcome.
 
     Raises:
-        CharacterChangeError: :func:`survival_save_refusal`'s reason.
+        PermissionDenied: Dice were handed in for somebody who is not a Game
+            Master: a player's save is thrown here and nowhere else.
+        CharacterChangeError: :func:`survival_save_refusal`'s reason, or a
+            number handed in that the dice cannot show.
     """
+    if accepted is not None and not is_game_master:
+        raise PermissionDenied
     refusal = survival_save_refusal(character, is_game_master=is_game_master)
     if refusal is not None:
         raise CharacterChangeError(refusal)
-    condition = character.condition
-    assert condition is not None and condition.survival_save_target is not None
-    penalty = condition.survival_save_penalty or 0
-    target = condition.survival_save_target + penalty
-    total, log = roll_dice_logged(SURVIVAL_SAVE_DICE, roller)
-    against = f"CON {condition.survival_save_target}" + (
-        f" {signed_term(penalty)}" if penalty else ""
+    owed = survival_save_owed(character)
+    assert owed is not None, "a save not refused is owed"
+    if accepted is None:
+        total, log = roll_dice_logged(SURVIVAL_SAVE_DICE, roller)
+        shown = log
+    else:
+        total, log, shown = _accepted_dice(accepted)
+    target = owed.target
+    against = f"CON {owed.constitution}" + (
+        f" {signed_term(owed.penalty)}" if owed.penalty else ""
     )
     survived = total <= target
-    line = f"survival save, {log} vs {against} (need {target} or less): " + (
+    line = f"survival save, {shown} vs {against} (need {target} or less): " + (
         SURVIVAL_SAVE_MADE if survived else SURVIVAL_SAVE_FAILED
     )
-    append_dice_log(character, f"Survival save at {condition.pools}: {log}")
+    if log:
+        append_dice_log(character, f"Survival save at {owed.pools}: {log}")
     # The record that holds a player to one save for these pools (#228).
-    character.last_survival_save_pools = condition.pools
+    keep_survival_save(character, owed.pools)
     if not survived:
         character.is_alive = False
         character.death_cause = f"Failed a survival save ({total} > {target})"
-    return condition.pools, line
+    return owed.pools, line
+
+
+def _accepted_dice(accepted: AcceptedSave) -> tuple[int, str, str]:
+    """Dice a Game Master accepted, for :func:`apply_survival_save`.
+
+    Returns:
+        The total; the roll as the dice log keeps it, ``""`` for a number
+        typed in; and the dice as the save's line writes them.
+
+    Raises:
+        CharacterChangeError: The total is one the dice cannot show.
+    """
+    # Imported here: the checks are built on this module and import it.
+    from .skill_checks import check_stated_total
+
+    check_stated_total(DiceRollRules(dice=SURVIVAL_SAVE_DICE), accepted.total)
+    shown = f"{SURVIVAL_SAVE_DICE}: {accepted.said}"
+    if accepted.faces is None:
+        return accepted.total, "", shown
+    log = dice_log_text(SURVIVAL_SAVE_DICE, accepted.faces, accepted.total)
+    return accepted.total, log, f"{shown} = {accepted.total}"
 
 
 def roll_survival_save(
@@ -3624,8 +3830,11 @@ def roll_survival_save(
     authorize: Callable[[Character], None] | None = None,
     roller: Roller | None = None,
     is_game_master: bool = False,
+    accepted: AcceptedSave | None = None,
 ) -> ChangeResult:
-    """Roll a dying character's survival save off the board (issue #839).
+    """Roll a dying character's survival save off the board (issue #839), or
+    make it on the dice a Game Master accepted on the adventure dashboard
+    (``accepted``, #561).
 
     See :func:`apply_survival_save`. Whoever may edit the character rolls it:
     the owner for their own dying character, and a Game Master for any. The
@@ -3638,7 +3847,10 @@ def roll_survival_save(
         character_id, actor=actor, authorize=authorize, mark_played=False
     ) as change:
         pools, line = apply_survival_save(
-            change.character, roller, is_game_master=is_game_master
+            change.character,
+            roller,
+            is_game_master=is_game_master,
+            accepted=accepted,
         )
         change.note(SURVIVAL_SAVE_FIELD, pools, line)
         if not change.character.is_alive:
@@ -3650,6 +3862,7 @@ def take_back_survival_save(
     character_id: int,
     *,
     pools_before: str,
+    at_before: datetime | None = None,
     note: str,
     actor: User | None = None,
     authorize: Callable[[Character], None] | None = None,
@@ -3659,9 +3872,10 @@ def take_back_survival_save(
     For the Game Master's adventure dashboard, whose Undo takes back a save
     it rolled (tarmar-studio #427). A save that was made leaves one thing:
     the pools it was rolled against, which hold a player to one save for
-    each state of them (``Character.last_survival_save_pools``, #228). That
-    is put back as it was before the save. The dice log and the history keep
-    the save, and the history gains a line saying it was taken back.
+    each state of them (``Character.last_survival_save_pools``, #228), and
+    when it was. Both are put back as they were before the save. The dice
+    log and the history keep the save, and the history gains a line saying
+    it was taken back.
 
     A save that was failed is a death, and this is not the way back from
     one: :func:`changing` refuses the dead, and only :func:`revive` brings a
@@ -3670,6 +3884,7 @@ def take_back_survival_save(
     Args:
         character_id: The character's primary key.
         pools_before: What the record held before the save.
+        at_before: And when the save it held was rolled, where that is known.
         note: The history line's words, the caller's.
         actor: Who is taking it back.
         authorize: Called with the locked row first; raises to refuse, as
@@ -3683,7 +3898,7 @@ def take_back_survival_save(
         character_id, actor=actor, authorize=authorize, mark_played=False
     ) as change:
         left = change.character.last_survival_save_pools
-        change.character.last_survival_save_pools = pools_before
+        keep_survival_save(change.character, pools_before, at_before)
         change.note(SURVIVAL_SAVE_FIELD, left, note)
     return ChangeResult(change.character, note)
 

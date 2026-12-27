@@ -111,6 +111,11 @@ def first_catalog_beast() -> Beast:
     return beast
 
 
+#: What the line of a change to somebody's pools keeps of their last survival
+#: save when they have made none.
+NO_SAVE = {services.LAST_SAVE_POOLS: "", services.LAST_SAVE_AT: None}
+
+
 def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
     """A stat block as its Refine form posts it untouched: every number as
     the text its box holds, the armour tier, the special abilities, each

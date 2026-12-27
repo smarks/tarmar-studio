@@ -14,6 +14,7 @@ a history that lost it.
 import importlib
 import json
 import math
+from datetime import timedelta
 
 from django.apps import apps
 from django.conf import settings
@@ -23,6 +24,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.state import ProjectState
 from django.test import TransactionTestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from character_export.export_utils import EXPORTABLE_FIELDS, generate_character_json
 from characters import services
@@ -368,6 +370,30 @@ class BoardSaveHoldsThePlayerTest(BaseTestCase):
         stored = self.stored()
         assert stored.condition is not None
         self.assertEqual(stored.last_survival_save_pools, stored.condition.pools)
+        self.assertIsNotNone(stored.last_survival_save_at)
+
+    def test_a_board_save_at_the_pools_of_an_earlier_one_is_the_newer(self) -> None:
+        """Nothing about the character moves but when the save was made, and
+        that alone is written (tarmar-studio #561)."""
+        self.record_the_boards_save(survival_save_pools=self.board_pools())
+        first = self.stored()
+        assert first.last_survival_save_at is not None
+        earlier = first.last_survival_save_at - timedelta(days=1)
+        Character.objects.filter(pk=first.pk).update(last_survival_save_at=earlier)
+        services.record_fight(
+            services.FightReport(
+                character_id=first.pk,
+                fight="Ford",
+                turn=1,
+                survival_save_pools=self.board_pools(),
+            )
+        )
+        second = self.stored()
+        self.assertEqual(
+            second.last_survival_save_pools, first.last_survival_save_pools
+        )
+        assert second.last_survival_save_at is not None
+        self.assertGreater(second.last_survival_save_at, earlier)
 
     def test_a_player_is_refused_a_save_on_the_same_pools_off_the_board(
         self,
@@ -482,12 +508,17 @@ class ImportedSaveRecordTest(BaseTestCase):
 
     def test_a_game_masters_import_keeps_it_with_the_wounds(self) -> None:
         self.login_as(self.create_dm("save-gm"))
+        before = timezone.now()
 
         copy = self.import_file(self.exported())
 
         self.assertEqual(
             copy.last_survival_save_pools, self.source.last_survival_save_pools
         )
+        # The file says no time, so the save is taken to be made as it is
+        # brought in (tarmar-studio #561).
+        assert copy.last_survival_save_at is not None
+        self.assertGreaterEqual(copy.last_survival_save_at, before)
         self.assertEqual(
             survival_save_refusal(copy, is_game_master=False),
             survival_save_already_rolled(),
@@ -504,6 +535,7 @@ class ImportedSaveRecordTest(BaseTestCase):
 
         self.assertEqual(copy.body_damage, self.source.body_damage + 1)
         self.assertEqual(copy.last_survival_save_pools, "")
+        self.assertIsNone(copy.last_survival_save_at)
         self.assertIsNone(survival_save_refusal(copy, is_game_master=False))
 
 
@@ -609,10 +641,13 @@ class MigrationTest(BaseTestCase):
 #: The migrations either side of the save's pools leaving the history.
 BEFORE_SAVE_RECORD = "0031_dice_log_cap_and_roll_records"
 WITH_SAVE_RECORD = "0032_last_survival_save_pools"
+#: And either side of the time of the save.
+BEFORE_SAVE_TIME = "0034_mounted_only_weapons_put_down"
+WITH_SAVE_TIME = "0035_last_survival_save_at"
 
 
 class MigrationRunTest(TransactionTestCase):
-    """Migration 0032 run forwards and back on stored characters."""
+    """Migrations 0032 and 0035 run forwards and back on stored characters."""
 
     #: The executor needs every app's migrations, not only this test's.
     available_apps = None
@@ -629,9 +664,43 @@ class MigrationRunTest(TransactionTestCase):
         """Leave the database where the rest of the suite expects it."""
         executor = MigrationExecutor(connection)
         executor.loader.build_graph()
-        newest = executor.loader.graph.leaf_nodes("characters")
-        self.migrate_to(newest[0][1])
+        # Every app's: going back takes other apps' migrations with it.
+        executor.migrate(executor.loader.graph.leaf_nodes())
         super().tearDown()
+
+    def test_a_save_with_no_time_is_given_the_time_it_runs(self) -> None:
+        """Nobody who saved just before a release is asked again after it
+        (tarmar-studio #561)."""
+        pools = "Fatigue 1/10, Body -6/10"
+        before = self.migrate_to(BEFORE_SAVE_TIME)
+        owner = before.apps.get_model(settings.AUTH_USER_MODEL).objects.create(
+            username="save-time-owner"
+        )
+        character_then = before.apps.get_model("characters", "Character")
+        character_then.objects.create(
+            user=owner, name="saved", last_survival_save_pools=pools
+        )
+        character_then.objects.create(user=owner, name="unsaved")
+        started = timezone.now()
+
+        after = self.migrate_to(WITH_SAVE_TIME)
+        times = dict(
+            after.apps.get_model("characters", "Character").objects.values_list(
+                "name", "last_survival_save_at"
+            )
+        )
+        self.assertIsNone(times["unsaved"])
+        self.assertGreaterEqual(times["saved"], started)
+        self.assertLessEqual(times["saved"], timezone.now())
+
+        back = self.migrate_to(BEFORE_SAVE_TIME)
+        character_back = back.apps.get_model("characters", "Character")
+        self.assertEqual(
+            dict(
+                character_back.objects.values_list("name", "last_survival_save_pools")
+            ),
+            {"saved": pools, "unsaved": ""},
+        )
 
     def test_the_save_is_kept_both_ways(self) -> None:
         pools = "Fatigue 1/10, Body -6/10"
