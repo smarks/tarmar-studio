@@ -7,15 +7,21 @@ is shown is a proposal (:class:`expeditions.models.RollDue`): it is not a die
 held, so it locks no choice, and it writes no log line. It is a row so that a
 refresh or a second tab reads the same faces and never throws again.
 
-Which rolls are due is read from the records each time (:func:`_dice_due`).
-Today that is one: the die the combat workbench's chosen attack owes next.
+Which rolls are due is read from the records each time (:func:`_dice_due`):
+the die the combat workbench's chosen attack owes next, which is one Game
+Master's; and, for the turn the table is in, each fighter's roll for
+initiative that has not been accepted, which is the table's, so that every
+Game Master is shown the same set (:func:`expeditions.initiative.owing`).
+
+Only a Game Master or an admin may throw, throw again, accept or type any of
+them (:func:`expeditions.services.locked`).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,26 +33,37 @@ from characters.rules import DiceRollRules
 from common.rolling import Roller
 from common.signed_numbers import signed
 
-from . import workbench
-from .combat import MARK_JOINER
-from .dice import HeldDie, refuse_unless_shown, whole_total
+from . import initiative, workbench
+from .combat import (
+    MARK_JOINER,
+    asked_mark,
+    clear_departed,
+    keep_initiative,
+    seats_at_the_table,
+)
+from .dice import HeldDie, Owed, refuse_unless_shown, whole_total
 from .models import Expedition, ExpeditionEvent, RollDue
-from .panels import ARRANGED_PANELS
-from .services import locked, refuse_unless_seen
+from .panels import ARRANGED_PANELS, TURN_PANELS
+from .resolve import engine_lines, rolls_kept
+from .services import ExpeditionRefusal, MovedOn, locked, refuse_unless_seen
 from .wording import words
 
 #: What a key begins with: which of the dashboard's rolls it names.
 WORKBENCH_ROLL = "workbench"
+INITIATIVE_ROLL = "initiative"
 
 #: What a roll's buttons send, by name: the number accepted; the roll and the
 #: proposal the page was showing; and, of the workbench it stood on, the
-#: draft, how many dice were held and the roll asked for.
+#: draft, how many dice were held and the roll asked for. A roll for
+#: initiative sends the roll asked for too.
 TOTAL = "total"
 KEY = "key"
 SHOWN = "shown"
 SEEN = "seen"
 HELD = "held"
 ASKED = "asked"
+#: The rolls of a set accepted together, each with the names above.
+SET_OF_ROLLS = "rolls"
 
 
 @dataclass(frozen=True)
@@ -56,13 +73,17 @@ class DieDue:
     Attributes:
         key: Which roll it is. It changes with whatever makes it another
             roll, and with nothing else.
-        dice: The dice alone, which are what is thrown.
-        purpose: What it is for, in the engine's word.
+        owed: The dice, what they are for in the engine's word, and what is
+            added to them.
+        fighter: Whose roll it is, as the page names them, for one of a set;
+            ``""`` for the workbench's.
+        name: Their name.
     """
 
     key: str
-    dice: str
-    purpose: str
+    owed: Owed
+    fighter: str = ""
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -72,12 +93,14 @@ class RollUrls:
     Attributes:
         roll: Throw it again.
         accept: Take the number in its box.
-        accept_all: Take it and let the site roll all that follows.
+        accept_all: Take it and let the site roll all that follows; ``""``
+            for one of a set, whose Accept all stands once for them all
+            (:attr:`InitiativeSet.accept_all`).
     """
 
     roll: str
     accept: str
-    accept_all: str
+    accept_all: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,6 +163,21 @@ class RollView:
 
 
 @dataclass(frozen=True)
+class InitiativeSet:
+    """The turn's rolls for initiative still to be accepted, as the combat
+    panel draws them.
+
+    Attributes:
+        rolls: Each fighter's, in the list written before the fight.
+        accept_all: Where Accept all posts every one of them together
+            (:data:`SET_OF_ROLLS`).
+    """
+
+    rolls: tuple[RollView, ...]
+    accept_all: str
+
+
+@dataclass(frozen=True)
 class BenchDrawn:
     """The combat workbench as one page draws it.
 
@@ -148,10 +186,14 @@ class BenchDrawn:
         roll: The die its chosen attack owes, thrown and waiting to be
             accepted; ``None`` when it owes none, or the page only shows the
             expedition.
+        initiative: The rolls for the turn's initiative waiting to be
+            accepted, one a fighter; ``None`` when nobody owes one, or the
+            page only shows the expedition.
     """
 
     read: workbench.WorkbenchReading
     roll: RollView | None
+    initiative: InitiativeSet | None = None
 
 
 def _key(*parts: str | int) -> str:
@@ -164,10 +206,57 @@ def _dice_due(
     game_master: Any,
     read: workbench.WorkbenchReading | None = None,
 ) -> tuple[DieDue, ...]:
-    """The rolls due now on a Game Master's dashboard, read from the records;
-    none on an expedition that has ended.
+    """The rolls due now on a Game Master's dashboard, read from the records:
+    their workbench's first, then the table's for initiative. None on an
+    expedition that has ended.
 
-    The workbench's is another roll for another turn, actor, target, option,
+    Args:
+        expedition: The expedition.
+        game_master: Whose dashboard.
+        read: The workbench, when the caller has read it already.
+    """
+    return (
+        *_workbench_due(expedition, game_master, read),
+        *_initiative_due(expedition),
+    )
+
+
+def _initiative_key(turn: int, fighter: str) -> str:
+    """The key of one fighter's roll for one turn's initiative."""
+    return _key(INITIATIVE_ROLL, turn, fighter)
+
+
+def _initiative_due(expedition: Expedition) -> tuple[DieDue, ...]:
+    """The rolls for initiative owed for the turn the table is in
+    (:func:`expeditions.initiative.owing`); none on an expedition that has
+    ended.
+
+    Each belongs to the turn and the fighter. A wound taken since it was
+    thrown moves what is added and keeps the die.
+    """
+    if not expedition.is_under_way:
+        return ()
+    return tuple(
+        DieDue(
+            key=_initiative_key(expedition.turn, one.ref),
+            owed=one.owed,
+            fighter=one.ref,
+            name=one.name,
+        )
+        for one in initiative.owing(
+            seats_at_the_table(expedition), initiative.of_turn(expedition) or ()
+        )
+    )
+
+
+def _workbench_due(
+    expedition: Expedition,
+    game_master: Any,
+    read: workbench.WorkbenchReading | None = None,
+) -> tuple[DieDue, ...]:
+    """The die a Game Master's workbench asks for now, if it asks for one.
+
+    It is another roll for another turn, actor, target, option,
     dice held or roll asked for. Its arc, range, modifier and response move
     the number needed and keep the die, for as long as the workbench keeps
     the option: a blow brought round from the front to the side is another
@@ -197,8 +286,7 @@ def _dice_due(
                 exchange.stated_mark,
                 read.asked_mark,
             ),
-            dice=exchange.owed.dice,
-            purpose=exchange.owed.purpose,
+            owed=exchange.owed,
         ),
     )
 
@@ -211,7 +299,9 @@ def _due_to_others(expedition: Expedition, game_master: Any) -> set[str]:
         .select_related("game_master")
     )
     return {
-        die.key for other in others for die in _dice_due(expedition, other.game_master)
+        die.key
+        for other in others
+        for die in _workbench_due(expedition, other.game_master)
     }
 
 
@@ -239,6 +329,16 @@ class _Standing:
         """The rolls due, each as it was thrown."""
         return tuple(self.thrown[die.key] for die in self.due)
 
+    @property
+    def for_initiative(self) -> tuple[DieDue, ...]:
+        """Those due for the turn's initiative."""
+        return tuple(die for die in self.due if die.fighter)
+
+    @property
+    def for_the_workbench(self) -> RollDue | None:
+        """The workbench's, as it was thrown."""
+        return next((self.thrown[die.key] for die in self.due if not die.fighter), None)
+
 
 def _standing(
     expedition: Expedition, game_master: Any, read: workbench.WorkbenchReading | None
@@ -254,7 +354,7 @@ def _standing(
 
 def _throw(die: DieDue, roller: Roller | None) -> list[int]:
     """Throw a roll's dice: their faces, in order."""
-    record = (roller or Roller()).roll(die.dice, purpose=die.purpose)
+    record = (roller or Roller()).roll(die.owed.dice, purpose=die.owed.purpose)
     return list(record.faces)
 
 
@@ -287,11 +387,22 @@ def ensure(
         roller: What throws the dice; the site's own when not given.
 
     Returns:
-        The rolls due to that Game Master, in the order they are due.
+        The rolls due to that Game Master, their workbench's first, then the
+        table's for initiative.
 
     Raises:
         PermissionDenied: ``game_master`` is not a Game Master or an admin.
     """
+    return _ensured(expedition, game_master, read, roller).proposals
+
+
+def _ensured(
+    expedition: Expedition,
+    game_master: Any,
+    read: workbench.WorkbenchReading | None,
+    roller: Roller | None = None,
+) -> _Standing:
+    """:func:`ensure`, returning what is due beside what is thrown."""
     with locked(expedition.pk, game_master, under_way=False) as held:
         standing = _standing(held, game_master, read)
         if standing.stale:
@@ -304,15 +415,64 @@ def ensure(
                 standing.thrown[die.key], _made = RollDue.objects.get_or_create(
                     expedition=held,
                     key=die.key,
-                    defaults={"dice": die.dice, "faces": _throw(die, roller)},
+                    defaults={"dice": die.owed.dice, "faces": _throw(die, roller)},
                 )
-        return standing.proposals
+        return standing
 
 
 def proposal_mark(proposal: RollDue) -> str:
     """A roll as a page shows it, which Roll and Accept send back: how many
     times it has been thrown, and its faces."""
     return MARK_JOINER.join(map(str, (proposal.times_rolled, *proposal.faces)))
+
+
+def _posts_to(expedition: Expedition, name: str) -> str:
+    """The address of one of the expedition's endpoints."""
+    return reverse(f"expeditions:{name}", args=[expedition.pk])
+
+
+def _initiative_asked(owed: Owed) -> str:
+    """A roll for initiative as its page asked for it: the die, and what was
+    added to it, which a wound taken since moves."""
+    return MARK_JOINER.join((asked_mark(owed), str(owed.modifier)))
+
+
+def _initiative_set(
+    expedition: Expedition, standing: _Standing
+) -> InitiativeSet | None:
+    """The rolls for the turn's initiative as the page draws them."""
+    due = standing.for_initiative
+    if not due:
+        return None
+    said = words().roll
+    accept = _posts_to(expedition, "roll_initiative")
+    urls = RollUrls(roll=_posts_to(expedition, "reroll"), accept=accept)
+
+    def view(die: DieDue) -> RollView:
+        owed, proposal = die.owed, standing.thrown[die.key]
+        shown = {"minimum": owed.minimum, "maximum": owed.maximum}
+        return RollView(
+            key=die.key,
+            label=said.fighter_label.format(
+                name=die.name,
+                roll=said.label.format(dice=owed.dice, purpose=owed.purpose, **shown),
+            ),
+            value=shown_total(proposal),
+            adds=(
+                said.adds.format(modifier=signed(owed.modifier))
+                if owed.modifier
+                else ""
+            ),
+            needs="",
+            bands=workbench.sum_bands(owed),
+            why_not=said.cannot_show.format(dice=owed.dice, **shown),
+            mark=proposal_mark(proposal),
+            urls=urls,
+            sends={ASKED: _initiative_asked(owed)},
+            **shown,
+        )
+
+    return InitiativeSet(rolls=tuple(view(die) for die in due), accept_all=accept)
 
 
 def _workbench_roll(
@@ -338,9 +498,6 @@ def _workbench_roll(
     ]
     shown = {"minimum": owed.minimum, "maximum": owed.maximum}
 
-    def posts_to(name: str) -> str:
-        return reverse(f"expeditions:{name}", args=[expedition.pk])
-
     return RollView(
         key=proposal.key,
         label=said.label.format(dice=owed.dice, purpose=owed.purpose, **shown),
@@ -351,9 +508,9 @@ def _workbench_roll(
         why_not=said.cannot_show.format(dice=owed.dice, **shown),
         mark=proposal_mark(proposal),
         urls=RollUrls(
-            roll=posts_to("workbench_roll"),
-            accept=posts_to("workbench_state"),
-            accept_all=posts_to("workbench_resolve"),
+            roll=_posts_to(expedition, "workbench_roll"),
+            accept=_posts_to(expedition, "workbench_state"),
+            accept_all=_posts_to(expedition, "workbench_resolve"),
         ),
         sends={
             SEEN: read.mark,
@@ -371,9 +528,10 @@ def bench_drawn(
     fights: Mapping[int, Battle] | None = None,
 ) -> BenchDrawn:
     """The combat workbench for a page or a panel being drawn, with the die
-    it owes thrown if it has not been (:func:`ensure`).
+    it owes, and the rolls owed for initiative, thrown if they have not been
+    (:func:`ensure`).
 
-    Most pages find that die thrown already and nothing to delete: they read
+    Most pages find every die thrown already and nothing to delete: they read
     the workbench once, take no lock and write nothing. Only a page with
     something to write takes the expedition's row, and reads the workbench
     again once it holds it, since another tab may have moved it on. A roll
@@ -393,40 +551,50 @@ def bench_drawn(
     if not (expedition.is_under_way and game_master.can_manage_users):
         return BenchDrawn(read, None)
     standing = _standing(expedition, game_master, read)
-    if standing.settled:
-        proposals = standing.proposals
-    else:
+    if not standing.settled:
         with locked(expedition.pk, game_master, under_way=False) as held:
             # The caller read the battles before the lock, and one may have
             # ended since, or the expedition itself.
             read = workbench.reading(held, game_master)
-            proposals = (
-                ensure(held, game_master, read=read) if held.is_under_way else ()
-            )
+            if not held.is_under_way:
+                return BenchDrawn(read, None)
+            standing = _ensured(held, game_master, read)
+    proposal = standing.for_the_workbench
     return BenchDrawn(
-        read, _workbench_roll(expedition, read, proposals[0]) if proposals else None
+        read,
+        None if proposal is None else _workbench_roll(expedition, read, proposal),
+        _initiative_set(expedition, standing),
     )
 
 
 def _shown(
-    expedition: Expedition, game_master: Any, key: object, seen: object
+    expedition: Expedition,
+    due: Sequence[DieDue],
+    key: object,
+    seen: object,
+    redraw: tuple[str, ...] = ARRANGED_PANELS,
 ) -> tuple[DieDue, RollDue]:
     """The roll a page names and its proposal, held to being due still and
     to showing what the page showed. Called with the expedition's row locked.
+
+    Args:
+        expedition: The expedition.
+        due: The rolls due now that the press may name, read under the lock.
+        key: The roll.
+        seen: The roll as the page showed it.
+        redraw: The panels a refusal draws again.
 
     Raises:
         ExpeditionRefusal: The page did not say what it showed.
         MovedOn: The roll is no longer due, or shows something else.
     """
-    die = next(
-        (die for die in _dice_due(expedition, game_master) if die.key == key), None
-    )
+    die = next((die for die in due if die.key == key), None)
     proposal = None if die is None else expedition.rolls_due.filter(key=die.key).first()
     refuse_unless_seen(
         seen,
         None if proposal is None else proposal_mark(proposal),
         words().roll.moved_on,
-        ARRANGED_PANELS,
+        redraw,
     )
     assert die is not None and proposal is not None, "a mark seen is a proposal's"
     return die, proposal
@@ -463,7 +631,10 @@ def reroll(
             did not say; or the expedition has ended.
     """
     with locked(expedition_id, game_master) as expedition:
-        die, proposal = _shown(expedition, game_master, key, seen)
+        due = _dice_due(expedition, game_master)
+        # A new turn begun in another tab is one way a roll is no longer due:
+        # every panel a turn touches is drawn again.
+        die, proposal = _shown(expedition, due, key, seen, TURN_PANELS)
         proposal.faces = _throw(die, roller)
         proposal.times_rolled += 1
         proposal.save()
@@ -493,18 +664,33 @@ def take(
             cannot show; the page showed the roll as it no longer is, or did
             not say; or the expedition has ended.
     """
-    accepted = whole_total(total)
     with locked(expedition_id, game_master) as expedition:
-        _die, proposal = _shown(expedition, game_master, key, seen)
-        refuse_unless_shown(DiceRollRules(dice=proposal.dice), accepted)
-        rolled = accepted == shown_total(proposal)
-        proposal.delete()
-        return HeldDie(
-            accepted,
-            tuple(proposal.faces) if rolled else None,
-            # The first throw was made as the roll fell due, with no press.
-            rolled_again=proposal.times_rolled - 1,
-        )
+        due = _dice_due(expedition, game_master)
+        return _spent(_shown(expedition, due, key, seen)[1], total)
+
+
+def _spent(proposal: RollDue, total: object) -> HeldDie:
+    """A roll accepted at ``total``, its proposal deleted (:func:`take`)."""
+    accepted = whole_total(total)
+    refuse_unless_shown(DiceRollRules(dice=proposal.dice), accepted)
+    rolled = accepted == shown_total(proposal)
+    proposal.delete()
+    return HeldDie(
+        accepted,
+        tuple(proposal.faces) if rolled else None,
+        # The first throw was made as the roll fell due, with no press.
+        rolled_again=proposal.times_rolled - 1,
+    )
+
+
+def _take_from_the_bench(
+    expedition: Expedition, game_master: Any, page: BenchShown, total: object
+) -> HeldDie:
+    """:func:`take` for the workbench's own roll, and no other: a fighter's
+    die for initiative is never held for a blow. Called with the expedition's
+    row locked."""
+    due = _workbench_due(expedition, game_master)
+    return _spent(_shown(expedition, due, page.key, page.shown)[1], total)
 
 
 @dataclass(frozen=True)
@@ -548,8 +734,8 @@ def accept(
             :func:`expeditions.workbench.resolve_chosen`. The roll is then
             still waiting to be accepted.
     """
-    with locked(expedition_id, game_master):
-        die = take(expedition_id, game_master, page.key, total, page.shown)
+    with locked(expedition_id, game_master) as expedition:
+        die = _take_from_the_bench(expedition, game_master, page, total)
         read = workbench.hold_die(
             expedition_id, game_master, page.seen, die, page.held, page.asked
         )
@@ -592,8 +778,8 @@ def accept_all(
             :func:`expeditions.workbench.resolve_chosen`. The roll is then
             still waiting to be accepted.
     """
-    with locked(expedition_id, game_master):
-        die = take(expedition_id, game_master, page.key, total, page.shown)
+    with locked(expedition_id, game_master) as expedition:
+        die = _take_from_the_bench(expedition, game_master, page, total)
         return workbench.resolve_chosen(
             expedition_id,
             game_master,
@@ -603,3 +789,139 @@ def accept_all(
             accepted=die,
             roller=roller,
         )
+
+
+@dataclass(frozen=True)
+class RollShown:
+    """One of a set's rolls as a page showed it when it was accepted.
+
+    Attributes:
+        key: The roll (:attr:`DieDue.key`).
+        total: The number in its box.
+        shown: The roll as it stood (:func:`proposal_mark`).
+        asked: The roll asked for, what is added to it included
+            (:attr:`RollView.sends`).
+    """
+
+    key: object
+    total: object
+    shown: object
+    asked: object
+
+
+def accept_initiative(
+    expedition_id: int, game_master: Any, roll: RollShown
+) -> ExpeditionEvent:
+    """Accept one fighter's roll for the turn's initiative: it is kept, the
+    engine orders everyone who has rolled, and a line is written. The rest
+    still owe theirs.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        game_master: Who accepts it: any Game Master of the site, for any
+            fighter.
+        roll: The roll as the page showed it, and the number in its box.
+
+    Returns:
+        The line.
+
+    Raises:
+        ExpeditionRefusal: The roll is no longer due (accepted or rolled by
+            another way, the turn moved on, the fighter fallen or gone) or
+            shows something else; what is added to it has changed; the page
+            did not say what it showed; the number is none the die can show;
+            or the expedition has ended. The roll is then still waiting, if
+            it is due.
+    """
+    with locked(expedition_id, game_master) as expedition:
+        clear_departed(expedition, game_master)
+        return _accept_for_initiative(
+            expedition, game_master, [roll], _initiative_due(expedition)
+        )
+
+
+def accept_all_initiative(
+    expedition_id: int, game_master: Any, rolls: Sequence[RollShown]
+) -> ExpeditionEvent:
+    """Accept every roll owed for the turn's initiative together, each at the
+    number in its box, in one line that Undo takes back in one press.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        game_master: Who accepts them: any Game Master of the site.
+        rolls: Every roll the page showed, and the number in each box.
+
+    Returns:
+        The line.
+
+    Raises:
+        ExpeditionRefusal: The page showed other rolls than are owed now, or
+            any one of them is refused as :func:`accept_initiative` refuses
+            it. None is then taken.
+    """
+    with locked(expedition_id, game_master) as expedition:
+        clear_departed(expedition, game_master)
+        due = _initiative_due(expedition)
+        if sorted(str(roll.key) for roll in rolls) != sorted(die.key for die in due):
+            raise MovedOn(words().refusals.initiative_fighters_moved_on, TURN_PANELS)
+        if not due:
+            raise ExpeditionRefusal(
+                initiative.why_not_roll(seats_at_the_table(expedition))
+                or words().refusals.initiative_already_rolled.format(
+                    turn=expedition.turn
+                )
+            )
+        return _accept_for_initiative(expedition, game_master, rolls, due)
+
+
+def _accept_for_initiative(
+    expedition: Expedition,
+    game_master: Any,
+    rolls: Sequence[RollShown],
+    due: Sequence[DieDue],
+) -> ExpeditionEvent:
+    """Take each roll at its number and keep them, in one line. Called with
+    the expedition's row locked: a refusal of any one rolls back the rest."""
+    dice: dict[str, HeldDie] = {}
+    for roll in rolls:
+        die, proposal = _shown(expedition, due, roll.key, roll.shown, TURN_PANELS)
+        refuse_unless_seen(
+            roll.asked,
+            _initiative_asked(die.owed),
+            words().roll.moved_on,
+            TURN_PANELS,
+        )
+        try:
+            dice[die.fighter] = _spent(proposal, roll.total)
+        except ExpeditionRefusal as refused:
+            # Several boxes stand together: the refusal says whose it is.
+            raise ExpeditionRefusal(
+                words().refusals.initiative_roll_refused.format(
+                    name=die.name, reason=refused
+                )
+            ) from None
+    rolled, answers = initiative.accepted(
+        seats_at_the_table(expedition),
+        expedition.turn,
+        dice,
+        initiative.of_turn(expedition) or (),
+    )
+    return keep_initiative(
+        expedition,
+        game_master,
+        rolled,
+        lines=engine_lines(rolled.told, answers),
+        rolls=rolls_kept(answers),
+    )
+
+
+def drop_initiative(expedition: Expedition) -> None:
+    """Drop the proposal of everyone who has rolled for the turn, by whatever
+    way: thrown and shown, and not what was taken. Called with the
+    expedition's row locked, once the turn's initiative is kept."""
+    expedition.rolls_due.filter(
+        key__in=[
+            _initiative_key(expedition.turn, entry[initiative.REF])
+            for entry in initiative.of_turn(expedition) or ()
+        ]
+    ).delete()

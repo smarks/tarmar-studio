@@ -90,7 +90,17 @@ class LowestFaces(Roller):
     """A roller whose every die shows its lowest face: for the dice after
     one being tried on scratch figures
     (:func:`expeditions.combat.attack_outcomes`), which must come from
-    somewhere for the engine to finish, and are thrown away."""
+    somewhere for the engine to finish, and are thrown away; and for rolls
+    asked for only to learn what they are
+    (:func:`expeditions.initiative.owing`).
+
+    Attributes:
+        owed: Each roll asked for, in order, as a die owed.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.owed: list[Owed] = []
 
     def roll(
         self,
@@ -103,7 +113,9 @@ class LowestFaces(Roller):
     ) -> RollRecord:
         """Answer the engine's roll with the least its dice can show."""
         asked = _Asked(specification, purpose, modifier, target_number, outcome)
-        return asked.stated(asked.owed().minimum)
+        owed = asked.owed()
+        self.owed.append(owed)
+        return asked.stated(owed.minimum)
 
 
 class KeptRolls:

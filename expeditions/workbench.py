@@ -90,7 +90,7 @@ from .combat import (
     seats_at_the_table,
     stale_words,
 )
-from .dice import DieOwed, HeldDice, HeldDie
+from .dice import DieOwed, HeldDice, HeldDie, Owed
 from .log_entries import LogEntry, entry_of, played_entry
 from .models import (
     ARC_FRONT,
@@ -177,9 +177,19 @@ DRAFT_FIELDS: tuple[str, ...] = (
 )
 
 
-def draft_of(expedition: Expedition, game_master: Any) -> Workbench:
+def draft_of(
+    expedition: Expedition,
+    game_master: Any,
+    fights: Mapping[int, Battle] | None = None,
+) -> Workbench:
     """A Game Master's draft on an expedition: the row, or an empty one that
     is not saved until something is chosen.
+
+    One Next turn left open (:attr:`Workbench.first_mover_open`) is read
+    with whoever moves first now as its actor (:func:`_first_to_move`), so
+    a roll accepted or undone, a fall and a fighter leaving or joining all
+    move it with no write of their own. Every reader and every change gets
+    the draft here, so the page and its mark name the same fighter.
 
     A target added to the party since the draft was last chosen from had
     left it, and is back: the response chosen for them before is read as let
@@ -196,7 +206,27 @@ def draft_of(expedition: Expedition, game_master: Any) -> Workbench:
         ).values_list("character_id", flat=True)
         if draft.target in {member_ref(character_id) for character_id in added_since}:
             draft.response = ""
+    if draft.first_mover_open:
+        draft.actor = _first_to_move(
+            expedition, live_fights(expedition) if fights is None else fights
+        )
     return draft
+
+
+def _first_to_move(expedition: Expedition, fights: Mapping[int, Battle]) -> str:
+    """The fighter an open draft is on, as the page names them: nobody while
+    a roll for the turn's initiative is owed, then the first in the turn's
+    order who can act and has not acted. Who that is is
+    :func:`_next_in_order`'s to say, as for a Resolve and Next actor: asked
+    with nobody chosen it counts from the top of the order, and passes over
+    the fallen and whoever a live battle holds. ``""`` with nobody left."""
+    seats = seats_at_the_table(expedition)
+    order = initiative.reading(expedition, seats)
+    if order.is_owed:
+        return ""
+    cards = {seat_ref(seat): card_of(expedition, seat, fights) for seat in seats}
+    acting = [seat_ref(seat) for seat in initiative.turn_order(seats, order)]
+    return _next_in_order(acting, cards, "", _acted_this_turn(expedition, acting))
 
 
 def _response_meant(draft: Workbench, target: Seat | None) -> str:
@@ -813,8 +843,8 @@ def reading(
         fights: The live battles holding those at the table, when the caller
             has read them already (:func:`expeditions.services.live_fights`).
     """
-    draft = draft_of(expedition, game_master) if draft is None else draft
     fights = live_fights(expedition) if fights is None else fights
+    draft = draft_of(expedition, game_master, fights) if draft is None else draft
     read = _read(expedition, draft, fights)
     return replace(
         read,
@@ -966,6 +996,9 @@ def _read(
     )
     acted = _acted_this_turn(expedition, acting)
     next_actor = _next_in_order(acting, cards, draft.actor, acted)
+    if draft.first_mover_open and order.is_owed:
+        # Next turn left the first mover open (:func:`begin_turn`).
+        unchosen = said.waits_for_initiative.format(next_actor=said.next_actor_button)
     if acting and not actor and not next_actor:
         # Nobody chosen and nobody left to choose, whether they have acted or
         # none of them can: Next turn is what is left.
@@ -1514,6 +1547,9 @@ def choose(
         # draw the answer.
         read = reading(expedition, actor, draft, fights=fights)
         _check_offered(read, draft, chosen)
+        # Whatever was chosen, and whoever it was chosen for, is now this
+        # Game Master's own.
+        draft.first_mover_open = False
         draft.save()
         return read
 
@@ -1625,7 +1661,9 @@ def _check_offered(read: WorkbenchReading, draft: Workbench, chosen: str) -> Non
 def _choose_actor(draft: Workbench, ref: str) -> None:
     """Choose the fighter named as the draft's actor, or nobody for ``""``,
     letting go of everything chosen after the actor: target, option,
-    response and the pair's facts. Not saved: the caller saves."""
+    response and the pair's facts, and no longer leaving the first mover
+    open. Not saved: the caller saves."""
+    draft.first_mover_open = False
     draft.actor, draft.target, draft.letter, draft.response = ref, "", "", ""
     draft.arc, draft.range_hexes, draft.modifier = ARC_FRONT, None, 0
 
@@ -1695,6 +1733,20 @@ class Band:
 _WON = frozenset().union(*(WINNING_OUTCOMES[purpose] for purpose in AT_A_TARGET))
 
 
+def sum_bands(owed: Owed) -> tuple[Band, ...]:
+    """What each number a die can show comes to, for a roll that neither
+    passes nor fails: the number with what is added to it."""
+    comes_to = words().roll.comes_to
+    return tuple(
+        Band(
+            total,
+            total,
+            comes_to.format(total=total + owed.modifier, purpose=owed.purpose),
+        )
+        for total in range(owed.minimum, owed.maximum + 1)
+    )
+
+
 def verdict_bands(read: WorkbenchReading) -> tuple[Band, ...]:
     """What each number the die now owed can show comes to, for the attack
     as the workbench reads it, response and all, lowest first.
@@ -1724,14 +1776,7 @@ def verdict_bands(read: WorkbenchReading) -> tuple[Band, ...]:
         response=None if read.held else read.response,
     )
     if not outcomes:
-        return tuple(
-            Band(
-                total,
-                total,
-                said.comes_to.format(total=total + owed.modifier, purpose=owed.purpose),
-            )
-            for total in range(owed.minimum, owed.maximum + 1)
-        )
+        return sum_bands(owed)
     verdicts = {
         ATTACK_MISS: said.miss,
         ATTACK_HIT: said.hit,
@@ -1974,23 +2019,27 @@ def _move_on(expedition: Expedition, game_master: Any, draft: Workbench) -> None
 
 
 def begin_turn(expedition: Expedition, game_master: Any) -> None:
-    """A turn has begun: put the workbench of the Game Master who began it on
-    the first fighter in the new turn's order who can act, with nothing
-    chosen for them (issue #545). Called inside the turn's lock, last: the
-    order is the initiative just rolled, or the Actions order when none
-    could be.
+    """A turn has begun: the workbench of the Game Master who began it lets
+    go of every choice and leaves the first mover open
+    (:attr:`Workbench.first_mover_open`). Called inside the turn's lock.
 
-    Who that is is :func:`_next_in_order`'s to say, as for a Resolve and
-    Next actor, asked with nobody chosen: it then counts from the top of the
-    order, and passes over the fallen and whoever a live battle holds. With
-    nobody who can act the workbench has no actor, and the page says so.
+    Until that Game Master chooses, or clears a choice, it is on whoever
+    moves first as the table then stands (:func:`draft_of`, issue #545):
+    nobody while rolls for the turn's initiative are owed, which the page
+    says. Nothing is locked meanwhile: an actor may be chosen by hand, or by
+    Next actor, which follows :func:`expeditions.initiative.turn_order` as
+    it stands.
 
-    Every other Game Master's draft stays where it is, as it does when this
-    one resolves or presses Next actor: what they have chosen is theirs, and
-    their page has not been drawn again."""
+    Every other Game Master's draft is left as it is, as it is when this one
+    resolves or presses Next actor: what they have chosen, or cleared, is
+    theirs. One still open from a turn they began themselves stays open, and
+    so is on the first mover of this turn.
+
+    Before any turn has begun no draft is open: a workbench then has no
+    actor because none was chosen, and rolls for initiative move nobody."""
     draft = draft_of(expedition, game_master)
     _choose_actor(draft, "")
-    _choose_actor(draft, reading(expedition, game_master, draft).next_actor)
+    draft.first_mover_open = True
     draft.save()
 
 

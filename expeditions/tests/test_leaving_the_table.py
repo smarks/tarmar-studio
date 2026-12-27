@@ -277,11 +277,13 @@ class EveryOtherPressAfterAFighterHasLeftTest(MiraIsTheTargetTestCase):
 
     def test_initiative_rolled_and_set_and_the_next_turn(self):
         self.next_turn()
+        self.roll_initiative_as_shown()
         self.comes_back_after_leaving()
         self.roll_initiative_as_shown()
         self.assert_it_cleared_her()
         self.comes_back()
         self.next_turn()
+        self.roll_initiative_as_shown()
         self.mira_leaves_with_everything()
         table = combat.combat_table(Expedition.objects.get(pk=self.expedition.pk))
         entry = next(

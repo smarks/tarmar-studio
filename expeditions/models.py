@@ -763,6 +763,10 @@ class Workbench(models.Model):
     (:mod:`expeditions.workbench`).
 
     Attributes:
+        first_mover_open: Next turn was pressed and this Game Master has
+            chosen nothing since. The actor is then whoever moves first as
+            the table stands, read each time and never kept in ``actor``
+            (:func:`expeditions.workbench.draft_of`).
         actor: The fighter chosen to act, as the page names them; ``""``
             while none is.
         target: The fighter they act on, ``"nobody"`` for an option aimed
@@ -784,6 +788,7 @@ class Workbench(models.Model):
     game_master = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
     )
+    first_mover_open = models.BooleanField(default=False, db_default=False)
     actor = models.CharField(max_length=32, blank=True, default="")
     target = models.CharField(max_length=32, blank=True, default="")
     letter = models.CharField(max_length=8, blank=True, default="")

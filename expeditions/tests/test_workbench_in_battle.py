@@ -394,7 +394,10 @@ class TheBattleOnThePageTest(LiveBoard, WorkbenchPanelTestCase):
 
     def fights_read(self) -> int:
         """How many queries for who stands on a live board one draw of the
-        page makes."""
+        page makes, with nothing of its own to write: a page that throws a
+        roll just fallen due reads them again under its lock, so the page is
+        drawn once before."""
+        self.content()
         with CaptureQueriesContext(connection) as captured:
             self.content()
         table = BattleCombatant._meta.db_table

@@ -16,9 +16,9 @@ import pytest
 from django.db import connection, transaction
 from django.test import TransactionTestCase
 
-from expeditions import due, workbench
+from expeditions import combat, due, initiative, workbench
 from expeditions.dice import HeldDie
-from expeditions.models import Pairing, RollDue
+from expeditions.models import KIND_INITIATIVE_ROLLED, Pairing, RollDue
 from expeditions.services import MovedOn
 from expeditions.wording import words
 
@@ -191,3 +191,100 @@ class TwoConnectionsTest(TransactionTestCase):
         second = self.while_held(draw, draw)
         self.assertEqual(second.roll, drawn[0].roll)
         self.assertEqual(RollDue.objects.count(), 1)
+
+    def initiative_owed(self) -> list[due.RollShown]:
+        """Next turn pressed: the rolls owed as a page then shows them."""
+        combat.next_turn(self.table.expedition.pk, self.table.game_master, 0)
+        drawn = self.draw().initiative
+        assert drawn is not None
+        return [
+            due.RollShown(roll.key, roll.value, roll.mark, roll.sends[due.ASKED])
+            for roll in drawn.rolls
+        ]
+
+    def accept_all_initiative(self, rolls: list[due.RollShown]) -> Any:
+        return due.accept_all_initiative(
+            self.table.expedition.pk, self.table.game_master, rolls
+        )
+
+    def accept_initiative(self, roll: due.RollShown) -> Any:
+        return due.accept_initiative(
+            self.table.expedition.pk, self.table.game_master, roll
+        )
+
+    def roll_again(self, roll: due.RollShown) -> Any:
+        return due.reroll(
+            self.table.expedition.pk, self.table.game_master, roll.key, roll.shown
+        )
+
+    def rolled(self) -> int:
+        """How many fighters' initiative is kept for the turn."""
+        return len(initiative.of_turn(self.table.fresh()) or [])
+
+    def initiative_lines(self) -> int:
+        return self.table.expedition.events.filter(kind=KIND_INITIATIVE_ROLLED).count()
+
+    def test_a_set_two_game_masters_accept_is_taken_once(self) -> None:
+        rolls = self.initiative_owed()
+        another = self.table.create_dm(username="another-gm")
+        before = self.initiative_lines()
+        refused = self.while_held(
+            lambda: self.accept_all_initiative(rolls),
+            lambda: due.accept_all_initiative(self.table.expedition.pk, another, rolls),
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assertEqual(self.initiative_lines(), before + 1)
+        self.assertFalse(RollDue.objects.exists())
+
+    def test_one_accepted_while_the_set_waits_refuses_the_set_whole(self) -> None:
+        rolls = self.initiative_owed()
+        before = self.initiative_lines()
+        refused = self.while_held(
+            lambda: self.accept_initiative(rolls[0]),
+            lambda: self.accept_all_initiative(rolls),
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assertEqual(str(refused), words().refusals.initiative_fighters_moved_on)
+        self.assertEqual((self.rolled(), self.initiative_lines()), (1, before + 1))
+        self.assertEqual(
+            set(RollDue.objects.values_list("key", flat=True)),
+            {roll.key for roll in rolls[1:]},
+        )
+
+    def test_the_set_accepted_while_one_waits_refuses_the_one(self) -> None:
+        rolls = self.initiative_owed()
+        before = self.initiative_lines()
+        refused = self.while_held(
+            lambda: self.accept_all_initiative(rolls),
+            lambda: self.accept_initiative(rolls[0]),
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assertEqual(str(refused), words().roll.moved_on)
+        self.assertEqual(
+            (self.rolled(), self.initiative_lines()), (len(rolls), before + 1)
+        )
+
+    def test_one_rolled_again_while_the_set_waits_refuses_the_set_whole(self) -> None:
+        rolls = self.initiative_owed()
+        before = self.initiative_lines()
+        refused = self.while_held(
+            lambda: self.roll_again(rolls[0]),
+            lambda: self.accept_all_initiative(rolls),
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assertEqual(str(refused), words().roll.moved_on)
+        self.assertEqual((self.rolled(), self.initiative_lines()), (0, before))
+        self.assertEqual(RollDue.objects.count(), len(rolls))
+
+    def test_the_set_accepted_while_a_roll_again_waits_refuses_the_roll(self) -> None:
+        rolls = self.initiative_owed()
+        before = self.initiative_lines()
+        refused = self.while_held(
+            lambda: self.accept_all_initiative(rolls),
+            lambda: self.roll_again(rolls[0]),
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assertEqual(
+            (self.rolled(), self.initiative_lines()), (len(rolls), before + 1)
+        )
+        self.assertFalse(RollDue.objects.exists())

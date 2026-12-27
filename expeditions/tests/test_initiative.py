@@ -89,7 +89,7 @@ class InitiativeTestCase(TableTestCase):
 
 
 class RolledByTheEngineTest(InitiativeTestCase):
-    def test_next_turn_rolls_it_as_the_engine_does_on_the_same_dice(self):
+    def test_a_turn_s_is_rolled_as_the_engine_does_on_the_same_dice(self):
         self.next_turn_with(Roller(A_SEED))
         order, totals = self.the_engine_s_own(A_SEED)
         self.assertEqual(self.order(), order)
@@ -98,10 +98,10 @@ class RolledByTheEngineTest(InitiativeTestCase):
         self.assertEqual(len(order), 3)
 
     def next_turn_with(self, roller: Roller):
-        self.expedition.refresh_from_db()
-        return combat.next_turn(
-            self.expedition.pk, self.game_master, self.expedition.turn, roller=roller
-        )
+        """Next turn, then the initiative it asks for rolled in one press."""
+        turn = self.next_turn()
+        self.roll_now(roller)
+        return turn
 
     def test_the_turn_s_line_comes_first_and_the_initiative_line_after_it(self):
         turn = self.next_turn_with(Named((4,), (2,), (6,)))
@@ -228,9 +228,8 @@ class KeptForTheTurnTest(InitiativeTestCase):
 
     def test_each_turn_begun_rolls_it_again(self):
         self.roll_now(Named((1,), (1,), (1,)))
-        combat.next_turn(
-            self.expedition.pk, self.game_master, 0, roller=Named((6,), (5,), (4,))
-        )
+        self.next_turn()
+        self.roll_now(Named((6,), (5,), (4,)))
         self.assertEqual(self.kept()[initiative.ROLLED_FOR], 1)
         self.assertEqual(
             {entry[initiative.FACE] for entry in self.kept()[initiative.ORDER]},
@@ -250,9 +249,8 @@ class KeptForTheTurnTest(InitiativeTestCase):
         self.assertEqual((self.kept(), self.kinds()), (kept, kinds))
 
     def test_a_press_from_a_page_the_turn_has_left_behind_rolls_nothing(self):
-        combat.next_turn(
-            self.expedition.pk, self.game_master, 0, roller=Named(*[(1,)] * 3)
-        )
+        self.next_turn()
+        self.roll_now(Named(*[(1,)] * 3))
         undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
         refusals = words().refusals
         for stale, refusal in (
@@ -432,9 +430,8 @@ class UndoTest(InitiativeTestCase):
     def test_undo_of_a_turn_s_roll_leaves_that_turn_with_none(self):
         self.roll_now(Named((1,), (2,), (3,)))
         first = self.kept()
-        combat.next_turn(
-            self.expedition.pk, self.game_master, 0, roller=Named(*[(6,)] * 3)
-        )
+        self.next_turn()
+        self.roll_now(Named(*[(6,)] * 3))
         self.undo_the_turn_s_initiative()
         # What was kept before: turn 0's, which is no roll for turn 1.
         self.assertEqual(self.kept(), first)
@@ -449,9 +446,8 @@ class UndoTest(InitiativeTestCase):
         )
         first = self.roll_now(Named((1,), (2,), (3,)))
         self.set_initiative_as_shown(member_ref(self.kael.pk), 20)
-        combat.next_turn(
-            self.expedition.pk, self.game_master, 0, roller=Named(*[(6,)] * 3)
-        )
+        self.next_turn()
+        self.roll_now(Named(*[(6,)] * 3))
         first.refresh_from_db()
         self.assertFalse(first.undoable)
         self.undo_the_turn_s_initiative()

@@ -1150,38 +1150,37 @@ def _turn_begun(expedition: Expedition, seat: Seat) -> dict[str, Any]:
     return kept_after(figure, fresh)
 
 
-def _roll_initiative(
+def keep_initiative(
     expedition: Expedition,
     actor: Any,
-    roller: Roller | None,
-    rolled_already: Sequence[dict[str, Any]] = (),
-) -> ExpeditionEvent | None:
-    """Roll initiative for the turn the table is in, keep it, and write its
-    line. Called with the expedition's row locked.
+    rolled: initiative.Rolled,
+    *,
+    lines: Sequence[str],
+    rolls: Sequence[dict[str, Any]],
+) -> ExpeditionEvent:
+    """Keep initiative rolled for the turn the table is in, and write its
+    line: the one way a roll is kept, whether the site threw it at a press
+    (:func:`roll_initiative`) or it was shown and accepted
+    (:mod:`expeditions.due`). Called with the expedition's row locked.
+
+    What was thrown and shown for those who rolled now, and not accepted, is
+    dropped. A workbench Next turn left open needs no word of it: it reads
+    who moves first each time (:func:`expeditions.workbench.draft_of`).
 
     Args:
         expedition: The expedition, its row locked.
         actor: The account making the change.
-        roller: What throws the dice; the site's own when not given.
-        rolled_already: The turn's initiative as kept, when it has been
-            rolled and some have joined the table since: only they throw
-            (:func:`expeditions.initiative.roll`).
-
-    Returns:
-        The line, or ``None`` when nobody at the table has a die to throw,
-        and nothing is rolled or kept.
+        rolled: The initiative as the engine ordered it.
+        lines: The lines under the line, one a die thrown now.
+        rolls: The dice thrown now, as the line keeps them.
     """
-    rolled = initiative.roll(
-        seats_at_the_table(expedition),
-        expedition.turn,
-        roller or Roller(),
-        rolled_already,
-    )
-    if rolled is None:
-        return None
+    # Imported here: it is built on this module and imports it.
+    from . import due
+
     before = expedition.initiative
     expedition.initiative = rolled.kept
     expedition.save(update_fields=["initiative", "updated_at"])
+    due.drop_initiative(expedition)
     joiner = words().combat_panel.initiative_joiner
     return record_event(
         expedition,
@@ -1190,9 +1189,9 @@ def _roll_initiative(
         payload={
             initiative.PAYLOAD_BEFORE: before,
             initiative.PAYLOAD_AFTER: rolled.kept,
-            initiative.PAYLOAD_ROLLS: roll_payload(rolled.rolls),
+            initiative.PAYLOAD_ROLLS: list(rolls),
         },
-        lines=rolled.lines,
+        lines=lines,
         turn=expedition.turn,
         order=joiner.join(rolled.names),
         joined=(
@@ -1211,14 +1210,12 @@ def roll_initiative(
     *,
     roller: Roller | None = None,
 ) -> ExpeditionEvent:
-    """Roll initiative for the turn the table is in: for everyone when the
-    turn has none yet, or for those who have joined the table since it was
-    rolled, each of the rest keeping what they rolled.
+    """Roll initiative for the turn the table is in, all in one press: for
+    everyone when the turn has none yet, or for those who have not rolled,
+    each of the rest keeping what they rolled.
 
-    Next turn rolls it for each turn it begins; this is for a turn that has
-    none (the table's first, before any turn is counted, one whose roll was
-    undone, or one begun before there was a fight), and for fighters stood
-    or added in the middle of a turn.
+    The site throws afresh for each of them. A roll shown and waiting to be
+    accepted (:mod:`expeditions.due`) is dropped, not taken.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -1260,12 +1257,20 @@ def roll_initiative(
         why_not = initiative.why_not_roll(seats)
         if why_not:
             raise ExpeditionRefusal(why_not)
-        event = _roll_initiative(expedition, actor, roller, rolled_already or ())
-        if event is None:
+        rolled = initiative.roll(
+            seats, expedition.turn, roller or Roller(), rolled_already or ()
+        )
+        if rolled is None:
             raise ExpeditionRefusal(
                 refusals.initiative_already_rolled.format(turn=expedition.turn)
             )
-        return event
+        return keep_initiative(
+            expedition,
+            actor,
+            rolled,
+            lines=rolled.lines,
+            rolls=roll_payload(rolled.rolls),
+        )
 
 
 def set_initiative(
@@ -1366,9 +1371,7 @@ def set_initiative(
         )
 
 
-def next_turn(
-    expedition_id: int, actor: Any, seen: object, *, roller: Roller | None = None
-) -> ExpeditionEvent:
+def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
     """Begin the next turn of combat.
 
     The count goes up by one and every figure's turn begins the engine's
@@ -1377,13 +1380,18 @@ def next_turn(
     loaded, and a figure that starts the turn disengaged has its One Last
     Shot again. The combat workbench's responses are let go with the
     stances, and dice still held are let go, with what the workbench
-    changed to hold them (:func:`let_go_of_dice`). Then initiative is rolled
-    for the turn begun, which the
-    rules reroll every turn, when there is a fight to order: a line of its
-    own after the turn's, which Undo can take back until the next turn
-    begins. Last, the combat workbench of the Game Master who pressed goes
-    to the first fighter in the new turn's order who can act
+    changed to hold them (:func:`let_go_of_dice`).
+
+    No initiative is rolled (#561): the rules reroll it every turn, so each
+    fighter who can act now owes a roll, which the panel shows to be accepted
+    (:mod:`expeditions.due`). The turn before's stays on the record and is no
+    roll for this one. Last, the combat workbench of the Game Master who
+    pressed lets go of its choices, and until they choose again is on nobody
+    while those rolls are owed, then on the first fighter who can act
     (:func:`expeditions.workbench.begin_turn`).
+
+    A turn begun stands: Undo passes over its line, and reaches the lines
+    before it.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -1392,8 +1400,6 @@ def next_turn(
             after that one: a page drawn before the turn moved on would
             otherwise begin yet another, and let go of stances taken in the
             turn it never showed.
-        roller: What throws the initiative dice; the site's own when not
-            given.
 
     Returns:
         The turn's log line, naming the turn begun.
@@ -1463,10 +1469,6 @@ def next_turn(
             ],
             turn=expedition.turn,
         )
-        if not initiative.why_not_roll(seats_at_the_table(expedition)):
-            _roll_initiative(expedition, actor, roller)
-        # Last: who is first is read from the turn begun, its stances let go
-        # and its initiative rolled.
         workbench.begin_turn(expedition, actor)
         return begun
 

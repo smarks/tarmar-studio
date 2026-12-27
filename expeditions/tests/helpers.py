@@ -21,7 +21,7 @@ from bestiary.models import Beast
 from characters import services as character_services
 from characters.combat import MATRIX
 from characters.models import Character
-from common.rolling import Roller
+from common.rolling import Roller, RollRecord
 from common.test_helpers import (
     BaseTestCase,
     FacesRoller,
@@ -41,7 +41,7 @@ from expeditions import (
     undo,
     workbench,
 )
-from expeditions.dice import HeldDie, KeptRolls, Owed
+from expeditions.dice import HeldDie, KeptRolls, LowestFaces, Owed
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -72,6 +72,10 @@ from parties.models import Party, PartyMembership
 with_fixed_wording = override_settings(
     EXPEDITIONS_WORDING=fixed_wording(ExpeditionsWording)
 )
+
+
+#: What the engine calls a roll for initiative.
+INITIATIVE_PURPOSE = "initiative"
 
 
 def without_colour(markup: str) -> str:
@@ -238,9 +242,8 @@ class ExpeditionTestCase(BaseTestCase):
         )
 
     def undo_the_turn_s_initiative(self) -> None:
-        """Take back the initiative the last Next turn rolled, which is the
-        newest line Undo offers after it, so that Undo reaches the lines
-        before the turn."""
+        """Take back the turn's initiative, which is the newest line Undo
+        offers once it is rolled, so that Undo reaches the lines before it."""
         offered, _why = undo.next_undo(Expedition.objects.get(pk=self.expedition.pk))
         assert offered is not None
         self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
@@ -546,13 +549,33 @@ def roll_and_hold(
     return read
 
 
+class ForTheWorkbench(Roller):
+    """Hands a named roller to the workbench's dice alone. A page also throws
+    the rolls owed for initiative (:mod:`expeditions.due`), each of which
+    shows its lowest face here, so a test of a blow names the blow's dice."""
+
+    def __init__(self, named: Roller) -> None:
+        super().__init__()
+        self._named = named
+        self._initiative = LowestFaces()
+
+    def roll(self, specification: str, *, purpose: str, **asked: Any) -> RollRecord:
+        """Answer from the named roller, but for initiative."""
+        for_initiative = purpose == INITIATIVE_PURPOSE
+        roller = self._initiative if for_initiative else self._named
+        return roller.roll(specification, purpose=purpose, **asked)
+
+
 def bench_as_shown(
     expedition: Expedition, actor: Any, roller: Roller | None = None
 ) -> tuple[due.BenchShown, int]:
     """What a page just drawn shows of the workbench and the roll it asks
     for, thrown by ``roller`` if it has not been; and the number showing."""
     read = workbench.reading(expedition, actor)
-    (proposal,) = due.ensure(expedition, actor, roller=roller)
+    # The workbench's roll comes before any owed for initiative.
+    proposal, *_for_initiative = due.ensure(
+        expedition, actor, roller=None if roller is None else ForTheWorkbench(roller)
+    )
     assert read.exchange is not None
     return (
         due.BenchShown(

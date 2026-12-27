@@ -7,6 +7,7 @@ from .combat_views import (
     fighter_save,
     make_ready,
     next_turn,
+    reroll,
     roll_initiative,
     set_initiative,
     stance,
@@ -16,7 +17,6 @@ from .combat_views import (
     workbench_choose,
     workbench_next_actor,
     workbench_resolve,
-    workbench_roll,
     workbench_set_damage,
     workbench_state,
 )
@@ -194,7 +194,9 @@ urlpatterns = [
         name="workbench_next_actor",
     ),
     path("<int:pk>/combat/workbench/state/", workbench_state, name="workbench_state"),
-    path("<int:pk>/combat/workbench/roll/", workbench_roll, name="workbench_roll"),
+    path("<int:pk>/combat/workbench/roll/", reroll, name="workbench_roll"),
+    # The same, for the rolls that are not the workbench's.
+    path("<int:pk>/rolls/reroll/", reroll, name="reroll"),
     path(
         "<int:pk>/combat/workbench/resolve/",
         workbench_resolve,

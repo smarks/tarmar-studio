@@ -573,6 +573,7 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
     def test_a_turn_whose_initiative_is_undone_is_a_fight_still(self):
         self.stand()
         self.post_json(self.url("next_turn"), {"turn": "0"})
+        self.roll_initiative()
         self.assertIn(f'id="{FACT_COMBAT}" data-turn="1"', self.undo_last())
         self.assertIsNone(
             initiative.of_turn(Expedition.objects.get(pk=self.expedition.pk))

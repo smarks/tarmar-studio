@@ -118,6 +118,7 @@ class RefusalWords:
     initiative_set_before_roll: str = sentence("turn")
     initiative_not_in_order: str = sentence()
     initiative_set_fallen: str = sentence("name", "state")
+    initiative_roll_refused: str = sentence("name", "reason", required=("reason",))
     initiative_total_out_of_range: str = sentence(
         "lowest", "highest", required=("lowest", "highest")
     )
@@ -480,6 +481,7 @@ class RollWords:
     fumble: str = sentence()
     comes_to: str = sentence("total", "purpose")
     label: str = sentence("dice", "purpose", "minimum", "maximum")
+    fighter_label: str = sentence("name", "roll", required=("name", "roll"))
     adds: str = sentence("modifier")
     counted: str = sentence("modifier")
     note: str = sentence("note")
@@ -673,6 +675,7 @@ class WorkbenchWords:
     actor_has_acted: str = sentence("name", "next_actor", required=("name",))
     actor_has_acted_last: str = sentence("name", "next_turn", required=("name",))
     turn_over: str = sentence("next_turn")
+    waits_for_initiative: str = sentence("next_actor")
     choose_actor_first: str = sentence()
     choose_target_first: str = sentence()
     actor_unchosen: str = sentence("reason", required=("reason",))

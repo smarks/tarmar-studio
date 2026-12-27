@@ -202,8 +202,8 @@ initiative_already_rolled = "Initiative is already rolled for turn {turn}."
 # would stand, and the answer to a press.
 initiative_no_party = "Nobody of the party at the table can act, so there is no fight to roll initiative for."
 initiative_no_foe = "Nobody set against the party at the table can act, so there is no fight to roll initiative for."
-# Roll initiative, or Roll for those who joined, pressed on a page that named
-# other fighters as not rolled than the table now holds.
+# Roll initiative, Roll for those who joined, or Accept all pressed on a page
+# that named other fighters as not rolled than the table now holds.
 initiative_fighters_moved_on = "Who has yet to roll for initiative has changed since this page was drawn. Nothing was rolled."
 # A total set by hand from a page drawn before the order changed.
 initiative_order_moved_on = "The initiative order has changed since this page was drawn. Nothing was set."
@@ -213,6 +213,9 @@ initiative_not_in_order = "That fighter has not rolled for initiative this turn.
 # Setting the initiative of a fighter who has fallen since they rolled: the
 # engine orders only those who can act. {state}: unconscious or dead.
 initiative_set_fallen = "{name} cannot act ({state}): only a fighter who can act is ordered."
+# A roll for initiative that cannot be accepted. {name}: whose it is.
+# {reason}: why, in the words of the dice.
+initiative_roll_refused = "{name}: {reason}"
 # {lowest}, {highest}: the band a total set by hand is held to.
 initiative_total_out_of_range = "An initiative total is a whole number from {lowest} to {highest}."
 # A choice on the combat workbench from a page another tab has moved on
@@ -734,9 +737,12 @@ percentile = "percentile dice"
 # was rolled again or accepted in another tab, or is no longer asked for.
 moved_on = "This roll has changed since the page was drawn. Nothing was rolled or taken; here it is as it now stands."
 # Over the roll. {dice}: the dice thrown (1d20, 2d6). {purpose}: the rules'
-# word for the roll (attack, confirm, fumble, damage). {minimum}, {maximum}:
+# word for the roll (attack, confirm, fumble, damage, initiative). {minimum}, {maximum}:
 # what those dice can show.
 label = "{dice} for the {purpose} ({minimum} to {maximum})"
+# Over one fighter's roll, where several fighters owe one. {name}: the
+# fighter. {roll}: the label above.
+fighter_label = "{name}: {roll}"
 roll_button = "Roll"
 accept_button = "Accept"
 # Takes the number shown and rolls every die that follows it.
@@ -941,10 +947,11 @@ fight_closed = "{name}'s fight is closed: {reason}"
 # {turn}: the turn the fight ended in.
 combat_ended = "Combat ended in turn {turn}"
 # {turn}: the turn it was rolled for. {order}: the fighters, first to move first.
-# {joined}: initiative_joined, when only some rolled, or nothing.
+# {joined}: initiative_joined, when only some rolled then, or nothing.
 initiative_rolled = "Initiative for turn {turn}{joined}, in the order they move: {order}"
-# {names}: those who joined the table since the turn's initiative was rolled.
-initiative_joined = ", rolled by {names}, who joined since"
+# {names}: those whose rolls the line holds, when others at the table had
+# rolled for the turn already or have yet to.
+initiative_joined = ", rolled by {names}"
 # A total set by hand. {name}: the fighter. {turn}: the turn. {total}: the
 # total set. {before}: what they had. {order}: everyone, first to move first.
 initiative_set = "The {game_master} set {name}'s initiative for turn {turn} to {total}, from {before}. In the order they move: {order}"
@@ -1098,6 +1105,9 @@ actor_has_acted_last = "{name} has taken their action this turn, and everyone el
 # or held by a battle on the hex board). {next_turn}: the combat panel's
 # next_turn_button.
 turn_over = "Everyone in the turn's order has acted this turn or cannot act: {next_turn} begins the next turn."
+# In place of the choices after Next turn, while rolls for initiative wait to
+# be accepted and no actor is chosen. {next_actor}: next_actor_button.
+waits_for_initiative = "Who moves first is not known until every roll for initiative is accepted; the first to move is then chosen here. To go on without them, choose an actor or press {next_actor}."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 # In place of those two when the actor or the target chosen can no longer
