@@ -3,8 +3,8 @@
  *
  * Spencer's ruling of 2026-12-15: the Cavalry Lance can't be taken in hand on
  * foot, unless a Game Master says so. The Attack panel names it apart from the
- * weapons it offers, a player who readies it is told why not and sees the
- * weapon still in hand, and a Game Master's readying holds for the player.
+ * weapons it offers, its "Default weapon" box is disabled for a player and says
+ * why (#525), and a Game Master's ticking it holds for the player.
  * On the battle board a player who picks one up from the ground is told the
  * same, and still has the menu to choose from.
  */
@@ -66,7 +66,7 @@ print("LAID", len(state.ground_weapons))
 test('a player may not ready the Cavalry Lance, and a Game Master may (#372)', async ({ page }) => {
     const characterId = seedLancer(uniqueName('Lancer'));
     const sheet = `/tarmar/characters/${characterId}/`;
-    const inHand = (index) => page.locator(`.equipment-row[data-index="${index}"] input[name="held-weapons"]`);
+    const byDefault = (index) => page.locator(`.equipment-row[data-index="${index}"] .item-held input[type="checkbox"]`);
     const footnote = page.locator('#attack-mounted-only');
 
     await loginAs(page, TEST_USER);
@@ -74,24 +74,22 @@ test('a player may not ready the Cavalry Lance, and a Game Master may (#372)', a
     await expect(footnote).toBeVisible();
     await expect(page.locator('#attack-mounted-only-names')).toHaveText('Cavalry Lance');
     await expect(page.locator('#attack-weapon option')).toHaveCount(1);
-    await expect(inHand(0)).toBeChecked();
-
-    await untilAnswered(page, POSTS.equipmentUpdate, () => inHand(1).click(), { expectStatus: 400 });
-    await expect(page.locator('.equipment-row[data-index="1"]').getByRole('alert')).toContainText(refused());
-    await expect(inHand(0)).toBeChecked();
-    await expect(inHand(1)).not.toBeChecked();
+    await expect(byDefault(0)).toBeEnabled();
+    await expect(byDefault(1)).toBeDisabled();
+    await expect(byDefault(1)).not.toBeChecked();
+    await expect(page.locator('.equipment-row[data-index="1"] .item-held-note')).toHaveText(refused());
 
     await logout(page);
     await loginAs(page, TEST_ADMIN);
     await page.goto(sheet);
-    await untilAnswered(page, POSTS.equipmentUpdate, () => inHand(1).check());
+    await untilAnswered(page, POSTS.equipmentUpdate, () => byDefault(1).check());
     await expect(footnote).toBeHidden();
     await expect(page.locator('#attack-weapon option')).toHaveCount(2);
 
     await logout(page);
     await loginAs(page, TEST_USER);
     await page.goto(sheet);
-    await expect(inHand(1)).toBeChecked();
+    await expect(byDefault(1)).toBeChecked();
     await expect(page.locator('#attack-weapon option:checked')).toContainText('Cavalry Lance');
 });
 

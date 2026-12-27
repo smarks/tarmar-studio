@@ -72,6 +72,7 @@ from ..dice import build_point_buy_character_stats, roll_all_character_stats
 from ..embedding import is_embedded, with_embed_flag
 from ..equipment import ITEM_CATEGORIES, barred_on_foot, get_item, get_item_name
 from ..equipment_rules import CATALOG_GROUPS, equipment_catalog, equipment_rules
+from ..equipment_service import default_weapon_refusals
 from ..import_service import (
     IMPORT_NOTICE_KEY,
     CharacterImportError,
@@ -1326,6 +1327,15 @@ class CharacterEditView(
             # The rows holding the weapon in hand and the shield in use
             # (issues #804, #846); equipment responses carry the same two.
             "weaponInHandIndex": self.object.weapon_in_hand_index,
+            # The weapon ticked as the default, why a player may not tick a
+            # barred one, and what each row says of a fight's start (issue
+            # #525); equipment responses restate all three.
+            "defaultWeaponIndex": self.object.default_weapon_index,
+            "defaultWeaponRefusals": default_weapon_refusals(
+                self.object.equipment, pack_dropped=self.object.pack_dropped
+            ),
+            "defaultWeaponLabel": refusal_words().pages.default_weapon,
+            "weaponNotes": self.object.weapon_notes,
             "shieldInUseIndex": self.object.shield_in_use_index,
             # DM-only actions. The URLs are always emitted; the handlers bind
             # only when the buttons exist, and those render for DMs alone.

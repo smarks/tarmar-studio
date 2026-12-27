@@ -58,6 +58,11 @@ EXPECTED_KEYS = {
     # The rows holding the weapon in hand and the shield in use (#804, #846).
     "weaponInHandIndex",
     "shieldInUseIndex",
+    # The default weapon's checkbox, its words and its refusals (#525).
+    "defaultWeaponIndex",
+    "defaultWeaponRefusals",
+    "defaultWeaponLabel",
+    "weaponNotes",
     # A Game Master's allocate controls stay at no free points (#770), and
     # an idle shield's row says why (review of #804).
     "canGrantSkillPoints",

@@ -22,7 +22,7 @@ from django.test import TransactionTestCase
 
 from characters.equipment import barred_on_foot, is_mounted_only
 from characters.equipment_rules import equipment_catalog
-from characters.equipment_service import mounted_only_refusal
+from characters.equipment_service import default_weapon_refusals, mounted_only_refusal
 from characters.models import carries_a_weapon
 from characters.tests.test_sheet_repaints import SheetTestCase
 from characters.views.characters import attack_weapon_choices
@@ -79,6 +79,13 @@ class MountedOnlyWeaponTest(SheetTestCase):
                 self.assertEqual(
                     response.json()["error"], mounted_only_refusal(LANCE_ID)
                 )
+                # The sheet disables its box with the same sentence (#525).
+                self.assertEqual(
+                    default_weapon_refusals(
+                        self.character.equipment, pack_dropped=False
+                    ),
+                    {1: mounted_only_refusal(LANCE_ID)},
+                )
                 self.character.refresh_from_db()
                 self.assertFalse(self.character.equipment[1].get("equipped"))
                 self.assertEqual(self.character.weapon_in_hand_index, 0)
@@ -88,6 +95,7 @@ class MountedOnlyWeaponTest(SheetTestCase):
         data = self.ready(1).json()
         self.assertEqual(data["weapon_in_hand_index"], 1)
         self.assertEqual(data["attack_mounted_only_weapons"], [])
+        self.assertEqual(data["default_weapon_refusals"], {})
         self.as_player()
         self.assertEqual(self.attack(1).status_code, 200)
         # The player's other edits leave the ruling as it stands.

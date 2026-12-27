@@ -64,7 +64,7 @@ from .constants import (
 )
 from .dice import location_effects, location_literacy_modifier
 from .equipment import get_item, settle_worn_armour
-from .equipment_service import custom_equipment_item
+from .equipment_service import custom_equipment_item, settle_held_items
 from .models import (
     CHARACTER_INT_FIELDS,
     CHARACTER_TABLE_FIELDS,
@@ -566,6 +566,7 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
     # sheet stores it: the two flags never both hold.
     for item in fields.get("equipment") or []:
         settle_worn_armour(item)
+    settle_held_items(fields.get("equipment") or [])
     if "experience_log" in fields:
         _validate_experience_log(fields["experience_log"])
 

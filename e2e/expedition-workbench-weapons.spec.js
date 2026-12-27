@@ -15,7 +15,7 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter, POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
@@ -149,5 +149,32 @@ test.describe('The adventure dashboard: weapons on the combat workbench', () => 
         await expect(bench.locator(ACTOR_WEAPON)).toHaveText(record.inHandLine);
         expect(record.line).toContain(record.inHandName);
         await expect(bench.locator('#expedition-workbench-line')).toHaveText(record.line);
+    });
+
+    test('the default weapon ticked on the sheet is the one the fight starts with (#525)', async ({ page }) => {
+        test.setTimeout(180000);
+        const name = uniqueName('E2E Default weapon');
+        expeditionNames.push(name);
+        const member = uniqueName('Chooser');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWith(member, WEAPONS);
+
+        // The second weapon carried, which no rule but the tick would choose.
+        await page.reload();
+        const box = page.locator('.equipment-row[data-index="1"] .item-held input[type="checkbox"]');
+        await untilAnswered(page, POSTS.equipmentUpdate, () => box.check());
+        await expect(box).toBeChecked();
+
+        const dashboard = await startExpedition(page, name);
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        const bench = page.locator(COMBAT).locator(BENCH);
+        const memberRef = await bench.locator(`${ACTOR} option[value^="member-"]:not([disabled])`).first().getAttribute('value');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
+        const record = onTheBench(dashboard);
+        expect(record.inHand).toBe(WEAPONS[1]);
+        await expect(bench.locator(ACTOR_WEAPON)).toHaveText(record.inHandLine);
     });
 });

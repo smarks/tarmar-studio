@@ -1054,6 +1054,11 @@ const EQUIPMENT_CONFIG = {
     // The rows holding the weapon in hand and the shield in use (issues
     // #804, #846); every equipment response restates them.
     weaponInHandIndex: CHARACTER_EDIT_CONFIG.weaponInHandIndex,
+    // The weapon ticked as the default; by row, why a player may not tick a
+    // barred one and what a weapon's row says of a fight's start (#525).
+    defaultWeaponIndex: CHARACTER_EDIT_CONFIG.defaultWeaponIndex,
+    defaultWeaponRefusals: CHARACTER_EDIT_CONFIG.defaultWeaponRefusals,
+    weaponNotes: CHARACTER_EDIT_CONFIG.weaponNotes,
     shieldInUseIndex: CHARACTER_EDIT_CONFIG.shieldInUseIndex,
     shieldIdleReason: CHARACTER_EDIT_CONFIG.shieldIdleReason,
     // Read-only viewers of a public character (issue #273) get static rows:
@@ -1344,6 +1349,15 @@ function updateEquipmentDisplay(data) {
     if (data.weapon_in_hand_index !== undefined) {
         EQUIPMENT_CONFIG.weaponInHandIndex = data.weapon_in_hand_index;
     }
+    if (data.default_weapon_index !== undefined) {
+        EQUIPMENT_CONFIG.defaultWeaponIndex = data.default_weapon_index;
+    }
+    if (data.default_weapon_refusals !== undefined) {
+        EQUIPMENT_CONFIG.defaultWeaponRefusals = data.default_weapon_refusals;
+    }
+    if (data.weapon_notes !== undefined) {
+        EQUIPMENT_CONFIG.weaponNotes = data.weapon_notes;
+    }
     if (data.shield_in_use_index !== undefined) {
         EQUIPMENT_CONFIG.shieldInUseIndex = data.shield_in_use_index;
     }
@@ -1537,6 +1551,7 @@ async function renderEquipmentList(equipment) {
                 `<span class="item-weight">${weight.toFixed(1)} lbs</span>`,
                 `<span class="item-quantity">Qty: ${escapeHtml(item.quantity || 1)}</span>`,
                 item.in_pack ? '<span class="item-pack">In pack</span>' : '',
+                category === 'weapons' ? defaultWeaponText(index) : '',
                 item.notes ? `<span class="item-notes">${escapeHtml(item.notes)}</span>` : '',
             ].filter(Boolean).join('\n                    ');
             return `
@@ -1546,7 +1561,9 @@ async function renderEquipmentList(equipment) {
             `;
         }
 
-        let modsHtml = heldControl(category, originalIndex);
+        let modsHtml = category === 'weapons'
+            ? defaultWeaponControl(originalIndex)
+            : shieldInUseControl(category, originalIndex);
         if (!EQUIPMENT_CONFIG.canSetItemModifiers) {
             // A player sees an item's modifiers, never edits them: the rules
             // give equipment none, so they are a Game Master's grant (#752).
@@ -1633,39 +1650,84 @@ async function renderEquipmentList(equipment) {
 }
 
 /**
- * The row's "In hand" / "In use" choice for a weapon or a shield (issues
- * #804, #846).
+ * What a weapon's row says of a fight's start, with no control (issue #525):
+ * that it is the default, and the server's note on it.
  *
- * One weapon is in hand and one shield in use at a time: the one the player
- * readied, else the first carried outside the pack. The server says which
- * (weapon_in_hand_index, shield_in_use_index); this only marks the row.
- * Readying a packed item draws it from the pack.
+ * @param {number} index - The weapon's equipment index.
+ * @returns {string} HTML for the row, or '' when there is nothing to say.
+ */
+function defaultWeaponText(index) {
+    const ticked = EQUIPMENT_CONFIG.defaultWeaponIndex === index
+        ? `<span class="item-default-weapon">${escapeHtml(CHARACTER_EDIT_CONFIG.defaultWeaponLabel)}</span>`
+        : '';
+    return ticked + weaponNote(index);
+}
+
+/**
+ * The server's note beside a weapon (weapon_notes, issue #525): that a fight
+ * starts with it though it is not ticked, or that none can.
+ *
+ * @param {number} index - The weapon's equipment index.
+ * @returns {string} HTML for the row, or ''.
+ */
+function weaponNote(index) {
+    const note = (EQUIPMENT_CONFIG.weaponNotes || {})[index];
+    return note ? `<span class="item-held-note">${escapeHtml(note)}</span>` : '';
+}
+
+/**
+ * A weapon's "Default weapon" checkbox (issue #525): the weapon the character
+ * holds when a fight starts, on both boards.
+ *
+ * At most one is ticked: the server clears the others and the list is drawn
+ * again from its answer. Ticking a packed weapon draws it from the pack;
+ * unticking leaves the choice to the server's rule. A weapon a player may not
+ * hold is disabled, with the server's reason beside it; a Game Master's is not.
+ *
+ * @param {number} index - The weapon's equipment index.
+ * @returns {string} HTML for the row.
+ */
+function defaultWeaponControl(index) {
+    const ticked = EQUIPMENT_CONFIG.defaultWeaponIndex === index;
+    // Whoever may grant item modifiers is a Game Master (issue #752).
+    const refusal = EQUIPMENT_CONFIG.canSetItemModifiers
+        ? '' : (EQUIPMENT_CONFIG.defaultWeaponRefusals || {})[index] || '';
+    const id = `default-weapon-${index}`;
+    const why = refusal
+        ? `<span class="item-held-note" id="${id}-why">${escapeHtml(refusal)}</span>`
+        : '';
+    return `
+                    <div class="item-held">
+                        <input type="checkbox" id="${id}" ${ticked ? 'checked' : ''} ${refusal ? `disabled aria-describedby="${id}-why"` : ''} data-field="equipped">
+                        <label for="${id}">${escapeHtml(CHARACTER_EDIT_CONFIG.defaultWeaponLabel)}</label>
+                        ${why}
+                        ${weaponNote(index)}
+                    </div>`;
+}
+
+/**
+ * A shield's "In use" choice (issue #804).
+ *
+ * One shield is in use at a time: the one the player readied, else the first
+ * carried outside the pack. The server says which (shield_in_use_index); this
+ * only marks the row. Readying a packed shield draws it from the pack.
  *
  * @param {string} category - The item's category.
  * @param {number} index - Its equipment index.
  * @returns {string} HTML for the row, or '' for any other category.
  */
-function heldControl(category, index) {
-    let held;
-    let label;
-    if (category === 'weapons') {
-        held = EQUIPMENT_CONFIG.weaponInHandIndex === index;
-        label = 'In hand';
-    } else if (category === 'shield') {
-        held = EQUIPMENT_CONFIG.shieldInUseIndex === index;
-        label = 'In use';
-    } else {
-        return '';
-    }
+function shieldInUseControl(category, index) {
+    if (category !== 'shield') return '';
+    const held = EQUIPMENT_CONFIG.shieldInUseIndex === index;
     // A shield that is not in use because the weapon in hand takes both
     // hands says so in its row (review of #804).
-    const idle = category === 'shield' && !held && EQUIPMENT_CONFIG.shieldIdleReason
+    const idle = !held && EQUIPMENT_CONFIG.shieldIdleReason
         ? `<span class="item-held-note">${escapeHtml(EQUIPMENT_CONFIG.shieldIdleReason)}</span>`
         : '';
     return `
                     <div class="item-held">
-                        <input type="radio" name="held-${category}" ${held ? 'checked' : ''} data-field="equipped" aria-label="${label}">
-                        <label>${label}</label>
+                        <input type="radio" name="held-shield" ${held ? 'checked' : ''} data-field="equipped" aria-label="In use">
+                        <label>In use</label>
                         ${idle}
                     </div>`;
 }
@@ -1793,7 +1855,7 @@ document.getElementById('equipment-list')?.addEventListener('change', async func
     const field = e.target.dataset.field;
     if (!field) return;
 
-    // A radio is the weapon-in-hand / shield-in-use choice (#804, #846).
+    // A radio is the shield-in-use choice (#804).
     const isToggle = e.target.type === 'checkbox' || e.target.type === 'radio';
     let value = isToggle ? e.target.checked : e.target.value;
     if (e.target.type === 'number') {
@@ -1817,7 +1879,7 @@ document.getElementById('equipment-list')?.addEventListener('change', async func
         // refused the new one, so the sheet still holds the old.
         if (input.type === 'checkbox' || input.type === 'radio') {
             input.checked = input.defaultChecked;
-            // The radio that was in hand before is the one to put back.
+            // The shield that was in use before is the one to put back.
             if (input.type === 'radio') {
                 document.querySelectorAll(`#equipment-list input[name="${input.name}"]`)
                     .forEach((radio) => { radio.checked = radio.defaultChecked; });
@@ -2343,7 +2405,6 @@ if (typeof module !== 'undefined' && module.exports) {
         paintMovement,
         paintSheet,
         paintPointControls,
-        heldControl,
         showCatalogError,
         retryCatalog,
         paintFieldInput,

@@ -252,7 +252,7 @@ dex_penalty_out_of_range = "DEX penalty must be 0 to {lowest}"
 invalid_cost = "Invalid cost"
 negative_cost = "Cost cannot be negative"
 in_dropped_pack = "It is in the dropped pack: pick the pack up first"
-both_hands_full = "The weapon in hand takes both hands: ready a one-handed weapon first"
+both_hands_full = "The weapon in hand takes both hands: make a one-handed weapon the default first"
 
 # Prior experience's refusals, on the endpoint and in the service alike
 # (tarmar-studio #246). {maximum}: the most years one run takes; {track}: the
@@ -303,6 +303,18 @@ public_choice = "Public — any registered user can view this character"
 private_choice = "Private — only you and the {dms} can see it"
 viewing_someone_elses = "You are viewing {owner}’s character. Only the owner and {dms} can edit it."
 no_equipment = "No equipment. Add items from the catalog below."
+# The checkbox on each weapon in the equipment list, and what the list says of
+# the ticked one to a reader who cannot edit: the weapon the character holds
+# when a fight starts (tarmar-studio #525).
+default_weapon = "Default weapon"
+# Beside the weapon a fight starts with when it is not the one ticked: none is,
+# or the boards cannot fight with the one that is.
+starts_the_fight = "In hand when a fight starts"
+# Beside a weapon the boards cannot fight with: a club, a custom weapon,
+# arrows. Ticking it still puts it in hand on the sheet.
+not_for_the_boards = "No fight here can start with it"
+# Under the weapon and armour tiles, after why items carry no modifiers.
+in_hand_and_in_use = "The weapon tiles above read the weapon in hand, and the Attack panel offers it first; the battle board reads no modifiers, only each item's own numbers. One weapon is in hand at a time: the default weapon you tick, else the first carried outside the pack, or beside a shield the first one-handed one. One shield is in use at a time, and none beside a two-handed weapon: the one you choose, else the first carried outside the pack."
 select_item = "Select item..."
 survival_target = "{dice} + best attribute modifier ≥ {target}"
 survival_target_varies = "{dice} + best attribute modifier (target varies by track)"
@@ -359,7 +371,7 @@ experience_term_help = "Years of past life lived before play. Each year picks a 
 total_xp_help = "Lifetime experience. Drives your level. Earned in play and prior experience; only a {game_master} can change it by hand."
 armor_stops_help = "Damage reduction subtracted from each hit before it touches your Body. Summed across your worn armor and the shield in use: one shield, carried outside the pack, and none beside a two-handed weapon."
 armor_dex_penalty_help = "Negative modifier applied to all DEX checks. Summed across your worn armor and the shield in use (one shield, carried outside the pack). Heavier gear = larger penalty."
-weapon_to_hit_help = "The to-hit modifier of the weapon in hand: the one you ready in the equipment list, else the first carried outside the pack. A swing gets its own weapon's modifier, never a sum of several."
+weapon_to_hit_help = "The to-hit modifier of the weapon in hand: the default weapon ticked in the equipment list, else the first carried outside the pack, or beside a shield the first one-handed one. A swing gets its own weapon's modifier, never a sum of several."
 strength_damage_help = "What a blow with the weapon in hand adds to its damage: your STR on the attribute ladder (STR 6 → −1, 8–11 → +0, 14 → +2, 18 → +4), added once, even on a critical. A dagger or rapier adds the larger of your STR and combat DEX values; a crossbow adds nothing. With no weapon in hand it is +0, since bare hands roll their own damage by STR."
 dex_combat_mod_help = "Your aim: combat DEX on the attribute ladder (DEX 6 → −1, 8–11 → +0, 14 → +2, 18 → +4), added to every attack d20 and to your initiative roll. Combat DEX is your DEX after aging penalties and after the Armor DEX Penalty of your worn armor and shield, so heavy gear drags your aim down as well as protecting you."
 dodge_modifier_help = "What you add to an attacker's Target Number when someone swings at you — the same combat DEX modifier as your DEX Combat Mod (aging and armor included), floored at zero, so a clumsy or heavily armored character never makes themselves easier to hit."

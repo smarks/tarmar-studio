@@ -20,12 +20,15 @@ from tarmar_engine.spells import SPELLS
 from battle.services import _seated_arms
 from character_export.export_utils import generate_character_json
 from characters import services
+from characters.equipment import get_item_name
+from characters.equipment_service import default_weapon_refusals
 from characters.import_service import CharacterImportError, validate_import_payload
 from characters.models import Character
 from characters.refusal_words import refusal_words as characters_words
 from characters.tests.test_incomplete_characters import incomplete_character
 from characters.views.characters import sheet_repaint
 from common.test_helpers import BaseTestCase, create_character
+from expeditions.services import weapon_in_hand_name
 
 
 def page_config(page: str) -> dict:
@@ -468,6 +471,140 @@ class WeaponInHandTest(SheetTestCase):
         page = self.client.get(self.url("edit")).content.decode()
         self.assertIn('data-item-id="dagger" selected>', page)
         self.assertIn("— in hand</option>", page)
+
+
+class DefaultWeaponTest(SheetTestCase):
+    """#525: the weapon ticked as the default is the one a fight starts with."""
+
+    BROADSWORD, DAGGER, SHIELD = range(3)
+
+    def setUp(self):
+        super().setUp()
+        self.character.equipment = [
+            {"item_id": "broadsword", "quantity": 1},
+            {"item_id": "dagger", "quantity": 1},
+            {"item_id": "small_shield", "quantity": 1, "equipped": True},
+        ]
+        self.character.save()
+
+    def tick(self, index: int, ticked: bool = True):
+        return self.post_json(
+            self.url("equipment_update"), {"index": index, "equipped": ticked}
+        )
+
+    def test_with_none_ticked_there_is_no_default_and_the_old_rule_chooses(self):
+        self.assertIsNone(self.character.default_weapon_index)
+        self.assertEqual(self.character.weapon_in_hand_index, self.BROADSWORD)
+
+    def test_ticking_one_clears_the_other_and_leaves_the_shield(self):
+        self.tick(self.BROADSWORD)
+        data = self.tick(self.DAGGER).json()
+        self.assertEqual(data["default_weapon_index"], self.DAGGER)
+        self.assertEqual(
+            [bool(item.get("equipped")) for item in data["equipment"]],
+            [False, True, True],
+        )
+
+    def test_both_boards_start_with_the_default(self):
+        self.tick(self.DAGGER)
+        self.character.refresh_from_db()
+        self.assertEqual(_seated_arms(self.character).weapon.item_id, "dagger")
+        self.assertEqual(weapon_in_hand_name(self.character), get_item_name("dagger"))
+
+    def test_unticking_it_gives_the_choice_back_to_the_rule(self):
+        self.tick(self.DAGGER)
+        data = self.tick(self.DAGGER, ticked=False).json()
+        self.assertIsNone(data["default_weapon_index"])
+        self.assertEqual(data["weapon_in_hand_index"], self.BROADSWORD)
+        self.assertEqual(data["shield_in_use_index"], self.SHIELD)
+
+    def test_unticking_leaves_none_ticked_where_a_record_holds_two(self):
+        for index in (self.BROADSWORD, self.DAGGER):
+            self.character.equipment[index]["equipped"] = True
+        self.character.save()
+        self.assertEqual(self.character.default_weapon_index, self.BROADSWORD)
+        data = self.tick(self.BROADSWORD, ticked=False).json()
+        self.assertIsNone(data["default_weapon_index"])
+
+    def test_packing_or_removing_the_default_leaves_none(self):
+        """Also where a record flags a second weapon, which nobody chose."""
+        for flagged in ((self.BROADSWORD,), (self.BROADSWORD, self.DAGGER)):
+            for name, posted in (
+                ("equipment_update", {"index": self.BROADSWORD, "in_pack": True}),
+                ("equipment_remove", {"index": self.BROADSWORD}),
+                ("equipment_bulk_remove", {"indices": [self.BROADSWORD]}),
+            ):
+                with self.subTest(flagged=flagged, endpoint=name):
+                    self.character.equipment = [
+                        {
+                            "item_id": item_id,
+                            "quantity": 1,
+                            "equipped": index in flagged,
+                        }
+                        for index, item_id in enumerate(("broadsword", "dagger"))
+                    ]
+                    self.character.save()
+                    data = self.post_json(self.url(name), posted).json()
+                    self.assertIsNone(data["default_weapon_index"])
+
+    def test_unticking_another_weapon_leaves_the_default(self):
+        self.tick(self.DAGGER)
+        data = self.tick(self.BROADSWORD, ticked=False).json()
+        self.assertEqual(data["default_weapon_index"], self.DAGGER)
+
+    def test_an_import_keeps_one_weapon_chosen_and_no_packed_one(self):
+        payload = json.loads(generate_character_json(self.character))
+        payload["data"]["equipment"] = [
+            {"item_id": "mace", "quantity": 1, "equipped": True, "in_pack": True},
+            {"item_id": "broadsword", "quantity": 1, "equipped": True},
+            {"item_id": "dagger", "quantity": 1, "equipped": True},
+        ]
+        carried = validate_import_payload(payload).fields["equipment"]
+        self.assertEqual([item["equipped"] for item in carried], [False, True, False])
+
+    def test_a_weapon_the_boards_cannot_use_says_so_and_they_agree(self):
+        """A club and a custom weapon have no damage the boards can roll."""
+        said = characters_words().pages
+        moonblade = {"item_id": "custom", "name": "Moonblade", "category": "weapons"}
+        for unusable in ({"item_id": "club"}, moonblade):
+            for ticked in (True, False):
+                with self.subTest(unusable=unusable, ticked=ticked):
+                    self.character.equipment = [
+                        {**unusable, "quantity": 1, "equipped": ticked},
+                        {"item_id": "dagger", "quantity": 1},
+                    ]
+                    self.character.save()
+                    self.assertEqual(
+                        self.character.weapon_notes,
+                        {0: said.not_for_the_boards, 1: said.starts_the_fight},
+                    )
+                    self.assertEqual(
+                        _seated_arms(self.character).weapon.item_id, "dagger"
+                    )
+                    self.assertEqual(
+                        weapon_in_hand_name(self.character), get_item_name("dagger")
+                    )
+
+    def test_the_owner_and_a_game_master_may_set_it_and_nobody_else(self):
+        self.assertEqual(self.tick(self.DAGGER).status_code, 200)
+        self.as_player()
+        self.assertEqual(self.tick(self.BROADSWORD).status_code, 200)
+        self.logout()
+        self.login_as(self.create_user("stranger"))
+        self.assertEqual(self.tick(self.DAGGER).status_code, 403)
+        self.character.refresh_from_db()
+        self.assertEqual(self.character.default_weapon_index, self.BROADSWORD)
+
+    def test_a_weapon_in_a_dropped_pack_says_why_it_cannot_be_ticked(self):
+        self.character.equipment[self.DAGGER]["in_pack"] = True
+        self.character.pack_dropped = True
+        self.character.save()
+        self.as_player()
+        said = default_weapon_refusals(self.character.equipment, pack_dropped=True)
+        self.assertEqual(list(said), [self.DAGGER])
+        response = self.tick(self.DAGGER)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], said[self.DAGGER])
 
 
 class StackedEquipmentCapTest(BaseTestCase):

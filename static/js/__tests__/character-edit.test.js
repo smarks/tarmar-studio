@@ -55,6 +55,7 @@ const CONFIG_DEFAULTS = {
     survivalTarget: 'Survival (test words): {dice} against {target}',
     survivalTargetVaries: 'Survival (test words): {dice}, target by track',
     noEquipment: 'Nothing carried (test words).',
+    defaultWeaponLabel: 'Default weapon (test words)',
     selectItem: 'Pick an item (test words)',
     causeOfDeathRequired: 'Say how they died (test words)',
     // The visibility badge's two words (#246), here a test's own.
@@ -3895,18 +3896,23 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
         expect(input.value).toBe('');
     });
 
-    test('readying a weapon posts the choice, and the Attack panel follows the hand (#846)', async () => {
+    test('ticking the default weapon posts the choice, and the Attack panel follows the hand (#846, #525)', async () => {
+        const notes = () => [...document.querySelectorAll('.equipment-row')]
+            .map((row) => row.querySelector('.item-held-note')?.textContent);
         await loadPage({
             initialEquipment: [{ item_id: 'dagger' }, { item_id: 'sword' }],
             weaponInHandIndex: 0,
+            weaponNotes: { 0: 'Starts <it>' },
         });
-        const radios = document.querySelectorAll('#equipment-list input[name="held-weapons"]');
-        expect(radios).toHaveLength(2);
-        expect(radios[0].checked).toBe(true);
+        const boxes = document.querySelectorAll('#equipment-list .item-held input[type="checkbox"]');
+        expect(boxes).toHaveLength(2);
+        // None ticked: the weapon the rule chose says so, and is not ticked.
+        expect([...boxes].map((box) => box.checked)).toEqual([false, false]);
+        expect(notes()).toEqual(['Starts <it>', undefined]);
 
         routeFetch([jsonResponse({
             success: true, equipment: [{ item_id: 'dagger' }, { item_id: 'sword', equipped: true }],
-            weapon_in_hand_index: 1, shield_in_use_index: null,
+            weapon_in_hand_index: 1, default_weapon_index: 1, weapon_notes: {}, shield_in_use_index: null,
             attack_weapons: [
                 { index: 0, item_id: 'dagger', name: 'Dagger', weapon_class: 'Light', damage: '1d4', length: ', short', in_hand: false },
                 { index: 1, item_id: 'sword', name: 'Sword', weapon_class: 'Medium', damage: '1d8', length: ', medium', in_hand: true },
@@ -3914,18 +3920,49 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
             attack_gm_adjudicated_weapons: [],
             weapon_to_hit_mod: 2,
         })]);
-        radios[1].checked = true;
-        radios[1].dispatchEvent(new Event('change', { bubbles: true }));
+        boxes[1].checked = true;
+        boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
         await flush();
 
         const posted = JSON.parse(fetch.mock.calls.at(-1)[1].body);
         expect(posted).toEqual({ index: 1, equipped: true });
-        const after = document.querySelectorAll('#equipment-list input[name="held-weapons"]');
-        expect(after[1].checked).toBe(true);
+        const after = document.querySelectorAll('#equipment-list .item-held input[type="checkbox"]');
+        expect([...after].map((box) => box.checked)).toEqual([false, true]);
+        expect(notes()).toEqual([undefined, undefined]);
         const select = document.getElementById('attack-weapon');
         expect(select.value).toBe('1');
         expect(select.selectedOptions[0].textContent).toContain('in hand');
         expect(document.getElementById('weapon-to-hit').textContent).toBe('+2');
+    });
+
+    test('a weapon a player may not hold is disabled and says why; a Game Master\'s is not (#525)', async () => {
+        const barred = {
+            initialEquipment: [{ item_id: 'dagger' }, { item_id: 'sword' }],
+            weaponInHandIndex: 0, defaultWeaponIndex: 0,
+            defaultWeaponRefusals: { 1: 'Not on <foot>' },
+            weaponNotes: { 1: 'Starts it' },
+        };
+        await loadPage({ ...barred, canSetItemModifiers: false });
+        const box = () => document.querySelector('#default-weapon-1');
+        expect(document.querySelector('#default-weapon-0').disabled).toBe(false);
+        expect(box().disabled).toBe(true);
+        expect(document.getElementById(box().getAttribute('aria-describedby')).textContent)
+            .toBe('Not on <foot>');
+        // The refusal does not hide what a fight starts with.
+        expect(box().closest('.item-held').textContent).toContain('Starts it');
+        await loadPage({ ...barred, canSetItemModifiers: true });
+        expect(box().disabled).toBe(false);
+    });
+
+    test('a reader who cannot edit sees which weapon is the default (#525)', async () => {
+        const carried = { initialEquipment: [{ item_id: 'dagger' }, { item_id: 'sword' }], canEdit: false };
+        await loadPage({ ...carried, weaponInHandIndex: 1, defaultWeaponIndex: 1 });
+        const rows = () => [...document.querySelectorAll('.equipment-row')].map((row) => row.textContent);
+        expect(rows()[0]).not.toContain(CONFIG_DEFAULTS.defaultWeaponLabel);
+        expect(rows()[1]).toContain(CONFIG_DEFAULTS.defaultWeaponLabel);
+        expect(document.querySelector('#equipment-list input')).toBeNull();
+        await loadPage({ ...carried, defaultWeaponIndex: null, weaponNotes: { 0: 'Starts it' } });
+        expect(rows()[0]).toContain('Starts it');
     });
 
     test('a purchase and a run repaint the Wealth table\'s spent and earned lines (#792)', async () => {
