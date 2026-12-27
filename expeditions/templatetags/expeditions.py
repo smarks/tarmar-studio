@@ -7,11 +7,15 @@ from django.template import Context
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
 
+from battle.models import Battle
+from battle.return_links import battle_address
+from battle.wording import listed_markup
 from characters.models import Character
+from common.wording import fill_with_markup, link_markup
 
 from ..dice import dice_in_words
 from ..log_entries import Coloured, LogEntry, coloured_entry_of, heading_of
-from ..models import ExpeditionEvent
+from ..models import Expedition, ExpeditionEvent
 from ..pickers import AddableRow, with_battles
 from ..saves_waiting import waiting_at
 from ..wording import words
@@ -79,8 +83,35 @@ def dice_in_words_filter(specification: str) -> str:
     return dice_in_words(specification)
 
 
+@register.simple_tag
+def held_by_battles(
+    name: str, battles: Sequence[Battle], expedition: Expedition
+) -> SafeString:
+    """Which live battles on the hex board hold a fighter, each linked to its
+    own page, which offers the way back to this expedition's dashboard.
+
+    Args:
+        name: The fighter's name.
+        battles: The battles, at least one, in the order to name them.
+        expedition: The expedition whose dashboard says so.
+    """
+    said = words().party_panel
+    links = [
+        link_markup(battle_address(battle.pk, expedition.pk), battle.name)
+        for battle in battles
+    ]
+    if len(links) == 1:
+        return fill_with_markup(said.in_battle, name=name, battle=links[0])
+    return fill_with_markup(
+        said.in_battles,
+        name=name,
+        count=str(len(links)),
+        battles=listed_markup(links),
+    )
+
+
 @register.filter(name="with_battles")
 def with_battles_filter(characters: Sequence[Character]) -> list[AddableRow]:
-    """The Add a character rows, each with the live battle that holds the
+    """The Add a character rows, each with the live battles that hold the
     character (:func:`expeditions.pickers.with_battles`)."""
     return with_battles(characters)

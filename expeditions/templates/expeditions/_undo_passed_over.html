@@ -1,0 +1,2 @@
+{# The lines Undo passes over that still stand, and why (issue #575). Takes would, an expeditions.undo.Offer. #}
+{% if would.passed_over %}<div class="expedition-saves-note expedition-undo-with-it" id="expedition-undo-passed-over">{% for sentence in would.passed_over %}<p>{{ sentence }}</p>{% endfor %}</div>{% endif %}

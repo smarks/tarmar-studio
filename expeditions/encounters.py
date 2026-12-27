@@ -1166,8 +1166,9 @@ class FigureCard:
             (:func:`expeditions.seating.figure_ref`).
         fall: How it has fallen, if it has: unconscious or dead
             (:func:`expeditions.seating.fall_of`); ``None`` for a person who cannot be seated.
-        battle: The live battle on the hex board that holds a person
-            (:func:`expeditions.services.live_fights`); else ``None``.
+        battles: The live battles on the hex board that hold a person, the
+            oldest first (:func:`expeditions.services.live_fights`); empty
+            for none.
     """
 
     figure: ExpeditionFigure
@@ -1178,7 +1179,7 @@ class FigureCard:
     block_mark: str = ""
     ref: str = ""
     fall: Fall | None = None
-    battle: Battle | None = None
+    battles: tuple[Battle, ...] = ()
 
 
 def _person_reading(figure: ExpeditionFigure) -> PersonReading:
@@ -1206,7 +1207,9 @@ def _fall(figure: ExpeditionFigure) -> Fall | None:
         return None
 
 
-def _card(figure: ExpeditionFigure, fights: Mapping[int, Battle]) -> FigureCard:
+def _card(
+    figure: ExpeditionFigure, fights: Mapping[int, tuple[Battle, ...]]
+) -> FigureCard:
     ref, fall = figure_ref(figure.pk), _fall(figure)
     if not figure.is_monster:
         return FigureCard(
@@ -1216,8 +1219,10 @@ def _card(figure: ExpeditionFigure, fights: Mapping[int, Battle]) -> FigureCard:
             person=_person_reading(figure),
             ref=ref,
             fall=fall,
-            battle=(
-                None if figure.character_id is None else fights.get(figure.character_id)
+            battles=(
+                ()
+                if figure.character_id is None
+                else fights.get(figure.character_id, ())
             ),
         )
     return FigureCard(
@@ -1246,7 +1251,7 @@ class EncounterGroup:
 
 
 def encounter_groups(
-    expedition: Expedition, fights: Mapping[int, Battle] | None = None
+    expedition: Expedition, fights: Mapping[int, tuple[Battle, ...]] | None = None
 ) -> list[EncounterGroup]:
     """The encounters standing on the dashboard, newest first, with their figures.
 

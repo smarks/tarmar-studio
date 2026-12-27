@@ -9,7 +9,7 @@
         <div class="party-member-words">
             <strong>{{ character.name }}</strong>
             <span class="party-member-detail">{% filled party_words.owner player=character.user.username %}</span>
-            {% if row.battle %}{% include "expeditions/_in_battle.html" with name=character.name battle=row.battle %}{% endif %}
+            {% if row.battles %}{% include "expeditions/_in_battle.html" with name=character.name battles=row.battles %}{% endif %}
         </div>
         <form method="post" action="{% url 'expeditions:party_add' expedition.pk %}" class="party-member-action" data-expedition-action>
             <input type="hidden" name="character_id" value="{{ character.pk }}">

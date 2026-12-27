@@ -1518,9 +1518,9 @@ class FighterCard:
             character has no weapon at all (``Character.carries_no_weapon``)
             and the table has given them none since: nothing in hand, none
             carried, none at their feet (issue #524). Never a monster's.
-        battle: The live battle on the hex board that holds them, whose own
-            turns write their wounds
-            (:func:`expeditions.services.live_fights`); else ``None``.
+        battles: The live battles on the hex board that hold them, whose own
+            turns write their wounds, the oldest first
+            (:func:`expeditions.services.live_fights`); empty for none.
     """
 
     ref: str
@@ -1532,7 +1532,7 @@ class FighterCard:
     is_dead: bool = False
     ready: ReadyControl | None = None
     carries_no_weapon: bool = False
-    battle: Battle | None = None
+    battles: tuple[Battle, ...] = ()
 
     @property
     def battle_refusal(self) -> str:
@@ -1540,7 +1540,7 @@ class FighterCard:
         resolving refuses them
         (:func:`expeditions.resolve.live_fight_refusal`); ``""`` for one
         none holds."""
-        if self.battle is None:
+        if not self.battles:
             return ""
         return words().refusals.in_a_live_fight.format(name=self.name)
 
@@ -1548,12 +1548,10 @@ class FighterCard:
     def only_a_battle_holds(self) -> bool:
         """Whether a live battle is all that keeps them from acting here:
         they are seated, and neither dead nor unconscious."""
-        return (
-            self.battle is not None and self.figure is not None and self.figure.active
-        )
+        return bool(self.battles) and self.figure is not None and self.figure.active
 
 
-def card_of(seat: Seat, fights: Mapping[int, Battle]) -> FighterCard:
+def card_of(seat: Seat, fights: Mapping[int, tuple[Battle, ...]]) -> FighterCard:
     """A fighter's card, read from a seat that may not be saved.
 
     Args:
@@ -1618,7 +1616,7 @@ def card_of(seat: Seat, fights: Mapping[int, Battle]) -> FighterCard:
             and not figure.spare_weapons
             and not seat.ground_weapons
         ),
-        battle=None if character is None else fights.get(character.pk),
+        battles=() if character is None else fights.get(character.pk, ()),
     )
 
 
@@ -2392,7 +2390,7 @@ def seats_at_the_table(
 
 
 def combat_table(
-    expedition: Expedition, fights: Mapping[int, Battle] | None = None
+    expedition: Expedition, fights: Mapping[int, tuple[Battle, ...]] | None = None
 ) -> CombatTable:
     """The combat panel, read from the records.
 

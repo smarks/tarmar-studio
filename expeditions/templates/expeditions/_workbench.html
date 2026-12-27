@@ -66,7 +66,7 @@ and words.
             </label>
             {% if bench.target_why_not %}<p class="expedition-saves-note" id="expedition-workbench-target-why-not">{{ bench.target_why_not }}</p>{% endif %}
         </div>
-        {% if bench.in_battle %}<div id="expedition-workbench-in-battle">{% for card in bench.in_battle %}{% include "expeditions/_in_battle.html" with name=card.name battle=card.battle %}{% endfor %}</div>{% endif %}
+        {% if bench.in_battle %}<div id="expedition-workbench-in-battle">{% for card in bench.in_battle %}{% include "expeditions/_in_battle.html" with name=card.name battles=card.battles %}{% endfor %}</div>{% endif %}
         <div class="expedition-workbench-boxes">
             <div class="expedition-workbench-box" id="expedition-workbench-actor-box">
                 <h4>{{ workbench_words.actor_box_heading }}</h4>

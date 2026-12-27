@@ -24,7 +24,7 @@ and, for a row with something to add beneath its line, ``note`` and
     {% if ruling.can_rule %}
     <form method="post" action="{{ undo_url }}" class="{{ form_class }}">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% include "battle/_back_here.html" %}
         <input type="hidden" name="{{ ruling.fields.combatant }}" value="{{ entry.combatant_id }}">
         <input type="hidden" name="{{ subject_field }}" value="{{ subject }}">
         <input type="hidden" name="{{ flag_field }}" value="">

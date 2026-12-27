@@ -647,7 +647,8 @@
      */
     function reloadFromPoll(id, address) {
         stopPagePoll(id);
-        if (address && address !== root.location.pathname) {
+        const here = root.location;
+        if (address && new URL(address, here.href).pathname !== here.pathname) {
             pageNavigation.go(address);
         } else {
             pageNavigation.reload();

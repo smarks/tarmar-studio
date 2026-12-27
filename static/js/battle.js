@@ -4481,6 +4481,20 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * The address of the page the board is on, which its forms come back to:
+     * the battle page's own, as its turn panel carries it, since the window's
+     * is the endpoint's on a page answering a refused post (tarmar-studio
+     * #573); else the window's (the GM chat).
+     *
+     * @param {HTMLElement|null} panel - the turn panel
+     * @returns {string}
+     */
+    function pageAddress(panel) {
+        return (panel && panel.dataset.pageUrl)
+            || `${window.location.pathname}${window.location.search}`;
+    }
+
+    /**
      * The stale-pools notice's record within ``container`` (#134): its
      * ``data-record``, or null when there is no notice.
      *
@@ -4815,7 +4829,7 @@ if (typeof module !== 'undefined' && module.exports) {
             }
             const back = staleSlot.querySelector('input[name="next"]');
             if (back) {
-                back.value = `${window.location.pathname}${window.location.search}`;
+                back.value = pageAddress(panel);
             }
         }
 
@@ -5735,7 +5749,7 @@ if (typeof module !== 'undefined' && module.exports) {
             repaintSurrender(
                 data.surrender_html,
                 seats,
-                `${window.location.pathname}${window.location.search}`,
+                pageAddress(panel),
                 root
             );
             const onTheBoard = [arena, aimBar]
@@ -5772,7 +5786,7 @@ if (typeof module !== 'undefined' && module.exports) {
             // The Game Master's rulings, repainted from the records (#867, #37).
             repaintRulings(
                 data.rulings_html,
-                `${window.location.pathname}${window.location.search}`,
+                pageAddress(panel),
                 root
             );
             if (button) {

@@ -4,7 +4,8 @@ A character page reached with a dashboard as ``?next=`` names the dashboard
 as the way back, in the dashboard's own words. The party panel's "Create a
 character" no longer sends anybody there: it makes a character in place
 (``expeditions.new_character``, Spencer, 2026-12-23), so the way back takes
-nothing with it.
+nothing with it. The page of a live battle reached from a dashboard offers it
+too (``battle.return_links``, issue #573).
 """
 
 from __future__ import annotations
@@ -33,8 +34,11 @@ def dashboard_return_link(
         subject: The character just made or edited, or ``None``.
 
     Returns:
-        The way back, or ``None`` for an expedition that is not there.
+        The way back, or ``None`` for an expedition that is not there, or for
+        somebody who may not open a dashboard.
     """
+    if not getattr(user, "can_manage_users", False):
+        return None
     if not Expedition.objects.filter(
         pk=match.kwargs.get("pk"), is_deleted=False
     ).exists():

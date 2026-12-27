@@ -31,12 +31,14 @@ from expeditions.combat import (
     read_exchange,
 )
 from expeditions.dice import Owed
+from expeditions.log_entries import heading_of
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
     ARC_SIDE,
     ARCS,
     KIND_READIED,
+    ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
     Seat,
@@ -450,7 +452,7 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         )
         return card
 
-    def make_ready(self, seen: object) -> object:
+    def make_ready(self, seen: object) -> ExpeditionEvent:
         return combat.make_ready(
             self.expedition.pk, self.game_master, self.kael_ref, seen
         )
@@ -507,6 +509,14 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         line.refresh_from_db()
         self.assertFalse(line.undoable)
         self.assertIsNone(line.undone_at)
+        # Undo's note on it (#575) claims no change and no death: neither was.
+        said = words().log
+        self.assertIn(
+            said.undo_passes_over.format(
+                line=heading_of(line), reason=said.undo_passed_set_aside
+            ),
+            undo.offer(self.expedition).passed_over,
+        )
 
     def test_undo_after_the_reload_changed_since_leaves_it_and_says_so(self):
         self.act(A_MISS, self.shooting)

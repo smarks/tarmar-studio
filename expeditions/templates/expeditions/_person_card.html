@@ -41,7 +41,7 @@ this card (data-expedition-error-scope); each control names itself
     {% elif not person.shown %}
     <p class="expedition-member-state">{{ monsters_words.person_gone }}</p>
     {% endif %}
-    {% if person.shown and card.battle %}{% include "expeditions/_in_battle.html" with name=figure.display_name battle=card.battle %}{% endif %}
+    {% if person.shown and card.battles %}{% include "expeditions/_in_battle.html" with name=figure.display_name battles=card.battles %}{% endif %}
     {% if person.shown and figure.person_tables %}
     <details class="expedition-person-tables" open data-expedition-details="figure-tables-{{ figure.pk }}">
         <summary data-focus-key="figure-tables-{{ figure.pk }}">{{ figure.person_tables.title }}</summary>

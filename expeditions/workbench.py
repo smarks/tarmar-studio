@@ -180,7 +180,7 @@ DRAFT_FIELDS: tuple[str, ...] = (
 def draft_of(
     expedition: Expedition,
     game_master: Any,
-    fights: Mapping[int, Battle] | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> Workbench:
     """A Game Master's draft on an expedition: the row, or an empty one that
     is not saved until something is chosen.
@@ -213,7 +213,9 @@ def draft_of(
     return draft
 
 
-def _first_to_move(expedition: Expedition, fights: Mapping[int, Battle]) -> str:
+def _first_to_move(
+    expedition: Expedition, fights: Mapping[int, tuple[Battle, ...]]
+) -> str:
     """The fighter an open draft is on, as the page names them: nobody while
     a roll for the turn's initiative is owed, then the first in the turn's
     order who can act and has not acted. Who that is is
@@ -831,7 +833,7 @@ def reading(
     game_master: Any,
     draft: Workbench | None = None,
     *,
-    fights: Mapping[int, Battle] | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> WorkbenchReading:
     """The workbench for one Game Master, read from the records, with why
     no die can be taken now, if none can (:func:`_dice_why_not`).
@@ -942,7 +944,7 @@ def _choices_why_not(read: WorkbenchReading) -> str:
 
 
 def _read(
-    expedition: Expedition, draft: Workbench, fights: Mapping[int, Battle]
+    expedition: Expedition, draft: Workbench, fights: Mapping[int, tuple[Battle, ...]]
 ) -> WorkbenchReading:
     """The workbench for one Game Master, read from the records.
 

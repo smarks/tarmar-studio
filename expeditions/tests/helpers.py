@@ -13,8 +13,10 @@ from unittest.mock import patch
 
 from django.test import override_settings
 from django.urls import reverse
+from django.utils.html import escape
 
 from battle.models import Battle
+from battle.return_links import battle_address
 from battle.services import create_battle
 from bestiary.generation import catalog_queryset
 from bestiary.models import Beast
@@ -381,6 +383,11 @@ class LiveBoard(ExpeditionTestCase):
             seed=BATTLE_SEED,
             character_ids=tuple(character.pk for character in characters),
         )
+
+    def link_to(self, battle: Battle) -> str:
+        """The dashboard's link to a battle, which says where it leads back."""
+        address = battle_address(battle.pk, self.expedition.pk)
+        return f'<a href="{address}">{escape(battle.name)}</a>'
 
     def refusal_of(self, name: str) -> str:
         return words().refusals.in_a_live_fight.format(name=name)

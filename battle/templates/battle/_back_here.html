@@ -1,0 +1,2 @@
+{# Where a form on the board's page comes back to: that page, the battle's own or the GM chat, never the endpoint a refused post was answered from (tarmar-studio #573). #}
+{% load page_address %}<input type="hidden" name="next" value="{% page_address %}">
