@@ -26,7 +26,7 @@ from expeditions import days as day_count
 from expeditions.combat import figure_ref
 from expeditions.encounters import PAYLOAD_ENCOUNTER, PAYLOAD_FIGURES
 from expeditions.figures import STOPS, block_mark
-from expeditions.log_entries import entry_of
+from expeditions.log_entries import entry_of, heading_of
 from expeditions.models import (
     KIND_ACTION,
     KIND_BEASTS_ADDED,
@@ -925,6 +925,7 @@ class UndoEveryKindTest(FightTestCase):
                 beasts,
                 "",
                 said.undo_stood_confirm.format(line=beasts.message, count=2),
+                line=heading_of(beasts),
             ),
         )
         self.undo()

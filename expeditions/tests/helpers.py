@@ -34,7 +34,6 @@ from expeditions import (
     due,
     encounter_checks,
     encounters,
-    falls,
     initiative,
     resolve,
     services,
@@ -89,7 +88,8 @@ def without_colour(markup: str) -> str:
 
 @contextmanager
 def survival_save_showing(*faces: int) -> Iterator[None]:
-    """Have every survival save rolled inside the block show these dice.
+    """Have every survival save rolled inside the block show these dice, on
+    the sheet's path or thrown for the dashboard to show.
 
     A save's own dice decide whether the character lives, so a test that
     goes on to do something with them afterwards names the dice: left to
@@ -100,8 +100,42 @@ def survival_save_showing(*faces: int) -> Iterator[None]:
     def rolled(character_id: int, **kwargs: Any):
         return real(character_id, roller=FacesRoller(*faces), **kwargs)
 
-    with patch.object(character_services, "roll_survival_save", rolled):
+    throw = due._throw  # noqa: SLF001
+
+    def thrown(die: due.DieDue, roller: Roller | None) -> list[int]:
+        return throw(die, roller if die.save is None else FacesRoller(*faces))
+
+    with (
+        patch.object(character_services, "roll_survival_save", rolled),
+        patch.object(due, "_throw", thrown),
+    ):
         yield
+
+
+def rolls_shown(expedition_id: int, viewer: Any, kind: str) -> dict[str, due.RollShown]:
+    """Each roll of a set (``initiative`` or ``saves``) as a page just drawn
+    for ``viewer`` would accept it, by fighter."""
+    expedition = Expedition.objects.get(pk=expedition_id)
+    drawn: due.RollSet | None = getattr(due.bench_drawn(expedition, viewer), kind)
+    return {
+        roll.row: due.RollShown(
+            key=roll.key,
+            total=roll.value,
+            shown=roll.mark,
+            asked=roll.sends[due.ASKED],
+        )
+        for roll in (() if drawn is None else drawn.rolls)
+    }
+
+
+def as_sent(roll: due.RollShown) -> dict[str, object]:
+    """What a roll's Accept posts from the page that showed it."""
+    return {
+        due.KEY: roll.key,
+        due.TOTAL: str(roll.total),
+        due.SHOWN: roll.shown,
+        due.ASKED: roll.asked,
+    }
 
 
 def first_catalog_beast() -> Beast:
@@ -226,31 +260,18 @@ class ExpeditionTestCase(BaseTestCase):
         """Each roll owed for the turn's initiative as a page just drawn for
         ``actor`` (the Game Master when not given) would accept it, by
         fighter."""
-        drawn = due.bench_drawn(
-            Expedition.objects.get(pk=self.expedition.pk), actor or self.game_master
-        ).initiative
-        return {
-            roll.row: due.RollShown(
-                key=roll.key,
-                total=roll.value,
-                shown=roll.mark,
-                asked=roll.sends[due.ASKED],
-            )
-            for roll in (() if drawn is None else drawn.rolls)
-        }
+        return rolls_shown(self.expedition.pk, actor or self.game_master, "initiative")
+
+    def saves_shown(self, actor: Any = None) -> dict[str, due.RollShown]:
+        """Each survival save owed, likewise."""
+        return rolls_shown(self.expedition.pk, actor or self.game_master, "saves")
 
     def initiative_sent(self) -> dict[str, list[dict[str, object]]]:
         """What Accept all posts from a page just drawn, each box as it was
         drawn."""
         return {
             due.SET_OF_ROLLS: [
-                {
-                    due.KEY: roll.key,
-                    due.TOTAL: str(roll.total),
-                    due.SHOWN: roll.shown,
-                    due.ASKED: roll.asked,
-                }
-                for roll in self.initiative_shown().values()
+                as_sent(roll) for roll in self.initiative_shown().values()
             ]
         }
 
@@ -271,7 +292,7 @@ class ExpeditionTestCase(BaseTestCase):
             RollDue.objects.filter(
                 key__in=[die.key for die in due._initiative_due(expedition)]  # noqa: SLF001
             ).delete()
-            due.ensure(expedition, by, roller=NamedFor(roller, initiative=True))
+            due.ensure(expedition, by, roller=NamedFor(roller, due.INITIATIVE_ROLL))
         return due.accept_all_initiative(
             self.expedition.pk, by, list(self.initiative_shown(by).values())
         )
@@ -597,20 +618,23 @@ def roll_and_hold(
 
 class NamedFor(Roller):
     """Hands a named roller to one part of what a page throws, and to
-    nothing else: the die its workbench owes, or the rolls owed for
-    initiative (:mod:`expeditions.due`). The other part's dice each show
-    their lowest face, so a test names the dice it is about."""
+    nothing else: the die its workbench owes, the rolls owed for initiative
+    or the survival saves (:mod:`expeditions.due`). The other parts' dice
+    each show their lowest face, so a test names the dice it is about."""
 
-    def __init__(self, named: Roller, *, initiative: bool) -> None:
+    def __init__(self, named: Roller, kind: str) -> None:
         super().__init__()
         self._named = named
-        self._initiative = initiative
+        self._kind = kind
         self._other = LowestFaces()
 
     def roll(self, specification: str, *, purpose: str, **asked: Any) -> RollRecord:
         """Answer from the named roller, or with the lowest face."""
-        for_initiative = purpose == INITIATIVE_PURPOSE
-        roller = self._named if for_initiative == self._initiative else self._other
+        kind = {
+            INITIATIVE_PURPOSE: due.INITIATIVE_ROLL,
+            words().roll.save_purpose: due.SAVE_ROLL,
+        }.get(purpose, due.WORKBENCH_ROLL)
+        roller = self._named if kind == self._kind else self._other
         return roller.roll(specification, purpose=purpose, **asked)
 
 
@@ -624,7 +648,7 @@ def bench_as_shown(
     proposal, *_for_initiative = due.ensure(
         expedition,
         actor,
-        roller=None if roller is None else NamedFor(roller, initiative=False),
+        roller=None if roller is None else NamedFor(roller, due.WORKBENCH_ROLL),
     )
     assert read.exchange is not None
     return (
@@ -708,36 +732,35 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
     return combat.start_over(expedition_id, actor, pairing_id, seen)
 
 
-def save_shown(expedition_id: int, fighter: object) -> services.SaveSeen:
-    """What a page just drawn shows of a fighter's survival saves: the turn,
-    and how many the log holds for them in it. A reference that names
-    nobody is said to show none."""
+def roll_fighter_save(
+    expedition_id: int, actor: Any, fighter: str, *, roller: Roller | None = None
+) -> ExpeditionEvent:
+    """Throw the survival save a fighter owes, in place of any thrown
+    already, and accept it as a page just drawn shows it.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: Who presses Accept.
+        fighter: Whose save, as the page names them. One who owes none is
+            pressed for all the same, as from a page out of step.
+        roller: What throws the dice; the site's own when not given.
+    """
     expedition = Expedition.objects.get(pk=expedition_id)
-    try:
-        member, figure = combat.fighter_named(expedition, fighter)
-    except services.ExpeditionRefusal:
-        return services.SaveSeen(turn=expedition.turn, saves=0)
-    if member is not None:
-        saves = services.saves_this_turn(expedition, character=member)
-    else:
-        assert figure is not None
-        saves = services.saves_seen_of(expedition, figure)
-    return services.SaveSeen(turn=expedition.turn, saves=saves)
-
-
-def roll_fighter_save(expedition_id: int, actor: Any, fighter: object, **asked: Any):
-    """Roll the save a fighter owes, as a page just drawn would ask."""
-    return falls.roll_save(
-        expedition_id, actor, fighter, save_shown(expedition_id, fighter), **asked
+    RollDue.objects.filter(
+        key__in=[
+            die.key
+            for die in due._saves_due(expedition)  # noqa: SLF001
+            if die.fighter == fighter
+        ]
+    ).delete()
+    if roller is not None:
+        due.ensure(expedition, actor, roller=NamedFor(roller, due.SAVE_ROLL))
+    owed = rolls_shown(expedition_id, actor, "saves")
+    return due.accept_save(
+        expedition_id, actor, owed.get(fighter, due.RollShown("", 0, "", ""))
     )
 
 
 def roll_member_save(expedition_id: int, actor: Any, character_id: int):
-    """Roll a member's save from the party panel, as a page just drawn
-    would ask."""
-    return services.roll_member_survival_save(
-        expedition_id,
-        actor,
-        character_id,
-        save_shown(expedition_id, combat.member_ref(character_id)),
-    )
+    """:func:`roll_fighter_save` for a party member."""
+    return roll_fighter_save(expedition_id, actor, combat.member_ref(character_id))

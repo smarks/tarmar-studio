@@ -224,7 +224,7 @@ def _first_to_move(expedition: Expedition, fights: Mapping[int, Battle]) -> str:
     order = initiative.reading(expedition, seats)
     if order.is_owed:
         return ""
-    cards = {seat_ref(seat): card_of(expedition, seat, fights) for seat in seats}
+    cards = {seat_ref(seat): card_of(seat, fights) for seat in seats}
     acting = [seat_ref(seat) for seat in initiative.turn_order(seats, order)]
     return _next_in_order(acting, cards, "", _acted_this_turn(expedition, acting))
 
@@ -970,7 +970,7 @@ def _read(
     said = words().workbench
     seats = seats_at_the_table(expedition)
     mark = page_mark(expedition, draft, seats)
-    cards = {seat_ref(seat): card_of(expedition, seat, fights) for seat in seats}
+    cards = {seat_ref(seat): card_of(seat, fights) for seat in seats}
     by_ref = {seat_ref(seat): seat for seat in seats}
     order = initiative.reading(expedition, seats)
     acting = [seat_ref(seat) for seat in initiative.turn_order(seats, order)]
@@ -1501,7 +1501,7 @@ def choose(
         seats = seats_at_the_table(expedition)
         by_ref = {seat_ref(seat): seat for seat in seats}
         fights = live_fights(expedition)
-        cards = {ref: card_of(expedition, seat, fights) for ref, seat in by_ref.items()}
+        cards = {ref: card_of(seat, fights) for ref, seat in by_ref.items()}
         if _held_pairing(draft, by_ref) is not None:
             # The choices the dice were thrown for stay as they are until
             # the dice are let go, as the page draws them
@@ -1727,12 +1727,15 @@ class Band:
         words: What any of them does, in words.
         wins: Whether that is what the roll was for: a hit, or a critical
             hit confirmed.
+        grave: Whether a fighter dies of it, which the page sets apart from
+            every other verdict, over and above its words.
     """
 
     lowest: int
     highest: int
     words: str
     wins: bool = False
+    grave: bool = False
 
 
 #: What the engine calls the rolls of a blow that come off.

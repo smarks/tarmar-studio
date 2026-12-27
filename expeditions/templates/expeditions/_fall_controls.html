@@ -1,16 +1,12 @@
 {% comment %}
 What a monster's or a person's card offers for a figure that has fallen, or
-may (issue #427): the survival save when one is owed, and the Game Master's
-own word on a death: Mark dead, with its cause, or Revive for one already
-dead. Takes card (expeditions.encounters.FigureCard), figure, expedition,
-combat_words, party_words and death_cause_max_length.
+may (issue #427): the Game Master's own word on a death: Mark dead, with its
+cause, or Revive for one already dead. Takes card
+(expeditions.encounters.FigureCard), figure, expedition, party_words and
+death_cause_max_length.
 {% endcomment %}
 {% load wording %}
 {% if card.fall %}
-{% if card.fall.save_due %}
-{% filled combat_words.save_due name=figure.display_name as owed_line %}
-{% include "expeditions/_save_due.html" with ref=card.ref line=owed_line key="figure" saves_seen=card.saves_seen why_not=card.save_why_not %}
-{% endif %}
 {% if card.fall.is_dead %}
 {% filled party_words.revive_confirm name=figure.display_name as revive_question %}
 <form method="post" action="{% url 'expeditions:fighter_revive' expedition.pk %}" data-expedition-action

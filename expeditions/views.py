@@ -17,6 +17,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+import time
 from collections.abc import Callable
 from http import HTTPStatus
 from typing import Any
@@ -95,6 +96,7 @@ from .panels import (
     PANEL_LOG,
     PANEL_MONSTERS,
     PANEL_PARTY,
+    PANEL_SAVES,
     PANEL_TOP_BAR,
     drawn,
 )
@@ -108,6 +110,8 @@ from .pickers import (
     party_picker,
 )
 from .refine import refine_form
+from .saves_waiting import WAITING_PLACES, WAITING_TEMPLATE, waiting_at
+from .seating import figure_ref, member_ref
 from .undo import offer
 from .wording import words
 
@@ -117,6 +121,14 @@ ACTIVE_PAGE = "expeditions"
 #: The query parameter that turns the list page's second list, the deleted
 #: expeditions, which pages apart from the expeditions themselves.
 DELETED_PAGE_PARAM = "deleted_page"
+#: What a press sends back of the survival saves its page was showing
+#: (:attr:`expeditions.due.RollSet.shown`; ``expedition.js`` adds it to every
+#: post).
+SAVES_SHOWN = "saves_shown"
+
+#: When what an answer draws was read, in microseconds since 1970 by the
+#: server's clock, which a number in JavaScript holds exactly.
+READ_AT = "read_at"
 #: ListView's own parameter, which turns the expeditions.
 LIST_PAGE_PARAM = "page"
 
@@ -131,6 +143,7 @@ PANEL_TEMPLATES = {
     PANEL_ENCOUNTERS: "expeditions/_encounters_panel.html",
     PANEL_MONSTERS: "expeditions/_monsters_panel.html",
     PANEL_COMBAT: "expeditions/_combat_panel.html",
+    PANEL_SAVES: "expeditions/_saves_panel.html",
     PANEL_TOP_BAR: "expeditions/_top_bar_facts.html",
 }
 #: The panels each kind of change draws again: its own and the log, and no
@@ -298,8 +311,9 @@ class ExpeditionPartyPickerView(ExpeditionAccessMixin, View):
 def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str, Any]:
     """Everything the dashboard and its panels render, read fresh.
 
-    Reads only, but for one thing: drawing the combat workbench throws the
-    die it owes, if nothing has yet (:func:`expeditions.due.bench_drawn`).
+    Reads only, but for one thing: drawing the combat workbench or the
+    survival saves throws the dice owed that nothing has thrown yet
+    (:func:`expeditions.due.bench_drawn`).
 
     Args:
         request: The request, for who is looking.
@@ -368,9 +382,11 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "max_range": MAX_RANGE_HEXES,
         "max_modifier": MAX_SITUATIONAL,
         # The combat workbench as this Game Master left it, with the roll it
-        # asks for: only when drawn.
-        "bench_drawn": functools.partial(
-            bench_drawn, expedition, request.user, fights=fights
+        # asks for, the rolls for initiative and the survival saves: read when
+        # one of the panels that shows any of it is drawn, and once for them
+        # all.
+        "bench_drawn": functools.cache(
+            functools.partial(bench_drawn, expedition, request.user, fights=fights)
         ),
         "roll_words": words().roll,
         "workbench_words": words().workbench,
@@ -555,7 +571,7 @@ def said_answer(
     answer: dict[str, Any] = {
         "success": True,
         "said": said,
-        "panels": _panels(request, pk, names),
+        **_panels(request, pk, names),
     }
     if unchanged:
         answer["unchanged"] = True
@@ -629,10 +645,10 @@ def card_answer(
             needs beside that context; or ``None`` when the card is no
             longer there to draw.
         logged: False when nothing changed and nothing was written to the
-            log: no panel is then sent, and so none is drawn again.
+            log: no panel but the survival saves, which the card links to, is
+            then drawn again.
     """
-    expedition = Expedition.objects.select_related("party").get(pk=pk)
-    context = dashboard_context(request, expedition)
+    context = _read_again(request, pk)
     cards = {}
     found = card_context(context)
     if found is not None:
@@ -640,10 +656,10 @@ def card_answer(
         cards[name] = render_to_string(
             template, {**context, **its_own}, request=request
         )
-    panels = _rendered(request, context, CARD_CHANGE_PANELS if logged else ())
-    return JsonResponse(
-        {"success": True, "said": said, "cards": cards, "panels": panels}
+    drawn_again = _rendered(
+        request, context, CARD_CHANGE_PANELS if logged else (PANEL_SAVES,)
     )
+    return JsonResponse({"success": True, "said": said, "cards": cards, **drawn_again})
 
 
 def member_card_answer(
@@ -682,30 +698,86 @@ def _member_row(
     )
 
 
-def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, str]:
-    """The named panels' markup, drawn from the records as they now stand."""
+def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, Any]:
+    """The named panels as an answer carries them (:func:`_rendered`), drawn
+    from the records as they now stand."""
+    return _rendered(request, _read_again(request, pk), names)
+
+
+def _read_again(request: HttpRequest, pk: int) -> dict[str, Any]:
+    """The dashboard's context for an answer, read after its own change is on
+    the record, with when (:data:`READ_AT`), taken before anything is read: so
+    of two answers the one read later has all that the other's change did, and
+    the page never draws the other over it."""
+    read_at = time.time_ns() // 1000
     expedition = Expedition.objects.select_related("party").get(pk=pk)
-    return _rendered(request, dashboard_context(request, expedition), names)
+    return {**dashboard_context(request, expedition), READ_AT: read_at}
 
 
 def _rendered(
     request: HttpRequest, context: dict[str, Any], names: tuple[str, ...]
-) -> dict[str, str]:
-    """The named panels' markup, drawn from a context already read.
+) -> dict[str, Any]:
+    """The part of an answer that draws the page again, from a context already
+    read: the named panels' markup by name (``panels``), and, with the survival
+    saves among them, every line that leads to them, by its place
+    (``saves_waiting``), and who owes one that the page was not showing, in
+    words for its live status (``saves_due``); and when it was all read.
 
     Every panel an answer carries is drawn here and nowhere else, so this is
-    where the top bar is added to those it repeats (:func:`drawn`): no caller
-    can draw the days panel or the combat panel and leave the bar stale.
+    where the top bar and the survival saves are added to the panels they are
+    read with (:func:`drawn`): no caller can draw one of those and leave
+    either stale.
 
     Args:
         request: The request, for who is looking.
-        context: The dashboard's context (:func:`dashboard_context`).
+        context: The dashboard's context (:func:`_read_again`).
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
-    return {
-        name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
-        for name in drawn(*names)
+    again = drawn(*names)
+    answer: dict[str, Any] = {
+        READ_AT: context[READ_AT],
+        "panels": {
+            name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
+            for name in again
+        },
     }
+    if PANEL_SAVES in again:
+        answer["saves_waiting"] = {
+            place: render_to_string(
+                WAITING_TEMPLATE, waiting_at(context, place), request=request
+            )
+            for place in (*WAITING_PLACES, *_cards_of(context))
+        }
+        answer["saves_due"] = _saves_due_since(request, context)
+    return answer
+
+
+def _cards_of(context: dict[str, Any]) -> list[str]:
+    """Every fighter who has a card on the page, as the page names them."""
+    expedition: Expedition = context["expedition"]
+    figures = expedition.figures.filter(encounter__cleared_at__isnull=True)
+    return [
+        *(member_ref(row.character.pk) for row in context["members"]),
+        *(figure_ref(figure_id) for figure_id in figures.values_list("pk", flat=True)),
+    ]
+
+
+def _saves_due_since(request: HttpRequest, context: dict[str, Any]) -> str:
+    """Who owes a survival save that the page a press came from was not
+    showing, in words, whatever made it due: the press, another tab, the sheet
+    or the Games Master chat. ``""`` for nobody.
+
+    The page sends back which it was showing with every press
+    (:data:`SAVES_SHOWN`, written by the server into the saves' own element);
+    one that says nothing was showing none.
+    """
+    saves = context["bench_drawn"]().saves
+    if saves is None:
+        return ""
+    data, _error = _parse_json_body(request)
+    shown = data.get(SAVES_SHOWN) if isinstance(data, dict) else None
+    new = saves.not_among(shown if isinstance(shown, str) else "")
+    return "" if new is None else words().roll.saves_newly_due.format(names=new.names)
 
 
 def _character_id(raw: object) -> int:
@@ -767,21 +839,6 @@ def member_pools(request: HttpRequest, pk: int, character_id: int) -> HttpRespon
     return member_card_answer(request, pk, event, character_id)
 
 
-#: What a survival save's button sends back to say what its page showed:
-#: the turn, and the fighter's saves the log held in it.
-SAVE_SEEN_TURN = "turn"
-SAVE_SEEN_SAVES = "saves"
-
-
-def save_seen(data: dict[str, Any]) -> services.SaveSeen:
-    """What the page that asked for a survival save was showing, off the
-    request's body."""
-    return services.SaveSeen(
-        turn=whole_number(data.get(SAVE_SEEN_TURN)),
-        saves=whole_number(data.get(SAVE_SEEN_SAVES)),
-    )
-
-
 def moved_on_answer(
     request: HttpRequest, pk: int, stale: services.MovedOn
 ) -> JsonResponse:
@@ -798,25 +855,10 @@ def moved_on_answer(
         {
             "success": False,
             "error": str(stale),
-            "panels": _panels(request, pk, stale.panels),
+            **_panels(request, pk, stale.panels),
         },
         status=HTTPStatus.CONFLICT,
     )
-
-
-@game_master_endpoint
-def member_survival_save(
-    request: HttpRequest, pk: int, character_id: int
-) -> HttpResponseBase:
-    """Roll a dying member's survival save, asked from the turn and the
-    saves the page showed (``turn``, ``saves``)."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    event = services.roll_member_survival_save(
-        pk, request.user, character_id, save_seen(data)
-    )
-    return member_card_answer(request, pk, event, character_id)
 
 
 @game_master_endpoint
@@ -904,7 +946,7 @@ def days(request: HttpRequest, pk: int) -> HttpResponseBase:
                 {
                     "success": True,
                     "said": words().days_panel.terrain_already.format(terrain=terrain),
-                    "panels": _panels(request, pk, DAYS_PANELS),
+                    **_panels(request, pk, DAYS_PANELS),
                 }
             )
         return panels_answer(request, pk, event, TERRAIN_CHANGE_PANELS)
@@ -935,7 +977,7 @@ def days(request: HttpRequest, pk: int) -> HttpResponseBase:
                 {
                     "success": True,
                     "said": words().days_panel.already.format(days=count),
-                    "panels": _panels(request, pk, DAYS_PANELS),
+                    **_panels(request, pk, DAYS_PANELS),
                 }
             )
     return panels_answer(
@@ -973,7 +1015,7 @@ def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
     answer: dict[str, Any] = {"success": True, "value": saved.value}
     if saved.event is not None:
         answer["said"] = heading_of(saved.event)
-        answer["panels"] = _panels(request, pk, (PANEL_LOG,))
+        answer.update(_panels(request, pk, (PANEL_LOG,)))
     return JsonResponse(answer)
 
 
@@ -1067,7 +1109,7 @@ def member_sheet_changed(
     # Asked first, so nothing is marked for a character not on the roster.
     services.require_on_roster(expedition, character_id)
     note_sheet_changed(expedition, character_id)
-    context = dashboard_context(request, expedition)
+    context = _read_again(request, pk)
     row = _member_row(context, character_id)
     if row is None:
         raise services.NotAMember
@@ -1079,7 +1121,7 @@ def member_sheet_changed(
                     MEMBER_CARD_TEMPLATE, {**context, "row": row}, request=request
                 )
             },
-            "panels": _rendered(request, context, ARRANGED_PANELS),
+            **_rendered(request, context, ARRANGED_PANELS),
         }
     )
 

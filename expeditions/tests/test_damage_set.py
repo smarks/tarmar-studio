@@ -735,7 +735,7 @@ class PastTheWholePoolTest(DamageSetTestCase):
                     )
                 self.assertFalse(card.figure.conscious)
                 self.assertTrue(save_due(engine_s))
-                self.assertTrue(card.save_due)
+                self.assertIn(card.ref, self.saves_shown())
                 penalty = tarmar_engine_profile().reactions.survival_save_penalty
                 self.assertEqual(penalty(card.figure), penalty(engine_s))
                 self.assertGreater(penalty(engine_s) or 0, 0)

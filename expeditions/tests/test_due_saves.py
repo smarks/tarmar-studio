@@ -12,6 +12,8 @@ from unittest import mock
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.utils import timezone
+from django.utils.html import escape
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState
 
@@ -54,7 +56,8 @@ from expeditions.undo import PAYLOAD_UNDONE
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard, pair
+from .helpers import LiveBoard, as_sent, pair
+from .test_encounter_views import found
 from .test_falls import FallTestCase
 from .test_resolve import A_HIT, DAMAGE
 
@@ -85,10 +88,7 @@ class SavesDueTestCase(FallTestCase):
         drawn = self.drawn()
         for name, dice in faces.items():
             RollDue.objects.filter(key=drawn[refs[name]].key).update(faces=list(dice))
-        return {
-            ref: due.RollShown(roll.key, roll.value, roll.mark, roll.sends[due.ASKED])
-            for ref, roll in self.drawn().items()
-        }
+        return self.saves_shown()
 
     def typed(self, roll: due.RollShown, total: object) -> due.RollShown:
         return due.RollShown(roll.key, total, roll.shown, roll.asked)
@@ -167,10 +167,19 @@ class TheSetTest(SavesDueTestCase):
         roll = self.drawn()[self.kael_ref]
         self.assertEqual(roll.needs, said.needs_or_less.format(highest=owed.target))
         self.assertEqual(
-            [(band.lowest, band.highest, band.words, band.wins) for band in roll.bands],
             [
-                (3, owed.target, said.save_made.format(name="Kael"), True),
-                (owed.target + 1, 18, said.save_failed.format(name="Kael"), False),
+                (band.lowest, band.highest, band.words, band.wins, band.grave)
+                for band in roll.bands
+            ],
+            [
+                (3, owed.target, said.save_made.format(name="Kael"), True, False),
+                (
+                    owed.target + 1,
+                    18,
+                    said.save_failed.format(name="Kael"),
+                    False,
+                    True,
+                ),
             ],
         )
 
@@ -699,23 +708,13 @@ class UndoTest(SavesDueTestCase):
 
 
 class EndpointTest(SavesDueTestCase):
-    def sent(self, roll: due.RollShown) -> dict[str, object]:
-        return {
-            due.KEY: roll.key,
-            due.TOTAL: str(roll.total),
-            due.SHOWN: roll.shown,
-            due.ASKED: roll.asked,
-        }
-
     def setUp(self) -> None:
         super().setUp()
         self.switch_to(self.game_master)
 
     def test_accept_one_and_accept_all_answer_with_the_lines_they_wrote(self):
         shown = self.showing(kael=ONES, wolf=ONES)
-        answer = self.post_json(
-            self.url("fighter_save"), self.sent(shown[self.kael_ref])
-        )
+        answer = self.post_json(self.url("fighter_save"), as_sent(shown[self.kael_ref]))
         self.assertEqual(answer.status_code, 200)
         self.assertIn("Kael", answer.json()["said"])
         self.assertEqual(set(answer.json()["panels"]), set(ACTION_PANELS))
@@ -723,19 +722,88 @@ class EndpointTest(SavesDueTestCase):
         shown = self.showing(kael=ONES, wolf=ONES)
         answer = self.post_json(
             self.url("fighter_save"),
-            {due.SET_OF_ROLLS: [self.sent(roll) for roll in shown.values()]},
+            {due.SET_OF_ROLLS: [as_sent(roll) for roll in shown.values()]},
         )
         self.assertEqual(answer.status_code, 200)
         for name in ("Kael", self.wolf.display_name):
             self.assertIn(name, answer.json()["said"])
 
+    def undo_form(self) -> str:
+        """Undo as a page just drawn offers it."""
+        page = self.client.get(self.url("dashboard")).content.decode()
+        return found(r'<form[^>]*class="expedition-undo".*?</form>', page)
+
+    def test_undo_names_everybody_it_takes_back_before_it_is_pressed(self):
+        shown = self.showing(kael=ONES, wolf=ONES)
+        self.accept(shown[self.kael_ref])
+        said = words().log
+        alone = self.undo_form()
+        self.assertIn('aria-describedby="expedition-undo-would"', alone)
+        self.assertNotIn(said.undo_with_it, alone)
+        self.next_turn()
+        self.accept_all(*self.showing(kael=ONES, wolf=ONES).values())
+        offered = undo.offer(self.fresh())
+        together = self.undo_form()
+        self.assertIn(
+            'aria-describedby="expedition-undo-would expedition-undo-with-it"', together
+        )
+        beside = found(r'<div[^>]*id="expedition-undo-with-it".*?</div>', together)
+        self.assertIn(said.undo_with_it, beside)
+        (line,) = offered.with_it
+        self.assertIn(f"<li>{escape(line)}</li>", beside)
+        self.assertIn("Kael", line)
+
+    def test_undo_names_only_the_saves_that_will_go(self):
+        """One whose record has changed since is set aside by the press, so it
+        is not promised, whether it is the newest or one beside it."""
+        for changed, kept in (
+            (self.wolf_ref, "Kael"),
+            (self.kael_ref, self.wolf.display_name),
+        ):
+            with self.subTest(changed=changed):
+                self.next_turn()
+                self.accept_all(*self.showing(kael=ONES, wolf=ONES).values())
+                self.record_a_save_elsewhere(changed)
+                offered = undo.offer(self.fresh())
+                self.assertIn(kept, offered.line)
+                self.assertEqual(offered.with_it, ())
+                form = self.undo_form()
+                self.assertIn(
+                    escape(words().log.undo_would.format(line=offered.line)), form
+                )
+                self.assertNotIn(words().log.undo_with_it, form)
+                assert offered.event is not None
+                answer = self.post_json(
+                    self.url("undo"), {"sequence": offered.event.sequence}
+                )
+                self.assertEqual(answer.status_code, 200)
+                self.assertIn(offered.line, answer.json()["said"])
+
+    def test_with_none_of_them_left_to_go_the_newest_is_named_and_refused(self):
+        self.accept_all(*self.showing(kael=ONES, wolf=ONES).values())
+        for ref in (self.wolf_ref, self.kael_ref):
+            self.record_a_save_elsewhere(ref)
+        offered = undo.offer(self.fresh())
+        assert offered.event is not None
+        self.assertEqual(offered.line, heading_of(offered.event))
+        refused = self.post_json(self.url("undo"), {"sequence": offered.event.sequence})
+        self.assertEqual(refused.status_code, 400)
+
+    def record_a_save_elsewhere(self, ref: str) -> None:
+        """Leave a fighter's record with a later save than the log's own."""
+        later = {"last_survival_save_at": timezone.now()}
+        if ref == self.kael_ref:
+            Character.objects.filter(pk=self.kael.pk).update(**later)
+        else:
+            ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(**later)
+
     def test_a_stale_press_is_a_conflict_and_a_player_is_refused(self):
         roll = self.showing()[self.kael_ref]
         self.next_turn()
-        stale = self.post_json(self.url("fighter_save"), self.sent(roll))
+        stale = self.post_json(self.url("fighter_save"), as_sent(roll))
         self.assertEqual(stale.status_code, 409)
         fresh = self.showing()[self.kael_ref]
         self.switch_to(self.player)
-        refused = self.post_json(self.url("fighter_save"), self.sent(fresh))
+        refused = self.post_json(self.url("fighter_save"), as_sent(fresh))
         self.assertEqual(refused.status_code, 403)
         self.assertEqual(self.kael_now().last_survival_save_pools, "")

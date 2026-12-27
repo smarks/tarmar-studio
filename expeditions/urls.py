@@ -51,7 +51,6 @@ from .views import (
     member_revive,
     member_sheet,
     member_sheet_changed,
-    member_survival_save,
     party_add,
     party_choose,
     party_create_character,
@@ -96,11 +95,6 @@ urlpatterns = [
         "<int:pk>/party/<int:character_id>/pools/",
         member_pools,
         name="member_pools",
-    ),
-    path(
-        "<int:pk>/party/<int:character_id>/survival-save/",
-        member_survival_save,
-        name="member_survival_save",
     ),
     path(
         "<int:pk>/party/<int:character_id>/mark-dead/",

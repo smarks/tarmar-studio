@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from django import template
+from django.template import Context
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
 
@@ -12,6 +13,7 @@ from ..dice import dice_in_words
 from ..log_entries import Coloured, LogEntry, coloured_entry_of, heading_of
 from ..models import ExpeditionEvent
 from ..pickers import AddableRow, with_battles
+from ..saves_waiting import waiting_at
 from ..wording import words
 
 register = template.Library()
@@ -21,6 +23,13 @@ register = template.Library()
 def expeditions_menu_label() -> str:
     """What the site menu calls the dashboard: the list page's own title."""
     return words().list_page.title
+
+
+@register.inclusion_tag("expeditions/_saves_waiting_at.html", takes_context=True)
+def saves_waiting_at(context: Context, place: str) -> dict[str, object]:
+    """The line that leads to the survival saves, at one place on the page
+    (:func:`expeditions.saves_waiting.waiting_at`)."""
+    return waiting_at(context, place)
 
 
 @register.filter

@@ -37,7 +37,9 @@ from expeditions.panels import (
     PANEL_LOG,
     PANEL_MONSTERS,
     PANEL_PARTY,
+    PANEL_SAVES,
     PANEL_TOP_BAR,
+    SAVES_FOLLOW,
     TOP_BAR_REPEATS,
     drawn,
 )
@@ -83,7 +85,8 @@ def every_panel_set() -> dict[str, tuple[str, ...]]:
 
 
 class DrawnTest(ExpeditionTestCase):
-    """The one rule that sends the top bar with the panels it repeats."""
+    """The one rule that sends the top bar, and the survival saves (#561),
+    with the panels each is read with."""
 
     def test_the_bar_goes_with_the_days_panel_and_with_the_combat_panel(self):
         self.assertEqual(TOP_BAR_REPEATS, {PANEL_DAYS, PANEL_COMBAT})
@@ -94,12 +97,25 @@ class DrawnTest(ExpeditionTestCase):
             (PANEL_PARTY, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG),
         ):
             with self.subTest(names=names):
-                self.assertEqual(drawn(*names), (*names, PANEL_TOP_BAR))
+                self.assertEqual(
+                    drawn(*names),
+                    (*names, PANEL_SAVES, PANEL_TOP_BAR),
+                )
 
     def test_a_change_that_draws_neither_draws_no_bar(self):
-        for names in ((), (PANEL_LOG,), (PANEL_PARTY, PANEL_ENCOUNTERS, PANEL_LOG)):
+        for names in ((), (PANEL_LOG,), (PANEL_ENCOUNTERS, PANEL_LOG)):
             with self.subTest(names=names):
                 self.assertEqual(drawn(*names), names)
+        names = (PANEL_PARTY, PANEL_ENCOUNTERS, PANEL_LOG)
+        self.assertEqual(drawn(*names), (*names, PANEL_SAVES))
+
+    def test_the_saves_go_with_every_panel_that_can_make_one_due(self):
+        self.assertEqual(
+            SAVES_FOLLOW, {PANEL_PARTY, PANEL_MONSTERS, PANEL_DAYS, PANEL_COMBAT}
+        )
+        for name in SAVES_FOLLOW:
+            with self.subTest(panel=name):
+                self.assertIn(PANEL_SAVES, drawn(name))
 
     def test_naming_the_bar_twice_changes_nothing(self):
         """The sets are built by the rule and the rule is applied again where
@@ -108,7 +124,8 @@ class DrawnTest(ExpeditionTestCase):
             with self.subTest(names=names):
                 once = drawn(*names)
                 self.assertEqual(drawn(*once), once)
-        self.assertEqual(drawn(PANEL_TOP_BAR), (PANEL_TOP_BAR,))
+        for name in (PANEL_TOP_BAR, PANEL_SAVES):
+            self.assertEqual(drawn(name), (name,))
 
     def test_the_bar_is_drawn_with_a_panel_it_repeats_whatever_names_are_handed(
         self,
@@ -121,11 +138,14 @@ class DrawnTest(ExpeditionTestCase):
         request.user = self.game_master
         for names in ((PANEL_DAYS,), (PANEL_COMBAT, PANEL_LOG)):
             with self.subTest(names=names):
-                answer = views._panels(request, self.expedition.pk, names)
-                self.assertEqual(tuple(answer), (*names, PANEL_TOP_BAR))
+                answer = views._panels(request, self.expedition.pk, names)["panels"]
+                self.assertEqual(
+                    tuple(answer),
+                    (*names, PANEL_SAVES, PANEL_TOP_BAR),
+                )
                 self.assertIn(element_id("expedition-fact-day"), answer[PANEL_TOP_BAR])
         self.assertEqual(
-            tuple(views._panels(request, self.expedition.pk, (PANEL_LOG,))),
+            tuple(views._panels(request, self.expedition.pk, (PANEL_LOG,))["panels"]),
             (PANEL_LOG,),
         )
 
@@ -145,7 +165,9 @@ class DrawnTest(ExpeditionTestCase):
             self.assertTrue(any(known is found for found in sets.values()), known)
         for where, names in sets.items():
             with self.subTest(panels=where):
-                asked = tuple(name for name in names if name != PANEL_TOP_BAR)
+                asked = tuple(
+                    name for name in names if name not in (PANEL_SAVES, PANEL_TOP_BAR)
+                )
                 self.assertEqual(names, drawn(*asked))
 
     def test_every_panel_a_set_names_has_a_template_to_draw_it_from(self):

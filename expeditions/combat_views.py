@@ -32,7 +32,6 @@ from .views import (
     game_master_endpoint,
     panels_answer,
     said_answer,
-    save_seen,
     set_answer,
     whole_number,
 )
@@ -111,8 +110,7 @@ def make_ready(request: HttpRequest, pk: int) -> HttpResponseBase:
 def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Begin the turn after the one the page was showing (``turn``).
 
-    Every panel that draws a survival save's button is drawn again, since
-    the button says the turn (:data:`expeditions.panels.TURN_PANELS`).
+    What is drawn again is :data:`expeditions.panels.TURN_PANELS`.
     """
     data, error = _parse_json_body(request)
     if error:
@@ -327,11 +325,6 @@ def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
     Accept sends one fighter's save as the page showed it (``key``,
     ``shown``, ``asked``) and the number in its box (``total``). Accept all
     sends every one of them together (``rolls``, a list of the same).
-
-    With neither, throw and make the save a fighter (``fighter``) owes in one
-    press, asked from the turn and the saves the page showed (``turn``,
-    ``saves``). A press from a page that has not seen the fighter's last save
-    rolls nothing: it is refused with the panels drawn again from the record.
     """
     data, error = _parse_json_body(request)
     if error:
@@ -341,14 +334,7 @@ def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
         return said_answer(
             request, pk, "; ".join(map(heading_of, lines)), ACTION_PANELS
         )
-    if KEY in data:
-        return panels_answer(
-            request,
-            pk,
-            due.accept_save(pk, request.user, _roll_shown(data)),
-            ACTION_PANELS,
-        )
-    event = falls.roll_save(pk, request.user, data.get(FIGHTER), save_seen(data))
+    event = due.accept_save(pk, request.user, _roll_shown(data))
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 

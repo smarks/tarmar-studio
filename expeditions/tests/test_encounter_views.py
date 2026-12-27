@@ -11,7 +11,7 @@ from bestiary.models import CATEGORY_CHOICES
 from common.rolling import pinned_dice
 from common.test_helpers import main_of, make_beast
 from encounters.generation import TERRAINS, generate_encounter
-from expeditions import encounters, services, views
+from expeditions import due, encounters, services, views
 from expeditions.encounter_views import (
     ENCOUNTER_CHANGE_PANELS,
     FIGURES_GONE_PANELS,
@@ -32,6 +32,7 @@ from expeditions.models import (
     STARTING_TERRAIN,
     ExpeditionFigure,
 )
+from expeditions.panels import PANEL_SAVES
 from expeditions.views import (
     CARD_CHANGE_PANELS,
     PANEL_DAYS,
@@ -333,6 +334,8 @@ class EveryAttackPrintedWholeTest(ExpeditionTestCase):
                 ),
                 "expedition": self.expedition,
                 "can_change": False,
+                # Nobody owes a survival save.
+                "bench_drawn": lambda: due.bench_drawn(self.expedition, self.player),
                 "monsters_words": said.monsters_panel,
                 "party_words": said.party_panel,
                 "words": said.dashboard,
@@ -657,9 +660,10 @@ class FigureEndpointsTest(PanelTestCase):
             answer["said"],
             words().monsters_panel.name_unchanged.format(name=self.wolf.display_name),
         )
-        # The card is drawn again and the log is not: nothing was written.
+        # The card is drawn again and the log is not: nothing was written. The
+        # survival saves are, since the card has a line that leads to them.
         self.assertEqual(set(answer["cards"]), {figure_card_name(self.wolf.pk)})
-        self.assertEqual(answer["panels"], {})
+        self.assertEqual(set(answer["panels"]), {PANEL_SAVES})
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED])
 
     def test_a_figure_is_varied(self):

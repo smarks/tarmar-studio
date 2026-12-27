@@ -21,7 +21,8 @@ edit_panel_words.
     {# A member's sheet saved in the edit panel since the dice were held: their figures may have changed under them, until the dice are resolved or let go (Pairing.sheet_changed_while_held). #}
     {% if exchange.stated and exchange.pairing.sheet_changed_while_held %}<p class="expedition-saves-note expedition-sheet-changed" id="expedition-workbench-sheet-changed" data-sheet-changed>{{ edit_panel_words.held_dice_changed }}</p>{% endif %}
     {% if bench.dice_why_not %}<p class="expedition-saves-note" id="expedition-workbench-dice-why-not">{{ bench.dice_why_not }}</p>{% endif %}
-    {% if roll %}{% include "expeditions/_roll.html" with roll_id="expedition-workbench-roll" %}{% endif %}
+    {# Accepted, the die gives its place to the next, and the last leaves the keyboard on the workbench's heading, over what was resolved. #}
+    {% if roll %}<div id="expedition-workbench-rolls" data-expedition-focus-after="workbench-heading">{% include "expeditions/_roll.html" with roll_id="expedition-workbench-roll" %}</div>{% endif %}
     {# What every die held would do, before anything is written; the action once resolved is shown above the choices (_workbench.html). #}
     {% if bench.outcome %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.outcome outcome_id="expedition-workbench-outcome" %}{% endif %}
     <form method="post" action="{% url 'expeditions:workbench_resolve' expedition.pk %}" class="expedition-control-form" data-expedition-action>

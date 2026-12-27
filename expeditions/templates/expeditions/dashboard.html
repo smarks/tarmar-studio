@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% load wording %}
+{% load expeditions wording %}
 {% load autosave_page %}
 
 {% block title %}{{ expedition.name }}{% endblock %}
@@ -16,7 +16,7 @@
 
 {% block content %}
 {# data-update-url: where the boxes that save themselves post (the name, the notes); absent once the expedition has ended. #}
-<div class="expedition-dashboard" id="expedition-dashboard" data-request-failed="{{ words.request_failed }}" data-off-without-reason="{{ words.off_without_reason }}"{% if can_change %} data-update-url="{% url 'expeditions:update_field' expedition.pk %}"{% endif %}>
+<div class="expedition-dashboard" id="expedition-dashboard" data-request-failed="{{ words.request_failed }}" data-off-without-reason="{{ words.off_without_reason }}" data-said-with-saves="{{ roll_words.said_with_saves }}"{% if can_change %} data-update-url="{% url 'expeditions:update_field' expedition.pk %}"{% endif %}>
     {# The top bar (#526): what the Game Master checks all the time, then a new expedition, the menu, and End or Reopen. A div, not a header: base.css lays the site's own <header> out as a row. #}
     <div class="expedition-top-bar" id="expedition-top-bar">
         {# data-expedition-name: repainted when the name is saved (static/js/expedition.js). #}
@@ -103,6 +103,11 @@
     {# What a change did, said once for a screen reader: the log line it wrote (static/js/expedition.js fills it). #}
     <p class="sr-only" role="status" aria-live="polite" id="expedition-status" data-expedition-status></p>
 
+    {# Who is dying, over everything else, in a fight and out of one (#561). An expedition-zone, so its boxes are as tall as a thumb needs. #}
+    <div class="expedition-zone" id="expedition-saves" role="group" aria-label="{{ roll_words.saves_label }}" data-expedition-panel="saves" data-expedition-error-scope tabindex="-1">
+        {% include "expeditions/_saves_panel.html" %}
+    </div>
+
     {# Three parts (#526), in the page in the order they are laid out, so the keyboard and a screen reader meet them as the eye does: who is on the field, the stage where the Game Master works, and the log with the notes. Under about 1100px they stack in that order (static/css/expedition.css). #}
     <div class="expedition-grid">
         <section class="expedition-zone expedition-zone-field" id="expedition-zone-field" aria-labelledby="expedition-zone-field-title">
@@ -129,7 +134,7 @@
             {# The days beside what to generate an encounter for (#490), and the combat under them. #}
             <div class="expedition-stage-panels">
                 <section class="expedition-panel expedition-days" aria-labelledby="expedition-days-heading">
-                    <h2 id="expedition-days-heading">{{ days_words.heading }}</h2>
+                    <h2 id="expedition-days-heading" tabindex="-1" data-focus-key="days-heading">{{ days_words.heading }}</h2>
                     <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">
                         {% include "expeditions/_days_panel.html" %}
                     </div>
@@ -155,7 +160,7 @@
                 </section>
 
                 <section class="expedition-panel expedition-combat" aria-labelledby="expedition-combat-heading">
-                    <h2 id="expedition-combat-heading">{{ combat_words.heading }}</h2>
+                    <h2 id="expedition-combat-heading" tabindex="-1" data-focus-key="combat-heading">{{ combat_words.heading }}</h2>
                     <div data-expedition-panel="combat" data-expedition-error-scope tabindex="-1">
                         {% include "expeditions/_combat_panel.html" %}
                     </div>
@@ -170,6 +175,8 @@
                 <div class="expedition-zone-panels">
                     <section class="expedition-panel expedition-log-panel" aria-labelledby="expedition-log-heading">
                         <h2 id="expedition-log-heading">{{ words.log_heading }}</h2>
+                        {# Over Undo, which can make a save due or settle one; outside the log's own panel, which a rename draws again alone. #}
+                        {% saves_waiting_at "undo" %}
                         <div data-expedition-panel="log" data-expedition-error-scope>
                             {% include "expeditions/_log.html" %}
                         </div>

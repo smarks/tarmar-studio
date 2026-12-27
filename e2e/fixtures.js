@@ -10,6 +10,7 @@ const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const {
     POSTS, isRequestTo, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+    pressAtAPersonsPace,
 } = require('./answered');
 const { battleWord } = require('./rulings');
 
@@ -82,6 +83,7 @@ const test = base.extend({
             const context = await newContext(...options);
             await traces.record(context);
             context.on('page', (page) => {
+                pressAtAPersonsPace(page);
                 page.on('console', (message) => {
                     if (message.type() === 'error' && CSP_VIOLATION_PATTERN.test(message.text())) {
                         violations.push(message.text());

@@ -23,7 +23,7 @@ const {
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
     armWithASword, partyCards, othersCards, fighterRef, untilPainted, setFatigue, LOG_ENTRY, COMBAT,
-    INITIATIVE_ROLLS, INITIATIVE_ROW, WORKBENCH_WAITS, initiativeRow, initiativeWaiting,
+    INITIATIVE_ROLLS, INITIATIVE_ROW, WORKBENCH_WAITS, DOUBLE_PRESS_DAY, acceptWithADoublePress, initiativeRow, initiativeWaiting,
     acceptEveryInitiative, chooseThePricedAttack, onTheRecord, setOnTheWorkbench, WORKBENCH_ROLL,
 } = require('./expedition');
 
@@ -301,6 +301,25 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await expect(page.locator('#expedition-initiative-why-not')).toBeVisible();
     });
 
+    test('a double press of Accept takes the one roll, and never the next that moves up', async ({ page }) => {
+        test.setTimeout(240000);
+        await page.clock.install({ time: DOUBLE_PRESS_DAY });
+        const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative double press');
+        const [memberRef, first] = refs;
+        let hour = 0;
+        for (const by of ['click', 'Enter']) {
+            for (const late of [false, true]) {
+                hour += 1;
+                await acceptWithADoublePress(page, {
+                    row: initiativeRow(memberRef), next: initiativeRow(first), post: EXPEDITION_POSTS.rollInitiative, by, late, hour,
+                });
+                expect(Object.keys(kept(dashboard))).toEqual([memberRef]);
+                await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+                expect(Object.keys(await initiativeWaiting(page))).toEqual(refs);
+            }
+        }
+    });
+
     test('the keyboard alone: from one Accept to the next, and on to the workbench', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative keyboard');
@@ -316,13 +335,19 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await expect(part(memberRef, 'total')).toBeFocused();
         await page.keyboard.press('ControlOrMeta+a');
         await page.keyboard.type('4');
-        // Enter in the box accepts it, and the next row's box is ready.
+        // Enter in the box accepts it, and the keyboard is on the next row
+        // itself, where Tab goes through its Roll and its box to its Accept.
+        const tabThrough = async (ref) => {
+            await expect(page.locator(initiativeRow(ref))).toBeFocused();
+            for (const name of ['again', 'total', 'accept']) {
+                await page.keyboard.press('Tab');
+                await expect(part(ref, name)).toBeFocused();
+            }
+        };
         await press('Enter', EXPEDITION_POSTS.rollInitiative);
-        await expect(part(first, 'total')).toBeFocused();
-        await page.keyboard.press('Tab');
-        await expect(part(first, 'accept')).toBeFocused();
+        await tabThrough(first);
         await press('Space', EXPEDITION_POSTS.rollInitiative);
-        await expect(part(second, 'accept')).toBeFocused();
+        await tabThrough(second);
         await page.keyboard.press('Tab');
         await expect(page.locator(ACCEPT_ALL)).toBeFocused();
         await press('Enter', EXPEDITION_POSTS.rollInitiative);

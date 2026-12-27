@@ -18,7 +18,7 @@ can_change, arcs (each arc and its word), max_range, max_modifier,
 bench_drawn (the combat workbench with the roll it asks for, read when
 drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words and words.
 {% endcomment %}
-{% load wording %}
+{% load expeditions wording %}
 {% with table=combat drawn=bench_drawn %}{% with bench=drawn.read roll=drawn.roll %}
 {% include "expeditions/_refusal.html" with message="" %}
 <div class="expedition-combat-turn">
@@ -36,6 +36,7 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
     <p class="control-why" id="expedition-end-combat-why"{% if not table.end_why_not %} hidden{% endif %}>{{ table.end_why_not }}</p>
     {% endif %}
 </div>
+{% saves_waiting_at "turn" %}
 {# The turn's movement order as the engine gives it for the rolls accepted so far (expeditions.initiative); under it the rolls still owed, a row a fighter, which name who they are (_roll_set.html). Why the first to move is not chosen meanwhile is the workbench's to say. #}
 <div class="expedition-initiative" id="expedition-initiative" data-initiative-rolled="{{ table.initiative.rolled|yesno:'1,0' }}">
     {% with reading=table.initiative %}

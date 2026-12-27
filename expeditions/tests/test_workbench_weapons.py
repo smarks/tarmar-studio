@@ -444,7 +444,7 @@ class CarriesNoWeaponTest(WeaponsTestCase):
             member=self.kael,
             ground_weapons=[weapon_kept(mace)],
         )
-        self.assertFalse(combat.card_of(self.expedition, seat, {}).carries_no_weapon)
+        self.assertFalse(combat.card_of(seat, {}).carries_no_weapon)
 
 
 class CarriesNoWeaponPanelTest(WorkbenchPanelTestCase):

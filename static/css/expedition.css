@@ -946,6 +946,16 @@
     font-weight: 600;
 }
 
+/* A number a fighter dies of. Its line says so first; the bar and the weight
+   set it apart for whoever cannot tell the colour. */
+.expedition-roll[data-roll-grave] .expedition-roll-verdict {
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--colour-danger);
+    border-left-width: 6px;
+    font-weight: 700;
+    color: var(--colour-danger);
+}
+
 /* A number its dice cannot show, which its line says in words. */
 .expedition-roll[data-roll-impossible] .expedition-roll-verdict {
     color: var(--colour-danger);
@@ -1003,6 +1013,22 @@
     margin: 0;
 }
 
+/* The survival saves, over the rest of the page: nothing is drawn there while
+   nobody is dying. */
+.expedition-saves-owed {
+    margin-bottom: 1rem;
+    border: 2px solid var(--colour-danger);
+}
+
+/* Who they are for, wherever a press can make one due, linked to them. */
+.expedition-saves-waiting {
+    margin: 0.5rem 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--colour-danger);
+    border-left-width: 6px;
+    font-weight: 600;
+}
+
 .expedition-workbench-next {
     margin-top: 0.5rem;
 }
@@ -1032,20 +1058,6 @@
     font-weight: 600;
 }
 
-/* A survival save owed: the sentence and its button, on a card. */
-.expedition-save-due {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    margin: 0.3rem 0;
-}
-
-.expedition-save-due .expedition-saves-note {
-    margin: 0;
-    font-weight: 600;
-}
-
 /* In the log, the words that say how a line came out, by what they mean for
    the party (issue #551). Only the words, which are always there to read, so
    the colour is never the only sign. */
@@ -1069,6 +1081,15 @@
     align-items: center;
     gap: 0.5rem;
     margin-bottom: 0.4rem;
+}
+
+/* The other lines the same press takes back, a line each. */
+.expedition-undo-with-it {
+    flex-basis: 100%;
+}
+
+.expedition-undo-with-it ul {
+    margin: 0.1rem 0 0 1.25rem;
 }
 
 .expedition-log-undone .expedition-log-line {

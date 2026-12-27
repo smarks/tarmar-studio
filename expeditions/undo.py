@@ -268,7 +268,11 @@ class Offer:
     """What the page says of Undo before it is pressed.
 
     Attributes:
-        event: The line Undo would take back now, or ``None``.
+        event: The line a press names, or ``None``: the newest Undo may try.
+        line: What the page says Undo would take back, as the log names it:
+            that line, or, where the save it holds would be set aside and
+            others accepted with it would go, the newest that would; ``""``
+            for none.
         why_not: Why Undo is stopped, in words, when it is; else ``""``.
             With an ``event``, the undo of that line waits: a live battle on
             the hex board holds a character it would write to.
@@ -289,6 +293,7 @@ class Offer:
     question: str
     last_stands: str = ""
     with_it: tuple[str, ...] = ()
+    line: str = ""
 
 
 def offer(expedition: Expedition) -> Offer:
@@ -297,13 +302,24 @@ def offer(expedition: Expedition) -> Offer:
     Reads only.
     """
     event, why_not = next_undo(expedition)
-    together = [] if event is None else _accepted_together(expedition, event)
+    if event is None:
+        return Offer(None, why_not, "", _last_stands(expedition, ""))
+    together = _accepted_together(expedition, event)
+    named = [event]
+    if together:
+        # A save whose record has changed since is set aside by the press, so
+        # it is not promised; with none left that would go, the newest is
+        # named, whose refusal the press then says.
+        everyone = [event, *together]
+        named = [save for save in everyone if _would_go(expedition, save)] or named
+    line, *with_it = map(heading_of, named)
     return Offer(
         event,
-        why_not if event is None else _held_by_a_battle(event, together),
+        _held_by_a_battle(event, together),
         _question(expedition, event),
-        _last_stands(expedition, event),
-        tuple(map(heading_of, together)),
+        _last_stands(expedition, line),
+        tuple(with_it),
+        line,
     )
 
 
@@ -340,11 +356,9 @@ def _held_by_a_battle(
     return ""
 
 
-def _question(expedition: Expedition, event: ExpeditionEvent | None) -> str:
+def _question(expedition: Expedition, event: ExpeditionEvent) -> str:
     """What the page asks before it sends the undo of ``event``, or ``""``
-    for a line that stays one press and when there is none to undo."""
-    if event is None:
-        return ""
+    for a line that stays one press."""
     if event.kind == KIND_CHARACTER_CREATED:
         return _created_question(event)
     stood = _encounters_stood(expedition, event)
@@ -362,7 +376,7 @@ def _question(expedition: Expedition, event: ExpeditionEvent | None) -> str:
     return question.format(line=heading_of(event), count=standing.count())
 
 
-def _last_stands(expedition: Expedition, offered: ExpeditionEvent | None) -> str:
+def _last_stands(expedition: Expedition, offered: str) -> str:
     """What the page says when the log's newest line is one Undo will not
     take back though its kind is one it does (``ExpeditionEvent.is_final``).
 
@@ -372,6 +386,10 @@ def _last_stands(expedition: Expedition, offered: ExpeditionEvent | None) -> str
 
     The newest line is the newest that has not been undone and is not an
     undo's own line.
+
+    Args:
+        expedition: The expedition.
+        offered: What Undo would take back in its place (:attr:`Offer.line`).
     """
     newest = (
         expedition.events.filter(undone_at__isnull=True)
@@ -382,11 +400,9 @@ def _last_stands(expedition: Expedition, offered: ExpeditionEvent | None) -> str
     if newest is None or not newest.is_final:
         return ""
     said = words().log
-    if offered is None:
+    if not offered:
         return said.undo_last_stands.format(last=heading_of(newest))
-    return said.undo_last_stands_instead.format(
-        last=heading_of(newest), line=heading_of(offered)
-    )
+    return said.undo_last_stands_instead.format(last=heading_of(newest), line=offered)
 
 
 def _created_question(event: ExpeditionEvent) -> str:
@@ -509,6 +525,56 @@ def _undo_pools(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> N
     )
 
 
+def _refuse_unless_as_left(
+    event: ExpeditionEvent, held: character_services.HoldsLastSave
+) -> None:
+    """Refuse to take back a survival save that is no longer the last on the
+    record it was written to.
+
+    Raises:
+        SetAside: The record holds another, or none.
+    """
+    kept = event.payload
+    # A line written before lines kept the time says nothing of it.
+    if held.last_survival_save_pools != kept[PAYLOAD_AFTER] or (
+        last_save_at(held) != kept.get(PAYLOAD_SAVED_AT_AFTER, last_save_at(held))
+    ):
+        raise _changed_since()
+
+
+def _saved_figure(
+    expedition: Expedition, event: ExpeditionEvent
+) -> ExpeditionFigure | None:
+    """The monster a survival save was made for, held to being as the save
+    left it; ``None`` when it was a character's.
+
+    Raises:
+        SetAside: The monster is gone or dead, or its save has changed since.
+    """
+    if event.payload.get(PAYLOAD_CHARACTER) is not None:
+        return None
+    figure = _standing(expedition, event.payload[PAYLOAD_FIGURE])
+    if figure.is_dead:
+        raise SetAside(words().refusals.undo_dead.format(name=figure.display_name))
+    if PAYLOAD_AFTER in event.payload:
+        _refuse_unless_as_left(event, figure)
+    return figure
+
+
+def _would_go(expedition: Expedition, event: ExpeditionEvent) -> bool:
+    """Whether a press of Undo would take back a survival save, by the checks
+    :func:`_undo_save` makes, or would set it aside. Reads only. A battle that
+    holds its character stops the whole press, and is not asked about here
+    (:func:`_held_by_a_battle`)."""
+    try:
+        if _saved_figure(expedition, event) is None:
+            (character,) = _living(_writes_to(event), fights={}).values()
+            _refuse_unless_as_left(event, character)
+    except SetAside:
+        return False
+    return True
+
+
 def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
     """Take back a survival save that was made.
 
@@ -522,20 +588,9 @@ def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> No
     kept = event.payload
     at_before = kept.get(PAYLOAD_SAVED_AT_BEFORE)
     saved_before = None if at_before is None else datetime.fromisoformat(at_before)
-
-    def still_as_left(held: character_services.HoldsLastSave) -> None:
-        # A line written before lines kept the time says nothing of it.
-        if held.last_survival_save_pools != kept[PAYLOAD_AFTER] or (
-            last_save_at(held) != kept.get(PAYLOAD_SAVED_AT_AFTER, last_save_at(held))
-        ):
-            raise _changed_since()
-
-    if kept.get(PAYLOAD_CHARACTER) is None:
-        figure = _standing(expedition, kept[PAYLOAD_FIGURE])
-        if figure.is_dead:
-            raise SetAside(words().refusals.undo_dead.format(name=figure.display_name))
+    figure = _saved_figure(expedition, event)
+    if figure is not None:
         if PAYLOAD_AFTER in kept:
-            still_as_left(figure)
             character_services.keep_survival_save(
                 figure, kept[PAYLOAD_BEFORE], saved_before
             )
@@ -546,14 +601,13 @@ def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> No
         figure.save(update_fields=[])
         return
     (character,) = _living(_writes_to(event)).values()
-
     character_services.take_back_survival_save(
         character.pk,
         pools_before=kept[PAYLOAD_BEFORE],
         at_before=saved_before,
         note=words().log.save_taken_back,
         actor=actor,
-        authorize=still_as_left,
+        authorize=lambda held: _refuse_unless_as_left(event, held),
     )
 
 

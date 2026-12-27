@@ -55,6 +55,7 @@ from expeditions.services import (
     PAYLOAD_LAST_SAVE_BEFORE,
     PAYLOAD_SAVED,
     ExpeditionRefusal,
+    MovedOn,
     NotAMember,
 )
 from expeditions.wording import words
@@ -64,7 +65,6 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 from .helpers import (
     NO_SAVE,
     ExpeditionTestCase,
-    roll_fighter_save,
     roll_member_save,
     start_over,
     survival_save_showing,
@@ -109,9 +109,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             ),
             "set_member_pools": lambda: services.set_member_pools(
                 self.expedition.pk, self.player, self.kael.pk, fatigue=1
-            ),
-            "roll_member_survival_save": lambda: roll_member_save(
-                self.expedition.pk, self.player, self.kael.pk
             ),
             "mark_member_dead": lambda: services.mark_member_dead(
                 self.expedition.pk, self.player, self.kael.pk, "a fall"
@@ -228,9 +225,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             ),
             "undo": lambda: undo.undo(self.expedition.pk, self.player, 1),
             "start_over": lambda: start_over(self.expedition.pk, self.player, 1),
-            "roll_save": lambda: roll_fighter_save(
-                self.expedition.pk, self.player, "member-1"
-            ),
             "mark_dead": lambda: falls.mark_dead(
                 self.expedition.pk, self.player, "member-1", "a fall"
             ),
@@ -452,7 +446,7 @@ class MemberRowsTest(ExpeditionTestCase):
         self.assertTrue(row.shown)
         self.assertIsNone(row.condition)
         self.assertFalse(row.has_pools)
-        self.assertFalse(row.save_due)
+        self.assertEqual(self.saves_shown(), {})
 
     def test_the_figures_are_the_record_s_own_for_each_state(self):
         fatigue, body = self.fatigue, self.body
@@ -470,7 +464,10 @@ class MemberRowsTest(ExpeditionTestCase):
                 row = self.rows()["Kael"]
                 record = Character.objects.get(pk=self.kael.pk).condition
                 self.assertEqual(row.condition, record)
-                self.assertEqual(row.save_due, state == "dying")
+                self.assertEqual(
+                    list(self.saves_shown()),
+                    [combat.member_ref(self.kael.pk)] * (state == "dying"),
+                )
 
     def test_the_weapon_in_hand_is_the_sheet_s(self):
         Character.objects.filter(pk=self.kael.pk).update(
@@ -593,9 +590,6 @@ class NotThisExpeditionsMemberTest(ExpeditionTestCase):
             "set_member_pools": lambda: services.set_member_pools(
                 expedition.pk, self.game_master, character.pk, fatigue=1
             ),
-            "roll_member_survival_save": lambda: roll_member_save(
-                expedition.pk, self.game_master, character.pk
-            ),
             "mark_member_dead": lambda: services.mark_member_dead(
                 expedition.pk, self.game_master, character.pk, "a fall"
             ),
@@ -688,8 +682,8 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
         self.assertFalse(event.undoable)
         self.assertFalse(event.payload[PAYLOAD_SAVED])
 
-    def test_no_save_is_rolled_for_someone_who_is_not_dying(self):
-        with self.assertRaises(CharacterChangeError):
+    def test_no_save_is_made_for_someone_who_is_not_dying(self):
+        with self.assertRaises(MovedOn):
             roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 

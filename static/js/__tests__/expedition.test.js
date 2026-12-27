@@ -16,6 +16,7 @@
 const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
 
 const REQUEST_FAILED = 'configured: the request did not get through';
+const SAID_WITH_SAVES = 'configured: {said} + {saves}';
 const OFF_WITHOUT_REASON = 'configured: off, and the page could not say why';
 const ADD_URL = '/tarmar/gm/expeditions/4/party/add/';
 
@@ -215,7 +216,7 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
         <header id="site-header"><a href="/">Tarmar Studio</a></header>
         <main>
             <nav id="trail" class="breadcrumb"><a href="/tarmar/">Tarmar</a><span aria-current="page">Into the Hills</span></nav>
-            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}" data-off-without-reason="${OFF_WITHOUT_REASON}"${ended ? '' : ` data-update-url="${UPDATE_URL}"`}>
+            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}" data-off-without-reason="${OFF_WITHOUT_REASON}" data-said-with-saves="${SAID_WITH_SAVES}"${ended ? '' : ` data-update-url="${UPDATE_URL}"`}>
                 <h1 data-expedition-name>Into the Hills</h1>
                 <p role="status" data-expedition-status></p>
                 <div id="grid">
@@ -795,7 +796,7 @@ describe('after a change, the keyboard is where the reader left it', () => {
 
     test('an Undo from a page gone stale draws the log again and is said on the log panel, not on another', async () => {
         loadPage();
-        expedition.paintPanels({ log: logPanel(4) });
+        expedition.paint({ panels: { log: logPanel(4) } });
         global.fetch.mockReturnValue(jsonResponse(
             { success: false, error: 'the log has moved on', panels: { log: logPanel(5), party: partyPanel([card(7)]) } },
             { ok: false, status: 409 },
@@ -818,33 +819,94 @@ describe('after a change, the keyboard is where the reader left it', () => {
         expect(document.activeElement).toBe(byKey('undo'));
     });
 
-    test('a press on a combat card from a page gone stale draws its panels again and is said on the combat panel', async () => {
-        const row = (saves) => `${refusal()}
-            <ul><li data-fighter="figure-21">
-                <form action="/tarmar/gm/expeditions/4/combat/save/" data-expedition-action>
-                    <input type="hidden" name="fighter" value="figure-21">
-                    <input type="hidden" name="turn" value="0">
-                    <input type="hidden" name="saves" value="${saves}">
-                    <button type="submit" data-focus-key="save-1-figure-21">Roll survival save</button>
-                </form>
-            </li></ul>`;
-        loadPage(undefined, { combat: row(0) });
+    test('a press in the combat panel from a page gone stale draws its panels again and is said on the combat panel', async () => {
+        const row = (shown) => `${refusal()}
+            <form action="/tarmar/gm/expeditions/4/combat/roll-initiative/" data-expedition-action>
+                <input type="hidden" name="key" value="initiative,1,figure-21">
+                <input type="hidden" name="shown" value="${shown}">
+                <button type="submit" data-focus-key="figure-21-accept">Accept</button>
+            </form>`;
+        loadPage(undefined, { combat: row('1-4') });
         global.fetch.mockReturnValue(jsonResponse(
-            { success: false, error: 'a save has been rolled since', panels: { combat: row(1) } },
+            { success: false, error: 'the roll has changed since', panels: { combat: row('2-6') } },
             { ok: false, status: 409 },
         ));
 
-        byKey('save-1-figure-21').closest('form')
+        byKey('figure-21-accept').closest('form')
             .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
         await flush();
 
         const combat = document.querySelector('[data-expedition-panel="combat"]');
         expect(JSON.parse(global.fetch.mock.calls[0][1].body))
-            .toEqual({ fighter: 'figure-21', turn: '0', saves: '0' });
-        // Drawn again, the button says the save the page has now seen.
-        expect(combat.querySelector('input[name="saves"]').value).toBe('1');
-        expect(refusalIn(combat)).toBe('a save has been rolled since');
+            .toEqual({ key: 'initiative,1,figure-21', shown: '1-4' });
+        // Drawn again, Accept says the roll the page has now seen.
+        expect(combat.querySelector('input[name="shown"]').value).toBe('2-6');
+        expect(refusalIn(combat)).toBe('the roll has changed since');
+    });
+
+    test('each line that leads to the survival saves is drawn at its own place, whichever panels come with it', () => {
+        const place = (name) => `<div data-expedition-saves-waiting="${name}"></div>`;
+        loadPage(undefined, { combat: place('turn') });
+        document.querySelector('[data-expedition-panel="days"]').innerHTML = place('days');
+        const said = () => [...document.querySelectorAll('[data-expedition-saves-waiting]')]
+            .map((line) => line.textContent).sort();
+
+        expedition.paint({ panels: { log: '<p>wounded</p>' }, saves_waiting: { turn: 'Kael', days: 'the day: Kael', 'member-9': 'nowhere' } });
+        expect(said()).toEqual(['Kael', 'the day: Kael']);
+
+        // A panel drawn with it has its line in it by then.
+        expedition.paint({ panels: { combat: `<p>drawn</p>${place('turn')}` }, saves_waiting: { turn: 'Mira', days: '' } });
+        expect(said()).toEqual(['', 'Mira']);
+    });
+
+    test('every post says which survival saves the page shows, and who is new is said after the change', async () => {
+        loadPage();
+        const sent = () => JSON.parse(global.fetch.mock.calls.at(-1)[1].body);
+        const post = async (answer) => {
+            global.fetch = jest.fn(() => jsonResponse(answer, { ok: answer.success, status: answer.success ? 200 : 409 }));
+            await submit(poolsUrl(7));
+            await flush();
+        };
+        await post({ success: true, said: 'Kael wounded', saves_due: 'Now waiting: Kael', panels: { days: '<div data-saves-shown="k1 k2"></div>' } });
+        expect(sent()).not.toHaveProperty('saves_shown');
+        expect(statusText()).toBe('configured: Kael wounded + Now waiting: Kael');
+        // Nobody new: the change's own line alone.
+        await post({ success: true, said: 'Kael wounded', saves_due: '', panels: {} });
+        expect(sent().saves_shown).toBe('k1 k2');
+        expect(statusText()).toBe('Kael wounded');
+        // A refusal is written where the press was; who is new is said.
+        await post({ success: false, error: 'moved on', saves_due: 'Now waiting: Mira', panels: {} });
+        expect(statusText()).toBe('Now waiting: Mira');
+    });
+
+    test('an answer read before one already drawn draws over none of what that one drew', () => {
+        loadPage();
+        const party = (fatigue) => partyPanel([card(7, { fatigue }), card(8)]);
+        const text = (name) => document.querySelector(`[data-expedition-panel="${name}"]`).textContent;
+        expedition.paint({ read_at: 20, panels: { party: party('20/44'), log: 'two lines' } });
+        expedition.paint({ read_at: 10, panels: { party: party('10/44'), log: 'one line', encounters: 'a wolf' }, said: 'the first' });
+        expect([text('log'), text('encounters')]).toEqual(['two lines', 'a wolf']);
+        expect(memberCard(7).textContent).toContain('20/44');
+        // A card of a panel drawn since is as old as the rest of it.
+        const name = memberCard(7).dataset.expeditionCard;
+        expedition.paint({ read_at: 15, cards: { [name]: card(7, { fatigue: '15/44' }) } });
+        expect(memberCard(7).textContent).toContain('20/44');
+        expedition.paint({ read_at: 30, cards: { [name]: card(7, { fatigue: '30/44' }) } });
+        expedition.paint({ read_at: 25, cards: { [name]: card(7, { fatigue: '25/44' }) } });
+        expect(memberCard(7).textContent).toContain('30/44');
+        expedition.paint({ read_at: 40, panels: { log: 'three lines' } });
+        expect(text('log')).toBe('three lines');
+    });
+
+    test('a refusal put away where nothing else can hold the keyboard leaves it on its named part', () => {
+        loadPage();
+        const part = document.querySelector('[data-expedition-panel="days"]');
+        part.innerHTML = `<div data-expedition-error-scope tabindex="-1" id="named">
+            <div data-expedition-error><p data-expedition-error-text>moved on</p><button data-expedition-error-dismiss>x</button></div></div>`;
+        part.querySelector('button').focus();
+        part.querySelector('button').click();
+        expect(document.activeElement).toBe(document.getElementById('named'));
     });
 
     test('a focus in a box no change draws again stays there, whatever is drawn', () => {
@@ -852,11 +914,11 @@ describe('after a change, the keyboard is where the reader left it', () => {
         const notes = document.getElementById('expedition-notes');
         notes.focus();
 
-        expedition.paintPanels({
+        expedition.paint({ panels: {
             party: partyPanel([card(7)]),
             log: '<p>one line</p>',
             days: daysPanel(3),
-        });
+        } });
 
         expect(document.activeElement).toBe(notes);
     });
@@ -867,7 +929,7 @@ describe('after a change, the keyboard is where the reader left it', () => {
         const held = document.activeElement;
 
         // A rename's answer draws the log alone.
-        expedition.paintPanels({ log: '<p>Renamed</p>' });
+        expedition.paint({ panels: { log: '<p>Renamed</p>' } });
 
         expect(document.activeElement).toBe(held);
         expect(held.isConnected).toBe(true);
@@ -884,7 +946,7 @@ describe('after a change, the keyboard is where the reader left it', () => {
         // The log alone is drawn: the card, and the button on it, are still
         // in the page, so the focus is left on the button and not sent to
         // the first control of its card.
-        expedition.paintPanels({ log: '<p>one line</p>' });
+        expedition.paint({ panels: { log: '<p>one line</p>' } });
 
         expect(dismiss.isConnected).toBe(true);
         expect(document.activeElement).toBe(dismiss);
@@ -896,7 +958,7 @@ describe('after a change, the keyboard is where the reader left it', () => {
         const elsewhere = document.querySelector('#site-header a');
         elsewhere.focus();
 
-        expedition.paintPanels({ party: partyPanel([card(7)]) });
+        expedition.paint({ panels: { party: partyPanel([card(7)]) } });
 
         expect(document.activeElement).toBe(elsewhere);
     });
@@ -1244,7 +1306,7 @@ describe('the sheet drawer', () => {
     test('closing still finds the name when its card was drawn again meanwhile', async () => {
         loadPage();
         await opened();
-        expedition.paintPanels({ party: partyPanel([card(7, { fatigue: '12/44' })]) });
+        expedition.paint({ panels: { party: partyPanel([card(7, { fatigue: '12/44' })]) } });
 
         expedition.closeSheet();
 
@@ -1427,7 +1489,7 @@ describe('encounters and monsters', () => {
         loadPage(undefined, { monsters: [encounterGroup(3, [21])] });
         encounter(3).open = false;
 
-        expedition.paintPanels({ monsters: monstersPanel([encounterGroup(4, [31]), encounterGroup(3, [21])]) });
+        expedition.paint({ panels: { monsters: monstersPanel([encounterGroup(4, [31]), encounterGroup(3, [21])]) } });
 
         expect(encounter(3).open).toBe(false);
         expect(encounter(4).open).toBe(true);
@@ -1437,7 +1499,7 @@ describe('encounters and monsters', () => {
         loadPage(undefined, { monsters: [encounterGroup(3, [21, 22])] });
         figure(21).querySelector('details').open = true;
 
-        expedition.paintPanels({ monsters: monstersPanel([encounterGroup(3, [21, 22])]) });
+        expedition.paint({ panels: { monsters: monstersPanel([encounterGroup(3, [21, 22])]) } });
 
         expect(figure(21).querySelector('details').open).toBe(true);
         expect(figure(22).querySelector('details').open).toBe(false);
@@ -2469,7 +2531,7 @@ describe('a page that is not the dashboard', () => {
         document.body.innerHTML = '<main><form data-expedition-action action="/x/"></form></main>';
         jest.resetModules();
         const loaded = require('../expedition.js');
-        loaded.paintPanels({ party: '<p>x</p>' });
+        loaded.paint({ panels: { party: '<p>x</p>' } });
         loaded.closeSheet();
         expect(document.body.innerHTML).not.toContain('<p>x</p>');
     });

@@ -4,8 +4,8 @@ combat table (issue #427).
 A figure struck to nothing falls as the engine says it does: it is seated
 unconscious and down (:mod:`expeditions.seating`), is priced nothing, and
 strikes nobody. Deep enough below nothing, it owes a survival save, by the
-engine's rule (:func:`expeditions.seating.save_due`), and the dashboard says
-so and offers it. Here the save is rolled and a death is written.
+engine's rule (:func:`expeditions.seating.save_due`), and the dashboard shows
+it over the rest of the page. Here the save is made and a death is written.
 
 Whose rules:
 
@@ -21,8 +21,8 @@ The dice are the ones the Game Master accepts, thrown and shown before they
 count (Spencer's ruling of 2026-12-26, #561; :mod:`expeditions.due`): each
 fighter who is dying owes one save a turn, or a day off the fight, for the
 wounds they have (:func:`saves_owed` holds the whole rule), and
-:func:`make_accepted_save` makes it.
-:func:`roll_save` throws and makes one in the same press.
+:func:`make_accepted_save` makes it. A further save at the same wounds is
+the character's sheet's to roll.
 
 A death and a revive may also be the Game Master's own word, for anyone: a
 member and a person through the character record, a monster on its figure.
@@ -44,10 +44,9 @@ from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.models import Character
 from characters.services import SurvivalSaveOwed
-from common.rolling import Roller
 
 from .combat import ATTACKER_ID, fighter_named
-from .dice import HeldDice, HeldDie, KeptRolls
+from .dice import HeldDice, HeldDie
 from .encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS
 from .events import record_event
 from .models import (
@@ -78,9 +77,7 @@ from .services import (
     ExpeditionRefusal,
     MovedOn,
     SavePeriod,
-    SaveSeen,
     close_fights,
-    hold_to_the_save_seen,
     last_save_at,
     locked,
     mark_member_dead,
@@ -88,8 +85,6 @@ from .services import (
     save_for_character,
     save_made,
     save_period,
-    saves_seen_of,
-    saves_this_turn,
 )
 from .table import ENGINE_EVENT_TYPE
 from .wording import words
@@ -112,6 +107,8 @@ class SaveOwing:
             revive of theirs in that turn or day, by its sequence; 0 for none.
         saved_at: When the last save on their record was
             (:func:`expeditions.services.last_save_at`).
+        seats: Every seat they have, as the page names each: a person who is
+            one of the party too has two, and one save.
     """
 
     ref: str
@@ -120,6 +117,7 @@ class SaveOwing:
     save: SurvivalSaveOwed
     last_line: int
     saved_at: str | None = None
+    seats: tuple[str, ...] = ()
 
     @property
     def occasion(self) -> tuple[str | int, ...]:
@@ -232,13 +230,14 @@ def saves_owed(expedition: Expedition, seats: Sequence[Seat]) -> tuple[SaveOwing
             fight.
     """
     dying = []
-    met: set[int] = set()
+    met: dict[int, list[str]] = {}
     for seat in seats:
         character = character_of(seat)
         if character is not None:
-            if character.pk in met:
+            refs = met.setdefault(character.pk, [])
+            refs.append(seat_ref(seat))
+            if len(refs) > 1:
                 continue
-            met.add(character.pk)
         save = _owes(seat)
         if save is not None:
             dying.append((seat, save))
@@ -273,6 +272,9 @@ def saves_owed(expedition: Expedition, seats: Sequence[Seat]) -> tuple[SaveOwing
                 save=save,
                 last_line=about[0].sequence if about else 0,
                 saved_at=last_save_at(record),
+                seats=(
+                    (seat_ref(seat),) if character is None else tuple(met[character.pk])
+                ),
             )
         )
     return tuple(owing)
@@ -307,54 +309,6 @@ def _seats_of(expedition: Expedition, figure: ExpeditionFigure) -> Any:
     return expedition.seats.filter(figure=figure).select_related("figure__character")
 
 
-def roll_save(
-    expedition_id: int,
-    actor: Any,
-    fighter: object,
-    seen: SaveSeen,
-    *,
-    roller: Roller | None = None,
-) -> ExpeditionEvent:
-    """Throw a survival save for a fighter who is dying and make it, in one
-    press, with nothing shown first. A further save in a turn that has had
-    one is the Game Master's own call, made here.
-
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        fighter: Who owes it (:func:`expeditions.seating.seat_ref`).
-        seen: What the page that asked was showing: the turn, and how many
-            saves the log held for the fighter in it. One press rolls one
-            save (:func:`expeditions.services.hold_to_the_save_seen`).
-        roller: For a monster, what throws the dice; the site's own when not
-            given (a test names the dice through this).
-
-    Returns:
-        The log line. One for a save that was failed cannot be undone.
-
-    Raises:
-        ExpeditionRefusal: The reference names nobody at this table, or a
-            monster that owes no save now.
-        MovedOn: The page has not seen the fighter's last save, or the turn
-            has moved on. Nothing is rolled.
-        CharacterChangeError: For a member or a person, the record's own
-            refusal: no save is due, or they are on a live board.
-    """
-    with locked(expedition_id, actor) as expedition:
-        member, figure = fighter_named(expedition, fighter)
-        if member is not None:
-            name = member.name
-            saves = saves_this_turn(expedition, character=member)
-        else:
-            assert figure is not None
-            name = figure.display_name
-            saves = saves_seen_of(expedition, figure)
-        hold_to_the_save_seen(expedition, seen, name, saves)
-        return _make_save(
-            expedition, actor, member, figure, KeptRolls(roller or Roller())
-        )
-
-
 def make_accepted_save(
     expedition: Expedition,
     actor: Any,
@@ -384,54 +338,26 @@ def make_accepted_save(
             board by now.
     """
     member, figure = fighter_named(expedition, owing.ref)
-    return _make_save(
-        expedition,
-        actor,
-        member,
-        figure,
-        HeldDice([die]),
-        owing=owing,
-        payload={PAYLOAD_SAVED_TOGETHER: together} if together else {},
-    )
-
-
-def _make_save(
-    expedition: Expedition,
-    actor: Any,
-    member: Character | None,
-    figure: ExpeditionFigure | None,
-    dice: KeptRolls | HeldDice,
-    *,
-    owing: SaveOwing | None = None,
-    payload: dict[str, Any] | None = None,
-) -> ExpeditionEvent:
-    """Make a member's or a figure's survival save, by the rules that are
-    theirs: the dice accepted for ``owing``, or thrown now without it."""
-    payload = payload or {}
+    dice = HeldDice([die])
+    payload: dict[str, Any] = {PAYLOAD_SAVED_TOGETHER: together} if together else {}
     character = member if figure is None else figure.character
     if character is None:
-        assert figure is not None
-        return _monster_s_save(expedition, actor, figure, dice, payload)
-    save: dict[str, Any] = {}
-    if owing is not None:
-        record = dice.roll(SURVIVAL_SAVE_DICE, purpose=SURVIVAL_PURPOSE)
-        (die,) = dice.held
-        save = {
-            "accepted": character_services.AcceptedSave(
-                total=die.total, faces=die.faces, said=as_accepted(record, die)
-            ),
-            "still_as_shown": owing.refuse_unless_still,
-        }
-        payload = {**payload, PAYLOAD_ROLLS: rolls_kept(dice)}
+        assert figure is not None, "a fighter is a member or a figure"
+        return _monster_s_save(expedition, actor, figure, owing, dice, payload)
+    record = dice.roll(SURVIVAL_SAVE_DICE, purpose=SURVIVAL_PURPOSE)
+    payload[PAYLOAD_ROLLS] = rolls_kept(dice)
     if figure is not None:
-        payload = {PAYLOAD_FIGURE: figure.pk, **payload}
+        payload[PAYLOAD_FIGURE] = figure.pk
     return save_for_character(
         expedition,
         actor,
         character,
-        name=character.name if figure is None else figure.display_name,
+        name=owing.name,
         payload=payload,
-        **save,
+        accepted=character_services.AcceptedSave(
+            total=die.total, faces=die.faces, said=as_accepted(record, die)
+        ),
+        still_as_shown=owing.refuse_unless_still,
     )
 
 
@@ -439,16 +365,13 @@ def _monster_s_save(
     expedition: Expedition,
     actor: Any,
     figure: ExpeditionFigure,
-    dice: KeptRolls | HeldDice,
+    owing: SaveOwing,
+    dice: HeldDice,
     payload: dict[str, Any],
 ) -> ExpeditionEvent:
     """Make a monster's survival save as a board fight's sixth phase does:
     the engine's own, on a scratch state that holds the monster alone."""
-    name = figure.display_name
     monster = seated(Seat(expedition=expedition, figure=figure), ATTACKER_ID)
-    owed = _monster_owes(figure, monster)
-    if owed is None:
-        raise ExpeditionRefusal(words().refusals.no_save_due.format(name=name))
     told: list[dict[str, Any]] = []
     TurnRunner(
         BattleState(arena_radius=1, combatants=[monster]),
@@ -458,7 +381,7 @@ def _monster_s_save(
     ).survival_saves()
     survived = monster.alive
     saved_before = character_services.last_save_of(figure)
-    character_services.keep_survival_save(figure, owed.pools)
+    character_services.keep_survival_save(figure, owing.save.pools)
     figure.is_dead = not survived
     figure.save(update_fields=["is_dead"])
     said = words().log
@@ -480,7 +403,7 @@ def _monster_s_save(
             [event for event in told if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL],
             dice,
         ),
-        name=name,
+        name=owing.name,
         note=said.save_made if survived else said.save_failed,
     )
 

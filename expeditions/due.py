@@ -31,7 +31,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from django.urls import reverse
@@ -76,6 +76,8 @@ SHOWN = "shown"
 SEEN = "seen"
 HELD = "held"
 ASKED = "asked"
+#: Between the keys of a set's rolls, where a page says which it is showing.
+SHOWN_JOINER = " "
 #: The rolls of a set accepted together, each with the names above.
 SET_OF_ROLLS = "rolls"
 
@@ -149,6 +151,9 @@ class RollView:
             going. ``""`` for a roll that stands alone.
         name: Whose it is, for one of several; ``""`` for one alone.
         dice: The dice to throw.
+        seats: Every seat its fighter has, as the page names each
+            (:attr:`expeditions.falls.SaveOwing.seats`); none but for a
+            survival save.
     """
 
     key: str
@@ -166,6 +171,7 @@ class RollView:
     row: str = ""
     name: str = ""
     dice: str = ""
+    seats: tuple[str, ...] = ()
 
     @property
     def row_label(self) -> SafeString:
@@ -184,19 +190,23 @@ class RollView:
         return " ".join(filter(None, (self.needs, self.adds)))
 
     @property
-    def verdict(self) -> str:
+    def comes_to(self) -> workbench.Band:
         """What the number the site threw comes to."""
         return next(
-            band.words
-            for band in self.bands
-            if band.lowest <= self.value <= band.highest
+            band for band in self.bands if band.lowest <= self.value <= band.highest
         )
 
     @property
+    def verdict(self) -> str:
+        """That, in words."""
+        return self.comes_to.words
+
+    @property
     def bands_json(self) -> str:
-        """The bands for the script: lowest, highest and words of each."""
+        """The bands for the script: of each, the lowest, the highest, the
+        words and whether a fighter dies of it."""
         return json.dumps(
-            [[band.lowest, band.highest, band.words] for band in self.bands]
+            [[band.lowest, band.highest, band.words, band.grave] for band in self.bands]
         )
 
 
@@ -213,6 +223,33 @@ class RollSet:
 
     rolls: tuple[RollView, ...]
     accept_all: str
+
+    @property
+    def names(self) -> str:
+        """Whose rolls they are, joined as the order of movement joins them."""
+        return words().combat_panel.initiative_joiner.join(
+            roll.name for roll in self.rolls
+        )
+
+    @property
+    def shown(self) -> str:
+        """Which rolls they are, for the page to send back with a press
+        (:meth:`not_among`)."""
+        return SHOWN_JOINER.join(roll.key for roll in self.rolls)
+
+    def not_among(self, shown: str) -> RollSet | None:
+        """The rolls of it that a page was not showing; ``None`` for none.
+
+        Args:
+            shown: The rolls it was showing (:attr:`shown`).
+        """
+        had = set(shown.split(SHOWN_JOINER))
+        new = tuple(roll for roll in self.rolls if roll.key not in had)
+        return replace(self, rolls=new) if new else None
+
+    def of(self, ref: str) -> RollView | None:
+        """The roll of the fighter whose card the page names ``ref``."""
+        return next((roll for roll in self.rolls if ref in roll.seats), None)
 
 
 @dataclass(frozen=True)
@@ -563,8 +600,14 @@ def _save_terms(die: DieDue) -> _Terms:
     said, owed, save = words().roll, die.owed, die.save.save
     most_that_saves = min(save.target, owed.maximum)
     bands = [
-        workbench.Band(lowest, highest, verdict.format(name=die.name), wins=wins)
-        for lowest, highest, verdict, wins in (
+        workbench.Band(
+            lowest,
+            highest,
+            verdict.format(name=die.name),
+            wins=lives,
+            grave=not lives,
+        )
+        for lowest, highest, verdict, lives in (
             (owed.minimum, most_that_saves, said.save_made, True),
             (max(save.target + 1, owed.minimum), owed.maximum, said.save_failed, False),
         )
@@ -619,6 +662,7 @@ def _roll_set(
             row=die.fighter,
             name=die.name,
             dice=owed.dice,
+            seats=() if die.save is None else die.save.seats,
             **shown,
         )
 

@@ -22,6 +22,7 @@ const {
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, NEW_EXPEDITION, END_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, memberRow, addMember,
     setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
+    SAVE_ROW, GRAVE, untilPainted,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
 
@@ -388,23 +389,23 @@ print("ASKED " + json.dumps(time.time()))
 
         // Far enough down, the injury table has the member making survival
         // saves; the save is the server's one roll, and the log keeps it.
-        await expect(dying.locator('form[action$="/survival-save/"]')).toHaveCount(0);
+        const owed = page.locator(SAVE_ROW);
+        await expect(owed).toHaveCount(0);
         await setFatigue(page, names[2], -whole.maximum);
+        await expect(owed).toHaveCount(1);
+        await expect(owed.locator('[data-roll-verdict]')).toContainText(names[2]);
+        const toDie = await owed.getAttribute(GRAVE) !== null;
         const before = await page.locator(LOG_ENTRY).count();
-        await untilAnswered(page, EXPEDITION_POSTS.survivalSave, () => (
-            dying.locator('form[action$="/survival-save/"] button').click()
-        ));
+        await untilPainted(page, EXPEDITION_POSTS.fighterSave, () => owed.locator('[data-roll-accept]').click());
         await expect(page.locator(LOG_ENTRY)).toHaveCount(before + 1);
         const saveLine = page.locator(LOG_ENTRY).first();
         await expect(saveLine).toHaveAttribute('data-event-kind', 'survival_save');
         await expect(saveLine).toContainText(names[2]);
-        // Whichever way the dice fell, the card says what the record says.
-        const died = await dying.evaluate((card) => card.classList.contains('expedition-member-dead'));
-        if (died) {
-            await expect(dying.locator('form[action$="/revive/"]')).toHaveCount(1);
-        } else {
-            await expect(dying.locator('form[action$="/survival-save/"]')).toHaveCount(1);
-        }
+        await expect(owed).toHaveCount(0);
+        // Whichever way the dice fell, the card says what the roll said
+        // before it was accepted.
+        await expect(dying.locator('form[action$="/revive/"]')).toHaveCount(toDie ? 1 : 0);
+        expect(await dying.evaluate((card) => card.classList.contains('expedition-member-dead'))).toBe(toDie);
     });
 
     test('an expedition takes an existing party, and one press makes a character for it that Undo takes back after asking', async ({ page }) => {

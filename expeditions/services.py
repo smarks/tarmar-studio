@@ -62,7 +62,6 @@ from .models import (
     Pairing,
     Seat,
 )
-from .panels import ACTION_PANELS
 from .seating import let_go_of_responses, member_ref, seat_ref
 from .wording import words
 
@@ -218,13 +217,8 @@ class MemberRow:
         weapon_in_hand: The name of the weapon in hand, or ``""`` for none.
         carries_no_weapon: Whether the character has no weapon at all
             (``Character.carries_no_weapon``); false when not shown.
-        saves_seen: For a member who owes a survival save, how many the log
-            holds for them this turn, which the save's button sends back
-            (:func:`saves_this_turn`); ``0`` for anyone else.
         battle: The live battle on the hex board that holds them
             (:func:`live_fights`), when they are shown; else ``None``.
-        save_why_not: Why the save they owe cannot be rolled here
-            (:func:`save_why_not`); else ``""``.
     """
 
     membership: PartyMembership
@@ -233,9 +227,12 @@ class MemberRow:
     condition: CurrentCondition | None
     weapon_in_hand: str
     carries_no_weapon: bool
-    saves_seen: int = 0
     battle: Battle | None = None
-    save_why_not: str = ""
+
+    @property
+    def ref(self) -> str:
+        """How the page names them as a fighter at the table."""
+        return member_ref(self.character.pk)
 
     @property
     def has_pools(self) -> bool:
@@ -246,20 +243,6 @@ class MemberRow:
     def editor_address(self) -> str:
         """The member's sheet as the dashboard's edit panel frames it (#427)."""
         return embedded_sheet_address(self.character.pk)
-
-    @property
-    def save_due(self) -> bool:
-        """Whether the injury table has the character making survival saves."""
-        return _owes_a_save(self.condition)
-
-
-def _owes_a_save(condition: CurrentCondition | None) -> bool:
-    """Whether the injury table has a character making survival saves."""
-    return (
-        condition is not None
-        and condition.alive
-        and condition.survival_save_penalty is not None
-    )
 
 
 def weapon_in_hand_name(character: Character) -> str:
@@ -286,23 +269,6 @@ def live_fights(expedition: Expedition) -> dict[int, Battle]:
     if party is not None:
         at_the_table |= Q(pk__in=party.memberships.values("character"))
     return character_services.live_fights_of(Character.objects.filter(at_the_table))
-
-
-def save_why_not(character: Character | None, fights: Mapping[int, Battle]) -> str:
-    """Why a survival save a fighter owes cannot be rolled on the dashboard,
-    for its button to say: a live battle holds their character and rolls the
-    save itself, the refusal the character's own service gives
-    (:func:`characters.services.survival_save_refusal`). ``""`` when it can,
-    as a monster's always can.
-
-    Args:
-        character: The fighter's character, or ``None`` for a monster.
-        fights: The live battles holding those at the table
-            (:func:`live_fights`).
-    """
-    if character is None or character.pk not in fights:
-        return ""
-    return character_services.survival_save_on_the_board(character.name)
 
 
 def member_rows(
@@ -337,7 +303,6 @@ def member_rows(
         character = membership.character
         shown = character.pk in shown_ids
         condition = character.condition if shown else None
-        owes_a_save = _owes_a_save(condition)
         rows.append(
             MemberRow(
                 membership=membership,
@@ -346,13 +311,7 @@ def member_rows(
                 condition=condition,
                 weapon_in_hand=weapon_in_hand_name(character) if shown else "",
                 carries_no_weapon=shown and character.carries_no_weapon,
-                saves_seen=(
-                    saves_this_turn(expedition, character=character)
-                    if owes_a_save
-                    else 0
-                ),
                 battle=fights.get(character.pk) if shown else None,
-                save_why_not=save_why_not(character, fights) if owes_a_save else "",
             )
         )
     return rows
@@ -984,49 +943,15 @@ def _close_member_s_fight(
     )
 
 
-def roll_member_survival_save(
-    expedition_id: int, actor: Any, character_id: int, seen: SaveSeen
-) -> ExpeditionEvent:
-    """Roll a dying member's survival save: the server's one roll.
-
-    Through :func:`characters.services.roll_survival_save` (Spencer's ruling:
-    a survival save is rolled once, by code, and recorded). The line says
-    whether the character lived.
-
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        character_id: The member.
-        seen: What the page that asked was showing
-            (:func:`hold_to_the_save_seen`).
-
-    Raises:
-        NotAMember: The character is not a current member.
-        MovedOn: The page has not seen the member's last save, or the turn
-            has moved on.
-        CharacterChangeError: No save is due, or the character is on a live
-            board whose own turn rolls it.
-    """
-    with locked(expedition_id, actor) as expedition:
-        character = member_character(expedition, character_id)
-        hold_to_the_save_seen(
-            expedition,
-            seen,
-            character.name,
-            saves_this_turn(expedition, character=character),
-        )
-        return save_for_character(expedition, actor, character, name=character.name)
-
-
 def save_for_character(
     expedition: Expedition,
     actor: Any,
     character: Character,
     *,
     name: str,
-    payload: dict[str, Any] | None = None,
-    accepted: character_services.AcceptedSave | None = None,
-    still_as_shown: Callable[[Character], None] | None = None,
+    payload: dict[str, Any],
+    accepted: character_services.AcceptedSave,
+    still_as_shown: Callable[[Character], None],
 ) -> ExpeditionEvent:
     """Make a character's survival save and write its line: a party
     member's, or a person's whose numbers are a character's.
@@ -1034,8 +959,8 @@ def save_for_character(
     Called with the expedition's row locked, and what the page showed held
     to the record. The save is the record's own
     (:func:`characters.services.roll_survival_save`), by the rule the sheet
-    rolls it by: on the dice the Game Master accepted
-    (:mod:`expeditions.due`), or on one roll of the server's. A save failed
+    rolls it by, on the dice the Game Master accepted
+    (:mod:`expeditions.due`). A save failed
     is a death, and the dead take no fight line, so the character's open
     fight is closed first, while they live: in each of their seats, for a
     person who is one of the party too has two.
@@ -1049,9 +974,9 @@ def save_for_character(
         actor: The account making the change.
         character: The character who owes the save.
         name: What the table calls them.
-        payload: What else the line keeps: the figure, for a person.
-        accepted: The dice the Game Master accepted; rolled now when not
-            given.
+        payload: What else the line keeps: the dice, and the figure for a
+            person.
+        accepted: The dice the Game Master accepted.
         still_as_shown: Called with the character's locked row before the
             save is made; raises to refuse one whose wounds are no longer
             those the dice were shown for. The sheet writes to that row
@@ -1073,8 +998,7 @@ def save_for_character(
 
     def read_before(held: Character) -> None:
         """What the record holds of its last save, off the locked row."""
-        if still_as_shown is not None:
-            still_as_shown(held)
+        still_as_shown(held)
         before.append(character_services.last_save_of(held))
 
     result = character_services.roll_survival_save(
@@ -1092,7 +1016,7 @@ def save_for_character(
         actor=actor,
         final=not survived,
         payload={
-            **(payload or {}),
+            **payload,
             PAYLOAD_CHARACTER: character.pk,
             PAYLOAD_CLOSED: closed,
             PAYLOAD_SAVED: survived,
@@ -1270,22 +1194,8 @@ class Unchanged:
     said: str
 
 
-@dataclass(frozen=True)
-class SaveSeen:
-    """What the page that asked for a survival save was showing.
-
-    Attributes:
-        turn: The turn of combat.
-        saves: How many survival saves the log held for that fighter in
-            that turn (:func:`saves_this_turn`).
-    """
-
-    turn: object
-    saves: object
-
-
-#: The lines that begin a turn's count of saves afresh: a turn begun, and
-#: combat ended, which takes the turn count back to none.
+#: The lines that begin the turn the table is in: a turn begun, and combat
+#: ended, which takes the turn count back to none.
 _TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
 
 
@@ -1345,74 +1255,6 @@ def save_period(expedition: Expedition) -> SavePeriod:
     if began is None:
         return SavePeriod(0, None)
     return SavePeriod(began.sequence, began.created_at)
-
-
-def saves_this_turn(
-    expedition: Expedition,
-    *,
-    character: Character | None = None,
-    figure: ExpeditionFigure | None = None,
-) -> int:
-    """How many survival saves the log holds for one fighter this turn.
-
-    A save taken back by Undo is still a line of the log, and is counted:
-    this is a mark of what a page has seen, not a tally the rules read.
-
-    Args:
-        expedition: The expedition.
-        character: A party member, or a person's character; or
-        figure: A monster's figure. A person is counted by their character.
-
-    Returns:
-        The count of the fighter's save lines since the turn began: since
-        the newest turn begun or combat ended, or in the whole log when
-        there is neither.
-    """
-    saves = expedition.events.filter(
-        kind=KIND_SURVIVAL_SAVE, **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)}
-    )
-    if character is not None:
-        return saves.filter(**{f"payload__{PAYLOAD_CHARACTER}": character.pk}).count()
-    assert figure is not None
-    return saves.filter(**{f"payload__{PAYLOAD_FIGURE}": figure.pk}).count()
-
-
-def saves_seen_of(expedition: Expedition, figure: ExpeditionFigure) -> int:
-    """:func:`saves_this_turn` for a figure standing on the dashboard: by
-    their character for a person, by the figure for a monster."""
-    if figure.character is not None:
-        return saves_this_turn(expedition, character=figure.character)
-    return saves_this_turn(expedition, figure=figure)
-
-
-def hold_to_the_save_seen(
-    expedition: Expedition, seen: SaveSeen, name: str, saves_now: int
-) -> None:
-    """Refuse a survival save asked for from a page that has not seen the
-    fighter's last one.
-
-    The button is drawn in several places at once, and each roll can kill
-    with no way back. One press of a page drawn before a save was rolled
-    (in another tab, on another card, or by a second press of the same
-    button before its answer came) would otherwise roll a second save
-    nobody asked for. A Game Master who means a further save presses on a
-    page that shows the first.
-
-    Args:
-        expedition: The expedition, its row locked.
-        seen: What the page that asked was showing.
-        name: Who owes the save, for the refusal.
-        saves_now: The fighter's saves this turn, as the log now has them.
-
-    Raises:
-        ExpeditionRefusal: The page did not say what it showed.
-        MovedOn: The turn has moved on, or a save has been rolled for the
-            fighter, since the page was drawn. The party, the monsters, the
-            combat table and the log are drawn again.
-    """
-    moved_on = words().refusals.save_moved_on.format(name=name)
-    refuse_unless_seen(seen.turn, expedition.turn, moved_on, ACTION_PANELS)
-    refuse_unless_seen(seen.saves, saves_now, moved_on, ACTION_PANELS)
 
 
 def refuse_unless_seen(

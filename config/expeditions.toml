@@ -136,10 +136,6 @@ stated_out_of_step = "The dice for this action have moved on since the page was 
 # the record has left behind, is refused in one of the sentences below, and
 # the panels it would have touched are drawn again with it.
 nothing_seen = "The page did not say what it was showing when this was pressed, so nothing was changed. Reload the page and try again."
-# A survival save asked for from a page drawn before the fighter's last save
-# was rolled, or before the turn moved on. The page is drawn again with it,
-# so a further save can be asked for knowingly. {name}: the fighter.
-save_moved_on = "A survival save has been rolled for {name}, or the turn has moved on, since this page was drawn. Nothing was rolled. The page now shows what happened: roll again only if another save is meant."
 # The combat workbench's Start over pressed on a page drawn before the dice
 # held changed.
 start_over_moved_on = "The dice held for these two have changed since the page was drawn. None were let go. The workbench now shows the dice held."
@@ -180,8 +176,6 @@ undo_nothing = "There is nothing to undo"
 # survival save, a death, a revive, or a fight closed with its line in their
 # history.
 undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history. Set their Fatigue and Body by hand."
-# A survival save asked for a monster that owes none now. {name}: the monster.
-no_save_due = "{name} owes no survival save now"
 # Mark dead for a monster dead already, and Revive for one that is not.
 already_dead = "{name} is dead already"
 not_dead = "{name} is not dead"
@@ -390,7 +384,6 @@ in_battle = "{name} is in {battle} on the hex board: finish or delete that battl
 open_sheet = "Open {name}'s sheet"
 set_pools_summary = "Set Fatigue / Body"
 set_pools_button = "Set"
-survival_save_button = "Roll survival save"
 mark_dead_summary = "Mark dead"
 cause_label = "Cause of death"
 mark_dead_button = "Mark dead"
@@ -685,10 +678,6 @@ owed_said = "Taken. Next: {dice} for the {purpose}"
 # roll's label and in owed_said. {purpose}: the rules' word for the roll
 # (attack, damage, confirm, fumble).
 second_shot_purpose = "{purpose} of the second shot"
-# On a card when a fighter is deep enough below nothing to owe
-# a survival save. {name}: who. The button beside it is the party panel's
-# survival_save_button.
-save_due = "{name} owes a survival save."
 # On the workbench, for a range chosen at which the actor has no shot and charges.
 charge_note = "The charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
 # What the log says a figure did, after its name.
@@ -778,9 +767,26 @@ save_past_making = "No number on the dice makes this save."
 save_penalty = "That is CON {constitution}, with {penalty} for the wounds."
 # What a survival save is called where a roll says what it is for ({purpose}).
 save_purpose = "survival save"
-# What the number showing does for a survival save. {name}: whose it is.
-save_made = "The save is made: {name} lives"
-save_failed = "The save is failed, and {name} dies"
+# What accepting the number showing does for a survival save, said before Accept
+# is pressed. {name}: whose it is, which may be a plural (the Twins).
+save_made = "Accepting this keeps {name} alive"
+save_failed = "Accepting this is the death of {name}"
+# What the place at the top of the dashboard is called to a screen reader.
+saves_label = "Survival saves"
+# Over the survival saves that wait together there.
+saves_waiting = "Survival saves, waiting to be accepted"
+# A link to them wherever a press can make one due (the day, the turn, the
+# workbench, Undo), there while any waits. {names}: who owes one, joined by the
+# combat panel's initiative_joiner.
+saves_waiting_link = "Dying, with a survival save to accept: {names}"
+# The same on a fighter's own card, linked to their own save. {name}: theirs.
+save_waiting_link = "{name}: a survival save is waiting to be accepted"
+# Said to a screen reader after whatever a press did, when the page now shows
+# a survival save it did not show before. {names}: whose, joined as above.
+saves_newly_due = "A survival save is now waiting to be accepted: {names}"
+# The two together, when the press wrote a log line as well. {said}: that line;
+# {saves}: the words above.
+said_with_saves = "{said}. {saves}"
 # After it, when the roll adds to the die. {modifier}: signed.
 counted = "The {modifier} added to it is counted in that."
 # When a roll that cannot fail adds to the dice. {modifier}: signed.
@@ -955,6 +961,9 @@ undo_pairing_left = "{attacker} against {target} has changed since, and is left 
 # Above the log. The button, what it would undo, and why it cannot.
 undo_button = "Undo"
 undo_would = "Undo would take back: {line}"
+# Under that, over a list of the other lines the same press takes back:
+# survival saves accepted together.
+undo_with_it = "The same press also takes back:"
 undo_cannot = "Undo is stopped here. {reason}"
 # Asked before Undo takes back a line that stood figures. {line}: the line.
 # {count}: how many of its figures are still on the dashboard. The second

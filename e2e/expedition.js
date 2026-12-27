@@ -8,8 +8,10 @@
  * says: every selector is an id, a class or the address a control posts to.
  */
 
+const { untilTheNextPressCounts } = require('./answered');
 const { expect, searchPicker, untilAnswered } = require('./fixtures');
 const { runDjangoShell, readDjangoJson, readDjangoJsonOnce } = require('./django');
+const { pinDice } = require('./dice');
 
 /** Where the pages live. */
 const EXPEDITIONS_PATH = '/tarmar/gm/expeditions/';
@@ -19,7 +21,6 @@ const EXPEDITION_POSTS = {
     createCharacter: '/party/create-character/',
     remove: '/remove/',
     pools: '/pools/',
-    survivalSave: '/survival-save/',
     markDead: '/mark-dead/',
     revive: '/revive/',
     days: '/days/',
@@ -51,7 +52,7 @@ const EXPEDITION_POSTS = {
     ready: '/combat/ready/',
     startOver: /\/combat\/pairings\/\d+\/start-over\/$/,
     endCombat: '/combat/end/',
-    // Who has fallen: the save a fighter owes, a death and a return.
+    // Who has fallen: the saves accepted, a death and a return.
     fighterSave: '/combat/save/',
     fighterMarkDead: '/combat/mark-dead/',
     fighterRevive: '/combat/revive/',
@@ -106,6 +107,23 @@ const WORKBENCH_LAST_BLOW = '#expedition-workbench-last-blow';
  *  one fighter's row of it, whose parts' ids begin with the row's. */
 const INITIATIVE_ROLLS = '#expedition-initiative-rolls';
 const INITIATIVE_ROW = `${INITIATIVE_ROLLS} [data-roll]`;
+/** The survival saves waiting to be accepted, over the rest of the page, the
+ *  same way; their panel, which is always there; and the lines that name who
+ *  is dying and lead to it, each at its own place (SAVES_PLACES) or on a
+ *  fighter's card. */
+const SAVES_PANEL = panel('saves');
+const SAVE_ROLLS = '#expedition-saves-rolls';
+const SAVE_ROW = `${SAVE_ROLLS} [data-roll]`;
+const SAVES_WAITING = '[data-saves-waiting]';
+/** The places where a press can make a save due, each with such a line, as
+ *  expeditions/saves_waiting.py names them. */
+const SAVES_PLACES = ['days', 'turn', 'workbench', 'undo'];
+/** The link at one of them, or on a fighter's card, by their ref. */
+const savesLink = (place) => `[data-expedition-saves-waiting="${place}"] a`;
+/** Says which roll stands in a place that another may take. */
+const ROW_OF = 'data-expedition-row-of';
+/** Marks a roll whose box holds a number somebody dies of. */
+const GRAVE = 'data-roll-grave';
 /** Where the workbench writes, once, that it waits for those rolls. */
 const WORKBENCH_WAITS = '#expedition-workbench-target-why-not';
 /**
@@ -154,12 +172,14 @@ const PENDING_FORM = '[data-expedition-pending]';
  * Only those forms carry the mark. A self-saving field's save (autosave.js)
  * and a card's repaint (repaintMember) post without it, so this does not wait
  * for them; nor for a pending form that a paint has since replaced, which is
- * no longer on the page to be found.
+ * no longer on the page to be found. Then until the next press counts, for the
+ * presses a spec makes by hand, without untilAnswered.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<void>}
  */
 async function untilNothingPending(page) {
     await page.waitForFunction((selector) => !document.querySelector(selector), PENDING_FORM);
+    await untilTheNextPressCounts(page);
 }
 
 /**
@@ -293,36 +313,234 @@ async function acceptAll(page) {
 }
 
 /**
- * One fighter's row of the rolls for initiative.
+ * One fighter's row of the rolls that wait together.
+ * @param {string} set - INITIATIVE_ROLLS or SAVE_ROLLS
  * @param {string} ref - how the page names them, as fighterRef gives it
  * @returns {string} the row's selector
  */
-function initiativeRow(ref) {
-    return `${INITIATIVE_ROLLS}-${ref}`;
-}
+const rollRow = (set, ref) => `${set}-${ref}`;
+/** One fighter's row of the rolls for initiative. */
+const initiativeRow = (ref) => rollRow(INITIATIVE_ROLLS, ref);
+/** One fighter's row of the survival saves. */
+const saveRow = (ref) => rollRow(SAVE_ROLLS, ref);
 
 /**
- * The rolls for initiative the page shows as waiting, by the fighter's ref:
- * the number in each one's box.
+ * The rolls of a set the page shows as waiting, by the fighter's ref: the
+ * number in each one's box.
  * @param {import('@playwright/test').Page} page
+ * @param {string} set - INITIATIVE_ROLLS or SAVE_ROLLS
  * @returns {Promise<Object<string, number>>}
  */
-function initiativeWaiting(page) {
-    return page.locator(INITIATIVE_ROW).evaluateAll((rows, set) => Object.fromEntries(rows.map((row) => [
-        row.id.slice(set.length), Number(row.querySelector('input[name="total"]').value),
-    ])), `${INITIATIVE_ROLLS}-`.slice(1));
+function rollsWaiting(page, set) {
+    return page.locator(`${set} [data-roll]`).evaluateAll((rows, before) => Object.fromEntries(rows.map((row) => [
+        row.id.slice(before.length), Number(row.querySelector('input[name="total"]').value),
+    ])), `${set}-`.slice(1));
+}
+/** The rolls for initiative the page shows as waiting. */
+const initiativeWaiting = (page) => rollsWaiting(page, INITIATIVE_ROLLS);
+/** The survival saves the page shows as waiting. */
+const savesWaiting = (page) => rollsWaiting(page, SAVE_ROLLS);
+
+/**
+ * Press Accept all on a set of rolls, each taken at the number in its box,
+ * and come back with none waiting.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} set - INITIATIVE_ROLLS or SAVE_ROLLS
+ * @param {string} post - what takes them, one of EXPEDITION_POSTS
+ */
+async function acceptEveryRoll(page, set, post) {
+    await untilPainted(page, post, () => page.click(`${set}-accept-all`));
+    await expect(page.locator(set)).toHaveCount(0);
+}
+/** Accept every roll for initiative. */
+const acceptEveryInitiative = (page) => acceptEveryRoll(page, INITIATIVE_ROLLS, EXPEDITION_POSTS.rollInitiative);
+/** Accept every survival save. */
+const acceptEverySave = (page) => acceptEveryRoll(page, SAVE_ROLLS, EXPEDITION_POSTS.fighterSave);
+
+/**
+ * Accept one fighter's survival save at the number in its box.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} ref
+ * @param {object} [options] - as untilAnswered takes them
+ */
+function acceptSave(page, ref, options = {}) {
+    return untilPainted(page, EXPEDITION_POSTS.fighterSave, () => page.click(`${saveRow(ref)}-accept`), options);
 }
 
 /**
- * Press Accept all on the rolls for initiative, each taken at the number in
- * its box, and come back with none waiting.
+ * Press Accept with the keyboard and, its answer held back, press it again and
+ * go on with Tab; then let the answer come. Meanwhile nothing the page says of
+ * itself changes, nor anything of the button that has the keyboard. The change
+ * is then said once.
  * @param {import('@playwright/test').Page} page
+ * @param {object} asked
+ * @param {string} asked.row - the roll accepted, its selector
+ * @param {string} asked.post - what takes it, one of EXPEDITION_POSTS
+ * @param {string} asked.tabbedTo - what Tab goes to while the answer is
+ *     awaited, a selector
+ * @param {string} asked.then - what the keyboard is on once it has come
  */
-async function acceptEveryInitiative(page) {
-    await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
-        page.click(`${INITIATIVE_ROLLS}-accept-all`)
-    ));
-    await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
+async function tabWhileAnAcceptIsAwaited(page, {
+    row, post, tabbedTo, then,
+}) {
+    await untilNothingPending(page);
+    let letGo;
+    const held = new Promise((resolve) => { letGo = resolve; });
+    const address = `**${post}`;
+    await page.route(address, async (route) => {
+        await held;
+        await route.fallback();
+    });
+    const accept = page.locator(`${row}-accept`);
+    await accept.focus();
+    await page.evaluate(() => {
+        window.heard = [];
+        window.said = [];
+        const status = document.querySelector('[data-expedition-status]');
+        const note = (records) => records.forEach(({ target, type, attributeName }) => {
+            const element = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
+            if (!element) return;
+            if (type === 'attributes' && target === document.activeElement) window.heard.push(attributeName);
+            if (type !== 'attributes' && element.closest('[aria-live], [role="status"], [role="alert"]')) window.heard.push('live');
+        });
+        new MutationObserver(note).observe(document.body, {
+            attributes: true, childList: true, characterData: true, subtree: true,
+        });
+        new MutationObserver(() => { if (status.textContent) window.said.push(status.textContent); })
+            .observe(status, { childList: true });
+    });
+    const answered = page.waitForResponse((response) => response.url().endsWith(post));
+    await page.keyboard.press('Enter');
+    await expect(page.locator(PENDING_FORM)).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => window.heard)).toEqual([]);
+    await page.keyboard.press('Tab');
+    await expect(page.locator(tabbedTo)).toBeFocused();
+    letGo();
+    await (await answered).finished();
+    await untilNothingPending(page);
+    await expect(page.locator(then)).toBeFocused();
+    await expect(page.locator('[data-expedition-status]')).not.toBeEmpty();
+    expect(await page.evaluate(() => window.said)).toHaveLength(1);
+    await page.unroute(address);
+}
+
+/** When a page's own clock starts for acceptWithADoublePress. */
+const DOUBLE_PRESS_DAY = '2030-01-01T00:00:00Z';
+
+/**
+ * Press an Accept twice, of a set or of the workbench's one roll, as a double
+ * click, a double tap or two quick Enters do, and hold the page to taking the
+ * one roll, whether the answer comes between the two presses or after them
+ * both. With the answer the next roll is drawn, the keyboard on it, and a
+ * third press there does nothing either. The page's timers are stopped meanwhile, so no press
+ * waits on the clock.
+ * @param {import('@playwright/test').Page} page - its clock installed at
+ *     DOUBLE_PRESS_DAY
+ * @param {object} asked
+ * @param {string} asked.row - the roll accepted, its selector
+ * @param {string} [asked.button] - which of its buttons, as its id ends
+ * @param {string} [asked.control] - what is pressed instead, a set's Accept
+ *     all, its selector
+ * @param {string} [asked.next] - the roll the keyboard is then on, which may
+ *     stand in the same place; none when the last of them is accepted
+ * @param {string} [asked.after] - what the keyboard is on then instead
+ * @param {string} asked.post - what takes a roll, one of EXPEDITION_POSTS
+ * @param {'click'|'Enter'} asked.by
+ * @param {boolean} asked.late - whether the answer comes after both presses
+ * @param {number} asked.hour - the hour of that day the page's clock stops at,
+ *     later at each call, since a clock only goes forward
+ */
+async function acceptWithADoublePress(page, {
+    row, button = 'accept', control = `${row}-${button}`, next, after, post, by, late, hour,
+}) {
+    await untilNothingPending(page);
+    const accept = page.locator(control);
+    const which = await page.locator(row).getAttribute(ROW_OF);
+    const pressed = page.locator(`${row}[${ROW_OF}="${which}"]`);
+    await accept.scrollIntoViewIfNeeded();
+    const box = await accept.boundingBox();
+    const at = [box.x + box.width / 2, box.y + box.height / 2];
+    // Whatever the second press lands on, it posts nothing.
+    const posts = [];
+    const posted = (request) => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); };
+    page.on('request', posted);
+    let letGo;
+    const held = new Promise((resolve) => { letGo = resolve; });
+    const address = `**${post}`;
+    await page.route(address, async (route) => {
+        if (late) await held;
+        await route.fallback();
+    });
+    await page.clock.pauseAt(`2030-01-01T${String(hour).padStart(2, '0')}:00:00Z`);
+    const press = async (clickCount) => {
+        if (by === 'Enter') await page.keyboard.press('Enter');
+        else {
+            await page.mouse.down({ clickCount });
+            await page.mouse.up({ clickCount });
+        }
+    };
+    if (by === 'Enter') await accept.focus();
+    else await page.mouse.move(...at);
+    const answered = page.waitForResponse((response) => response.url().endsWith(post));
+    await press(1);
+    const drawn = async () => {
+        await (await answered).finished();
+        await expect(pressed).toHaveCount(0);
+        await expect(page.locator(next || after)).toBeFocused();
+    };
+    if (!late) await drawn();
+    await press(2);
+    letGo();
+    if (late) await drawn();
+    await press(3);
+    await page.clock.resume();
+    await untilNothingPending(page);
+    expect(posts.map((path) => path.endsWith(post)), `posts by ${by}, the answer ${late ? 'late' : 'at once'}: ${posts}`).toEqual([true]);
+    page.off('request', posted);
+    await page.unroute(address);
+}
+
+/**
+ * Press Roll on one fighter's survival save, the dice pinned.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} ref
+ * @param {number} seed - the seed whose dice the spec names
+ */
+async function rollSaveWithSeed(page, ref, seed) {
+    const throws = `**${EXPEDITION_POSTS.reroll}`;
+    await pinDice(page, throws, seed);
+    await untilPainted(page, EXPEDITION_POSTS.reroll, () => page.click(`${saveRow(ref)}-again`));
+    await page.unroute(throws);
+}
+
+/**
+ * What the server says each number of a roll comes to, as it sent them with
+ * the row: the page looks a number up here and knows no rule.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} row - the row's selector
+ * @returns {Promise<{lowest: number, highest: number, words: string, grave: boolean}[]>}
+ */
+async function bandsOf(page, row) {
+    return JSON.parse(await page.locator(row).getAttribute('data-bands'))
+        .map(([lowest, highest, words, grave]) => ({ lowest, highest, words, grave }));
+}
+
+/**
+ * The highest number a fighter lives of and the lowest one they die of, by
+ * what the server sent with their save.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} ref
+ * @returns {Promise<{lives: {total: number, words: string}, dies: {total: number, words: string}}>}
+ */
+async function savesOf(page, ref) {
+    const bands = await bandsOf(page, saveRow(ref));
+    const lives = bands.findLast((band) => !band.grave);
+    const dies = bands.find((band) => band.grave);
+    return {
+        lives: { total: lives.highest, words: lives.words },
+        dies: { total: dies.lowest, words: dies.words },
+    };
 }
 
 /**
@@ -471,6 +689,21 @@ async function setFatigue(page, characterName, fatigue, options = {}) {
         await row.locator('input[name="fatigue"]').fill(String(fatigue));
         await row.locator('form[action$="/pools/"] button[type="submit"]').click();
     }, options);
+}
+
+/**
+ * Set a monster's current Body through its own card's control.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {number|string} body
+ * @param {number} [which] - the card's place in the monsters panel
+ */
+async function setMonsterBody(page, body, which = 0) {
+    const card = figureCards(page).nth(which);
+    await openFold(card.locator('details.expedition-control').first());
+    await card.locator('input[name="body"]').fill(String(body));
+    await untilPainted(page, EXPEDITION_POSTS.figurePools, () => (
+        card.locator('form[action$="/pools/"] button[type="submit"]').click()
+    ));
 }
 
 /**
@@ -1068,6 +1301,7 @@ print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain
 }
 
 module.exports = {
+    untilNothingPending,
     OUTCOME,
     expectOutcome,
     daysThatMeetNothing,
@@ -1099,6 +1333,22 @@ module.exports = {
     acceptAll,
     INITIATIVE_ROLLS,
     INITIATIVE_ROW,
+    SAVES_PANEL,
+    SAVE_ROLLS,
+    SAVE_ROW,
+    SAVES_WAITING,
+    SAVES_PLACES,
+    savesLink,
+    DOUBLE_PRESS_DAY,
+    acceptWithADoublePress,
+    tabWhileAnAcceptIsAwaited,
+    GRAVE,
+    saveRow,
+    savesWaiting,
+    savesOf,
+    acceptSave,
+    acceptEverySave,
+    rollSaveWithSeed,
     WORKBENCH_WAITS,
     initiativeRow,
     initiativeWaiting,
@@ -1126,6 +1376,7 @@ module.exports = {
     openByHand,
     openDamageSet,
     setFatigue,
+    setMonsterBody,
     fatigueOf,
     daysCount,
     NEW_EXPEDITION,

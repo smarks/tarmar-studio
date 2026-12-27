@@ -4,6 +4,7 @@ import json
 import re
 from datetime import timedelta
 from html import unescape
+from typing import Any
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
@@ -19,7 +20,7 @@ from common.pagination import PAGE_SIZE
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import create_character, main_of, menu_of
 from encounters.generation import TERRAINS
-from expeditions import combat, services, views
+from expeditions import combat, saves_waiting, services, views
 from expeditions import days as day_count
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
@@ -35,7 +36,6 @@ from expeditions.models import (
     KIND_REOPENED,
     KIND_REVIVE,
     KIND_STARTED,
-    KIND_SURVIVAL_SAVE,
     KIND_TERRAIN_SET,
     MAX_DAYS_IN_WILDERNESS,
     NOTES_MAX_LENGTH,
@@ -43,7 +43,8 @@ from expeditions.models import (
     Expedition,
     ExpeditionEvent,
 )
-from expeditions.panels import ACTION_PANELS, PANEL_TOP_BAR
+from expeditions.panels import PANEL_SAVES, drawn
+from expeditions.seating import member_ref
 from expeditions.views import (
     CARD_CHANGE_PANELS,
     PANEL_DAYS,
@@ -59,20 +60,20 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 from .helpers import (
     ExpeditionTestCase,
     pair,
+    roll_member_save,
     survival_save_showing,
     with_fixed_wording,
     without_colour,
 )
 from .test_encounter_views import found as found_in
-from .test_refine import form_fields
 
 #: The panels the answer to a change of the roster carries, and to a change
 #: of the day count: its own and the log, drawn again from the records.
 PARTY_CHANGE = set(views.PARTY_CHANGE_PANELS)
-DAYS_CHANGE = {PANEL_DAYS, PANEL_LOG, PANEL_TOP_BAR}
+DAYS_CHANGE = set(drawn(PANEL_DAYS, PANEL_LOG))
 #: What an answer that changed nothing on the days panel draws again: the
 #: panel, and the top bar that repeats its count and its terrain (#526).
-DAYS_ALONE = {PANEL_DAYS, PANEL_TOP_BAR}
+DAYS_ALONE = set(drawn(PANEL_DAYS))
 
 
 class GatingTest(ExpeditionTestCase):
@@ -468,6 +469,17 @@ class ListAndCreateTest(ExpeditionTestCase):
                 )
 
 
+def link_at(content: str, place: str) -> tuple[str, str] | None:
+    """The line that leads to the survival saves at one place on the page: the
+    id it leads to and its words, or ``None`` while it says nothing."""
+    line = re.search(
+        rf'<div data-expedition-saves-waiting="{place}">(.*?)</div>', content, re.S
+    )
+    assert line is not None, place
+    link = re.search(r'<a href="#([^"]+)"[^>]*>(.*?)</a>', line.group(1), re.S)
+    return None if link is None else (link.group(1), link.group(2))
+
+
 class DashboardPageTest(ExpeditionTestCase):
     def setUp(self):
         super().setUp()
@@ -522,7 +534,7 @@ class DashboardPageTest(ExpeditionTestCase):
         self.assertIn(f"party_panel.incomplete {missing}", content)
         for control in ("member_sheet", "party_remove", "member_mark_dead"):
             self.assertIn(self.url(control, self.mira.pk), content)
-        for control in ("member_pools", "member_survival_save", "member_revive"):
+        for control in ("member_pools", "member_revive"):
             self.assertNotIn(self.url(control, self.mira.pk), content)
 
     @with_fixed_wording
@@ -549,16 +561,16 @@ class DashboardPageTest(ExpeditionTestCase):
 
     def test_every_card_and_the_add_part_have_their_own_place_for_a_refusal(self):
         content = main_of(self.page().content.decode())
-        # One for the party panel, one on each of the two cards, one by the
+        # One over them all for the survival saves; one for the party panel, one on each of the two cards, one by the
         # search; one for the days panel; four in the encounters panel (its
         # own, and one for each way of adding by hand: a beast by name, a
         # beast at random, a person); one for the monsters panel; one for
         # the combat panel and one for its workbench; one for the log, where
         # an Undo from a page gone stale is said once the log is drawn
         # again. Every place has its own scope, and none shows anything yet.
-        self.assertEqual(content.count("data-expedition-error "), 13)
-        self.assertEqual(content.count("data-expedition-error-scope"), 13)
-        self.assertEqual(content.count("data-expedition-error hidden"), 13)
+        self.assertEqual(content.count("data-expedition-error "), 14)
+        self.assertEqual(content.count("data-expedition-error-scope"), 14)
+        self.assertEqual(content.count("data-expedition-error hidden"), 14)
 
     def test_the_log_can_be_scrolled_from_the_keyboard(self):
         """Long, it scrolls inside its panel: a region that scrolls must take
@@ -610,14 +622,41 @@ class DashboardPageTest(ExpeditionTestCase):
         first_page = self.client.get(self.url("dashboard")).content.decode()
         self.assertIn(f"{self.fatigue - 3}/{self.fatigue}", first_page)
 
-    def test_the_save_button_is_there_only_for_the_dying(self):
-        self.assertNotContains(
-            self.page(), self.url("member_survival_save", self.kael.pk)
-        )
+    def test_the_saves_are_there_only_while_somebody_is_dying(self):
+        """Over the three parts of the page, in no fight at all, with a link
+        to them at each place where a press can make one due, and one to
+        their own on the card of whoever is dying."""
+        content = main_of(self.page().content.decode())
+        self.assertNotIn("data-roll-set", content)
+        self.assertNotIn("data-saves-waiting", content)
         Character.objects.filter(pk=self.kael.pk).update(
             fatigue_damage=self.fatigue * 2
         )
-        self.assertContains(self.page(), self.url("member_survival_save", self.kael.pk))
+        content = main_of(self.page().content.decode())
+        self.assertLess(
+            content.index('id="expedition-saves-rolls"'),
+            content.index('class="expedition-grid"'),
+        )
+        said = words().roll
+        for place in saves_waiting.WAITING_PLACES:
+            with self.subTest(place=place):
+                self.assertEqual(
+                    link_at(content, place),
+                    (
+                        "expedition-saves-rolls",
+                        escape(said.saves_waiting_link.format(names="Kael")),
+                    ),
+                )
+        own = f"expedition-saves-rolls-{member_ref(self.kael.pk)}"
+        self.assertEqual(
+            link_at(content, member_ref(self.kael.pk)),
+            (own, escape(said.save_waiting_link.format(name="Kael"))),
+        )
+        self.assertIsNone(link_at(content, member_ref(self.mira.pk)))
+        for target in ("expedition-saves-rolls", own):
+            self.assertRegex(
+                content, rf'id="{target}"[^>]*role="group"[^>]*tabindex="-1"'
+            )
 
     def test_an_ended_expedition_shows_its_record_and_no_controls(self):
         services.end_expedition(self.expedition.pk, self.game_master)
@@ -950,20 +989,14 @@ class EndpointTest(ExpeditionTestCase):
         self.assertTrue(answer["said"])
 
     def test_every_change_to_one_member_answers_with_that_card_alone(self):
-        Character.objects.filter(pk=self.mira.pk).update(
-            fatigue_damage=self.fatigue * 2
-        )
         mira = member_card_name(self.mira.pk)
         steps = (
-            ("member_survival_save", {"turn": "0", "saves": "0"}),
             ("member_mark_dead", {"cause": "a fall"}),
             ("member_revive", {}),
             ("member_pools", {"fatigue": 1, "body": 1}),
         )
         for name, body in steps:
-            # The save is made, on dice named here: left to the dice she
-            # sometimes died of it, and marking the dead dead is refused.
-            with self.subTest(change=name), survival_save_showing(1, 1, 1):
+            with self.subTest(change=name):
                 response = self.post_json(self.url(name, self.mira.pk), body)
                 self.assertEqual(response.status_code, 200)
                 answer = response.json()
@@ -1016,7 +1049,6 @@ class EndpointTest(ExpeditionTestCase):
             (self.url("member_pools", self.kael.pk), {}),
             (self.url("member_mark_dead", self.kael.pk), {"cause": ""}),
             (self.url("member_mark_dead", self.kael.pk), {"cause": 7}),
-            (self.url("member_survival_save", self.kael.pk), {}),
             (self.url("member_revive", self.kael.pk), {}),
             (self.url("party_add"), {"character_id": self.kael.pk}),
             (self.url("party_add"), {"character_id": "Kael"}),
@@ -1057,76 +1089,39 @@ class EndpointTest(ExpeditionTestCase):
                     self.assertEqual(response.status_code, 400)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
-    def test_a_dying_member_s_save_is_rolled_and_its_card_comes_back(self):
-        Character.objects.filter(pk=self.kael.pk).update(
-            fatigue_damage=self.fatigue * 2
-        )
-        # The button as drawn says the turn and the saves its page shows.
-        form = found_in(
-            rf'<form[^>]*{re.escape(self.url("member_survival_save", self.kael.pk))}".*?</form>',
-            self.client.get(self.url("dashboard")).content.decode(),
-        )
-        shown = form_fields(form)
-        self.assertEqual(shown, {"turn": "0", "saves": "0"})
-        with survival_save_showing(1, 1, 1):
-            response = self.post_json(
-                self.url("member_survival_save", self.kael.pk), shown
-            )
+    def saves_after(self, url: str, body: Any) -> str:
+        """The saves panel as the answer to a change draws it again."""
+        response = self.post_json(url, body)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            set(response.json()["cards"]), {member_card_name(self.kael.pk)}
-        )
-        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
-        # The card that comes back shows the save it has now seen.
-        card = response.json()["cards"][member_card_name(self.kael.pk)]
-        self.assertIn('name="saves" value="1"', card)
+        return response.json()["panels"][PANEL_SAVES]
 
-    def test_a_second_press_of_a_save_s_button_as_first_drawn_rolls_nothing(self):
-        """One press of a seen page is one save. The party panel's button,
-        pressed twice as it was first drawn (a double press, or a second
-        tab), rolls once: the second is refused, with the page drawn again
-        showing the save it had not seen. Pressed there, a further save is
-        the Game Master's to call."""
-        Character.objects.filter(pk=self.kael.pk).update(
-            fatigue_damage=self.fatigue * 2
-        )
-        url = self.url("member_survival_save", self.kael.pk)
-        as_drawn = {"turn": "0", "saves": "0"}
-        with survival_save_showing(1, 1, 1):
-            self.assertEqual(self.post_json(url, as_drawn).status_code, 200)
-            again = self.post_json(url, as_drawn)
-            answer = self.assert_refused(
-                again,
-                words().refusals.save_moved_on.format(name="Kael"),
-                ACTION_PANELS,
-            )
-            self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
-            self.assertIn('name="saves" value="1"', answer["panels"][PANEL_PARTY])
-            # A page that said nothing of what it showed rolls nothing either.
-            for body in ({}, {"turn": "0"}, {"saves": "1"}):
-                with self.subTest(body=body):
-                    self.assert_refused(
-                        self.post_json(url, body), words().refusals.nothing_seen
-                    )
-            for body in (
-                {"turn": "1", "saves": "1"},
-                {"turn": "0", "saves": "2"},
-                {"turn": "0", "saves": True},
-                {"turn": "0", "saves": 1.0},
-                {"turn": "0", "saves": "9" * 5000},
-                {"turn": "zero", "saves": "1"},
-            ):
-                with self.subTest(body=body):
-                    self.assertEqual(self.post_json(url, body).status_code, 409)
-            self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
-            # From the page as it now is, another save is rolled.
-            further = self.post_json(url, {"turn": "0", "saves": "1"})
-            self.assertEqual(further.status_code, 200)
-        self.assertEqual(
-            self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE, KIND_SURVIVAL_SAVE]
-        )
-        bad = self.client.post(url, data="not json", content_type="application/json")
-        self.assertEqual(bad.status_code, 400)
+    def test_a_save_newly_due_or_settled_comes_with_the_answer(self):
+        """A wound and healing, a day added and one set, and a turn: each
+        answer draws the saves again as they now are, with no reload."""
+        pools = self.url("member_pools", self.kael.pk)
+        due = 'data-expedition-row="expedition-saves-rolls-member-'
+        wounded = self.saves_after(pools, {"fatigue": -self.fatigue})
+        self.assertIn(due, wounded)
+        self.assertNotIn(due, self.saves_after(pools, {"fatigue": 1}))
+        self.assertIn(due, self.saves_after(pools, {"fatigue": -self.fatigue}))
+
+        def accepted() -> None:
+            with survival_save_showing(1, 1, 1):
+                roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
+            self.assertEqual(self.saves_shown(), {})
+
+        shown = {views.DAYS_SEEN_TERRAIN: self.expedition.terrain}
+        for name, body in (
+            (
+                "days",
+                {**shown, views.DAYS_STEP: views.DAY_STEP_SENT, views.DAYS_SEEN: "0"},
+            ),
+            ("days", {**shown, views.DAYS_COUNT: "2", views.DAYS_SEEN: "1"}),
+            ("next_turn", {"turn": "0"}),
+        ):
+            with self.subTest(change=name, body=body):
+                accepted()
+                self.assertIn(due, self.saves_after(self.url(name), body))
 
     def test_a_right_lost_before_the_service_ran_is_still_a_403(self):
         """The service asks again who is asking; its refusal is answered as
@@ -1150,7 +1145,6 @@ class EndpointTest(ExpeditionTestCase):
         stranger = create_character(self.player, name="Stranger")
         bodies = {
             "member_pools": {"fatigue": 1},
-            "member_survival_save": {},
             "member_mark_dead": {"cause": "a fall"},
             "member_revive": {},
             "party_remove": {},
