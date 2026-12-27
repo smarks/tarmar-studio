@@ -15,8 +15,9 @@
 const PINNED_DICE_HEADER = 'X-E2E-Dice-Seed';
 
 /**
- * Send `seed` with every request this page makes to `urlPattern`.
- * @param {import('@playwright/test').Page} page
+ * Send `seed` with every request this page, or any page of this context, makes
+ * to `urlPattern`. A page's own pin goes before its context's.
+ * @param {import('@playwright/test').Page|import('@playwright/test').BrowserContext} page
  * @param {string | RegExp} urlPattern - The roll endpoint, as page.route takes it.
  * @param {number} seed - The seed whose faces the spec asserts.
  */

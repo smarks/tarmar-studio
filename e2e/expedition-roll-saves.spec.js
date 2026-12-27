@@ -21,7 +21,7 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
+    EXPEDITION_POSTS, startExpedition, throwOtherNumbers, throwTheFirstNumbers, SEED_OF_A_THIRD_SET, thrownFor, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
     armWithASword, partyCards, othersCards, fighterRef, untilPainted, setFatigue, setMonsterBody, memberRow,
     fatigueOf, LOG_ENTRY, SAVES_PANEL, SAVE_ROLLS, SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE,
     savesLink, tabWhileAnAcceptIsAwaited, DOUBLE_PRESS_DAY, acceptWithADoublePress, figureCards,
@@ -176,7 +176,9 @@ test.describe('The survival saves waiting to be accepted', () => {
         await rollSaveWithSeed(page, memberRef, SOME_SEED);
         // The number typed beside it stands.
         expect(await savesWaiting(page)).toEqual({ [memberRef]: seeded, [beastRef]: typed });
+        expect(await thrownFor(page, saveRow(beastRef))).toBe(thrown[beastRef]);
         await expect(page.locator(LOG_ENTRY)).toHaveCount(lines);
+        await throwOtherNumbers(page);
         await page.reload();
         expect(await savesWaiting(page)).toEqual({ ...thrown, [memberRef]: seeded });
         expect(kept(dashboard).saves).toBe(0);
@@ -228,6 +230,8 @@ test.describe('The survival saves waiting to be accepted', () => {
         test.setTimeout(120000);
         const { dashboard, memberRef, beastRef } = await twoDying(page, 'E2E Saves impossible');
         const why = await page.locator(saveRow(memberRef)).getAttribute('data-cannot-show');
+        const thrown = await savesWaiting(page);
+        await throwOtherNumbers(page);
         await expect(page.locator(WHY_NOT)).toBeHidden();
         for (const wrong of ['2', '19', '']) {
             await type(page, memberRef, wrong);
@@ -242,6 +246,7 @@ test.describe('The survival saves waiting to be accepted', () => {
         await acceptSave(page, beastRef);
         await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
         await expect(page.locator(WHY_NOT)).toBeVisible();
+        expect(await thrownFor(page, saveRow(memberRef))).toBe(thrown[memberRef]);
         // Put right, both are on again and the reason is gone.
         await type(page, memberRef, (await savesOf(page, memberRef)).lives.total);
         await expect(page.locator(WHY_NOT)).toBeHidden();
@@ -255,8 +260,13 @@ test.describe('The survival saves waiting to be accepted', () => {
             dashboard, member, memberRef, beastRef, whole,
         } = await twoDying(page, 'E2E Saves wounded');
         const other = await context.newPage();
+        // The new save is thrown for the other tab: this page, on numbers of
+        // its own, shows the same only if the server kept that one roll.
+        await throwOtherNumbers(page, SEED_OF_A_THIRD_SET);
+        await throwOtherNumbers(other);
+        const thrown = await savesWaiting(page);
         await other.goto(dashboard);
-        expect(await savesWaiting(other)).toEqual(await savesWaiting(page));
+        expect(await savesWaiting(other)).toEqual(thrown);
         const before = await savesOf(page, memberRef);
         await type(page, memberRef, before.lives.total);
         await type(page, beastRef, 3);
@@ -273,6 +283,9 @@ test.describe('The survival saves waiting to be accepted', () => {
         expect(Object.keys(now)).toEqual([memberRef, beastRef]);
         expect(now[memberRef]).toBe((await savesWaiting(other))[memberRef]);
         expect(now[beastRef]).toBe(3);
+        for (const tab of [page, other]) {
+            expect(await thrownFor(tab, saveRow(beastRef))).toBe(thrown[beastRef]);
+        }
 
         // Healed in the other tab, nothing is owed there; here the old roll
         // is refused, and gone.
@@ -312,11 +325,17 @@ test.describe('The survival saves waiting to be accepted', () => {
         for (const by of ['click', 'Enter']) {
             for (const late of [false, true]) {
                 await type(page, memberRef, (await savesOf(page, memberRef)).lives.total);
-                await type(page, beastRef, (await savesOf(page, beastRef)).dies.total);
+                const deadly = (await savesOf(page, beastRef)).dies.total;
+                const thrown = await thrownFor(page, saveRow(beastRef));
+                await type(page, beastRef, deadly);
+                await throwOtherNumbers(page);
                 await acceptWithADoublePress(page, {
                     row: saveRow(memberRef), next: saveRow(beastRef), post: EXPEDITION_POSTS.fighterSave, by, late, hour: saves + 1,
                 });
                 await expect(page.locator(saveRow(beastRef))).toHaveAttribute(GRAVE, '');
+                await expect(part(page, beastRef, 'total')).toHaveValue(String(deadly));
+                expect(await thrownFor(page, saveRow(beastRef))).toBe(thrown);
+                await throwTheFirstNumbers(page);
                 saves += 1;
                 expect(kept(dashboard)).toMatchObject({ dead: { [memberRef]: false, [beastRef]: false }, saves });
                 // The next turn asks both again.

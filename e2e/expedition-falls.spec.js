@@ -21,7 +21,7 @@ const {
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed, setFatigue, memberRow,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, throwOtherNumbers, addMember, addBeastNamed, setFatigue, memberRow,
     deleteExpeditionsNamed, armWithASword, LOG_ENTRY, COMBAT, WORKBENCH_LINE, PARTY_SIDE,
     expeditionIdOf, MONSTERS_PANEL, FIGHTER_CARD, OTHERS_CARD, LOG_UNDER, fighterRef,
     chooseOnTheWorkbench, expectOutcome, setMonsterBody, untilPainted,
@@ -422,6 +422,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         // number that would kill is typed over it there.
         const other = await context.newPage();
         await other.clock.install();
+        await throwOtherNumbers(other);
         await other.goto(dashboard);
         expect(await savesWaiting(other)).toEqual(await savesWaiting(page));
         await other.locator(`${saveRow(beastRef)}-total`).fill(String(dies.total));

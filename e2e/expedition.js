@@ -92,13 +92,20 @@ const PAIRING = '.expedition-pairing';
 const WORKBENCH = '#expedition-workbench';
 const WORKBENCH_LINE = '#expedition-workbench-line';
 const WORKBENCH_ROLL = '#expedition-workbench-roll';
-/** Every post at which the workbench may throw a die, for pinDice, and seeds
- *  for it. A number typed is taken for the site's own roll when it is the one
- *  the site threw, so a spec that says its dice were typed pins the site's to
- *  numbers it does not type: a low d20 above the 2, and damage dice that show
- *  neither their least nor their most. */
-const WORKBENCH_THROWS = '**/combat/workbench/**';
+/** Every request to an expedition, its page and a reload of it included: a die
+ *  may be thrown at any of them, since a roll is made as what asks for it is
+ *  drawn. startExpedition pins them all, for every tab, to a seed whose numbers
+ *  no spec types that then asks whether its dice were typed: a number typed is
+ *  taken for the site's own roll when it is the one the site threw. It gives a
+ *  low d20 above the 2, and damage dice that show neither their least nor
+ *  their most. A spec after another number pins that one address besides
+ *  (pinDice on its page), which goes before this. */
+const EXPEDITION_THROWS = '**/gm/expeditions/**';
 const SEED_OF_NO_NUMBER_TYPED = 1;
+/** Seeds whose d20, first d6s and first 3d6s are none of them what that seed
+ *  gives in the same place, nor what each other gives (throwOtherNumbers). */
+const SEED_OF_OTHER_NUMBERS = 13;
+const SEED_OF_A_THIRD_SET = 29;
 const SEED_OF_A_NATURAL_20 = 5;
 const SEED_OF_A_NATURAL_1 = 31;
 const WORKBENCH_OUTCOME = '#expedition-workbench-outcome';
@@ -340,6 +347,19 @@ function rollsWaiting(page, set) {
 const initiativeWaiting = (page) => rollsWaiting(page, INITIATIVE_ROLLS);
 /** The survival saves the page shows as waiting. */
 const savesWaiting = (page) => rollsWaiting(page, SAVE_ROLLS);
+
+/**
+ * What the site threw for a roll, as the server last drew it, whatever has
+ * been typed over it since: the page puts a typed number back in a box drawn
+ * again, so the box alone would hide a die thrown afresh.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} row - the roll's selector: initiativeRow, saveRow or
+ *     WORKBENCH_ROLL
+ * @returns {Promise<number>}
+ */
+const thrownFor = async (page, row) => Number(
+    await page.locator(`${row} input[name="total"]`).getAttribute('value'),
+);
 
 /**
  * Press Accept all on a set of rolls, each taken at the number in its box,
@@ -645,7 +665,8 @@ const CONFIRM_YES = `${CONFIRM_PANEL} .confirm-actions button:not(.secondary)`;
 const CONFIRM_NO = `${CONFIRM_PANEL} .confirm-actions button.secondary`;
 
 /**
- * Start an expedition; ends on its dashboard.
+ * Start an expedition; ends on its dashboard. Its dice are pinned from here on
+ * (EXPEDITION_THROWS), in every tab of the page's context.
  * @param {import('@playwright/test').Page} page - a Game Master's page
  * @param {string} name - a name no other test shares (e2e/unique-name.js)
  * @param {{party?: string}} [options] - the name of a party that stands, to
@@ -653,6 +674,9 @@ const CONFIRM_NO = `${CONFIRM_PANEL} .confirm-actions button.secondary`;
  * @returns {Promise<string>} the dashboard's path
  */
 async function startExpedition(page, name, { party = '' } = {}) {
+    // Once, however many expeditions a test starts.
+    await page.context().unroute(EXPEDITION_THROWS);
+    await pinDice(page.context(), EXPEDITION_THROWS, SEED_OF_NO_NUMBER_TYPED);
     await page.goto(`${EXPEDITIONS_PATH}create/`);
     await page.fill('#id_name', name);
     if (party) await choosePartyNamed(page, party);
@@ -660,6 +684,29 @@ async function startExpedition(page, name, { party = '' } = {}) {
     await page.waitForURL(/\/tarmar\/gm\/expeditions\/\d+\/$/);
     await expect(page.locator('h1')).toHaveText(name);
     return new URL(page.url()).pathname;
+}
+
+/**
+ * Have every die thrown for this page from here on show another number than the
+ * dice startExpedition pinned. Each request starts its seed afresh, so a roll
+ * thrown again shows the number it had: a test that a reload, a second tab or
+ * a redraw keeps a roll asks for this once the roll is thrown and before what
+ * draws it again, or it could not fail.
+ * @param {import('@playwright/test').Page} page - the page, or the second tab
+ * @param {number} [seed] - SEED_OF_A_THIRD_SET for one of two tabs that are to
+ *     agree on a roll thrown after both were asked for other numbers
+ */
+async function throwOtherNumbers(page, seed = SEED_OF_OTHER_NUMBERS) {
+    await pinDice(page, EXPEDITION_THROWS, seed);
+}
+
+/**
+ * Have the dice for this page be the ones startExpedition pinned again, for
+ * another roll to be thrown before throwOtherNumbers is asked for once more.
+ * @param {import('@playwright/test').Page} page
+ */
+async function throwTheFirstNumbers(page) {
+    await page.unroute(EXPEDITION_THROWS);
 }
 
 /**
@@ -1316,8 +1363,6 @@ module.exports = {
     WORKBENCH,
     WORKBENCH_LINE,
     WORKBENCH_ROLL,
-    WORKBENCH_THROWS,
-    SEED_OF_NO_NUMBER_TYPED,
     SEED_OF_A_NATURAL_20,
     SEED_OF_A_NATURAL_1,
     WORKBENCH_OUTCOME,
@@ -1367,6 +1412,10 @@ module.exports = {
     OTHERS_CARD,
     LOG_UNDER,
     startExpedition,
+    throwOtherNumbers,
+    SEED_OF_A_THIRD_SET,
+    throwTheFirstNumbers,
+    thrownFor,
     choosePartyNamed,
     memberRow,
     addMember,

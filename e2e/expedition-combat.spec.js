@@ -29,7 +29,7 @@ const {
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
-    PAIRING, WORKBENCH_LINE, WORKBENCH_ROLL, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED,
+    PAIRING, WORKBENCH_LINE, WORKBENCH_ROLL,
     WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
     stateOnTheWorkbench, acceptAll, asksFor, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
@@ -248,7 +248,6 @@ test.describe('The adventure dashboard: combat, set and read', () => {
     test('a monster\'s blow thrown at the table is resolved, undone, and the fight closed with one line in the member\'s history', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard, member, memberRef, beastRef } = await aTable(page, 'E2E Resolve');
-        await pinDice(page, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED);
         const combat = page.locator(COMBAT);
         const party = page.locator(`${PARTY_PANEL} .expedition-member`, { hasText: member });
         const pool = party.locator('.expedition-pool-fatigue .expedition-pool-figure');
@@ -363,7 +362,6 @@ test.describe('The adventure dashboard: combat, set and read', () => {
     test('a natural 20 thrown at the table asks for the confirm and each damage roll, a reload keeps what is held, and Start over lets the dice go', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Natural');
-        await pinDice(page, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED);
         const combat = page.locator(COMBAT);
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
         const box = combat.locator(WORKBENCH_ROLL);

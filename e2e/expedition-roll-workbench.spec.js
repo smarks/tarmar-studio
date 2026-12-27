@@ -19,7 +19,7 @@ const {
     PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
+    EXPEDITION_POSTS, startExpedition, throwOtherNumbers, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, onTheRecord, COMBAT, WORKBENCH_ROLL, WORKBENCH_LINE, WORKBENCH_LAST_BLOW,
     SEED_OF_A_NATURAL_20, SEED_OF_A_NATURAL_1, partyCards, othersCards, fighterRef,
     chooseThePricedAttack, stateOnTheWorkbench, acceptAll, asksFor, untilPainted,
@@ -94,6 +94,7 @@ test.describe('A roll the combat workbench asks for', () => {
         const thrown = await total.inputValue();
         expect(Number(thrown)).toBeGreaterThanOrEqual(1);
         await expect(verdict).toHaveText(await wordsFor(page, Number(thrown)));
+        await throwOtherNumbers(page);
         await page.reload();
         await expect(total).toHaveValue(thrown);
         await expect(verdict).toHaveText(await wordsFor(page, Number(thrown)));
@@ -145,6 +146,7 @@ test.describe('A roll the combat workbench asks for', () => {
         test.setTimeout(120000);
         const { dashboard } = await aBlowChosen(page, 'E2E Roll two tabs');
         const other = await context.newPage();
+        await throwOtherNumbers(other);
         await other.goto(dashboard);
         await expect(other.locator(TOTAL)).toHaveValue(await page.locator(TOTAL).inputValue());
 
