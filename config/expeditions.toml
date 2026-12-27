@@ -738,6 +738,17 @@ terrain_choose = "Choose a terrain to set it"
 # One die of a hundred faces, 1d100.
 percentile = "percentile dice"
 
+# A roll the dashboard asks for, shown before it is accepted.
+[roll]
+# Roll or Accept pressed on a page that shows the roll as it no longer is: it
+# was rolled again or accepted in another tab, or is no longer asked for.
+moved_on = "This roll has changed since the page was drawn. Nothing was rolled or taken; here it is as it now stands."
+# What the number showing on an attack's d20 does.
+miss = "Miss"
+hit = "Hit"
+critical = "Critical hit"
+fumble = "Fumble"
+
 # The day checks: each day added to the count is checked for an encounter by
 # day and in the evening, and after an encounter there is a follow-up check.
 # Each encounter met is rolled on the wilderness tables as "Generate

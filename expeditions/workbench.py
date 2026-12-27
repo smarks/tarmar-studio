@@ -39,9 +39,11 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import groupby
 from typing import Any
 
 from tarmar_engine.combat_math import stops_counted
+from tarmar_engine.engine import ATTACK_HIT, ATTACK_MISS
 
 from battle.models import Battle
 from common.rolling import Roller
@@ -64,6 +66,7 @@ from .combat import (
     FighterCard,
     OptionReading,
     at_another_distance,
+    attack_outcomes,
     card_of,
     clear_departed,
     even_the_reverse,
@@ -82,8 +85,8 @@ from .combat import (
     seats_at_the_table,
     stale_words,
 )
-from .dice import DieOwed, HeldDice, HeldDie, held_dice
-from .log_entries import LogEntry, entry_of, played_entry
+from .dice import DieOwed, HeldDice, HeldDie, held_dice, whole_total
+from .log_entries import FUMBLE, LogEntry, entry_of, played_entry
 from .models import (
     ARC_FRONT,
     ARCS,
@@ -143,6 +146,9 @@ ACTION_STANCES: tuple[str, ...] = tuple(RESPONSE_OPTIONS)
 #: The kinds of log line that can be a fighter's action for the turn
 #: (:func:`_is_action_of` reads which).
 ACTION_KINDS: tuple[str, ...] = (KIND_ACTION, KIND_STANCE)
+#: The engine's word for an attack roll of a natural 20 not yet confirmed
+#: (``tarmar_engine.resolution.resolve_attack``).
+CRITICAL = "critical"
 #: The names the workbench's form sends, one a choice.
 ACTOR = "actor"
 TARGET = "target"
@@ -1701,15 +1707,14 @@ def state_held_die(
             held or another roll asked for; or no die can be taken now, in
             the words the page shows (:func:`_dice_why_not`).
     """
-    if isinstance(total, bool) or not isinstance(total, int):
-        raise ExpeditionRefusal(words().refusals.stated_not_a_number)
+    thrown = whole_total(total)
     return _hold(
         expedition_id,
         actor,
         seen,
         held,
         asked,
-        lambda dice: HeldDice([*dice, HeldDie(total)]),
+        lambda dice: HeldDice([*dice, HeldDie(thrown)]),
     )
 
 
@@ -1745,6 +1750,57 @@ def roll_dice(
         asked,
         lambda dice: HeldDice(dice, roller or Roller()),
     )
+
+
+@dataclass(frozen=True)
+class Band:
+    """A run of totals of the die owed that all come to the same thing.
+
+    Attributes:
+        lowest: The least of them.
+        highest: The most.
+        words: What any of them does, in words.
+    """
+
+    lowest: int
+    highest: int
+    words: str
+
+
+def verdict_bands(read: WorkbenchReading) -> tuple[Band, ...]:
+    """What each number the die now owed can show would do, for the attack
+    as the workbench reads it, response and all, lowest first. The engine
+    says it, total by total (:func:`expeditions.combat.attack_outcomes`).
+
+    Args:
+        read: The workbench's reading (:func:`reading`).
+
+    Returns:
+        The bands, which between them cover every total; none when no die
+        can be taken now, or the die owed is no attack roll.
+    """
+    exchange = read.exchange
+    if read.dice_why_not or exchange is None or exchange.owed is None:
+        return ()
+    said = words().roll
+    verdicts = {
+        ATTACK_MISS: said.miss,
+        ATTACK_HIT: said.hit,
+        CRITICAL: said.critical,
+        FUMBLE: said.fumble,
+    }
+    outcomes = attack_outcomes(
+        exchange.pairing,
+        read.letter,
+        exchange.owed,
+        # With dice held, the response is the target's stance already.
+        response=None if read.held else read.response,
+    )
+    bands = []
+    for outcome, run in groupby(outcomes, key=outcomes.__getitem__):
+        totals = list(run)
+        bands.append(Band(totals[0], totals[-1], verdicts[outcome]))
+    return tuple(bands)
 
 
 def _hold(

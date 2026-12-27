@@ -473,6 +473,18 @@ class DiceWords:
 
 
 @dataclass(frozen=True)
+class RollWords:
+    """A roll the dashboard asks for, shown before it is accepted
+    (:mod:`expeditions.due`, #561)."""
+
+    moved_on: str = sentence()
+    miss: str = sentence()
+    hit: str = sentence()
+    critical: str = sentence()
+    fumble: str = sentence()
+
+
+@dataclass(frozen=True)
 class DayEncountersWords:
     """The day checks: whether a day added in the wilderness meets anything.
 
@@ -723,6 +735,7 @@ class ExpeditionsWording:
     combat_panel: CombatPanelWords
     days_panel: DaysPanelWords
     dice: DiceWords
+    roll: RollWords
     day_encounters: DayEncountersWords
     notes_panel: NotesPanelWords
     log: LogWords

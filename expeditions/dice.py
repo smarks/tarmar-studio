@@ -58,6 +58,54 @@ def dice_in_words(specification: str) -> str:
     return specification
 
 
+def whole_total(total: object) -> int:
+    """A total typed in, held to being a whole number.
+
+    Raises:
+        ExpeditionRefusal: It is not one.
+    """
+    if isinstance(total, bool) or not isinstance(total, int):
+        raise ExpeditionRefusal(words().refusals.stated_not_a_number)
+    return total
+
+
+def refuse_unless_shown(thrown: DiceRollRules, total: int) -> None:
+    """Hold a total typed in to what its dice can show, by the sheet's own
+    check and in its words.
+
+    Args:
+        thrown: The dice, by themselves.
+        total: What they are said to have shown.
+
+    Raises:
+        ExpeditionRefusal: The total is one those dice cannot show.
+    """
+    try:
+        check_stated_total(thrown, total)
+    except CharacterChangeError as refused:
+        raise ExpeditionRefusal(str(refused)) from None
+
+
+class LowestFaces(Roller):
+    """A roller whose every die shows its lowest face: for the dice after
+    one being tried on scratch figures
+    (:func:`expeditions.combat.attack_outcomes`), which must come from
+    somewhere for the engine to finish, and are thrown away."""
+
+    def roll(
+        self,
+        specification: str,
+        *,
+        purpose: str,
+        modifier: int = 0,
+        target_number: int | None = None,
+        outcome: str | None = None,
+    ) -> RollRecord:
+        """Answer the engine's roll with the least its dice can show."""
+        asked = _Asked(specification, purpose, modifier, target_number, outcome)
+        return asked.stated(asked.owed().minimum)
+
+
 class KeptRolls:
     """A roller that keeps every roll made through it, whoever rolls.
 
@@ -416,12 +464,7 @@ class _Asked:
             ExpeditionRefusal: The total is one those dice cannot show.
         """
         thrown, _count, _sides, own = self._thrown
-        try:
-            # The sheet's own check, and its words, for a stated total its
-            # dice cannot make.
-            check_stated_total(thrown, total)
-        except CharacterChangeError as refused:
-            raise ExpeditionRefusal(str(refused)) from None
+        refuse_unless_shown(thrown, total)
         return self._record((total,), own)
 
     def rolled(self, die: HeldDie) -> RollRecord:
