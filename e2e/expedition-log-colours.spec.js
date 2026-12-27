@@ -50,11 +50,8 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         const heading = newest.locator('.expedition-log-line');
         const dice = newest.locator('.expedition-log-under > li').first();
 
-        /** Resolve what the workbench holds, and wait for its line. */
-        async function resolve() {
-            await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
-                page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
-            ));
+        /** The blow's line is the newest, its last die accepted. */
+        async function written() {
             await expect(newest).toHaveAttribute('data-event-kind', 'action');
         }
 
@@ -62,7 +59,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         // and the workbench's own outcome of the same blow is plain.
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
         await typeAHit(page);
-        await resolve();
+        await written();
         const enemysHit = await expectOutcome(heading, 'bad');
         expect(await expectOutcome(dice, 'bad')).toBe(enemysHit);
         const outcome = page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`);
@@ -76,7 +73,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         // The member hits it back: good.
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
         await typeAHit(page);
-        await resolve();
+        await written();
         const membersHit = await expectOutcome(heading, 'good');
         expect(await expectOutcome(dice, 'good')).toBe(membersHit);
 
@@ -86,7 +83,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         ));
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
         await stateOnTheWorkbench(page, A_MISS);
-        await resolve();
+        await written();
         const miss = await expectOutcome(heading, 'neutral');
         expect(await expectOutcome(dice, 'neutral')).toBe(miss);
         expect(new Set([enemysHit, membersHit, miss, ink]).size).toBe(4);
@@ -105,7 +102,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         await setFatigue(page, member, 1);
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
         await typeAHit(page, 'max');
-        await resolve();
+        await written();
         const collapse = newest.locator('.expedition-log-under > li').last();
         expect(await expectOutcome(collapse, 'bad')).toBe(enemysHit);
         await expect(collapse).toHaveText(`${member} ${await collapse.locator(OUTCOME).textContent()}`);

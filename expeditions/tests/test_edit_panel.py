@@ -197,6 +197,8 @@ class HeldDiceSheetChangedTest(StatedTestCase):
         super().setUp()
         self.state(self.a_hit())
         self.assertTrue(self.held())
+        # The page drawn throws the die that is due next, on the site's dice.
+        self.never.stop()
         self.login_as(self.game_master)
 
     def tell(self, character_id: int) -> str:

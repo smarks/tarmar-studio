@@ -31,6 +31,7 @@ from common.test_helpers import (
 from common.wording import fixed_wording
 from expeditions import (
     combat,
+    due,
     encounter_checks,
     encounters,
     falls,
@@ -40,7 +41,7 @@ from expeditions import (
     undo,
     workbench,
 )
-from expeditions.dice import KeptRolls, Owed
+from expeditions.dice import HeldDie, KeptRolls, Owed
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -472,7 +473,7 @@ def state_on_the_workbench(
     expedition_id: int,
     actor: Any,
     pairing_id: int,
-    total: object,
+    total: int,
     *,
     held: object = None,
     asked: object = None,
@@ -480,8 +481,8 @@ def state_on_the_workbench(
     """Type one total thrown at the table into the workbench for a
     pairing's paired attack, as a Game Master at a page just drawn would:
     the attack chosen (:func:`ready_on_the_workbench`), the die held
-    (``workbench.state_held_die``), and Resolve pressed once every die is
-    in (``workbench.resolve_chosen``).
+    (:func:`hold_total`), and the action written once every die is in
+    (``workbench.resolve_chosen``), as ``due.accept`` does.
 
     Args:
         held: How many dice the page shows as held; the workbench's count
@@ -493,7 +494,7 @@ def state_on_the_workbench(
     """
     read = ready_on_the_workbench(expedition_id, actor, pairing_id)
     exchange = read.exchange
-    read = workbench.state_held_die(
+    read = hold_total(
         expedition_id,
         actor,
         read.mark,
@@ -509,6 +510,78 @@ def state_on_the_workbench(
     return workbench.resolve_chosen(
         expedition_id, actor, read.mark, len(exchange.stated), exchange.asked_mark
     )
+
+
+def hold_total(
+    expedition_id: int,
+    actor: Any,
+    seen: object,
+    total: int,
+    held: object,
+    asked: object,
+) -> workbench.WorkbenchReading:
+    """Hold one total typed in (``workbench.hold_die``), whatever the site
+    threw for it. Held as the last die it leaves the action unwritten, for a
+    test to look at the dice that wait."""
+    return workbench.hold_die(expedition_id, actor, seen, HeldDie(total), held, asked)
+
+
+def roll_and_hold(
+    expedition: Expedition, actor: Any, roller: Roller
+) -> workbench.WorkbenchReading:
+    """Roll every die the workbench's attack still owes and hold each with
+    its faces, the action not written."""
+    read = workbench.reading(expedition, actor)
+    while read.exchange is not None and read.exchange.owed is not None:
+        owed = read.exchange.owed
+        record = roller.roll(owed.dice, purpose=owed.purpose)
+        read = workbench.hold_die(
+            expedition.pk,
+            actor,
+            read.mark,
+            HeldDie(sum(record.faces), tuple(record.faces)),
+            len(read.exchange.stated),
+            read.asked_mark,
+        )
+    return read
+
+
+def bench_as_shown(
+    expedition: Expedition, actor: Any, roller: Roller | None = None
+) -> tuple[due.BenchShown, int]:
+    """What a page just drawn shows of the workbench and the roll it asks
+    for, thrown by ``roller`` if it has not been; and the number showing."""
+    read = workbench.reading(expedition, actor)
+    (proposal,) = due.ensure(expedition, actor, roller=roller)
+    assert read.exchange is not None
+    return (
+        due.BenchShown(
+            seen=read.mark,
+            held=len(read.exchange.stated),
+            asked=read.asked_mark,
+            key=proposal.key,
+            shown=due.proposal_mark(proposal),
+        ),
+        due.shown_total(proposal),
+    )
+
+
+def accept_all(
+    expedition: Expedition, actor: Any, roller: Roller | None = None
+) -> ExpeditionEvent:
+    """Press Accept all on a page just drawn: the roll showing taken, and
+    every die that follows thrown by the same roller."""
+    page, showing = bench_as_shown(expedition, actor, roller)
+    return due.accept_all(expedition.pk, actor, page, showing, roller=roller)
+
+
+def accept_form(bench: str) -> str:
+    """The form of the workbench's roll that Accept and Accept all send."""
+    drawn = re.search(
+        r'<form[^>]*id="expedition-workbench-roll-accept-form".*?</form>', bench, re.S
+    )
+    assert drawn is not None, "the workbench asks for no roll"
+    return drawn.group(0)
 
 
 def ready_on_the_workbench(

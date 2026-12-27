@@ -29,9 +29,10 @@ const {
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
-    PAIRING, WORKBENCH_LINE, WORKBENCH_STATE, WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
+    PAIRING, WORKBENCH_LINE, WORKBENCH_ROLL, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED,
+    WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
     partyCards, othersCards, fighterRef, chooseThePricedAttack, setOnTheWorkbench,
-    stateOnTheWorkbench, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
+    stateOnTheWorkbench, acceptAll, asksFor, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
     daysThatMeetNothing, untilPainted, chooseAndPaint, openDamageSet,
 } = require('./expedition');
 
@@ -236,13 +237,15 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             card.locator('form[action$="/pools/"] button[type="submit"]').click()
         ));
         await expect(combat.locator(`${OTHERS_CARD} .expedition-fighter-state`).first()).toBeVisible();
-        await expect(combat.locator('#expedition-workbench-roll')).toBeDisabled();
+        await expect(combat.locator(WORKBENCH_ROLL)).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-resolve')).toBeDisabled();
         await expect(combat.locator('#expedition-workbench-dice-why-not')).toHaveText(onTheRecord(dashboard).benchWhyNot);
     });
 
     test('a monster\'s blow thrown at the table is resolved, undone, and the fight closed with one line in the member\'s history', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard, member, memberRef, beastRef } = await aTable(page, 'E2E Resolve');
+        await pinDice(page, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED);
         const combat = page.locator(COMBAT);
         const party = page.locator(`${PARTY_PANEL} .expedition-member`, { hasText: member });
         const pool = party.locator('.expedition-pool-fatigue .expedition-pool-figure');
@@ -254,11 +257,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const hit = async () => {
             await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
             await stateOnTheWorkbench(page, onTheRecord(dashboard).bench.face);
-            const total = combat.locator(`${WORKBENCH_STATE} input[name="total"]`);
-            while (await combat.locator(WORKBENCH_STATE).count()) {
+            const total = combat.locator(`${WORKBENCH_ROLL} input[name="total"]`);
+            while (await combat.locator(WORKBENCH_ROLL).count()) {
                 await stateOnTheWorkbench(page, await total.getAttribute('max'));
             }
-            await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         };
 
         // A hit: the wound is on the member's record at once, the party
@@ -358,31 +360,32 @@ test.describe('The adventure dashboard: combat, set and read', () => {
     test('a natural 20 thrown at the table asks for the confirm and each damage roll, a reload keeps what is held, and Start over lets the dice go', async ({ page }) => {
         test.setTimeout(180000);
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Natural');
+        await pinDice(page, WORKBENCH_THROWS, SEED_OF_NO_NUMBER_TYPED);
         const combat = page.locator(COMBAT);
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
-        const box = combat.locator(WORKBENCH_STATE);
+        const box = combat.locator(WORKBENCH_ROLL);
         const total = box.locator('input[name="total"]');
-        await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
-        await expect(box).toHaveAttribute('data-owed-dice', '1d20');
+        await asksFor(page, 'attack', '1d20');
 
-        // A total the die cannot show is refused where it was typed, and
-        // nothing is held.
+        // A total the die cannot show cannot be accepted; sent all the same,
+        // it is refused where it was typed, and nothing is held.
         await total.fill('21');
+        await expect(box.locator(`${WORKBENCH_ROLL}-accept`)).toBeDisabled();
         await total.evaluate((input) => input.form.setAttribute('novalidate', ''));
-        await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => total.press('Enter'), { expectStatus: 400 });
+        await untilAnswered(page, EXPEDITION_POSTS.workbenchState, () => total.evaluate((input) => input.form.requestSubmit()), { expectStatus: 400 });
         await expect(combat.locator('#expedition-workbench [data-expedition-error]').first()).toBeVisible();
         expect(onTheRecord(dashboard).pairings).toBe(0);
 
         // Stated, then let go: the box asks for the attack again.
         await stateOnTheWorkbench(page, 20);
-        await expect(box).toHaveAttribute('data-owed-purpose', 'confirm');
+        await asksFor(page, 'confirm');
         // A reload in mid-entry keeps the die held.
         await page.reload();
-        await expect(box).toHaveAttribute('data-owed-purpose', 'confirm');
+        await asksFor(page, 'confirm');
         await expect(combat.locator('#expedition-workbench-held-dice')).toBeVisible();
         expect(onTheRecord(dashboard).held).toEqual([[20]]);
         await untilPainted(page, EXPEDITION_POSTS.startOver, () => combat.locator('#expedition-workbench-start-over').click());
-        await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
+        await asksFor(page, 'attack');
         await expect(combat.locator('#expedition-workbench-start-over')).toHaveCount(0);
         expect(onTheRecord(dashboard).pairings).toBe(0);
 
@@ -391,13 +394,12 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await stateOnTheWorkbench(page, 2);
         let damageRolls = 0;
         while (await box.count()) {
-            await expect(box).toHaveAttribute('data-owed-purpose', 'damage');
+            await asksFor(page, 'damage');
             damageRolls += 1;
             expect(damageRolls).toBeLessThan(4);
             await stateOnTheWorkbench(page, await total.getAttribute('min'));
         }
         expect(damageRolls).toBe(2);
-        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         await expect(combat.locator(WORKBENCH_LAST_BLOW)).toHaveAttribute('data-written', 'true');
         const record = onTheRecord(dashboard);
         expect(record.newest_action_rolls.map((roll) => roll.purpose)).toEqual(['attack', 'confirm', 'damage', 'damage']);
@@ -409,7 +411,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         test.setTimeout(120000);
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Combat Ended');
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
-        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => page.locator(`${COMBAT} #expedition-workbench-resolve`).click());
+        await acceptAll(page);
         await endExpedition(page);
 
         const combat = page.locator(COMBAT);
@@ -465,11 +467,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // blow written: its outcome, and the damage set by hand beside it.
         // Rolled, a confirmed natural 20 could fell the beast
         // on some throws and not others; the least each die shows cannot.
-        const owed = combat.locator(WORKBENCH_STATE);
+        const owed = combat.locator(WORKBENCH_ROLL);
         while (await owed.count()) {
             await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
         }
-        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => combat.locator('#expedition-workbench-resolve').click());
         await expect((await openDamageSet(page)).locator('#expedition-workbench-set-fatigue')).toBeVisible();
         await thumbSized('the blow written');
     });

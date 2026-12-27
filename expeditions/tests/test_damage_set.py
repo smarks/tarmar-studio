@@ -1022,7 +1022,8 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             read.mark,
             0,
             read.exchange.asked_mark,
-            roller=Named((face,), (DAMAGE_FACE,)),
+            accepted=HeldDie(face, (face,)),
+            roller=Named((DAMAGE_FACE,)),
         )
         return self.bench()
 

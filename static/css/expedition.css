@@ -910,16 +910,40 @@
     border: 1px solid var(--colour-hairline);
 }
 
-/* The box for a die: its label on a line of its own above the row, and
-   the box, Use this roll and what the roll adds kept together in it. */
-.expedition-workbench-state-label {
+/* A roll waiting to be accepted (issue #561): its label on a line of its
+   own, then Roll, the box and what accepts it on one row, and what the number
+   comes to beneath. */
+.expedition-roll {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    min-width: 0;
+}
+
+.expedition-roll-label,
+.expedition-roll p {
     flex-basis: 100%;
+    margin: 0;
+}
+
+/* The gap spaces the row, so its box and its buttons stand on one line. */
+.expedition-roll .expedition-control-form {
+    align-items: center;
+}
+
+.expedition-roll .button {
+    margin: 0;
+}
+
+.expedition-roll-label {
     font-size: 0.85rem;
     color: var(--colour-ink-secondary);
 }
 
-#expedition-workbench-state {
-    align-items: center;
+.expedition-roll-verdict {
+    font-weight: 600;
 }
 
 .expedition-workbench-next {

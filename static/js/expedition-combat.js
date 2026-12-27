@@ -14,12 +14,16 @@
  * file's too, for one thing: neither of its boxes is ever left empty. A box
  * that was emptied goes to 0 when it is left, and one still empty when the
  * form is sent, by Enter in the box, is sent as 0: a blow that takes nothing
- * from a pool takes 0 from it.
+ * from a pool takes 0 from it. A roll's box (`data-empty-is-zero`,
+ * expedition-roll.js) goes to 0 when it is left empty too, and no dice show
+ * that, so it cannot be accepted.
  */
 (function (root) {
   const WORKBENCH_FORM = 'form[data-workbench-form]';
   const DAMAGE_SET_FORM = 'form[data-damage-set]';
   const SET_BOXES = 'input[type="number"]';
+  /** The boxes that go to 0 when they are left empty. */
+  const ZERO_WHEN_EMPTY = `${DAMAGE_SET_FORM} ${SET_BOXES}, input[data-empty-is-zero]`;
   /** What an emptied box means. */
   const NOTHING = '0';
 
@@ -38,19 +42,22 @@
   /**
    * Write 0 in a box that holds nothing. One holding what is no number (the
    * browser reads it as empty) is left as typed, for the browser to refuse.
+   * Whatever follows the box hears it as typed.
    * @param {HTMLInputElement} box
    */
   function fillEmpty(box) {
-    if (box.value === '' && !box.validity.badInput) box.value = NOTHING;
+    if (box.value !== '' || box.validity.badInput) return;
+    box.value = NOTHING;
+    box.dispatchEvent(new root.Event('input', { bubbles: true }));
   }
 
   /**
-   * A box of the damage form left.
+   * A box left.
    * @param {FocusEvent} event
    */
   function onFocusOut(event) {
     const box = event.target instanceof root.Element ? event.target : null;
-    if (box && box.matches(`${DAMAGE_SET_FORM} ${SET_BOXES}`)) fillEmpty(box);
+    if (box && box.matches(ZERO_WHEN_EMPTY)) fillEmpty(box);
   }
 
   /**

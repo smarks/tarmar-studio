@@ -39,7 +39,7 @@ const {
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
-    onTheRecord, WORKBENCH_STATE, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
+    onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
     DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand,
 } = require('./expedition');
 
@@ -213,9 +213,6 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         for (const [actor, target] of [[beastRef, memberRef], [memberRef, beastRef]]) {
             await chooseThePricedAttack(page, dashboard, { actor, target });
             await typeAHit(page);
-            await untilAnswered(page, EXPEDITION_POSTS.workbenchResolve, () => (
-                page.locator(`${COMBAT} #expedition-workbench-resolve`).click()
-            ));
         }
         await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
@@ -351,23 +348,37 @@ dead.save(update_fields=["is_dead"])
             target: await fighterRef(othersCards(page).first()),
         });
         await atEveryWidth('a blow chosen');
-
-        // Every die typed and held: the choices locked with the reason
-        // above them, what is held, Start over, and the outcome shown before
-        // anything is written. Each die is the least it can show, so the
-        // blow cannot fell the beast, as a rolled one could on some throws:
-        // the outcome written below stays the beast's whatever is thrown.
-        const owed = bench.locator(WORKBENCH_STATE);
-        while (await owed.count()) {
-            await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
+        // The roll's box and each of its buttons are described by the verdict
+        // and by the number needed, both on the page.
+        const verdict = await bench.locator(`${WORKBENCH_ROLL}-verdict`).innerText();
+        const needs = await bench.locator(`${WORKBENCH_ROLL}-needs`).innerText();
+        expect(needs).not.toBe('');
+        for (const control of ['total', 'again', 'accept', 'accept-all']) {
+            await expect(bench.locator(`${WORKBENCH_ROLL}-${control}`), control)
+                .toHaveAccessibleDescription(`${verdict} ${needs}`);
         }
+
+        // A number no die shows: what accepts it off, and why.
+        const roll = bench.locator(WORKBENCH_ROLL);
+        await roll.locator('input[name="total"]').fill('0');
+        await expect(roll.locator(`${WORKBENCH_ROLL}-accept`)).toBeDisabled();
+        await atEveryWidth('a number the die cannot show');
+
+        // A die held (a natural 20 always owes its confirm): the choices
+        // locked with the reason above them, what is held, and Start over.
+        await stateOnTheWorkbench(page, 20);
         await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
-        await expect(outcome).toHaveAttribute('data-written', 'false');
-        await atEveryWidth('its dice held');
+        await atEveryWidth('a die held');
+
+        // The rest typed. Each die is the least it can show, so the blow
+        // cannot fell the beast, as a rolled one could on some throws: the
+        // outcome written below stays the beast's whatever is thrown.
+        while (await roll.count()) {
+            await stateOnTheWorkbench(page, await roll.locator('input[name="total"]').getAttribute('min'));
+        }
 
         // Resolved: the outcome written above the choices, the damage set
         // by hand beside it, as the workbench moves on (issue #520).
-        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => bench.locator('#expedition-workbench-resolve').click());
         await expect(bench.locator('#expedition-workbench-last-blow')).toHaveAttribute('data-written', 'true');
         await expect(outcome).toHaveCount(0);
         await expect(bench.locator(DAMAGE_SET)).toBeVisible();

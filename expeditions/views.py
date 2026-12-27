@@ -64,6 +64,7 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 from . import days as day_count
 from . import initiative, person_tables, services
 from .combat import arc_choices, combat_table, note_sheet_changed
+from .due import bench_drawn
 from .encounters import (
     MAX_ADDED_AT_ONCE,
     MIN_ADDED_AT_ONCE,
@@ -109,7 +110,6 @@ from .pickers import (
 from .refine import refine_form
 from .undo import offer
 from .wording import words
-from .workbench import reading as workbench_reading
 
 #: The ``active_page`` every expedition page marks in the site menu.
 ACTIVE_PAGE = "expeditions"
@@ -298,7 +298,8 @@ class ExpeditionPartyPickerView(ExpeditionAccessMixin, View):
 def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str, Any]:
     """Everything the dashboard and its panels render, read fresh.
 
-    Reads only: nothing is locked and nothing is written.
+    Reads only, but for one thing: drawing the combat workbench throws the
+    die it owes, if nothing has yet (:func:`expeditions.due.bench_drawn`).
 
     Args:
         request: The request, for who is looking.
@@ -366,10 +367,12 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "arcs": arc_choices,
         "max_range": MAX_RANGE_HEXES,
         "max_modifier": MAX_SITUATIONAL,
-        # The combat workbench as this Game Master left it: only when drawn.
-        "bench": functools.partial(
-            workbench_reading, expedition, request.user, fights=fights
+        # The combat workbench as this Game Master left it, with the roll it
+        # asks for: only when drawn.
+        "bench_drawn": functools.partial(
+            bench_drawn, expedition, request.user, fights=fights
         ),
+        "roll_words": words().roll,
         "workbench_words": words().workbench,
         # The band a total of initiative set by hand is held to.
         "lowest_initiative": initiative.LOWEST_TOTAL,

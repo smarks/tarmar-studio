@@ -631,6 +631,7 @@ LET_GO_WITH_THE_DICE = (
     "held_response",
     "held_setup",
     "held_faces",
+    "held_rolled_again",
 )
 
 
@@ -699,6 +700,10 @@ class Pairing(models.Model):
     # for a total stated at the table (expeditions.dice.HeldDie). A release
     # that predates it writes dice without it, which read as stated.
     held_faces = models.JSONField(default=list, blank=True, db_default=[])
+    # For each die held, in order: how many times Roll was pressed before it
+    # was accepted (#561), which the action's line says. A release that
+    # predates it writes dice without it, which read as never rolled again.
+    held_rolled_again = models.JSONField(default=list, blank=True, db_default=[])
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -740,6 +745,7 @@ class Pairing(models.Model):
             self.held_letter = self.held_response = ""
             self.held_setup = {}
             self.held_faces = []
+            self.held_rolled_again = []
             update_fields = kwargs.get("update_fields")
             if update_fields is not None and "stated" in update_fields:
                 kwargs["update_fields"] = {*update_fields, *LET_GO_WITH_THE_DICE}
@@ -800,3 +806,39 @@ class Workbench(models.Model):
 
     def __str__(self) -> str:
         return f"workbench {self.pk}"
+
+
+class RollDue(models.Model):
+    """A roll the dashboard asks for, thrown and not yet accepted
+    (tarmar-studio #561).
+
+    It is a proposal, not a die held: it locks no choice and writes no log
+    line. It is kept so that a refresh or a second tab shows the same faces.
+    :mod:`expeditions.due` is the one writer: it makes the row when the roll
+    falls due and deletes it when the roll no longer is.
+
+    Attributes:
+        key: Which roll it is, as the page names it: a hash of everything
+            that makes it another roll (:class:`expeditions.due.DieDue`).
+        dice: The dice thrown, by themselves (``"1d20"``).
+        faces: The faces showing, in the order thrown.
+        times_rolled: How many times it has been thrown, the first included.
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="rolls_due"
+    )
+    key = models.CharField(max_length=64)
+    dice = models.CharField(max_length=16)
+    faces = models.JSONField()
+    times_rolled = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["expedition", "key"], name="one_roll_due_for_a_key"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"roll due {self.pk}"

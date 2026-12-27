@@ -14,13 +14,14 @@ from typing import Any
 from django.utils.html import escape
 
 from characters.models import Character
-from expeditions import combat, workbench
+from expeditions import combat, due, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie, Owed, StatedDice, held_dice
 from expeditions.models import (
     KIND_DICE_LET_GO,
     KIND_DICE_SET_ASIDE,
     KIND_TURN,
     Pairing,
+    RollDue,
     Seat,
 )
 from expeditions.seating import DEFENDING, DODGING, PRONE, seated
@@ -28,7 +29,15 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.table import play
 from expeditions.wording import words
 
-from .helpers import pair, set_facts, state_on_the_workbench
+from .helpers import (
+    accept_form,
+    bench_as_shown,
+    hold_total,
+    pair,
+    roll_and_hold,
+    set_facts,
+    state_on_the_workbench,
+)
 from .test_encounter_views import found
 from .test_refine import form_fields
 from .test_resolve import Named
@@ -63,15 +72,13 @@ class HeldDiceTestCase(WorkbenchTestCase):
 
     def state(self, total: Any) -> workbench.WorkbenchReading:
         seen, held, asked = self.shown()
-        return workbench.state_held_die(
+        return hold_total(
             self.expedition.pk, self.game_master, seen, total, held, asked
         )
 
     def roll(self, roller: Named) -> workbench.WorkbenchReading:
-        seen, held, asked = self.shown()
-        return workbench.roll_dice(
-            self.expedition.pk, self.game_master, seen, held, asked, roller=roller
-        )
+        """Every die still owed rolled and held, the action not written."""
+        return roll_and_hold(self.expedition, self.game_master, roller)
 
     def hit(self) -> int:
         """A face of the d20 that hits, short of the natural 20's confirm."""
@@ -238,7 +245,7 @@ class TheCommitTest(HeldDiceTestCase):
                 self.subTest(held=wrong_held, asked=wrong_asked),
                 self.assertRaises(MovedOn),
             ):
-                workbench.state_held_die(
+                hold_total(
                     self.expedition.pk,
                     self.game_master,
                     seen,
@@ -252,8 +259,9 @@ class TheCommitTest(HeldDiceTestCase):
     def test_a_total_the_dice_cannot_show_is_refused_and_nothing_committed(self):
         self.chosen(DEFENDING)
         for total in (0, 21, "5", True):
+            page, _showing = bench_as_shown(self.expedition, self.game_master)
             with self.subTest(total=total), self.assertRaises(ExpeditionRefusal):
-                self.state(total)
+                due.accept(self.expedition.pk, self.game_master, page, total)
         self.assertFalse(Pairing.objects.exists())
         self.assertFalse(Seat.objects.exists())
 
@@ -519,6 +527,13 @@ class HeldDiceReadTest(HeldDiceTestCase):
             with self.subTest(stated=stated, faces=faces):
                 self.assertEqual(held_dice(stated, faces), expected)
 
+    def test_a_die_with_no_count_of_roll_was_taken_as_first_thrown(self):
+        """The release before held dice and counted nothing."""
+        for counted, expected in (([], [0, 0]), ([3], [3, 0]), ([1, 2, 5], [1, 2])):
+            with self.subTest(counted=counted):
+                dice = held_dice([7, 4], [], counted)
+                self.assertEqual([die.rolled_again for die in dice], expected)
+
 
 class ReverseAndStaleTest(HeldDiceTestCase):
     def test_no_die_is_taken_while_the_range_would_move_under_reverse_dice(self):
@@ -689,8 +704,7 @@ class HeldDicePanelTestCase(WorkbenchPanelTestCase):
 class HeldDicePanelTest(HeldDicePanelTestCase):
     def test_a_die_typed_on_the_page_is_held_and_start_over_lets_it_go(self):
         bench = self.chosen()
-        self.assertNotRegex(bench, r'id="expedition-workbench-roll"[^>]* disabled')
-        state = found(r'<form[^>]*id="expedition-workbench-state".*?</form>', bench)
+        state = accept_form(bench)
         face = re.search(r'id="expedition-workbench-line" data-face="(\d+)"', bench)
         assert face is not None
         answer = self.post(
@@ -729,21 +743,35 @@ class HeldDicePanelTest(HeldDicePanelTestCase):
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertNotIn('id="expedition-workbench-held"', bench)
 
-    def test_roll_dice_from_the_page_holds_the_dice(self):
+    def test_roll_from_the_page_throws_again_and_holds_nothing(self):
         bench = self.chosen()
+        before = RollDue.objects.get()
         roll = found(r'<form[^>]*action="[^"]*/workbench/roll/".*?</form>', bench)
         answer = self.post("workbench_roll", form_fields(roll))
         self.assertEqual(answer.status_code, 200)
-        self.assertTrue(Pairing.objects.get().stated)
+        after = RollDue.objects.get()
+        self.assertEqual((after.pk, after.times_rolled), (before.pk, 2))
+        self.assertFalse(Pairing.objects.exists())
         bench = self.bench(answer.json()["panels"]["combat"])
-        self.assertIn('id="expedition-workbench-held-dice"', bench)
-
-    def test_before_the_choices_are_made_roll_dice_says_why_it_waits(self):
-        bench = self.bench()
-        self.assertRegex(
-            bench,
-            r'id="expedition-workbench-roll"[^>]* disabled '
-            r'aria-describedby="expedition-workbench-dice-why-not"',
+        self.assertNotIn('id="expedition-workbench-held-dice"', bench)
+        self.assertEqual(
+            form_fields(accept_form(bench))["total"], str(sum(after.faces))
         )
-        self.assertIn(escape(words().workbench.choose_actor_first), bench)
-        self.assertNotIn('id="expedition-workbench-state"', bench)
+        self.assertEqual(
+            answer.json()["said"],
+            words().roll.thrown_again.format(total=sum(after.faces)),
+        )
+        # The page drawn before it is refused, and drawn again.
+        stale = self.post("workbench_roll", form_fields(roll))
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(stale.json()["error"], words().roll.moved_on)
+
+    def test_before_the_choices_are_made_no_roll_is_asked_for_and_it_says_why(self):
+        bench = self.bench()
+        self.assertNotIn("data-roll", bench)
+        self.assertFalse(RollDue.objects.exists())
+        self.assertIn(
+            '<p class="expedition-saves-note" id="expedition-workbench-dice-why-not">'
+            f"{escape(words().workbench.choose_actor_first)}</p>",
+            bench,
+        )

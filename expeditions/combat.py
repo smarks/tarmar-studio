@@ -37,6 +37,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from typing import Any, TypeGuard
 
@@ -46,8 +47,10 @@ from tarmar_engine import combat_math, hexes
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import BattleState, CombatantState
 
-from battle.models import Battle
+from battle.models import Battle, BattleEvent
 from battle.persistence import TARMAR_PROFILE
+from battle.roll_lines import OUTCOME_KEY, PURPOSE_KEY
+from battle.roll_outcomes import ATTACK_PURPOSE
 from battle.turn_menu import player_menu
 from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
@@ -55,7 +58,7 @@ from common.rolling import Roller, roll_payload
 from common.signed_numbers import signed
 
 from . import initiative
-from .dice import DieOwed, HeldDice, Owed, held_dice
+from .dice import DieOwed, HeldDice, HeldDie, LowestFaces, Owed, held_dice
 from .encounters import standing_figure
 from .events import record_event
 from .models import (
@@ -127,6 +130,8 @@ from .services import (
     standing_figures,
 )
 from .table import (
+    ENGINE_EVENT_TYPE,
+    ENGINE_PAYLOAD,
     FIRST_BESIDE_ID,
     HAND_TO_HAND,
     Beside,
@@ -422,9 +427,10 @@ def even_the_reverse(pairing: Pairing, reverse: Pairing | None) -> bool:
 
 
 def asked_mark(owed: Owed) -> str:
-    """The roll a pairing's dice ask for as one mark, which the workbench's box sends back with
-    the total typed (:func:`expeditions.workbench.state_held_die`): the
-    dice and what they are for."""
+    """The roll a pairing's dice ask for as one mark, which the workbench's
+    roll sends back with the number accepted
+    (:func:`expeditions.workbench.hold_die`): the dice and what they are
+    for."""
     return f"{owed.dice}{MARK_JOINER}{owed.purpose}"
 
 
@@ -635,6 +641,11 @@ def hand_back_seats(seat_ids: Iterable[int]) -> None:
             seat.delete()
 
 
+def dice_held(pairing: Pairing) -> list[HeldDie]:
+    """The dice a pairing holds, in the order they were taken."""
+    return held_dice(pairing.stated, pairing.held_faces, pairing.held_rolled_again)
+
+
 def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetGo:
     """Let go of the dice held for a pairing's blow, and hand back what the
     combat workbench changed to hold the first of them
@@ -649,11 +660,7 @@ def let_go_of_dice(expedition: Expedition, actor: Any, pairing: Pairing) -> LetG
         pairing: The pairing, which holds dice.
     """
     setup = pairing.held_setup
-    rolled = tuple(
-        die.total
-        for die in held_dice(pairing.stated, pairing.held_faces)
-        if die.rolled_here
-    )
+    rolled = tuple(die.total for die in dice_held(pairing) if die.rolled_here)
     attacker, target = seat_name(pairing.attacker), seat_name(pairing.target)
     answer = Answer(seat_ref(pairing.attacker), pairing.held_response)
     # Saving no dice lets go of what they were held for, the setup with them.
@@ -739,6 +746,13 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) ->
         return True
 
 
+def _answer_with(figure: CombatantState, response: str) -> None:
+    """Set a figure's stance to its response to a blow: Defend, Dodge, or
+    neither for ``"none"``."""
+    figure.defending = response == DEFENDING
+    figure.dodging = response == DODGING
+
+
 def kept_with_response(seat: Seat, response: str) -> dict[str, Any]:
     """A seat's table state with a target's response as their stance:
     Defend, Dodge, or neither for ``"none"``.
@@ -747,8 +761,7 @@ def kept_with_response(seat: Seat, response: str) -> dict[str, Any]:
         NotSeated: The seat's fighter cannot be seated.
     """
     figure = seated(seat, ATTACKER_ID)
-    figure.defending = response == DEFENDING
-    figure.dodging = response == DODGING
+    _answer_with(figure, response)
     return kept_after(figure, seated(seat, ATTACKER_ID, with_table_state=False))
 
 
@@ -766,6 +779,38 @@ class Played:
     losses: tuple[tuple[str, int, int], ...]
 
 
+def _laid_attack(
+    pairing: Pairing, letter: str, response: str | None = None
+) -> tuple[Table, Any]:
+    """A pairing's scratch table and the attack to play on it: the option of
+    that letter aimed at the target, or the paired attack for ``""``. The
+    attacker and then the target are the table's first two figures.
+
+    Args:
+        pairing: The pairing, which may be one never saved.
+        letter: The engine's letter for the option.
+        response: How the target answers, in place of the stance they hold;
+            ``None`` leaves that as it is.
+
+    Raises:
+        ExpeditionRefusal: The attacker's menu offers no such attack at the
+            target.
+    """
+    attacker = seated(pairing.attacker, ATTACKER_ID)
+    target = seated(pairing.target, TARGET_ID)
+    if response is not None:
+        _answer_with(target, response)
+    laid = lay_pairing(pairing, attacker, target)
+    attack = option_meant(pairing, menu_for(laid, attacker), letter)
+    if attack is None:
+        raise ExpeditionRefusal(
+            words().refusals.not_on_the_menu.format(
+                attacker=seat_name(pairing.attacker), target=seat_name(pairing.target)
+            )
+        )
+    return laid, attack
+
+
 def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> Played:
     """Play a pairing's attack on scratch figures with the dice given, as
     far as they go: the option of that letter aimed at the target, or the
@@ -779,17 +824,8 @@ def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> Played:
         ExpeditionRefusal: A die held is one the roll cannot show; or the
             attacker's menu offers no such attack at the target.
     """
-    attacker = seated(pairing.attacker, ATTACKER_ID)
-    target = seated(pairing.target, TARGET_ID)
-    laid = lay_pairing(pairing, attacker, target)
-    menu = menu_for(laid, attacker)
-    attack = option_meant(pairing, menu, letter)
-    if attack is None:
-        raise ExpeditionRefusal(
-            words().refusals.not_on_the_menu.format(
-                attacker=seat_name(pairing.attacker), target=seat_name(pairing.target)
-            )
-        )
+    laid, attack = _laid_attack(pairing, letter)
+    attacker, target = laid.state.combatants[:2]
     before = [(figure.fatigue, figure.body) for figure in (attacker, target)]
     told = play(laid.state, attacker, attack, dice, modifier=pairing.modifier)
     return Played(
@@ -799,6 +835,68 @@ def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> Played:
             for figure, (fatigue, body) in zip((attacker, target), before, strict=True)
         ),
     )
+
+
+#: The engine's word for a natural 20's confirming roll.
+CONFIRM_PURPOSE = "confirm"
+#: The engine's word for a blow a natural 1 spoils, and for the roll that says
+#: what comes of it.
+FUMBLE = "fumble"
+#: What a figure rolls against another: the attack and its confirming roll.
+AT_A_TARGET = frozenset({ATTACK_PURPOSE, CONFIRM_PURPOSE})
+#: A blow's rolls whose number decides something: whether it lands, whether a
+#: natural 20 is severe, and what a natural 1 comes to. The rest add up
+#: (damage).
+JUDGED_PURPOSES = AT_A_TARGET | {FUMBLE}
+
+
+def attack_outcomes(
+    pairing: Pairing, letter: str, owed: Owed, *, response: str | None = None
+) -> dict[int, str]:
+    """What the engine calls a roll that is owed and that it judges
+    (:data:`JUDGED_PURPOSES`), for each total its dice can show: ``"miss"``,
+    ``"hit"`` and the rest of its own words.
+
+    Each total is played on a copy of the pairing's scratch table after the
+    dice held, and the outcome read off the engine's line for that roll.
+    Any dice after it show their lowest faces (:class:`LowestFaces`), so a
+    natural 20 is told as the critical it is before its confirming roll.
+    Nothing is written.
+
+    Args:
+        pairing: The pairing, which may be one never saved.
+        letter: The engine's letter for the option, or ``""`` for the
+            paired attack.
+        owed: The die owed, as the pairing's reading has it
+            (:attr:`Exchange.owed`).
+        response: How the target answers, in place of the stance they hold.
+
+    Returns:
+        The engine's word for each total, lowest first; empty when the
+        engine does not judge the roll owed (damage).
+
+    Raises:
+        ExpeditionRefusal: The attacker's menu offers no such attack at the
+            target, or a die held is one its roll cannot show.
+    """
+    held = dice_held(pairing)
+    laid, attack = _laid_attack(pairing, letter, response)
+    outcomes: dict[int, str] = {}
+    for total in range(owed.minimum, owed.maximum + 1):
+        state = deepcopy(laid.state)
+        dice = HeldDice([*held, HeldDie(total)], LowestFaces())
+        told = play(state, state.combatants[0], attack, dice, modifier=pairing.modifier)
+        # The engine tells its rolls in the order it asks for them.
+        rolls = [
+            event[ENGINE_PAYLOAD]
+            for event in told
+            if event[ENGINE_EVENT_TYPE] == BattleEvent.ROLL
+        ]
+        tried = rolls[len(held)]
+        if tried[PURPOSE_KEY] not in JUDGED_PURPOSES:
+            return {}
+        outcomes[total] = tried[OUTCOME_KEY]
+    return outcomes
 
 
 def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
@@ -1791,7 +1889,7 @@ def table_mark(laid: Table, attack: Any) -> str:
     numbers. Whatever changes any of it, by whichever path (a stance, a
     blow on another row, a sheet, a pairing made or parted, a figure gone),
     changes the mark, and dice held against the old one go no further
-    (:func:`read_exchange`, :func:`expeditions.workbench.state_held_die`).
+    (:func:`read_exchange`, :func:`expeditions.workbench.hold_die`).
 
     The pairing's own facts (arc, range and modifier, which the runner
     applies) are not in it: the workbench locks its choices while dice are
@@ -1847,7 +1945,7 @@ def _owed(
         longer fit the figures as they now stand (a weapon changed on the
         sheet, a stance taken since).
     """
-    dice = HeldDice(held_dice(pairing.stated, pairing.held_faces))
+    dice = HeldDice(dice_held(pairing))
     try:
         play(laid.state, attacker, attack, dice, modifier=pairing.modifier)
     except DieOwed as asked:
@@ -2221,8 +2319,7 @@ def read_exchange(
     from_range = pairing.range_hexes is not None
     offers: frozenset[str] = frozenset()
     if response is not None:
-        target.defending = response == DEFENDING
-        target.dodging = response == DODGING
+        _answer_with(target, response)
     laid = lay_pairing(pairing, attacker, target)
     menu = menu_for(laid, attacker)
     if response is not None:

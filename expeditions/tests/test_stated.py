@@ -11,7 +11,7 @@ from unittest import mock
 from characters.models import Character
 from characters.refusal_words import refusal_words
 from common.rolling import Roller
-from expeditions import combat, resolve, undo, workbench
+from expeditions import combat, due, resolve, undo, workbench
 from expeditions.combat import ATTACKER_ID, figure_ref, read_exchange
 from expeditions.dice import DieOwed, Owed, StatedDice
 from expeditions.models import KIND_ACTION, ExpeditionFigure, Pairing, Seat
@@ -26,13 +26,15 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
 from .helpers import (
+    bench_as_shown,
+    hold_total,
     pair,
     ready_on_the_workbench,
     set_facts,
     start_over,
     state_on_the_workbench,
 )
-from .test_resolve import ResolveTestCase
+from .test_resolve import Named, ResolveTestCase
 
 
 class StatedTestCase(ResolveTestCase):
@@ -61,7 +63,7 @@ class StatedTestCase(ResolveTestCase):
 
     def state(
         self,
-        total: object,
+        total: int,
         pairing: Pairing | None = None,
         actor=None,
         held=None,
@@ -118,7 +120,7 @@ class StatedTestCase(ResolveTestCase):
         assert exchange is not None
         stood = self.what_stands()
         with self.assertRaises(MovedOn) as refused:
-            workbench.state_held_die(
+            hold_total(
                 self.expedition.pk,
                 self.game_master,
                 drawn.mark,
@@ -138,7 +140,7 @@ class StatedTestCase(ResolveTestCase):
         )
         self.assert_refused(words().workbench.choose_option_first, 15, pairing=pairing)
 
-    def assert_refused(self, refusal: str, total: object, **asked) -> None:  # type: ignore[override]
+    def assert_refused(self, refusal: str, total: int, **asked) -> None:  # type: ignore[override]
         stood, held = self.what_stands(), self.held(asked.get("pairing"))
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.state(total, **asked)
@@ -225,7 +227,7 @@ class TheLinesOfAStatedRollTest(StatedTestCase):
         return dice
 
     def test_the_faces_are_replaced_by_the_words_for_a_stated_total(self):
-        stated = words().log.stated_faces.format(total=7)
+        stated = words().log.stated_faces.format(total=7, again="")
         self.assertEqual(
             resolve.engine_lines(
                 self.told("Kael damage 2d6+2: [7] +2 = 9"), self.dice()
@@ -234,13 +236,13 @@ class TheLinesOfAStatedRollTest(StatedTestCase):
         )
 
     def test_a_line_the_engine_writes_some_other_way_is_marked_all_the_same(self):
-        stated = words().log.stated_faces.format(total=7)
+        stated = words().log.stated_faces.format(total=7, again="")
         self.assertEqual(
             resolve.engine_lines(self.told("Kael's damage came to 9"), self.dice()),
             [
                 "Kael attacks",
-                words().log.stated_marked.format(
-                    line="Kael's damage came to 9", stated=stated
+                words().log.roll_marked.format(
+                    line="Kael's damage came to 9", roll=stated
                 ),
             ],
         )
@@ -263,7 +265,7 @@ class ABlowStatedTest(StatedTestCase):
         said = words().log
         self.assertTrue(event.message.endswith(said.action_stated))
         # The roll's line says the die was stated, not that it was rolled.
-        stated = said.stated_faces.format(total=self.a_hit() - 1)
+        stated = said.stated_faces.format(total=self.a_hit() - 1, again="")
         self.assertEqual(sum(stated in line for line in event.lines), 1)
         self.assertFalse([line for line in event.lines if "[" in line])
         self.assertEqual(self.held(), [])
@@ -301,12 +303,12 @@ class ABlowStatedTest(StatedTestCase):
             [
                 line
                 for line in event.lines
-                if words().log.stated_faces.format(total=face) in line
+                if words().log.stated_faces.format(total=face, again="") in line
             ]
             + [
                 line
                 for line in event.lines
-                if words().log.stated_faces.format(total=8) in line
+                if words().log.stated_faces.format(total=8, again="") in line
             ],
         )
         self.assertEqual(
@@ -427,9 +429,20 @@ class ABlowStatedTest(StatedTestCase):
 class RefusedAndHeldTest(StatedTestCase):
     def test_what_is_no_whole_number_is_refused(self):
         refusal = words().refusals.stated_not_a_number
+        ready_on_the_workbench(self.expedition.pk, self.game_master, self.mine.pk)
+        page, _showing = bench_as_shown(
+            self.expedition, self.game_master, Named((self.a_hit(),))
+        )
+        stood = self.what_stands()
         for total in (None, "", "17", 17.0, 1.5, True, False, [17], {"total": 17}):
-            with self.subTest(total=total):
-                self.assert_refused(refusal, total)
+            with (
+                self.subTest(total=total),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                due.accept(self.expedition.pk, self.game_master, page, total)
+            self.assertEqual(str(refused.exception), refusal)
+            self.assertEqual(self.what_stands(), stood)
+            self.assertEqual(self.held(), [])
 
     def test_a_total_the_asked_dice_cannot_show_is_refused_and_not_held(self):
         said = refusal_words().skill_checks.stated_total_range
@@ -593,9 +606,7 @@ class TheRollThePageAskedForTest(StatedTestCase):
                 )
         # Not said at all: refused in words that say so.
         with self.assertRaises(ExpeditionRefusal) as refused:
-            workbench.state_held_die(
-                self.expedition.pk, self.game_master, self.mark(), 7, 1, None
-            )
+            hold_total(self.expedition.pk, self.game_master, self.mark(), 7, 1, None)
         self.assertEqual(str(refused.exception), refusals.nothing_seen)
         self.assertEqual(self.held(), [20])
         # The page as it now is is answered.
@@ -661,9 +672,7 @@ class TheRollThePageAskedForTest(StatedTestCase):
                 self.assert_refused(refusal, 15, held=held)
         # Not said at all: refused in words that say so.
         with self.assertRaises(ExpeditionRefusal) as refused:
-            workbench.state_held_die(
-                self.expedition.pk, self.game_master, self.mark(), 15, None, ""
-            )
+            hold_total(self.expedition.pk, self.game_master, self.mark(), 15, None, "")
         self.assertEqual(str(refused.exception), words().refusals.nothing_seen)
         self.assertEqual(self.held(), [])
 

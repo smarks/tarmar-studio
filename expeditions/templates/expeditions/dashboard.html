@@ -214,6 +214,8 @@
 <script src="{% static 'js/expedition.js' %}"></script>
 {# The combat workbench sends each choice as it is made (after expedition.js, which posts it). #}
 <script src="{% static 'js/expedition-combat.js' %}"></script>
+{# What the number in a roll's box comes to, as it is typed (after expedition-combat.js, which fills an emptied box). #}
+<script src="{% static 'js/expedition-roll.js' %}"></script>
 {# The top bar's menu shuts on Escape and on a press elsewhere (after expedition.js, which names the sheet drawer). #}
 <script src="{% static 'js/expedition-menu.js' %}"></script>
 {% endblock %}

@@ -15,6 +15,7 @@ from encounters.generation import TERRAINS
 from expeditions import (
     combat,
     damage_set,
+    due,
     encounters,
     falls,
     new_character,
@@ -26,6 +27,7 @@ from expeditions import (
     workbench,
 )
 from expeditions import days as day_count
+from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -78,6 +80,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         """
         stranger = create_character(self.player, name="Stranger")
         (self.wolf,) = self.stand()
+        page_shown = due.BenchShown(seen="", held=0, asked="", key="", shown="")
         return {
             "create_expedition": lambda: services.create_expedition(
                 self.player, "Mine", None
@@ -189,12 +192,18 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "next_actor": lambda: workbench.next_actor(
                 self.expedition.pk, self.player, ""
             ),
-            "state_held_die": lambda: workbench.state_held_die(
-                self.expedition.pk, self.player, "", 10, 0, ""
+            "hold_die": lambda: workbench.hold_die(
+                self.expedition.pk, self.player, "", HeldDie(10), 0, ""
             ),
-            "roll_dice": lambda: workbench.roll_dice(
-                self.expedition.pk, self.player, "", 0, ""
+            "accept": lambda: due.accept(
+                self.expedition.pk, self.player, page_shown, 10
             ),
+            "accept_all": lambda: due.accept_all(
+                self.expedition.pk, self.player, page_shown, 10
+            ),
+            "reroll": lambda: due.reroll(self.expedition.pk, self.player, "", ""),
+            "take": lambda: due.take(self.expedition.pk, self.player, "", 10, ""),
+            "ensure": lambda: due.ensure(self.expedition, self.player),
             "resolve_chosen": lambda: workbench.resolve_chosen(
                 self.expedition.pk, self.player, "", 0, ""
             ),
@@ -251,23 +260,27 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 falls,
                 new_character,
                 workbench,
+                due,
                 damage_set,
             )
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
             and not name.startswith("_")
-            and "actor" in inspect.signature(function).parameters
+            and {"actor", "game_master"} & inspect.signature(function).parameters.keys()
         }
         # require_game_master is the gate itself and locked is what every
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
-        # is looking. save_for_character, close_fight, close_fights,
-        # clear_departed, let_go_of_dice, resolve_action, resolve_own_action
-        # and settle are parts
-        # of a change, each called by a service that has the row locked and
-        # the gate behind it, and take the actor only to name whose change
-        # it was; so are leave_table, take_off_roster and roll_encounter_on,
-        # which roll_encounter and a day's check call with the row locked.
+        # is looking. reading, bench_drawn and draft_of only read for a
+        # player (bench_drawn has tests of its own, in test_due). begin_turn
+        # and return_to are the end of a turn begun and of an undo.
+        # save_for_character, close_fight, close_fights, clear_departed,
+        # let_go_of_dice, resolve_action, resolve_own_action and settle are
+        # parts of a change, each called by a service that has the row locked
+        # and the gate behind it, and take the actor only to name whose
+        # change it was; so are leave_table, take_off_roster and
+        # roll_encounter_on, which roll_encounter and a day's check call with
+        # the row locked.
         elsewhere = {
             "require_game_master",
             "locked",
@@ -277,6 +290,11 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "close_fights",
             "clear_departed",
             "let_go_of_dice",
+            "reading",
+            "bench_drawn",
+            "draft_of",
+            "begin_turn",
+            "return_to",
             "resolve_action",
             "resolve_own_action",
             "settle",

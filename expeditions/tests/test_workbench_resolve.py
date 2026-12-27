@@ -18,6 +18,7 @@ from characters.models import Character
 from expeditions import (
     combat,
     damage_set,
+    due,
     initiative,
     resolve,
     services,
@@ -40,7 +41,7 @@ from expeditions.seating import DEFENDING, DODGING, PRONE, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
-from .helpers import LiveBoard, pair, set_facts
+from .helpers import LiveBoard, accept_all, accept_form, bench_as_shown, pair, set_facts
 from .test_encounter_views import found
 from .test_held_dice import HeldDicePanelTestCase, HeldDiceTestCase
 from .test_refine import form_fields
@@ -50,11 +51,22 @@ from .test_resolve import Named
 DAMAGE_FACE = 3
 
 
+def waits_for_a_roll() -> str:
+    """Why Resolve is off while a roll waits to be accepted."""
+    said = words().roll
+    return words().workbench.resolve_waits.format(
+        accept=said.accept_button, accept_all=said.accept_all_button
+    )
+
+
 class ResolveTestCase(HeldDiceTestCase):
     def resolve_now(self, roller: Named | None = None):
-        seen, held, asked = self.shown()
+        """Press Resolve as a page just drawn would; or, while a roll waits
+        and dice are named to throw, Accept all."""
+        if roller is not None and not self.read().dice_why_not:
+            return accept_all(self.expedition, self.game_master, roller)
         return workbench.resolve_chosen(
-            self.expedition.pk, self.game_master, seen, held, asked, roller=roller
+            self.expedition.pk, self.game_master, *self.shown()
         )
 
     def undo_last(self):
@@ -96,16 +108,7 @@ class TheOutcomeBeforeResolveTest(ResolveTestCase):
         self.chosen()
         read = self.state(self.hit())
         self.assertIsNone(read.outcome)
-        assert read.exchange is not None and read.exchange.owed is not None
-        owed = read.exchange.owed
-        self.assertEqual(
-            read.resolve_why_not,
-            words().workbench.resolve_waits.format(
-                resolve=words().workbench.resolve_button,
-                dice=owed.dice,
-                purpose=owed.purpose,
-            ),
-        )
+        self.assertEqual(read.resolve_why_not, waits_for_a_roll())
         kinds = self.kinds()
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_now()
@@ -156,7 +159,7 @@ class ResolveTest(ResolveTestCase):
         self.assertEqual(flags[0], True)
         self.assertFalse(any(flags[1:]))
         self.assertTrue(event.message.endswith(words().log.action_stated))
-        stated = words().log.stated_faces.format(total=hit)
+        stated = words().log.stated_faces.format(total=hit, again="")
         self.assertEqual(sum(stated in line for line in event.lines), 1)
         self.assertTrue(any(f"[{DAMAGE_FACE}" in line for line in event.lines))
 
@@ -165,8 +168,11 @@ class ResolveTest(ResolveTestCase):
         die rolled on the site's roller, the setup in the line."""
         self.chosen(DEFENDING)
         self.assertFalse(Seat.objects.exists())
-        read = self.read()
-        self.assertEqual(read.resolve_why_not, "")
+        # Resolve itself is off: the roll is there to accept.
+        self.assertEqual(self.read().resolve_why_not, waits_for_a_roll())
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.resolve_now()
+        self.assertEqual(str(refused.exception), waits_for_a_roll())
         dice = Named((self.hit(),), (DAMAGE_FACE,))
         event = self.resolve_now(dice)
         self.assertEqual(dice.waiting, [])
@@ -313,20 +319,18 @@ class OneActionATurnTest(ResolveTestCase):
         self.chosen()
         stale = self.shown()
         hit = self.hit()
-        self.resolve_now(Named((hit,), (DAMAGE_FACE,)))
+        page, showing = bench_as_shown(self.expedition, self.game_master, Named((hit,)))
+        self.resolve_now(Named((DAMAGE_FACE,)))
         for press in (
             lambda: workbench.resolve_chosen(
                 self.expedition.pk,
                 self.game_master,
                 *stale,
-                roller=Named((hit,), (DAMAGE_FACE,)),
+                accepted=HeldDie(hit),
+                roller=Named((DAMAGE_FACE,)),
             ),
-            lambda: workbench.roll_dice(
-                self.expedition.pk,
-                self.game_master,
-                *stale,
-                roller=Named((hit,), (DAMAGE_FACE,)),
-            ),
+            lambda: due.accept_all(self.expedition.pk, self.game_master, page, showing),
+            lambda: due.accept(self.expedition.pk, self.game_master, page, showing),
         ):
             with self.subTest(press=press), self.assertRaises(MovedOn):
                 press()
@@ -1088,15 +1092,15 @@ class OwnActionTest(ResolveTestCase):
 
 
 class ResolvePanelTest(HeldDicePanelTestCase):
-    def test_resolve_from_the_page_writes_the_line_and_shows_it(self):
+    def test_accept_all_from_the_page_writes_the_line_and_shows_it(self):
         bench = self.chosen()
-        resolve_form = found(
-            r'<form[^>]*action="[^"]*/workbench/resolve/".*?</form>', bench
+        form = accept_form(bench)
+        self.assertRegex(
+            form,
+            r'id="expedition-workbench-roll-accept-all"[^>]* '
+            rf'formaction="{self.url("workbench_resolve")}"',
         )
-        self.assertNotRegex(
-            resolve_form, r'id="expedition-workbench-resolve"[^>]* disabled'
-        )
-        answer = self.post("workbench_resolve", form_fields(resolve_form))
+        answer = self.post("workbench_resolve", form_fields(form))
         self.assertEqual(answer.status_code, 200)
         self.assertEqual(
             list(self.expedition.events.values_list("kind", flat=True)).count(
@@ -1182,9 +1186,9 @@ class ResolvePanelTest(HeldDicePanelTestCase):
         )
         self.assertNotIn('id="expedition-workbench-resolve-why-not"', bench)
 
-    def test_partly_held_resolve_names_the_die_owed_beside_it(self):
+    def test_partly_held_resolve_names_the_buttons_to_press_beside_it(self):
         bench = self.chosen()
-        state = found(r'<form[^>]*id="expedition-workbench-state".*?</form>', bench)
+        state = accept_form(bench)
         face = re.search(r'id="expedition-workbench-line" data-face="(\d+)"', bench)
         assert face is not None
         answer = self.post(
