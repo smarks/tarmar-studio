@@ -29,8 +29,9 @@
  * - Every answer is drawn as soon as it comes, so what stands under the
  *   pointer, or holds the keyboard's focus, may be another control by the
  *   second half of a double press. That half does nothing (onPress), whatever
- *   it lands on, the same control included. A press elsewhere works at once,
- *   and so does a control marked `data-expedition-press-again`, pressed again.
+ *   it lands on, the same control and no control at all included. A press
+ *   elsewhere works at once, and so does a control marked
+ *   `data-expedition-press-again`, pressed again.
  * - Two answers may come in another order than the server read them in. What
  *   a panel shows is never drawn over with what was read before it
  *   (`read_at`).
@@ -637,6 +638,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * is a double press's second half, and noted otherwise if it may have one.
    * The wait for quiet begins again with each one stopped. The mouse going
    * down is stopped too, since that alone moves the focus and opens a list.
+   * On words or an empty part of the page it is stopped all the same: the page
+   * may have moved under the pointer to show a question, and the focus would
+   * leave it.
    * @param {MouseEvent} event
    */
   function onPress(event) {
@@ -646,7 +650,7 @@ if (typeof module !== 'undefined' && module.exports) {
       return;
     }
     const again = control !== null && control.hasAttribute(PRESS_AGAIN);
-    if (control && isSecondHalf(event, again)) {
+    if (isSecondHalf(event, again)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       lastPress.at = event.timeStamp;

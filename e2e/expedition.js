@@ -78,6 +78,8 @@ const REOPEN_EXPEDITION = '#expedition-reopen';
 /** The top bar's menu, the button that opens and shuts it, and what it holds. */
 const EXPEDITION_MENU = '#expedition-menu';
 const EXPEDITION_MENU_BUTTON = '#expedition-menu-button';
+/** The stage's title: words only, so a press on it presses nothing. */
+const STAGE_TITLE = '#expedition-zone-stage-title';
 const EXPEDITION_MENU_BODY = '#expedition-menu-body';
 const DAYS_PANEL = panel('days');
 const MONSTERS_PANEL = panel('monsters');
@@ -445,6 +447,34 @@ async function tabWhileAnAcceptIsAwaited(page, {
     await page.unroute(address);
 }
 
+/** How far down the screen a control stands for a press, as standAt takes it:
+ *  near its foot, near its top, or in its middle. */
+const NEAR_THE_FOOT = 0.98;
+const NEAR_THE_TOP = 0.02;
+const IN_THE_MIDDLE = 0.5;
+
+/**
+ * Put a control at a stated height on the screen, wherever the page was
+ * scrolled to. What a press brings under the pointer depends on it. The page
+ * is given a screen of room above and below, so that its ends keep nothing
+ * from its place.
+ * @param {import('@playwright/test').Page} page
+ * @param {string|import('@playwright/test').Locator} control
+ * @param {number} [down] - how far down: 0 its top at the top of the screen,
+ *     1 its foot at the foot
+ */
+async function standAt(page, control, down = IN_THE_MIDDLE) {
+    const one = typeof control === 'string' ? page.locator(control) : control;
+    const off = await one.evaluate((element, share) => {
+        document.body.style.paddingBlock = '100vh';
+        const box = element.getBoundingClientRect();
+        window.scrollBy({ top: box.top - share * (window.innerHeight - box.height), behavior: 'instant' });
+        const now = element.getBoundingClientRect();
+        return Math.abs(now.top - share * (window.innerHeight - now.height));
+    }, down);
+    expect(off, `the control stands ${down} down the screen`).toBeLessThan(2);
+}
+
 /** When a page's own clock starts for acceptWithADoublePress. */
 const DOUBLE_PRESS_DAY = '2030-01-01T00:00:00Z';
 
@@ -478,7 +508,7 @@ async function acceptWithADoublePress(page, {
     const accept = page.locator(control);
     const which = await page.locator(row).getAttribute(ROW_OF);
     const pressed = page.locator(`${row}[${ROW_OF}="${which}"]`);
-    await accept.scrollIntoViewIfNeeded();
+    await standAt(page, accept);
     const box = await accept.boundingBox();
     const at = [box.x + box.width / 2, box.y + box.height / 2];
     // Whatever the second press lands on, it posts nothing.
@@ -1387,6 +1417,9 @@ module.exports = {
     DOUBLE_PRESS_DAY,
     acceptWithADoublePress,
     tabWhileAnAcceptIsAwaited,
+    NEAR_THE_FOOT,
+    NEAR_THE_TOP,
+    standAt,
     GRAVE,
     saveRow,
     savesWaiting,
@@ -1433,6 +1466,7 @@ module.exports = {
     REOPEN_EXPEDITION,
     EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON,
+    STAGE_TITLE,
     EXPEDITION_MENU_BODY,
     openExpeditionMenu,
     shutExpeditionMenu,

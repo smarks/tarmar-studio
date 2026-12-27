@@ -261,6 +261,37 @@ describe('one roll whose place the blow\'s next die takes', () => {
         expect(down(1101 + DOUBLE_PRESS_MS)).toBe(true);
     });
 
+    describe('a press on words, which nothing is bound to', () => {
+        let heard;
+        beforeEach(() => {
+            document.body.insertAdjacentHTML('beforeend', '<p id="words" tabindex="-1">Some words</p>');
+            heard = jest.fn();
+            at('words').addEventListener('mousedown', heard);
+            at('words').addEventListener('click', heard);
+        });
+
+        test('does nothing as the second half of a control\'s, the page having moved', () => {
+            answers(0, '');
+            pressOn(at('accept'), { at: 1000 });
+            expect(pressOn(at('words'), { at: 1100 })).toBe(false);
+            expect(heard).not.toHaveBeenCalled();
+            expect(pressOn(at('words'), { at: 1101 + DOUBLE_PRESS_MS })).toBe(true);
+            expect(heard).toHaveBeenCalledTimes(2);
+        });
+
+        test('is heard at once elsewhere, so what it shuts is shut', () => {
+            answers(0, '');
+            pressOn(at('accept'), { at: 1000 });
+            expect(pressOn(at('words'), { at: 1100, x: 101 + FINGER_PX })).toBe(true);
+            expect(heard).toHaveBeenCalledTimes(2);
+        });
+
+        test('is heard twice over, no control pressed just before, so it selects a word', () => {
+            for (const time of [1000, 1100]) expect(pressOn(at('words'), { at: time })).toBe(true);
+            expect(heard).toHaveBeenCalledTimes(4);
+        });
+    });
+
     test('a second Enter works nothing the script gave the focus to, and what the reader went to at once', async () => {
         // Refused, the roll thrown again elsewhere: the focus is on Accept,
         // which would now take a number nobody has read.

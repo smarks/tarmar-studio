@@ -22,7 +22,7 @@ const {
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, NEW_EXPEDITION, END_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, memberRow, addMember,
     setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
-    SAVE_ROW, GRAVE, untilPainted,
+    SAVE_ROW, GRAVE, untilPainted, NEAR_THE_TOP, standAt,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
 
@@ -365,13 +365,16 @@ print("ASKED " + json.dumps(time.time()))
         // On a phone, where the cards stack: the last card's refusal must be
         // on that card, in view, not at the top of a panel scrolled away.
         await page.setViewportSize(PHONE_SCREEN);
-        await dying.scrollIntoViewIfNeeded();
         await dying.locator('details.expedition-control').first().locator('summary').click();
         // Both boxes emptied: nothing to set, which only the server can say.
         await dying.locator('input[name="fatigue"]').fill('');
         await dying.locator('input[name="body"]').fill('');
+        // Pressed near the top of the screen: the refusal, higher on the card,
+        // is out of sight until the page shows it.
+        const set = dying.locator('form[action$="/pools/"] button[type="submit"]');
+        await standAt(page, set, NEAR_THE_TOP);
         await untilAnswered(page, EXPEDITION_POSTS.pools, () => (
-            dying.locator('form[action$="/pools/"] button[type="submit"]').click()
+            set.click()
         ), { expectStatus: 400 });
         const refusal = dying.locator('[data-expedition-error]');
         await expect(refusal).toBeVisible();

@@ -7,7 +7,8 @@
  * does it work the same control again, save Roll, which is meant for it.
  *
  * The presses are real ones. Only the page's clock is held between the two,
- * so that the answer is always drawn before the second, however slow the run.
+ * so that the answer is always drawn before the second, however slow the run,
+ * and what is pressed is put at a stated height on the screen (standAt).
  */
 
 const {
@@ -20,7 +21,7 @@ const {
     partyCards, othersCards, fighterRef, fatigueOf, memberRow, setFatigue, savesOf, saveRow, SAVE_ROLLS,
     INITIATIVE_ROLLS, INITIATIVE_ROW, COMBAT, WORKBENCH_ROLL, WORKBENCH_LINE, chooseThePricedAttack, daysThatMeetNothing,
     initiativeRow, savesLink, untilPainted, untilNothingPending, DOUBLE_PRESS_DAY, choosePartyNamed, inTheDatabase, CONFIRM_PANEL,
-    CONFIRM_YES, CONFIRM_NO, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITION_MENU_BUTTON, openExpeditionMenu, EXPEDITIONS_PATH,
+    CONFIRM_YES, CONFIRM_NO, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITION_MENU_BUTTON, NEAR_THE_FOOT, NEAR_THE_TOP, standAt, STAGE_TITLE, addPeople, figureCards, openExpeditionMenu, EXPEDITIONS_PATH,
 } = require('./expedition');
 
 const NEXT_TURN = '#expedition-next-turn';
@@ -96,15 +97,18 @@ test.describe('A double press on the adventure dashboard', () => {
     }
 
     /**
-     * Press a control that asks first twice: the question stands, nothing is
-     * posted, and a later press of the same kind on its Yes posts once.
+     * Press a control that asks first twice: the question stands with the
+     * keyboard on its Yes, and nothing is posted. Near the foot of the screen
+     * the question is out of sight until the page moves up to show it, and the
+     * second press falls on whatever has come there, or on nothing.
      * @param {string} by - 'mouse' or 'Enter'
+     * @param {number} down - where it stands, as standAt takes it
      */
-    async function asksThenAnswers(page, control, post, by) {
+    async function asksOnce(page, control, by, down) {
         const button = page.locator(control);
         await untilNothingPending(page);
-        await button.scrollIntoViewIfNeeded();
         await button.focus();
+        await standAt(page, button, down);
         const box = await button.boundingBox();
         const at = [box.x + box.width / 2, box.y + box.height / 2];
         await holdTheClock(page);
@@ -116,11 +120,22 @@ test.describe('A double press on the adventure dashboard', () => {
                     await page.mouse.down({ clickCount });
                     await page.mouse.up({ clickCount });
                 }
-                await expect(page.locator(CONFIRM_YES), `${control} by ${by}, press ${clickCount}`).toBeFocused();
+                await expect(page.locator(CONFIRM_YES), `${control} by ${by}, ${down} down, press ${clickCount}`).toBeFocused();
             }
         });
-        expect(posts, `${control} by ${by}`).toEqual([]);
+        expect(posts, `${control} by ${by}, ${down} down`).toEqual([]);
         await expect(page.locator(CONFIRM_PANEL)).toHaveCount(1);
+    }
+
+    /**
+     * Press a control that asks first twice, near the foot of the screen and
+     * near its top: a later press of the same kind on its Yes posts once.
+     * @param {string} by - 'mouse' or 'Enter'
+     */
+    async function asksThenAnswers(page, control, post, by) {
+        await asksOnce(page, control, by, NEAR_THE_FOOT);
+        await page.click(CONFIRM_NO);
+        await asksOnce(page, control, by, NEAR_THE_TOP);
         const answered = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith(post));
         if (by === 'Enter') await page.keyboard.press('Enter');
         else await page.click(CONFIRM_YES);
@@ -131,8 +146,8 @@ test.describe('A double press on the adventure dashboard', () => {
     /**
      * Press a control twice in one place, its answer drawn between the two.
      * @param {object} asked
-     * @param {number} [asked.down] - how far down the screen to have it, as a
-     *     share of its height; left out, where it is found.
+     * @param {number} [asked.down] - how far down the screen to have it, as
+     *     standAt takes it; left out, in the middle.
      * @returns {Promise<{posts: string[], under: string}>} under: the control
      *     that came to stand there by the second press, by its id; "" for none.
      */
@@ -141,12 +156,7 @@ test.describe('A double press on the adventure dashboard', () => {
     }) {
         await untilNothingPending(page);
         const button = page.locator(control);
-        await button.scrollIntoViewIfNeeded();
-        if (down !== undefined) {
-            await button.evaluate((one, share) => {
-                window.scrollBy(0, one.getBoundingClientRect().top - window.innerHeight * share);
-            }, down);
-        }
+        await standAt(page, button, down);
         const box = await button.boundingBox();
         const at = [box.x + box.width * across, box.y + box.height / 2];
         await holdTheClock(page);
@@ -200,7 +210,7 @@ test.describe('A double press on the adventure dashboard', () => {
     async function twice(page, control, post, by) {
         await untilNothingPending(page);
         const button = page.locator(control);
-        await button.scrollIntoViewIfNeeded();
+        await standAt(page, button);
         if (by === 'Enter') await button.focus();
         else await button.hover();
         await holdTheClock(page);
@@ -252,9 +262,7 @@ test.describe('A double press on the adventure dashboard', () => {
             const address = `**${EXPEDITION_POSTS.fighterSave}`;
             await page.route(address, async (route) => { await held; await route.fallback(); });
             const button = page.locator(`${SAVE_ROLLS}-accept-all`);
-            await button.evaluate((one, share) => {
-                window.scrollBy(0, one.getBoundingClientRect().top - window.innerHeight * share);
-            }, down);
+            await standAt(page, button, down);
             const box = await button.boundingBox();
             const at = [box.x + box.width * 0.98, box.y + box.height / 2];
             await holdTheClock(page);
@@ -309,6 +317,51 @@ Expedition.objects.filter(pk=${Number(dashboard.match(/(\d+)\/$/)[1])}).update(i
             }
         });
 
+        test(`every control that asks first keeps the keyboard on its question, wherever it stands, at ${size}`, async ({ page }) => {
+            test.setTimeout(240000);
+            const { member } = await aTable(page, viewport, 'E2E Double every');
+            await addPeople(page, 'guard', 1);
+            // One of each brought down, so that Revive stands beside the rest.
+            for (const [card, post] of [
+                [memberRow(page, member), EXPEDITION_POSTS.markDead],
+                [figureCards(page).first(), EXPEDITION_POSTS.fighterMarkDead],
+            ]) {
+                const dead = card.locator(`details:has(> form[action$="/mark-dead/"])`);
+                await dead.locator('summary').click();
+                await dead.locator('input[name="cause"]').fill('A fall');
+                await untilPainted(page, post, () => dead.locator('button[type="submit"]').click());
+            }
+            await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+            // The newest line stood a figure, which Undo asks about, and it is
+            // a beast on its feet, which Vary is for.
+            const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+            await addBeastNamed(page, beast, 1);
+            await untilNothingPending(page);
+
+            // Whatever asks, now or later added, is on the list by itself.
+            const asking = await page.locator('form:is([data-confirm], [data-expedition-confirm])').evaluateAll((forms) => forms
+                .filter((form) => form.querySelector('button[type="submit"]:not([disabled])'))
+                .map((form) => form.getAttribute('action')));
+            for (const path of [
+                /\/\d+\/revive\/$/, /\/combat\/revive\/$/, /\/combat\/end\/$/, /\/figures\/\d+\/remove\/$/,
+                /\/party\/\d+\/remove\/$/, /\/vary\/$/, /\/clear\/$/, /\/undo\/$/, /\/delete\/$/, /\/\d+\/end\/$/,
+            ]) {
+                expect(asking.some((action) => path.test(action)), `something asks before ${path}: ${asking}`).toBe(true);
+            }
+            for (const action of new Set(asking)) {
+                const form = `form[action="${action}"]`;
+                for (const down of [NEAR_THE_FOOT, NEAR_THE_TOP]) {
+                    // The menu and the folds, which a press elsewhere may shut.
+                    await page.locator(form).evaluate((one) => {
+                        for (let fold = one.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
+                    });
+                    await asksOnce(page, `${form} button[type="submit"]`, 'mouse', down);
+                    await page.click(CONFIRM_NO);
+                    await expect(page.locator(CONFIRM_PANEL)).toHaveCount(0);
+                }
+            }
+        });
+
         for (const by of ['mouse', 'Enter']) {
             test(`choosing a party is not answered by the press that asked, by ${by}, at ${size}`, async ({ page }) => {
                 test.setTimeout(120000);
@@ -335,7 +388,6 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             const { maximum: whole } = await fatigueOf(memberRow(page, member));
             await setFatigue(page, member, -whole);
             await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
-            await page.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; });
             /** Double-click a place; what it posted, and what came there. */
             const doubleClick = async (at) => {
                 await untilNothingPending(page);
@@ -358,6 +410,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             for (const place of ['days', 'turn', 'workbench', 'undo', memberRef]) {
                 const link = page.locator(savesLink(place));
                 await expect(link, place).toHaveCount(1);
+                await standAt(page, link);
                 // Where Accept all, or failing that another button, comes to
                 // stand when the link is followed: the link is scrolled there.
                 const at = await link.evaluate((one) => {
@@ -375,7 +428,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
                         const left = Math.max(box.left, words.left) + 5;
                         if (left > Math.min(box.right, words.right)) continue;
                         window.scrollBy(0, middle(one.getClientRects()[0]) - middle(box));
-                        // Not where the page's end keeps the link from there.
+                        // Only a place the link did come to.
                         if (Math.abs(middle(one.getClientRects()[0]) - middle(box)) < 2) return [left, middle(box)];
                     }
                     return null;
@@ -388,8 +441,10 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
 
             // A fold shut near the foot of the page draws the page down with
             // it: one that brings a button under the pointer is found by
-            // shutting each, at several heights on the screen.
+            // shutting each, at several heights on the screen. The page has
+            // its own end for it, and not the room standAt gave it.
             const fold = await page.evaluate(() => {
+                document.body.style.paddingBlock = '';
                 const folds = Array.from(document.querySelectorAll('#expedition-dashboard details'));
                 folds.forEach((one) => { one.open = true; });
                 for (const one of folds) {
@@ -436,6 +491,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             await page.click(EXPEDITION_MENU_BUTTON);
             await expect(page.locator('#expedition-delete')).toBeHidden();
             await untilNothingPending(page);
+            await standAt(page, EXPEDITION_MENU_BUTTON);
             await holdTheClock(page);
             await clickAtOnce(page, EXPEDITION_MENU_BUTTON);
             await expect(page.locator('#expedition-delete')).toBeVisible();
@@ -444,6 +500,21 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             await page.clock.resume();
             await page.click(CONFIRM_NO);
             await expect(question).toHaveCount(0);
+
+            // The menu opened, and a press on words elsewhere shuts it at once.
+            await page.keyboard.press('Escape');
+            await expect(page.locator('#expedition-delete')).toBeHidden();
+            await untilNothingPending(page);
+            await standAt(page, EXPEDITION_MENU_BUTTON, NEAR_THE_TOP);
+            await holdTheClock(page);
+            await clickAtOnce(page, EXPEDITION_MENU_BUTTON);
+            await expect(page.locator('#expedition-delete')).toBeVisible();
+            await clickAtOnce(page, STAGE_TITLE);
+            await expect(page.locator('#expedition-delete')).toBeHidden();
+            // And a double click there selects a word.
+            await page.locator(STAGE_TITLE).dblclick({ position: { x: 10, y: 8 } });
+            expect(await page.evaluate(() => window.getSelection().toString().trim())).not.toBe('');
+            await page.clock.resume();
         });
     }
 
@@ -544,11 +615,12 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             // Next turn itself, right after an Accept and elsewhere on the
             // screen, is a press of its own.
             const { control } = await save(nextTurn)('accept');
+            await standAt(page, control, NEAR_THE_TOP);
             await holdTheClock(page);
             const posts = await postsDuring(page, async () => {
                 await page.click(control);
                 await expect(page.locator(SAVE_ROLLS)).toHaveCount(0);
-                await page.locator(NEXT_TURN).evaluate((button) => button.scrollIntoView({ block: 'end' }));
+                await standAt(page, NEXT_TURN, NEAR_THE_FOOT);
                 await clickAtOnce(page, NEXT_TURN);
                 await expect(page.locator(SAVE_ROLLS)).toHaveCount(1);
             });

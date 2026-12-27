@@ -21,7 +21,7 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, startExpedition, throwOtherNumbers, throwTheFirstNumbers, SEED_OF_A_THIRD_SET, thrownFor, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
+    EXPEDITION_POSTS, startExpedition, throwOtherNumbers, throwTheFirstNumbers, NEAR_THE_TOP, standAt, SEED_OF_A_THIRD_SET, thrownFor, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
     armWithASword, partyCards, othersCards, fighterRef, untilPainted, setFatigue, setMonsterBody, memberRow,
     fatigueOf, LOG_ENTRY, SAVES_PANEL, SAVE_ROLLS, SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE,
     savesLink, tabWhileAnAcceptIsAwaited, DOUBLE_PRESS_DAY, acceptWithADoublePress, figureCards,
@@ -123,6 +123,8 @@ test.describe('The survival saves waiting to be accepted', () => {
         expect(saves.y + saves.height).toBeLessThanOrEqual((await page.locator('.expedition-grid').boundingBox()).y);
         for (const place of SAVES_PLACES) {
             await expect(page.locator(savesLink(place))).toContainText(member);
+            // The saves are over the rest, out of sight from here.
+            await standAt(page, savesLink(place), NEAR_THE_TOP);
             await page.click(savesLink(place));
             await expect(page.locator(SAVE_ROLLS)).toBeInViewport();
             await expect(page.locator(SAVE_ROLLS)).toBeFocused();
@@ -307,6 +309,7 @@ test.describe('The survival saves waiting to be accepted', () => {
         await expect(page.locator(SAVES_WAITING)).toHaveCount(0);
 
         await pinDice(page, '**/days/', daysThatMeetNothing().seed);
+        await standAt(page, DAYS_MORE);
         await untilPainted(page, EXPEDITION_POSTS.days, () => page.click(DAYS_MORE));
         expect(Object.keys(await savesWaiting(page))).toEqual([memberRef, beastRef]);
         await expect(page.locator(savesLink('days'))).toBeInViewport();
