@@ -296,9 +296,9 @@ def _seated_arms(character: Character) -> SeatedArms:
             bare-handed damage cannot be priced (issue #630).
     """
     equipment = list(character.equipment or [])
-    in_hand = character.weapon_in_hand_index
-    if in_hand is not None:
-        equipment.insert(0, equipment.pop(in_hand))
+    starts_with = character.fight_weapon_index
+    if starts_with is not None:
+        equipment.insert(0, equipment.pop(starts_with))
     readied: WeaponState | None = None
     spares: list[WeaponState] = []
     weapon_skills = _weapon_skill_levels(character)

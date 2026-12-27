@@ -26,6 +26,9 @@ const {
 } = require('./equipment-rules');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
+/** A weapon row's "Default weapon" checkbox (#525). */
+const DEFAULT_WEAPON = '.item-held input[type="checkbox"]';
+
 /**
  * Seed every test's own character for the test user, and read what the server
  * says the sheet shows for those that ask, in one Django shell (issue #462).
@@ -398,9 +401,21 @@ session.characters.add(character)`,
         await expect(page.locator('#attack-weapon option:checked')).toContainText('in hand');
 
         const daggerRow = page.locator('.equipment-row[data-index="1"]');
-        await untilAnswered(daggerRow, POSTS.equipmentUpdate, () => daggerRow.locator('input[name="held-weapons"]').check());
+        await untilAnswered(daggerRow, POSTS.equipmentUpdate, () => daggerRow.locator(DEFAULT_WEAPON).check());
         await expect(page.locator('#weapon-to-hit')).toHaveText('+1');
         await expect(page.locator('#attack-weapon')).toHaveValue('1');
+
+        // Ticked, it is the only one, and a reload keeps it (#525); unticked,
+        // the first weapon carried is in hand again and its row says why.
+        const swordRow = page.locator('.equipment-row[data-index="0"]');
+        await expect(daggerRow.locator(DEFAULT_WEAPON)).toBeChecked();
+        await expect(swordRow.locator(DEFAULT_WEAPON)).not.toBeChecked();
+        await page.reload();
+        await expect(daggerRow.locator(DEFAULT_WEAPON)).toBeChecked();
+        await untilAnswered(daggerRow, POSTS.equipmentUpdate, () => daggerRow.locator(DEFAULT_WEAPON).uncheck());
+        await expect(page.locator('#weapon-to-hit')).toHaveText('+2');
+        await expect(swordRow.locator(DEFAULT_WEAPON)).not.toBeChecked();
+        await expect(swordRow.locator('.item-held-note')).toHaveText(refusal('characters', 'pages', 'starts_the_fight'));
 
         const towerRow = page.locator('.equipment-row[data-index="3"]');
         await untilAnswered(towerRow, POSTS.equipmentUpdate, () => towerRow.locator('input[name="held-shield"]').check());
@@ -454,7 +469,7 @@ session.characters.add(character)`,
 
         // Readying the dagger changes the hand, and the panel follows it.
         await select.selectOption('0');
-        await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator('.equipment-row[data-index="1"] input[name="held-weapons"]').check());
+        await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator(`.equipment-row[data-index="1"] ${DEFAULT_WEAPON}`).check());
         await expect(select).toHaveValue('1');
     });
 

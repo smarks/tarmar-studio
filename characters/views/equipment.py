@@ -31,18 +31,20 @@ from ..constants import (
     too_long,
 )
 from ..equipment import (
-    barred_on_foot,
     catalog_by_group,
     get_item,
     settle_worn_armour,
 )
+from ..equipment_rules import Weapon
 from ..equipment_service import (
     HELD_CATEGORIES,
     build_catalog_equipment_item,
     build_custom_equipment_item,
+    default_weapon_refusals,
     item_modifiers_named,
-    mounted_only_refusal,
+    player_may_not_hold,
     ready_in_hand,
+    settle_held_items,
     unequip_all_armor,
     validate_equipment_index,
     validate_modifier,
@@ -140,6 +142,14 @@ def _get_equipment_response(character: Character) -> dict:
         # Which rows hold the weapon in hand and the shield in use (issues
         # #804, #846): the list marks them, the tiles read them.
         "weapon_in_hand_index": character.weapon_in_hand_index,
+        # The weapon ticked as the default, why a player may not tick the
+        # others that are barred, and what each row says of a fight's start
+        # (issue #525).
+        "default_weapon_index": character.default_weapon_index,
+        "default_weapon_refusals": default_weapon_refusals(
+            character.equipment, pack_dropped=character.pack_dropped
+        ),
+        "weapon_notes": character.weapon_notes,
         "shield_in_use_index": character.shield_in_use_index,
         # Why a carried shield does not count, when a two-handed weapon is in
         # hand; the shield's row says so (review of #804).
@@ -220,6 +230,7 @@ def _change_equipment(
         with services.changing(
             pk, actor=request.user, authorize=may_edit(request)
         ) as change:
+            settle_held_items(change.character.equipment or [])
             try:
                 logged = edit(change.character) or action
             except PurseError as refusal:
@@ -369,8 +380,14 @@ def equipment_update(request, pk):
         # his to rule (coordinator's ruling on the #804 review). The stored
         # state decides, not what this same request writes.
         # Putting armour on takes it out of the pack as well (#869).
+        holding = item_category in HELD_CATEGORIES and bool(data.get("equipped"))
+        if holding and not is_game_master:
+            # Nor does a player ready a weapon used mounted only (#372).
+            refusal = player_may_not_hold(item, pack_dropped=character.pack_dropped)
+            if refusal:
+                raise ChangeRefused(_json_error(refusal))
         drawing = ("in_pack" in data and not data["in_pack"]) or (
-            item_category in (*HELD_CATEGORIES, "armor") and bool(data.get("equipped"))
+            item_category == "armor" and bool(data.get("equipped"))
         )
         if (
             drawing
@@ -468,7 +485,7 @@ def equipment_update(request, pk):
         # A Game Master may ready anything; a player's shield needs a free
         # hand. Readying a two-handed weapon beside a shield is not refused:
         # the shield's row says why it no longer counts (shield_idle_reason).
-        if item_category in HELD_CATEGORIES and data.get("equipped"):
+        if holding and item_category:
             if (
                 item_category == "shield"
                 and character.weapon_in_hand_is_two_handed
@@ -477,10 +494,11 @@ def equipment_update(request, pk):
                 raise ChangeRefused(
                     _json_error(refusal_words().equipment.both_hands_full)
                 )
-            # Nor does a player ready a weapon used mounted only (#372).
-            if barred_on_foot(item) and not is_game_master:
-                raise ChangeRefused(_json_error(mounted_only_refusal(item["item_id"])))
             ready_in_hand(current_equipment, index, item_category)
+        # Unticking the default weapon leaves none ticked (issue #525), and
+        # Character.weapon_in_hand_index chooses as it does for anyone.
+        elif item_category == Weapon.CATEGORY and "equipped" in data:
+            item["equipped"] = False
 
         stamped = _stamp_item_modifiers(request, item, named)
         current_equipment[index] = item

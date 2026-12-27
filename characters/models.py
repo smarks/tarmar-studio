@@ -2390,6 +2390,18 @@ class Character(models.Model):
         """An equipment entry's category: the catalog's, or a custom item's own."""
         return entry_category(item)
 
+    def _chosen_index(self, category: str) -> int | None:
+        """The entry of ``category`` carried outside the pack whose ``equipped``
+        flag is set, or None when nobody has chosen one."""
+        return next(
+            (
+                index
+                for index in self._carried_indices(category)
+                if (self.equipment or [])[index].get("equipped")
+            ),
+            None,
+        )
+
     def _held_index(self, category: str) -> int | None:
         """The entry of ``category`` in hand: the one chosen, else the first carried.
 
@@ -2402,14 +2414,13 @@ class Character(models.Model):
         only is never the one by default: a Game Master readies it or it stays
         out of the hand (#372).
         """
-        carried = self._carried_indices(category)
-        for index in carried:
-            if (self.equipment or [])[index].get("equipped"):
-                return index
+        chosen = self._chosen_index(category)
+        if chosen is not None:
+            return chosen
         return next(
             (
                 index
-                for index in carried
+                for index in self._carried_indices(category)
                 if not barred_on_foot((self.equipment or [])[index])
             ),
             None,
@@ -2443,30 +2454,84 @@ class Character(models.Model):
         return is_two_handed(item.get("item_id", ""))
 
     @property
+    def default_weapon_index(self) -> int | None:
+        """The equipment index of the weapon ticked as the default, or None
+        (issue #525).
+
+        The tick is the entry's ``equipped`` flag, the one
+        :attr:`weapon_in_hand_index` reads first, so the default is what the
+        character holds when a fight starts, on both boards, unless they
+        cannot fight with it (:attr:`fight_weapon_index`). No fight writes it
+        back. With none ticked, that property's own rule chooses.
+        """
+        return self._chosen_index(Weapon.CATEGORY)
+
+    @property
     def weapon_in_hand_index(self) -> int | None:
         """The equipment index of the weapon in hand, or None (issue #846).
 
         attack-rolls.md builds the to-hit bonus for one weapon, the one
         swung; the sheet's weapon tiles read this one, the Attack panel
-        offers it first, and the battle board seats it.
+        offers it first, and a fight starts with it when the boards can
+        (:attr:`fight_weapon_index`).
 
-        With none readied, a character carrying a shield holds the first
-        one-handed weapon the battle board can seat, so a bow listed first
-        does not take the shield's hand; without a shield, or with no such
+        With no default ticked (:attr:`default_weapon_index`), a character
+        carrying a shield holds the first one-handed weapon the battle board
+        can seat, so a bow listed first does not take the shield's hand; without a shield, or with no such
         weapon, the first weapon carried (coordinator's ruling on the review).
         A custom weapon is not one the board can seat (it seats catalog
         weapons with rollable damage, :func:`board_can_seat_weapon`), so the
         default never names a weapon the board would pass over.
         """
-        chosen = self._held_index("weapons")
-        if chosen is None or (self.equipment or [])[chosen].get("equipped"):
-            return chosen
+        if self.default_weapon_index is not None:
+            return self.default_weapon_index
+        first = self._held_index(Weapon.CATEGORY)
+        if first is None:
+            return None
         if self._carried_indices("shield"):
-            for index in self._carried_indices("weapons"):
+            for index in self._carried_indices(Weapon.CATEGORY):
                 item = (self.equipment or [])[index]
                 if not self._is_two_handed(index) and board_can_seat_weapon(item):
                     return index
-        return chosen
+        return first
+
+    @property
+    def fight_weapon_index(self) -> int | None:
+        """The equipment index of the weapon a fight starts with, or None for
+        bare hands (issue #525).
+
+        The weapon in hand when the boards can fight with it; otherwise the
+        first weapon in the inventory they can. The battle board, the
+        adventure dashboard and the equipment list's notes all read this.
+        """
+        equipment = self.equipment or []
+        in_hand = self.weapon_in_hand_index
+        if in_hand is not None and board_can_seat_weapon(equipment[in_hand]):
+            return in_hand
+        return next(
+            (
+                index
+                for index, item in enumerate(equipment)
+                if board_can_seat_weapon(item)
+            ),
+            None,
+        )
+
+    @property
+    def weapon_notes(self) -> dict[int, str]:
+        """What the equipment list says beside a weapon, by equipment index
+        (issue #525): that no fight can start with it, or that one starts with
+        it though it is not the default ticked."""
+        said = refusal_words().pages
+        notes: dict[int, str] = {}
+        for index, item in enumerate(self.equipment or []):
+            if self._item_category(item) != Weapon.CATEGORY:
+                continue
+            if not board_can_fight_with(item.get("item_id", "")):
+                notes[index] = said.not_for_the_boards
+            elif index == self.fight_weapon_index != self.default_weapon_index:
+                notes[index] = said.starts_the_fight
+        return notes
 
     @property
     def weapon_in_hand_is_two_handed(self) -> bool:

@@ -31,7 +31,14 @@ from .constants import (
     strip_control_characters,
     too_long,
 )
-from .equipment import ITEM_CATEGORIES, get_item, get_item_name
+from .equipment import (
+    ITEM_CATEGORIES,
+    barred_on_foot,
+    entry_category,
+    get_item,
+    get_item_name,
+)
+from .equipment_rules import Weapon
 from .refusal_words import refusal_words
 
 
@@ -124,6 +131,27 @@ def unequip_all_armor(equipment_list, skip_index=None):
 HELD_CATEGORIES: tuple[str, ...] = ("weapons", "shield")
 
 
+def settle_held_items(equipment_list: list[dict]) -> None:
+    """Leave at most one weapon and one shield chosen, none of them packed.
+
+    An imported file or an older record may flag several. The first carried
+    outside the pack is the one in hand, and the rest are not kept: packing or
+    removing it would make a weapon nobody chose the default (issue #525).
+
+    Args:
+        equipment_list: The character's equipment, changed in place.
+    """
+    chosen: set[str] = set()
+    for item in equipment_list:
+        category = entry_category(item)
+        if category not in HELD_CATEGORIES or not item.get("equipped"):
+            continue
+        if item.get("in_pack") or category in chosen:
+            item["equipped"] = False
+        else:
+            chosen.add(category)
+
+
 def ready_in_hand(equipment_list: list[dict], index: int, category: str) -> None:
     """Put the item at ``index`` in hand, slinging away the one it replaces.
 
@@ -136,14 +164,8 @@ def ready_in_hand(equipment_list: list[dict], index: int, category: str) -> None
         index: The item being readied.
         category: Its category, one of :data:`HELD_CATEGORIES`.
     """
-    for other_index, item in enumerate(equipment_list):
-        if other_index == index:
-            continue
-        item_data = get_item(item.get("item_id", ""))
-        other_category = (
-            item_data.get("category") if item_data else item.get("category")
-        )
-        if other_category == category:
+    for item in equipment_list:
+        if entry_category(item) == category:
             item["equipped"] = False
     equipment_list[index]["equipped"] = True
     equipment_list[index]["in_pack"] = False
@@ -156,6 +178,45 @@ def mounted_only_refusal(item_id: str) -> str:
     UP WEAPON refuse with.
     """
     return refusal_words().common.mounted_only.format(weapon=get_item_name(item_id))
+
+
+def player_may_not_hold(item: dict, *, pack_dropped: bool) -> str:
+    """Why a player can't take this weapon or shield in hand, or ``""``.
+
+    A player takes nothing out of a dropped pack (#804) and no mounted-only
+    weapon in hand (#372). A Game Master is held to neither: the caller asks
+    only for a player. The update endpoint refuses with it, and the sheet
+    disables the row's "Default weapon" box with it (#525).
+
+    Args:
+        item: The equipment entry as stored.
+        pack_dropped: Whether the character's pack is dropped.
+    """
+    if item.get("in_pack") and pack_dropped:
+        return refusal_words().equipment.in_dropped_pack
+    if barred_on_foot(item):
+        return mounted_only_refusal(item["item_id"])
+    return ""
+
+
+def default_weapon_refusals(
+    equipment: list[dict] | None, *, pack_dropped: bool
+) -> dict[int, str]:
+    """Each weapon a player may not make the default, with why (issue #525).
+
+    Args:
+        equipment: The character's equipment.
+        pack_dropped: Whether the character's pack is dropped.
+
+    Returns:
+        The reason by equipment index; a weapon free to choose is left out.
+    """
+    refusals = {
+        index: player_may_not_hold(item, pack_dropped=pack_dropped)
+        for index, item in enumerate(equipment or [])
+        if entry_category(item) == Weapon.CATEGORY
+    }
+    return {index: reason for index, reason in refusals.items() if reason}
 
 
 def build_custom_equipment_item(data) -> tuple[dict, dict, JsonResponse | None]:
