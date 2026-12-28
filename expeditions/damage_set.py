@@ -150,6 +150,7 @@ from .seating import (
     TURN_TABLE_STATES,
     NotSeated,
     character_of,
+    is_dead,
     seat_name,
     seat_ref,
     seated,
@@ -459,14 +460,6 @@ def _shared(action: ExpeditionEvent) -> bool:
     )
 
 
-def _is_dead(seat: Seat) -> bool:
-    """Whether a seat's fighter is dead, by its own record."""
-    if seat.figure is not None and seat.figure.is_monster:
-        return seat.figure.is_dead
-    character = seat.figure.character if seat.figure is not None else seat.member
-    return character is not None and not character.is_alive
-
-
 def _touches(event: ExpeditionEvent, seats: Sequence[Seat]) -> bool:
     """Whether a line touched either fighter: their seat, or their record.
 
@@ -568,7 +561,7 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     seats = [by_pk[side[SEAT]] for side in sides]
     names = {"attacker": seat_name(seats[0]), "target": seat_name(seats[1])}
     for seat in seats:
-        if _is_dead(seat):
+        if is_dead(seat):
             raise ExpeditionRefusal(
                 refusals.damage_set_dead.format(name=seat_name(seat))
             )

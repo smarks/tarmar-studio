@@ -14,7 +14,7 @@
  */
 
 const {
-    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, scrollsSideways,
+    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, scrollsSideways, untilAborted,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce, runDjangoShell } = require('./django');
@@ -26,7 +26,7 @@ const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, END_EXPEDITION, REOPEN_EXPEDITION, startExpedition, openExpeditionMenu, endExpedition, reopenExpedition, daysCount, saveBox, addMember,
     memberRow, setFatigue, fatigueOf, deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf,
     PARTY_PANEL, DAYS_PANEL, daysThatMeetNothing, expectOutcome,
-    BY_HAND, foldOf, openByHand,
+    BY_HAND, foldOf, openByHand, untilPainted,
 } = require('./expedition');
 
 const MORE = '#expedition-days-more';
@@ -42,11 +42,11 @@ const TERRAIN = '#expedition-terrain';
 const ENCOUNTER = '.expedition-encounter';
 const PERSON = '.expedition-figure.expedition-person';
 const DAYS_TERRAIN = '#expedition-days-terrain';
-const DAYS_TERRAIN_SET = '#expedition-days-terrain-set';
 /** Beside each control, the line that says why it is switched off (#490). */
 const MORE_WHY = '#expedition-days-more-why';
 const SET_WHY = '#expedition-days-set-why';
-const TERRAIN_WHY = '#expedition-days-terrain-why';
+/** Under the terrain's list: that what it shows is not set yet (#578). */
+const TERRAIN_HELD = '#expedition-days-terrain-held';
 const DAYS_ADDRESS = '**/days/';
 /** The first word of the line the database read prints (e2e/django.js). */
 const RECORD_TAG = 'EXPEDITION_RECORD';
@@ -186,7 +186,7 @@ const PANEL_WORDS_TAG = 'DAYS_PANEL_WORDS';
  * for a control off when the page cannot tell why (dashboard
  * off_without_reason).
  * @returns {{no_terrain: string, more_at_most: string, set_same: string,
- *     terrain_same: string, terrain_choose: string, too_many: string,
+ *     terrain_held: string, too_many: string,
  *     most_added: number, off_without_reason: string}}
  */
 function panelWords() {
@@ -203,8 +203,7 @@ print("${PANEL_WORDS_TAG} " + json.dumps({
     "most_added": MAX_DAYS_CHECKED_AT_ONCE,
     "more_at_most": said.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS),
     "set_same": said.set_same,
-    "terrain_same": said.terrain_same,
-    "terrain_choose": said.terrain_choose,
+    "terrain_held": said.terrain_held,
     "off_without_reason": words().dashboard.off_without_reason,
 }))
 `, PANEL_WORDS_TAG);
@@ -310,21 +309,21 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'undone');
 
         // At the most the count holds (the set box's own limit), a day more
-        // is switched off, looks it, and the focus goes on to the next
-        // control, not lost. The count is put one short of it in the
+        // is gone, a line in its place and nothing under it moved, and the
+        // focus goes on to the next control, not lost. The count is put one short of it in the
         // database: set there from the page, it would add more days at once
         // than may each be checked.
         const mostDays = Number(await page.locator(SET_COUNT).getAttribute('max'));
         writeStraightToTheRecord(dashboard, { days: mostDays - 1 });
         await page.reload();
+        const steps = page.locator('.expedition-days-steps');
+        const { height } = await steps.boundingBox();
         await page.locator(MORE).focus();
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.keyboard.press('Enter'));
         await expect(daysCount(page)).toHaveText(String(mostDays));
-        await expect(page.locator(MORE)).toBeDisabled();
+        await expect(page.locator(MORE)).toHaveCount(0);
+        expect((await steps.boundingBox()).height).toBeCloseTo(height, 0);
         await expect(page.locator(MORE_WHY)).toHaveText(panelWords().more_at_most);
-        await expect(page.locator(MORE)).toHaveCSS('cursor', 'not-allowed');
-        expect(Number(await page.locator(MORE).evaluate((button) => getComputedStyle(button).opacity)))
-            .toBeLessThan(0.6);
         const setFold = foldOf(page, BY_HAND.daysCount);
         await expect(setFold.locator('summary')).toBeFocused();
 
@@ -401,8 +400,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // The terrain is chosen on the days panel itself: logged, and the
         // panel says how the days are now checked.
-        await page.selectOption(DAYS_TERRAIN, road.terrain);
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(DAYS_TERRAIN_SET));
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, road.terrain));
         await expect(page.locator(DAY_CHECK)).toHaveText(road.note);
         await expect(page.locator(`${LOG_ENTRY}[data-event-kind="terrain_set"]`)).toContainText(road.logged);
         await expect(page.locator(TERRAIN)).toHaveValue(road.terrain);
@@ -470,8 +468,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // plains it started on.
         const started = await other.locator(DAYS_TERRAIN).inputValue();
         const terrain = await page.locator(`${DAYS_TERRAIN} option:not([value="${started}"])`).first().getAttribute('value');
-        await page.selectOption(DAYS_TERRAIN, terrain);
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(DAYS_TERRAIN_SET));
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, terrain));
         await expect(page.locator(DAYS_TERRAIN)).toHaveValue(terrain);
         await expect(other.locator(DAYS_TERRAIN)).toHaveValue(started);
         await pinQuietDays(other, { terrain });
@@ -505,7 +502,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // Set to what it already is would be no change, so Set is off and
         // says why beside it (#490); the server answers such a press with no
         // change all the same, for a page gone stale (expeditions unit tests).
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(fill(panelWords().set_same, 'days', 3));
         const refusal = page.locator(`${DAYS_PANEL} [data-expedition-error]`);
         await expect(refusal).toBeHidden();
@@ -514,7 +511,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // off, saying so.
         const { most_added: mostAdded } = panelWords();
         await page.fill(SET_COUNT, String(3 + mostAdded + 1));
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(panelWords().too_many);
         // A count past the most the server holds, sent anyway (the box's own
         // limit taken off, the form sent past its switched-off button, as a
@@ -523,7 +520,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // server refuses it in words.
         await page.locator(SET_COUNT).evaluate((box) => box.removeAttribute('max'));
         await page.fill(SET_COUNT, '10000');
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(panelWords().off_without_reason);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => (
             page.locator(SET_COUNT).evaluate((box) => box.form.requestSubmit())
@@ -545,46 +542,47 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         expect(onTheRecord(dashboard).days).toBe(3);
     });
 
-    test('no control on the days panel is on unless pressing it is a valid choice, and one that is off says why beside it', async ({ page }) => {
+    test('no control on the days panel is there unless using it would do something, what is wanting is said, and nothing moves as one comes and goes', async ({ page }) => {
         const said = panelWords();
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Days Switched'));
 
-        // The box holds the count: Set is off, and says so beside it. Another
-        // count turns it on; the count again turns it off.
+        // The box holds the count: Set is away, and that is said under it.
+        // Another count brings it; the count again takes it away.
         await openByHand(page, BY_HAND.daysCount);
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(fill(said.set_same, 'days', 0));
+        await expect(page.locator(SET_COUNT)).toHaveAccessibleDescription(fill(said.set_same, 'days', 0));
+        // Enter in the box sends nothing while there is nothing to set; read
+        // at the end, once a count sent the same way has been answered.
+        const sent = [];
+        page.on('request', (request) => {
+            if (request.method() === 'POST' && request.url().includes(EXPEDITION_POSTS.days)) sent.push(request.postDataJSON().days);
+        });
+        await page.locator(SET_COUNT).press('Enter');
+        const box = await page.locator(SET_COUNT).boundingBox();
         await page.fill(SET_COUNT, '2');
+        await expect(page.locator(SET)).toBeVisible();
         await expect(page.locator(SET)).toBeEnabled();
         await expect(page.locator(SET_WHY)).toBeHidden();
+        // The box typed in has not moved, and the button came to its own room.
+        expect(await page.locator(SET_COUNT).boundingBox()).toEqual(box);
         // The plains' days are checked, so no more may be set at once past
         // the count than may each be checked: one more than that is off, and
         // says why.
         await page.fill(SET_COUNT, String(said.most_added + 1));
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(said.too_many);
         await page.fill(SET_COUNT, String(said.most_added));
         await expect(page.locator(SET)).toBeEnabled();
         await page.fill(SET_COUNT, '0');
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toBeVisible();
 
-        // The list shows the plains the expedition is on: Set terrain is off
-        // until another is chosen, and pressing it then sets it.
-        const started = await page.locator(DAYS_TERRAIN).inputValue();
-        const another = await page.locator(`${DAYS_TERRAIN} option:not([value="${started}"])`).first().getAttribute('value');
-        await expect(page.locator(DAYS_TERRAIN_SET)).toBeDisabled();
-        await expect(page.locator(TERRAIN_WHY)).toHaveText(fill(said.terrain_same, 'terrain', started));
-        await page.selectOption(DAYS_TERRAIN, another);
-        await expect(page.locator(DAYS_TERRAIN_SET)).toBeEnabled();
-        await expect(page.locator(TERRAIN_WHY)).toBeHidden();
-
-        // An outlined secondary button that may be pressed looks nothing
-        // like one switched off: whole, with the pointer, words that read on
-        // its own fill, and a ring that stands out from the panel behind it
-        // (3:1, as for any part of a control); where the one switched off is
-        // dimmed. Pointed at, it is still all of those.
+        // An outlined secondary button that may be pressed looks it: whole,
+        // with the pointer, words that read on its own fill, and a ring that
+        // stands out from the panel behind it (3:1, as for any part of a
+        // control). Pointed at, it is still all of those.
         const looks = (selector) => page.locator(selector).evaluate((button) => {
             const style = getComputedStyle(button);
             const channels = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
@@ -614,26 +612,187 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
                 ring: style.boxShadow === 'none' ? 0 : contrast(style.boxShadow, ground),
             };
         });
-        const live = await looks(DAYS_TERRAIN_SET);
-        const off = await looks(SET);
+        await page.fill(SET_COUNT, '2');
+        await expect(page.locator(SET)).toBeEnabled();
+        const live = await looks(SET);
         expect(live.opacity).toBe(1);
         expect(live.cursor).toBe('pointer');
         expect(live.words).toBeGreaterThanOrEqual(4.5);
         expect(live.ring).toBeGreaterThanOrEqual(3);
-        expect(off.opacity).toBeLessThan(0.6);
-        expect(off.cursor).toBe('not-allowed');
-        await page.hover(DAYS_TERRAIN_SET);
-        const pointedAt = await looks(DAYS_TERRAIN_SET);
+        await page.hover(SET);
+        const pointedAt = await looks(SET);
         expect(pointedAt.fill).not.toBe(live.fill);
         expect(pointedAt.opacity).toBe(1);
         expect(pointedAt.words).toBeGreaterThanOrEqual(4.5);
         expect(pointedAt.ring).toBeGreaterThanOrEqual(3);
 
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(DAYS_TERRAIN_SET));
+        expect(onTheRecord(dashboard).kinds).toEqual(['started']);
+        await pinQuietDays(page, { days: 2 });
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.locator(SET_COUNT).press('Enter'));
+        await expect(daysCount(page)).toHaveText('2');
+        expect(sent).toEqual(['2']);
+    });
+
+    /** The terrains the list offers but the one it shows, in its order. */
+    async function otherTerrains(page) {
+        return page.locator(DAYS_TERRAIN).evaluate((list) => (
+            Array.from(list.options, (option) => option.value).filter((value) => value !== list.value)
+        ));
+    }
+
+    /**
+     * Hold each terrain post until it is let go.
+     * @returns {Promise<() => Promise<void>>} lets the oldest held go on
+     */
+    async function holdTerrains(page) {
+        const held = [];
+        const waiting = [];
+        await page.route(DAYS_ADDRESS, async (route) => {
+            if (!('terrain' in route.request().postDataJSON())) return route.fallback();
+            const next = waiting.shift();
+            if (next) next(route);
+            else held.push(route);
+            return undefined;
+        });
+        return async () => {
+            const route = held.shift() || await new Promise((resolve) => { waiting.push(resolve); });
+            await route.continue();
+        };
+    }
+
+    test('choosing a terrain sets it with no button, and Undo takes it back', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Terrain Chosen'));
+        const started = await page.locator(DAYS_TERRAIN).inputValue();
+        const [another] = await otherTerrains(page);
+        await expect(page.locator('[data-expedition-days-terrain] button:visible')).toHaveCount(0);
+
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, another));
         await expect(page.locator(DAYS_TERRAIN)).toHaveValue(another);
-        await expect(page.locator(DAYS_TERRAIN_SET)).toBeDisabled();
-        await expect(page.locator(TERRAIN_WHY)).toHaveText(fill(said.terrain_same, 'terrain', another));
+        await expect(page.locator(TERRAIN_HELD)).toBeEmpty();
         expect(onTheRecord(dashboard).kinds).toEqual(['started', 'terrain_set']);
+
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(started);
+    });
+
+    test('going through the shut list by the keyboard sets one terrain, once the list is left or Enter pressed', async ({ page }) => {
+        const said = panelWords();
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Terrain By Keyboard'));
+        const [first, second] = await otherTerrains(page);
+        const list = page.locator(DAYS_TERRAIN);
+        /** The value the shut list changes to at a letter typed: every
+         *  platform's browser does that, where an arrow key opens it on a Mac. */
+        const typeTo = async (terrain) => {
+            const name = await list.locator(`option[value="${terrain}"]`).textContent();
+            await page.keyboard.press(name.trim().slice(0, 1).toLowerCase());
+            await expect(list).toHaveValue(terrain);
+        };
+
+        await list.focus();
+        await typeTo(first);
+        await expect(page.locator(TERRAIN_HELD)).toHaveText(said.terrain_held);
+        expect(onTheRecord(dashboard).kinds).toEqual(['started']);
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.keyboard.press('Enter'));
+        await expect(list).toHaveValue(first);
+        await expect(list).toBeFocused();
+        await expect(page.locator(TERRAIN_HELD)).toBeEmpty();
+        expect(onTheRecord(dashboard).kinds).toEqual(['started', 'terrain_set']);
+
+        await typeTo(second);
+        await expect(page.locator(TERRAIN_HELD)).toHaveText(said.terrain_held);
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.keyboard.press('Tab'));
+        await expect(list).toHaveValue(second);
+        await expect(page.locator(TERRAIN_HELD)).toBeEmpty();
+        expect(onTheRecord(dashboard).kinds).toEqual(['started', 'terrain_set', 'terrain_set']);
+    });
+
+    test('two terrains chosen quickly end on the last, and a day more pressed straight after is checked in it', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Terrain Quickly'));
+        const [first, second] = await otherTerrains(page);
+        await pinQuietDays(page, { terrain: second });
+        const letOneGo = await holdTerrains(page);
+
+        await page.selectOption(DAYS_TERRAIN, first);
+        await page.selectOption(DAYS_TERRAIN, second);
+        const counted = page.waitForResponse((response) => (
+            new URL(response.url()).pathname.endsWith(EXPEDITION_POSTS.days)
+            && response.request().method() === 'POST' && 'step' in response.request().postDataJSON()
+        ));
+        await page.click(MORE);
+        await letOneGo();
+        await letOneGo();
+        expect((await counted).request().postDataJSON().seen_terrain).toBe(second);
+        await expect(daysCount(page)).toHaveText('1');
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(second);
+        expect(onTheRecord(dashboard).kinds).toEqual(['started', 'terrain_set', 'terrain_set', 'days']);
+    });
+
+    test('Undo pressed with a terrain on its way undoes nothing, and offers the terrain for the next press', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Terrain Then Undo'));
+        await pinQuietDays(page);
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.click(MORE));
+        const offered = await page.locator('#expedition-undo-would').textContent();
+        const started = await page.locator(DAYS_TERRAIN).inputValue();
+        const [another] = await otherTerrains(page);
+        const letOneGo = await holdTerrains(page);
+        const undone = [];
+        page.on('request', (request) => {
+            if (EXPEDITION_POSTS.undo.test(new URL(request.url()).pathname)) undone.push(request);
+        });
+
+        await page.selectOption(DAYS_TERRAIN, another);
+        await page.click(UNDO);
+        const set = page.waitForResponse((response) => response.url().endsWith(EXPEDITION_POSTS.days));
+        await letOneGo();
+        await set;
+        await expect(page.locator('#expedition-undo-would')).not.toHaveText(offered);
+        await expect(page.locator('[data-expedition-error]:visible')).toHaveCount(0);
+        await expect(page.locator(UNDO)).toBeFocused();
+        await expect(daysCount(page)).toHaveText('1');
+        expect(undone).toHaveLength(0);
+
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(started);
+        expect(onTheRecord(dashboard).days).toBe(1);
+    });
+
+    test('a terrain refused, or one that never reaches the site, leaves the list on the terrain that stands and says why', async ({ page, context }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Terrain Refused'));
+        const started = await page.locator(DAYS_TERRAIN).inputValue();
+        const [first, second] = await otherTerrains(page);
+        await page.setViewportSize(PHONE_SCREEN);
+        const refusal = page.locator(`${DAYS_PANEL} [data-expedition-error]`);
+
+        // It never reaches the site.
+        await page.route(DAYS_ADDRESS, (route) => route.abort());
+        await untilAborted(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, first));
+        await expect(refusal).toBeVisible();
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(started);
+        await page.unroute(DAYS_ADDRESS);
+        expect(onTheRecord(dashboard).kinds).toEqual(['started']);
+
+        // Another tab set one since: refused, and the list shows that one.
+        const other = await context.newPage();
+        await other.goto(dashboard);
+        await untilPainted(other, EXPEDITION_POSTS.days, () => other.selectOption(DAYS_TERRAIN, first));
+        await other.close();
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, second), { expectStatus: 409 });
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(first);
+        await expect(refusal.locator('[data-expedition-error-text]')).not.toBeEmpty();
+        await expect(refusal).toBeVisible();
+        expect(await scrollsSideways(page), 'the page scrolls sideways').toBe(false);
+        await expectTouchTarget(page.locator(DAYS_TERRAIN), 'the terrain list');
+        expect(onTheRecord(dashboard).kinds).toEqual(['started', 'terrain_set']);
+
+        // Chosen again from there, it is set.
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, second));
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue(second);
+        await expect(refusal).toBeHidden();
     });
 
     test('with no terrain no day can be added, and the panel says why beside the button until one is set', async ({ page }) => {
@@ -645,31 +804,29 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         writeStraightToTheRecord(dashboard, { days: 5, terrain: '' });
         await page.reload();
 
-        // "+1 day" is off, and says why beside it; the line under the count
+        // "+1 day" is not there, and a line says why in its place; the line under the count
         // that would say the same is left out.
-        await expect(page.locator(MORE)).toBeDisabled();
+        await expect(page.locator(MORE)).toHaveCount(0);
         await expect(page.locator(MORE_WHY)).toHaveText(said.no_terrain);
         await expect(page.locator(DAY_CHECK)).toHaveCount(0);
         // So is a count set higher; a count set lower may still be set.
         await openByHand(page, BY_HAND.daysCount);
         await page.fill(SET_COUNT, '6');
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(said.no_terrain);
         await page.fill(SET_COUNT, '4');
         await expect(page.locator(SET)).toBeEnabled();
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(SET));
         await expect(daysCount(page)).toHaveText('4');
 
-        // The list shows no terrain: Set terrain is off until one is chosen.
-        await expect(page.locator(DAYS_TERRAIN_SET)).toBeDisabled();
-        await expect(page.locator(TERRAIN_WHY)).toHaveText(said.terrain_choose);
+        // The list shows no terrain until one is chosen, which sets it.
+        await expect(page.locator(DAYS_TERRAIN)).toHaveValue('');
         const terrain = await page.locator(`${DAYS_TERRAIN} option:not([value=""])`).first().getAttribute('value');
-        await page.selectOption(DAYS_TERRAIN, terrain);
-        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(DAYS_TERRAIN_SET));
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, terrain));
 
         // A terrain set, a day may be added again.
         await expect(page.locator(MORE)).toBeEnabled();
-        await expect(page.locator(MORE_WHY)).toBeHidden();
+        await expect(page.locator(MORE_WHY)).toHaveCount(0);
         await expect(page.locator(DAY_CHECK)).toBeVisible();
         await pinQuietDays(page, { terrain });
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));

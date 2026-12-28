@@ -1,7 +1,10 @@
 /* The adventure dashboard's edit panel (tarmar-studio #427).
  *
- * A member's name on the party card opens the member's sheet in a panel on
- * the dashboard, so the Game Master changes it without leaving the page. The
+ * The name of a party member, or of a person among the monsters (#576), opens
+ * their sheet in a panel on the dashboard, so the Game Master changes it
+ * without leaving the page. (Below, a member is either.) The name is a link to
+ * the sheet, so with no script it leads there, and a press that asks for
+ * another tab or window (a modifier key held) is the browser's. The
  * sheet is the character editor itself, framed: the same page, the same
  * endpoints and the same rights, drawn without the site's header (its address
  * carries the embed flag, characters/embedding.py). This file runs on both
@@ -178,8 +181,6 @@
       frame.addEventListener('load', onFrameLoad);
       frame.src = control.dataset.expeditionEditPanel;
       panel.querySelector(BODY).replaceChildren(frame);
-      // One panel at a time: the drawer's sheet, if it is open, goes.
-      if (root.expedition && root.expedition.closeSheet) root.expedition.closeSheet();
       panel.showModal();
       panel.querySelector(CLOSE_CONTROL).focus();
       return true;
@@ -312,6 +313,7 @@
       if (!target) return;
       const control = target.closest(OPEN_CONTROL);
       if (control) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         open(control);
         return;

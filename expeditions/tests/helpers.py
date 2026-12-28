@@ -13,14 +13,17 @@ from unittest.mock import patch
 
 from django.test import override_settings
 from django.urls import reverse
+from django.utils.html import escape
 
 from battle.models import Battle
+from battle.return_links import battle_address
 from battle.services import create_battle
 from bestiary.generation import catalog_queryset
 from bestiary.models import Beast
 from characters import services as character_services
 from characters.combat import MATRIX
 from characters.models import Character
+from common.prose_list import listed_in_words
 from common.rolling import Roller, RollRecord
 from common.test_helpers import (
     BaseTestCase,
@@ -63,6 +66,7 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
+from expeditions.seating import DEFENDING, DODGING
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
 from expeditions.wording import ExpeditionsWording, words
 from parties.models import Party, PartyMembership
@@ -316,6 +320,20 @@ class ExpeditionTestCase(BaseTestCase):
         self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
         undo.undo(self.expedition.pk, self.game_master, offered.sequence)
 
+    def post_next_turn(self, turn: object) -> Any:
+        """Begin the next turn over the wire, as :func:`begin_next_turn`
+        does.
+
+        Args:
+            turn: The turn the page was showing.
+        """
+        standing = workbench.turn_standing(self.expedition)
+        if standing.to_act:
+            return self.post_json(
+                self.url("end_turn"), {"turn": turn, "without": standing.mark}
+            )
+        return self.post_json(self.url("next_turn"), {"turn": turn})
+
     def post_days(self, body: dict[str, Any]) -> Any:
         """Post to the days endpoint as the days panel does, carrying the
         count and the terrain it shows."""
@@ -382,6 +400,11 @@ class LiveBoard(ExpeditionTestCase):
             character_ids=tuple(character.pk for character in characters),
         )
 
+    def link_to(self, battle: Battle) -> str:
+        """The dashboard's link to a battle, which says where it leads back."""
+        address = battle_address(battle.pk, self.expedition.pk)
+        return f'<a href="{address}">{escape(battle.name)}</a>'
+
     def refusal_of(self, name: str) -> str:
         return words().refusals.in_a_live_fight.format(name=name)
 
@@ -403,10 +426,10 @@ def nobody_standing(generate: str | None = None) -> str:
 
 class ControlsReading(ExpeditionTestCase):
     """Reads a panel's controls off the dashboard, as the Game Master: each
-    control's opening tag and the line beside it that says why it is off
-    (``control-why``, #490), by the ids in :attr:`WHY`."""
+    control's opening tag and the line that says what is wanting where it is
+    left out (``control-why``, #582), by the ids in :attr:`WHY`."""
 
-    #: Each control's id, and the id of the line that says why it is off.
+    #: Each control's id, and the id of the line that says what is wanting.
     WHY: ClassVar[dict[str, str]] = {}
 
     def setUp(self):
@@ -439,21 +462,80 @@ class ControlsReading(ExpeditionTestCase):
         assert found is not None, form_id
         return found.group(0)
 
+    def assert_there(self, page: str, control: str) -> None:
+        """The control is on the page to be pressed, and no line says why it
+        is not."""
+        self.assertNotRegex(self.button(page, control), " (disabled|hidden)")
+        if control in self.WHY:
+            self.assertNotIn(f'id="{self.WHY[control]}"', page)
+
+    def assert_left_out(self, page: str, control: str, why: str = "") -> None:
+        """The control is not on the page at all; ``why`` stands in its
+        place, where it has a line."""
+        self.assertNotIn(f'id="{control}"', page)
+        if control in self.WHY:
+            self.assertEqual(self.why(page, control), (False, why))
+
     def assert_on(self, page: str, control: str) -> None:
-        """The control may be pressed, and its reason is put away."""
-        self.assertNotIn(" disabled", self.button(page, control))
+        """The button beside a box may be pressed, and its reason is put
+        away."""
+        self.assertNotRegex(self.button(page, control), " (disabled|hidden)")
         self.assertIn(
             f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
         )
         self.assertEqual(self.why(page, control), (True, ""))
 
     def assert_off(self, page: str, control: str, why: str) -> None:
-        """The control is off, saying ``why`` beside it."""
-        self.assertIn(" disabled", self.button(page, control))
+        """The button beside a box is away, ``why`` under it: hidden, with
+        the room it takes kept, and disabled, so that Enter in the box sends
+        nothing."""
+        self.assertIn(" hidden disabled", self.button(page, control))
         self.assertIn(
             f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
         )
         self.assertEqual(self.why(page, control), (False, why))
+
+
+def waits_for_initiative() -> str:
+    """What the workbench says while rolls for initiative wait to be accepted
+    and nobody has been chosen."""
+    said = words().workbench
+    return said.waits_for_initiative.format(next_actor=said.next_actor_button)
+
+
+def response_wanted(target: str, *stances: str) -> str:
+    """What the workbench says while an attack waits for the target's
+    response, every other choice made.
+
+    Args:
+        target: Whose response, by name.
+        stances: What they can choose besides None.
+    """
+    said = words().workbench
+    labels = {DEFENDING: said.response_defending, DODGING: said.response_dodging}
+    named = [said.response_none, *(labels[stance] for stance in stances)]
+    return said.choose_response_first.format(
+        target=target,
+        responses=listed_in_words(named, and_word=words().day_encounters.faces_or_word),
+    )
+
+
+def begin_next_turn(
+    expedition_id: int, game_master: Any, seen: object
+) -> ExpeditionEvent:
+    """Begin the next turn as the page would have the Game Master do it: Next
+    turn once everybody who can act has acted, else End turn, its question
+    naming those who have not answered yes.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        game_master: Who presses it.
+        seen: The turn the page was showing.
+    """
+    standing = workbench.turn_standing(Expedition.objects.get(pk=expedition_id))
+    if standing.to_act:
+        return combat.end_turn(expedition_id, game_master, seen, standing.mark)
+    return combat.next_turn(expedition_id, game_master, seen)
 
 
 def pair(expedition_id: int, attacker: str, target: str) -> Pairing:

@@ -492,6 +492,33 @@ describe('page load', () => {
         );
     });
 
+    test('every control in a row is named for what it is and whose, two of a kind told apart, a hostile name escaped', async () => {
+        const HOSTILE = 'Blade" onfocus="alert(1)"><b>x</b>';
+        const own = {
+            weapons: [CONFIG_DEFAULTS.defaultWeaponLabel, 'Hit', 'Dmg', 'Crit'],
+            armor: ['Equipped', 'Stops', 'DEX'],
+            shield: ['In use', 'Stops', 'DEX'],
+            gear: [],
+        };
+        for (const [category, labels] of Object.entries(own)) {
+            await loadPage({
+                canSetItemModifiers: true,
+                initialEquipment: [1, 2].map(() => (
+                    { item_id: 'custom', name: HOSTILE, category, weight: 1, quantity: 1 }
+                )),
+            });
+            const rows = [...document.querySelectorAll('.equipment-row')];
+            const names = rows.map((row) => [...row.querySelectorAll('input, button')]
+                .map((control) => control.getAttribute('aria-label')).sort());
+            const expected = (itemName) => [
+                `Select ${itemName} for bulk delete`,
+                ...['Qty', 'Pack', 'Notes', 'Remove', ...labels].map((label) => `${label}: ${itemName}`),
+            ].sort();
+            expect(names).toEqual([expected(HOSTILE), expected(`${HOSTILE} (2)`)]);
+            expect(document.querySelector('.equipment-row [onfocus]')).toBeNull();
+        }
+    });
+
     test('a custom item is labelled and priced from its own fields', async () => {
         await loadPage({
             initialEquipment: [

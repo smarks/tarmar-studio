@@ -54,20 +54,21 @@ class AddableRow:
 
     Attributes:
         character: Who may be added.
-        battle: The live battle on the hex board that holds them, said on
-            the row; they may be added all the same. Else ``None``.
+        battles: The live battles on the hex board that hold them, the
+            oldest first, said on the row; they may be added all the same.
+            Empty for none.
     """
 
     character: Character
-    battle: Battle | None
+    battles: tuple[Battle, ...]
 
 
 def with_battles(characters: Sequence[Character]) -> list[AddableRow]:
-    """A page of the Add a character list, each with the live battle that
-    holds them: one query for the page."""
+    """A page of the Add a character list, each with the live battles
+    that hold them: one query for the page."""
     fights = live_fights_of([character.pk for character in characters])
     return [
-        AddableRow(character=character, battle=fights.get(character.pk))
+        AddableRow(character=character, battles=fights.get(character.pk, ()))
         for character in characters
     ]
 

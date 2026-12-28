@@ -25,7 +25,7 @@ const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layou
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed, addPeople,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, LOG_UNDER,
-    BY_HAND, foldOf, openByHand,
+    BY_HAND, foldOf, openByHand, EDIT_PANEL, openEditorOf,
 } = require('./expedition');
 
 const PERSON = '.expedition-figure.expedition-person';
@@ -158,12 +158,10 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         await expect(line).toHaveAttribute('data-event-kind', 'people_added');
         await expect(line.locator(LOG_UNDER)).toHaveCount(2);
 
-        // A person is a real character: the whole sheet opens in the drawer.
-        await people.first().locator('.expedition-figure-name').click();
-        const drawer = page.locator('#expedition-sheet-drawer');
-        await expect(drawer.locator('.gm-sheet')).toBeVisible();
+        // A person is a real character: their name opens the whole sheet.
+        await openEditorOf(page, people.first());
         await page.keyboard.press('Escape');
-        await expect(drawer).toBeHidden();
+        await expect(page.locator(EDIT_PANEL)).toBeHidden();
         await expect(people.first().locator('.expedition-figure-name')).toBeFocused();
 
         // No one the site can build: Add is off, saying why beside it, as
@@ -171,7 +169,7 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         // that form, and no one stands.
         await openByHand(page, BY_HAND.people);
         await page.locator('#expedition-person-calling').fill('guard dog');
-        await expect(page.locator('#expedition-person-add')).toBeDisabled();
+        await expect(page.locator('#expedition-person-add')).toBeHidden();
         await expect(page.locator('#expedition-person-add-why')).toHaveText(/guard dog/);
         await addPeople(page, 'guard dog', 1, { expectStatus: 400, sentAnyway: true });
         await expect(foldOf(page, BY_HAND.people).locator('[data-expedition-error]')).toBeVisible();

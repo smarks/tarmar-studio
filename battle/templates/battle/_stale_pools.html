@@ -16,7 +16,7 @@ gm-panel-battle.js asks the same question before it posts.
       data-confirm="{{ advance.resnapshot_confirm }}"
       data-confirm-label="{{ advance.resnapshot_confirm_button }}">
     {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% include "battle/_back_here.html" %}
     <button type="submit" id="resnapshot-pools" class="battle-button battle-button-outline">
         {{ advance.resnapshot_button }}
     </button>

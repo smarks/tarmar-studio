@@ -7,7 +7,9 @@
  * number typed and the keyboard are once a row has gone.
  */
 
-const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
+const { resolvedJsonResponse: jsonResponse, flush, NextTaskChannel } = require('./test-helpers');
+
+window.MessageChannel = NextTaskChannel;
 
 /** How long after one press expedition.js takes another for the second half
  *  of a double press, and how far from it. */
@@ -45,6 +47,11 @@ const roll = (value, bands = BANDS, thrown = '1-14', of = 'k') => `
 
 const verdict = () => document.querySelector('[data-roll-verdict]').textContent;
 const accepts = () => [...document.querySelectorAll('[data-roll-accept]')].map((button) => !button.disabled);
+/** Whether a button is away: hidden, and disabled so that Enter sends nothing. */
+const isAway = (button) => {
+    expect(button.hidden).toBe(button.disabled);
+    return button.hidden;
+};
 
 function type(value) {
     const box = document.querySelector('input[name="total"]');
@@ -95,10 +102,10 @@ describe('a roll waiting to be accepted', () => {
     test.each(['0', '21', '-3', '', '4.5'])('%p cannot be accepted, and why is said', (typed) => {
         type(typed);
         expect(verdict()).toBe(CANNOT);
-        expect(accepts()).toEqual([false, false]);
+        expect([...document.querySelectorAll('[data-roll-accept]')].map(isAway)).toEqual([true, true]);
         type('12');
         expect(verdict()).toBe('Hit');
-        expect(accepts()).toEqual([true, true]);
+        expect([...document.querySelectorAll('[data-roll-accept]')].map(isAway)).toEqual([false, false]);
     });
 
     test('the line is written only when its words change', () => {
@@ -121,6 +128,16 @@ describe('a roll waiting to be accepted', () => {
         expect([verdict(), marked()]).toEqual([CANNOT, false]);
         type('12');
         expect([verdict(), marked()]).toEqual(['lives', false]);
+    });
+
+    test('one that waits for a choice is left as the server drew it, off, its words kept', () => {
+        document.body.innerHTML = roll('', []).replace('data-roll ', 'data-roll data-roll-waiting ')
+            .replaceAll('data-roll-accept', 'disabled data-roll-accept')
+            .replace('aria-live="polite">', 'aria-live="polite">Choose a response');
+        refresh(document);
+        type('12');
+        expect(verdict()).toBe('Choose a response');
+        expect(accepts()).toEqual([false, false]);
     });
 
     test('another box typed in changes nothing', () => {
@@ -372,6 +389,47 @@ describe('one roll whose place the blow\'s next die takes', () => {
         expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
+    describe('a control whose press cannot be undone, drawn where another was pressed', () => {
+        const nextTurn = `<form action="/turn/" data-expedition-action>
+            <button type="submit" id="turn" data-expedition-no-undo>Next turn</button></form>`;
+        const now = () => performance.now();
+
+        /** Press Accept, its answer `after` milliseconds late, drawing both. */
+        async function drawnAfter(after) {
+            answers(after, nextTurn, '');
+            pressOn(at('accept'), { at: now() });
+            await wait(after);
+            expect(at('turn')).not.toBeNull();
+        }
+
+        test('takes no press made there until it has stood half a second, however late the answer', async () => {
+            await drawnAfter(3000);
+            expect(pressOn(at('turn'), { at: now() + 100 })).toBe(false);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            pressOn(at('turn'), { at: now() + 101 + DOUBLE_PRESS_MS });
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('any other control is heard as soon as the first press is long past', async () => {
+            await drawnAfter(3000);
+            pressOn(at('next'), { at: now() + 100 });
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('takes a press at once elsewhere on the screen', async () => {
+            await drawnAfter(3000);
+            pressOn(at('turn'), { at: now() + 100, y: 101 + FINGER_PX });
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('a page can ask whether it would be taken yet', async () => {
+            await drawnAfter(3000);
+            const { pressedLately } = window.expedition;
+            expect([pressedLately(now()), pressedLately(now(), true)]).toEqual([false, true]);
+            expect(pressedLately(now() + 1 + DOUBLE_PRESS_MS, true)).toBe(false);
+        });
+    });
+
     test('a press made while the answer is awaited counts, though it posts nothing', async () => {
         answers(1000, '');
         pressOn(at('accept'), { at: 1000 });
@@ -586,23 +644,23 @@ describe('several rolls waiting to be accepted together', () => {
         require('../expedition.js').init();
     });
 
-    test('Accept all is off, and why is shown, while any one number cannot be shown', () => {
-        // What describes the button is empty while it is on: hidden words
+    test('Accept all is away, and why is shown, while any one number cannot be shown', () => {
+        // What describes the button is empty while it is there: hidden words
         // would still be read out as its description.
         const described = () => document.getElementById(all().getAttribute('aria-describedby')).textContent;
-        expect([all().disabled, why().hidden, described()]).toEqual([false, true, '']);
+        expect([isAway(all()), why().hidden, described()]).toEqual([false, true, '']);
         typeFor('b', '9');
         typeFor('c', '');
-        expect([all().disabled, why().hidden, described()]).toEqual([true, false, WHY_NOT]);
+        expect([isAway(all()), why().hidden, described()]).toEqual([true, false, WHY_NOT]);
         // The rows at fault say so; the other can still be accepted.
         expect(verdicts()).toEqual(['Comes to more', CANNOT, CANNOT]);
-        expect(['a', 'b', 'c'].map((who) => byKey(`set-${who}-accept`).disabled)).toEqual([false, true, true]);
+        expect(['a', 'b', 'c'].map((who) => isAway(byKey(`set-${who}-accept`)))).toEqual([false, true, true]);
         expect(['a', 'b', 'c'].map((who) => byKey(`set-${who}-total`).getAttribute('aria-invalid')))
             .toEqual(['false', 'true', 'true']);
         typeFor('b', '1');
-        expect([all().disabled, why().hidden]).toEqual([true, false]);
+        expect([isAway(all()), why().hidden]).toEqual([true, false]);
         typeFor('c', '6');
-        expect([all().disabled, why().hidden, described()]).toEqual([false, true, '']);
+        expect([isAway(all()), why().hidden, described()]).toEqual([false, true, '']);
     });
 
     test('Accept all sends every row with the number in its box', async () => {
@@ -622,11 +680,11 @@ describe('several rolls waiting to be accepted together', () => {
     test('a number typed in one row outlasts another\'s Accept and Roll, and not its own Roll', async () => {
         typeFor('b', '9');
         expect(await press('set-a-accept', row('b'), row('c'))).toEqual({ key: 'a', shown: '1-4', total: '4' });
-        expect([byKey('set-b-total').value, all().disabled, why().hidden]).toEqual(['9', true, false]);
+        expect([byKey('set-b-total').value, isAway(all()), why().hidden]).toEqual(['9', true, false]);
         await press('set-c-again', row('b'), row('c', '2-1'));
         expect([byKey('set-b-total').value, byKey('set-c-total').value]).toEqual(['9', '1']);
         await press('set-b-again', row('b', '2-6'), row('c', '2-1'));
-        expect([byKey('set-b-total').value, all().disabled]).toEqual(['6', false]);
+        expect([byKey('set-b-total').value, isAway(all())]).toEqual(['6', false]);
         expect(document.activeElement).toBe(byKey('set-b-again'));
     });
 

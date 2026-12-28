@@ -1,6 +1,6 @@
 {% comment %}
-The combat panel's contents (issue #427): the turn and its initiative, the
-combat workbench, the fighters on two sides, the party and everyone else, and
+The combat panel's contents (issue #427): the turn and its initiative, how each
+fighter's turn stands, the combat workbench, the fighters on two sides, the party and everyone else, and
 under them who is set against whom. Every figure and every number is the
 server's, read from the records each time this is drawn
 (expeditions.combat.combat_table, expeditions.due.bench_drawn): what a
@@ -8,9 +8,10 @@ fighter has left, what an actor needs on the d20 and what a hit does are the
 hex board's own seat and the engine's own arithmetic, and the template
 computes none.
 
-End combat is off, with the reason beside it, while there is nothing to end
-(CombatTable.end_why_not). Each pairing listed has Select, which chooses its two on the workbench, and
-Part; each is disabled, with the reason beside it, while it cannot be used.
+End combat is there only while there is something to end (CombatTable.can_end).
+Each pairing listed has Select, which chooses its two on the workbench, and
+Part; in place of one that cannot be used now is the reason, and once the turn
+is over there is no Select, since there is nobody left to choose (#582).
 
 Rendered for the dashboard and again, from the records, in the answer to
 every change that touches a fighter. Takes combat (a CombatTable), expedition,
@@ -19,32 +20,28 @@ bench_drawn (the combat workbench with the roll it asks for, read when
 drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words and words.
 {% endcomment %}
 {% load expeditions wording %}
-{% with table=combat drawn=bench_drawn %}{% with bench=drawn.read roll=drawn.roll %}
+{% with table=combat drawn=bench_drawn %}{% with bench=drawn.read roll=drawn.shown_roll %}
 {% include "expeditions/_refusal.html" with message="" %}
 <div class="expedition-combat-turn">
-    <strong id="expedition-turn" data-turn="{{ table.turn }}">{% filled combat_words.turn turn=table.turn %}</strong>
-    {% if can_change %}
-    <form method="post" action="{% url 'expeditions:next_turn' expedition.pk %}" data-expedition-action>
-        {# The turn this page shows: "next" is the one after it, and a page drawn before the turn moved on is told so. #}
-        <input type="hidden" name="turn" value="{{ table.turn }}">
-        <button type="submit" class="button secondary" id="expedition-next-turn" data-focus-key="next-turn" aria-describedby="expedition-initiative-note">{{ combat_words.next_turn_button }}</button>
-    </form>
+    <strong id="expedition-turn" data-turn="{{ table.turn }}" tabindex="-1" data-focus-key="turn">{% filled combat_words.turn turn=table.turn %}</strong>
+    {% if can_change and table.can_end %}
     <form method="post" action="{% url 'expeditions:end_combat' expedition.pk %}" data-expedition-action
           data-expedition-confirm="{{ combat_words.end_combat_confirm }}" data-expedition-confirm-label="{{ combat_words.end_combat_button }}">
-        <button type="submit" class="button secondary" id="expedition-end-combat" data-focus-key="end-combat" aria-describedby="expedition-end-combat-why"{% if table.end_why_not %} disabled{% endif %}>{{ combat_words.end_combat_button }}</button>
+        <button type="submit" class="button secondary" id="expedition-end-combat" data-focus-key="end-combat">{{ combat_words.end_combat_button }}</button>
     </form>
-    <p class="control-why" id="expedition-end-combat-why"{% if not table.end_why_not %} hidden{% endif %}>{{ table.end_why_not }}</p>
     {% endif %}
 </div>
 {% saves_waiting_at "turn" %}
-{# The turn's movement order as the engine gives it for the rolls accepted so far (expeditions.initiative); under it the rolls still owed, a row a fighter, which name who they are (_roll_set.html). Why the first to move is not chosen meanwhile is the workbench's to say. #}
+{# The turn's movement order as the engine gives it for the rolls accepted so far (expeditions.initiative), then whoever has not rolled; under it the rolls still owed, a row a fighter, which name who they are (_roll_set.html). Why the first to move is not chosen meanwhile is the workbench's to say. #}
 <div class="expedition-initiative" id="expedition-initiative" data-initiative-rolled="{{ table.initiative.rolled|yesno:'1,0' }}">
     {% with reading=table.initiative %}
-    {% if reading.rolled or drawn.initiative %}<h3 class="expedition-initiative-heading" id="expedition-initiative-heading">{% filled combat_words.initiative_heading turn=table.turn %}</h3>{% endif %}
-    {% if reading.rolled %}
+    {% if bench.order %}
+    <h3 class="expedition-initiative-heading" id="expedition-initiative-heading">{% filled combat_words.initiative_heading turn=table.turn %}</h3>
     <ol class="expedition-initiative-order" aria-labelledby="expedition-initiative-heading">
-        {% for entry in reading.entries %}<li data-initiative-ref="{{ entry.ref }}" data-initiative-total="{{ entry.total }}"{% if entry.down %} data-initiative-down="1"{% endif %}>{% if entry.down %}<s>{{ entry.words }}</s> <span class="expedition-chip">{% filled combat_words.initiative_fallen state=entry.down %}</span>{% else %}{{ entry.words }}{% endif %}</li>{% endfor %}
+        {# Everybody at the table, those who have not rolled yet last and unnumbered. Beside each, how their turn stands (issue #583); nothing beside one still to act. #}
+        {% for row in bench.order %}<li data-initiative-ref="{{ row.ref }}"{% if row.total is not None %} data-initiative-total="{{ row.total }}"{% endif %}{% if row.is_down %} data-initiative-down="1"{% endif %}{% if row.is_acting %} class="is-acting"{% endif %}>{% if row.is_down %}<s>{{ row.words }}</s>{% else %}{{ row.words }}{% endif %}{% if row.is_acting %} <span class="expedition-chip" data-turn-mark="acting">{{ workbench_words.acting_now }}</span>{% endif %}{% if row.deed %} <span class="expedition-chip" data-turn-mark="acted">{{ row.deed }}</span>{% endif %}{% if row.cannot %} <span class="expedition-chip" data-turn-mark="cannot">{{ row.cannot }}</span>{% endif %}</li>{% endfor %}
     </ol>
+    {% endif %}
     {% if can_change and reading.settable %}
     {# The Game Master's own total for one fighter, over the dice; the order as this page shows it goes with it. The box holds the total of the fighter the list shows (expedition.js follows the list as it changes). #}
     <details class="expedition-control" id="expedition-initiative-set" data-expedition-details="initiative-set">
@@ -65,23 +62,22 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
         </form>
     </details>
     {% endif %}
-    {% elif not drawn.initiative %}
+    {% if not bench.order and not reading.rolled %}
     <p class="expedition-initiative-none" id="expedition-initiative-none">{% filled combat_words.initiative_none turn=table.turn %}</p>
     {% endif %}
     {% if drawn.initiative %}
     {% include "expeditions/_roll_set.html" with rolls=drawn.initiative set_id="expedition-initiative-rolls" set_title=combat_words.initiative_waiting focus_after="workbench-actor" %}
     {% else %}
-    {% if reading.rolled and reading.joined %}<p class="expedition-initiative-joined" id="expedition-initiative-joined">{% filled combat_words.initiative_not_rolled names=reading.joined_names %}</p>{% endif %}
     {# No fight to order: no roll is owed, and this says why where they would stand. #}
     {% if reading.why_not and not reading.rolled or reading.why_not and reading.joined %}<p class="expedition-saves-note" id="expedition-initiative-why-not">{{ reading.why_not }}</p>{% endif %}
     {% endif %}
-    <p class="expedition-saves-note" id="expedition-initiative-note">{% filled combat_words.initiative_note next_turn=combat_words.next_turn_button accept_all=roll_words.accept_all_button %}</p>
+    <p class="expedition-saves-note" id="expedition-initiative-note">{% filled combat_words.initiative_note next_turn=combat_words.next_turn_button end_turn=workbench_words.end_turn_button accept_all=roll_words.accept_all_button %}</p>
     {% endwith %}
 </div>
 {# One action chosen at a time: the actor, the target, the option and the response (expeditions.workbench). #}
 {% if can_change %}{% include "expeditions/_workbench.html" with bench=bench %}{% endif %}
 {% if can_change %}
-<p class="expedition-saves-note" id="expedition-combat-note">{% filled combat_words.no_dice_note roll=roll_words.roll_button accept=roll_words.accept_button accept_all=roll_words.accept_all_button %}</p>
+<p class="expedition-saves-note" id="expedition-combat-note">{% filled combat_words.no_dice_note roll=roll_words.roll_button accept=roll_words.accept_button accept_rest=roll_words.accept_rest_button %}</p>
 {% else %}
 <p class="party-none" id="expedition-combat-ended">{{ combat_words.ended }}</p>
 {% endif %}
@@ -108,17 +104,21 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
         {% if can_change %}
         {% include "expeditions/_refusal.html" with message="" %}
         <div class="expedition-member-controls">
-            {# Chooses the two on the workbench; the draft as this page shows it goes with it. #}
-            <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" data-expedition-action>
+            {% if not bench.standing.is_over %}
+            {% if entry.select_why_not %}<span class="expedition-saves-note" id="expedition-pairing-{{ entry.pairing_id }}-select-why-not">{{ entry.select_why_not }}</span>{% else %}
+            {# Chooses the two on the workbench, where the keyboard goes with them; the draft as this page shows it goes with it. #}
+            <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" data-expedition-action data-expedition-focus-after="workbench-heading">
                 <input type="hidden" name="seen" value="{{ bench.mark }}">
                 <input type="hidden" name="pairing" value="{{ entry.pairing_id }}">
-                <button type="submit" class="button secondary" data-focus-key="select-{{ entry.pairing_id }}"{% if entry.select_why_not %} disabled aria-describedby="expedition-pairing-{{ entry.pairing_id }}-select-why-not"{% endif %}>{{ workbench_words.select_pairing_button }}</button>
-                {% if entry.select_why_not %}<span class="expedition-saves-note" id="expedition-pairing-{{ entry.pairing_id }}-select-why-not">{{ entry.select_why_not }}</span>{% endif %}
+                <button type="submit" class="button secondary" data-focus-key="select-{{ entry.pairing_id }}">{{ workbench_words.select_pairing_button }}</button>
             </form>
+            {% endif %}
+            {% endif %}
+            {% if entry.part_why_not %}<span class="expedition-saves-note" id="expedition-pairing-{{ entry.pairing_id }}-part-why-not">{{ entry.part_why_not }}</span>{% else %}
             <form method="post" action="{% url 'expeditions:unpair' expedition.pk entry.pairing_id %}" data-expedition-action>
-                <button type="submit" class="button secondary" data-focus-key="unpair-{{ entry.pairing_id }}"{% if entry.part_why_not %} disabled aria-describedby="expedition-pairing-{{ entry.pairing_id }}-part-why-not"{% endif %}>{{ combat_words.unpair_button }}</button>
-                {% if entry.part_why_not %}<span class="expedition-saves-note" id="expedition-pairing-{{ entry.pairing_id }}-part-why-not">{{ entry.part_why_not }}</span>{% endif %}
+                <button type="submit" class="button secondary" data-focus-key="unpair-{{ entry.pairing_id }}">{{ combat_words.unpair_button }}</button>
             </form>
+            {% endif %}
         </div>
         {% endif %}
     </li>

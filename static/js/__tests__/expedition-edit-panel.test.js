@@ -48,7 +48,7 @@ beforeEach(() => {
     panelModule = require('../expedition-edit-panel.js');
     HTMLDialogElement.prototype.showModal = jest.fn(function showModal() { this.open = true; });
     HTMLDialogElement.prototype.close = jest.fn(function close() { this.open = false; });
-    window.expedition = { CHARACTER_SAVED_EVENT: SAVED_EVENT, closeSheet: jest.fn() };
+    window.expedition = { CHARACTER_SAVED_EVENT: SAVED_EVENT };
 });
 
 afterEach(() => {
@@ -66,7 +66,7 @@ afterEach(() => {
 
 const memberName = (id, sheet, name) => `
     <li data-character-id="${id}" data-expedition-card="member-${id}">
-        <button type="button" data-expedition-edit-panel="${sheet}" data-expedition-edit-panel-name="${name}" data-focus-key="member-${id}">${name}</button>
+        <a href="/tarmar/characters/${id}/" data-expedition-edit-panel="${sheet}" data-expedition-edit-panel-name="${name}" data-focus-key="member-${id}">${name}</a>
     </li>`;
 
 function hostPage() {
@@ -138,7 +138,7 @@ function hearSaves() {
 }
 
 describe('opening the panel', () => {
-    test('frames the member\'s sheet under its name, as a modal, and closes the drawer', () => {
+    test('frames the member\'s sheet under its name, as a modal', () => {
         const { panel, host } = hostPage();
 
         expect(host.open(nameOf(7))).toBe(true);
@@ -150,16 +150,31 @@ describe('opening the panel', () => {
         expect(panel.showModal).toHaveBeenCalled();
         expect(panel.open).toBe(true);
         expect(document.activeElement).toBe(panel.querySelector('[data-edit-panel-close]'));
-        expect(window.expedition.closeSheet).toHaveBeenCalled();
     });
 
     test('a press on a member\'s name opens it', () => {
         const { panel, host } = hostPage();
 
-        nameOf(8).click();
+        // The link is not followed: the sheet opens here.
+        const press = new MouseEvent('click', { bubbles: true, cancelable: true });
+        nameOf(8).dispatchEvent(press);
 
+        expect(press.defaultPrevented).toBe(true);
         expect(panel.open).toBe(true);
         expect(host.frame().title).toBe("Mira's sheet");
+    });
+
+    test.each(['ctrlKey', 'metaKey', 'shiftKey', 'altKey'])('a press with %s held is left to the browser, for another tab', (held) => {
+        const { panel } = hostPage();
+        let followed = null;
+        const heard = (event) => { followed = !event.defaultPrevented; event.preventDefault(); };
+        window.addEventListener('click', heard);
+        listeners.push([window, 'click', heard, undefined]);
+
+        nameOf(8).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, [held]: true }));
+
+        expect(followed).toBe(true);
+        expect(panel.open).toBe(false);
     });
 
     test('one panel at a time: another name does nothing while one is open', () => {

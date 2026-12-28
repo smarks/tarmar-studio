@@ -26,11 +26,11 @@ const {
     fatigueOf, LOG_ENTRY, SAVES_PANEL, SAVE_ROLLS, SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE,
     savesLink, tabWhileAnAcceptIsAwaited, DOUBLE_PRESS_DAY, acceptWithADoublePress, figureCards,
     saveRow, savesWaiting, savesOf, acceptSave, acceptEverySave, rollSaveWithSeed, daysThatMeetNothing,
+    beginNextTurn,
 } = require('./expedition');
 
 const ACCEPT_ALL = `${SAVE_ROLLS}-accept-all`;
 const WHY_NOT = `${SAVE_ROLLS}-why-not`;
-const NEXT_TURN = '#expedition-next-turn';
 const DAYS_MORE = '#expedition-days-more';
 const UNDO = '#expedition-undo';
 const REFUSAL = `${SAVES_PANEL} [data-expedition-error]`;
@@ -114,7 +114,7 @@ test.describe('The survival saves waiting to be accepted', () => {
             dashboard, member, memberRef, beastRef,
         } = await twoDying(page, 'E2E Saves one by one');
         // Next turn asks for the turn's own saves, in its answer.
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+        await beginNextTurn(page);
         expect(Object.keys(await savesWaiting(page))).toEqual([memberRef, beastRef]);
         // They stand over the rest of the page, whoever is dying named at each
         // place where a press can make one due, with a link to them, and each
@@ -239,14 +239,14 @@ test.describe('The survival saves waiting to be accepted', () => {
             await type(page, memberRef, wrong);
             await expect(part(page, memberRef, 'verdict')).toHaveText(why);
             await expect(page.locator(saveRow(memberRef))).not.toHaveAttribute(GRAVE);
-            await expect(part(page, memberRef, 'accept')).toBeDisabled();
-            await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+            await expect(part(page, memberRef, 'accept')).toBeHidden();
+            await expect(page.locator(ACCEPT_ALL)).toBeHidden();
             await expect(page.locator(WHY_NOT)).toBeVisible();
         }
         // The other row goes on, and the reason stands beside this one.
         await type(page, beastRef, (await savesOf(page, beastRef)).lives.total);
         await acceptSave(page, beastRef);
-        await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+        await expect(page.locator(ACCEPT_ALL)).toBeHidden();
         await expect(page.locator(WHY_NOT)).toBeVisible();
         expect(await thrownFor(page, saveRow(memberRef))).toBe(thrown[memberRef]);
         // Put right, both are on again and the reason is gone.
@@ -342,7 +342,7 @@ test.describe('The survival saves waiting to be accepted', () => {
                 saves += 1;
                 expect(kept(dashboard)).toMatchObject({ dead: { [memberRef]: false, [beastRef]: false }, saves });
                 // The next turn asks both again.
-                await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+                await beginNextTurn(page);
                 expect(Object.keys(await savesWaiting(page))).toEqual([memberRef, beastRef]);
             }
         }
@@ -369,7 +369,7 @@ test.describe('The survival saves waiting to be accepted', () => {
                     });
                     expect(kept(dashboard).saves).toBe(hour * 2);
                     await expect(memberRow(page, member)).toBeVisible();
-                    await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+                    await beginNextTurn(page);
                 }
             }
         }

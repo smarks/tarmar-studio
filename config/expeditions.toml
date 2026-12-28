@@ -142,6 +142,12 @@ start_over_moved_on = "The dice held for these two have changed since the page w
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
 # turn it is now.
 turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun."
+# Next turn pressed on a page drawn before somebody could act after all: stood
+# up, joined, freed from a battle, or their action undone. {still_open}: who,
+# in the workbench's not_acted and owes_initiative.
+turn_not_over = "{still_open} No turn was begun."
+# End turn confirmed for other names than the ones who have not acted now.
+end_turn_moved_on = "Who has still to act has changed since this was asked. No turn was begun. The workbench now shows how the turn stands."
 # Undo pressed on a page drawn before the log moved on. {line}: the line
 # Undo would take back now.
 undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone."
@@ -174,8 +180,8 @@ not_on_the_menu = "{attacker} has no such option against {target} now"
 undo_nothing = "There is nothing to undo"
 # The newest line that could be undone touches a character sealed since: a
 # survival save, a death, a revive, or a fight closed with its line in their
-# history.
-undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history. Set their Fatigue and Body by hand."
+# history. Said too of each such line Undo passes over (undo_passes_over).
+undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history, which stands even if a save closed it and has been taken back. Set Fatigue and Body by hand where they are wrong, and remove from the party any character it created."
 # Mark dead for a monster dead already, and Revive for one that is not.
 already_dead = "{name} is dead already"
 not_dead = "{name} is not dead"
@@ -190,6 +196,11 @@ undo_nobody_named = "This cannot be undone: the log does not say whose record it
 # reloaded and gave back last shots by what stood then, which nothing can now
 # replay. {name}: the fighter.
 undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
+# Undo of a line that took a Defend or Dodge, by hand or in an action, while
+# dice held since against its fighter, with a response that changed their
+# stance, keep it to hand back. {attacker}, {target}: the two the dice are held
+# for, the target being the fighter.
+undo_stance_dice_held = "Dice are held on {attacker} → {target}, with a response that changed {target}'s stance. Start that attack over before undoing this."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
 # Initiative is rolled only once there is a fight to order: one of the party
@@ -227,7 +238,7 @@ workbench_moved_on = "The workbench changed in another tab or window; here it is
 workbench_option_not_offered = "That option is not one the actor has against this target now."
 workbench_response_not_offered = "That response is not one the target may take against this option."
 # The damage of a blow set by hand on the combat workbench, refused. Each is
-# shown beside the control, which is disabled, and is the answer to a press.
+# shown in place of the control, and is the answer to a press.
 # {attacker}, {target}: the two the blow was between. {name}: one of them.
 # A blow of a turn before the one the table is in.
 damage_set_turn_passed = "A turn has begun since this blow: its damage can be set only in the turn it was struck."
@@ -315,14 +326,11 @@ reopen_button = "Reopen the expedition"
 reopen_confirm = "Reopen this expedition? It can be changed again until it is ended."
 # Under each box that saves itself: the expedition's name, and the notes.
 saves_note = "Saved when you leave the box."
-# The sheet drawer's accessible name, and its close button.
-sheet_heading = "Character sheet"
-sheet_close = "Close the sheet"
 # What the page says when a request did not get an answer it could read.
 request_failed = "The request did not get through. Nothing was changed; try again."
-# Beside a control that is off when the page carries no words for why: the
-# control stays off rather than on for want of a reason (#490).
-off_without_reason = "This control is off, and the page could not say why. Reload it to try again."
+# In place of a button that is left out when the page carries no words for why:
+# it stays away rather than being offered for want of a reason (#490).
+off_without_reason = "Something is missing here, and the page could not say what. Reload it to try again."
 # The accessible name of the button that puts a refusal away. A refusal stays
 # on the card it answers until this is pressed or the card is drawn again.
 dismiss_refusal = "Dismiss"
@@ -380,8 +388,9 @@ carries_no_weapon = "Carries no weapon"
 # who. {battle}: the battle's name, a link to its page, where it can be
 # finished or deleted, and a figure in it can surrender.
 in_battle = "{name} is in {battle} on the hex board: finish or delete that battle, or have {name} surrender there, to free them."
-# The accessible name of the button that opens a member's sheet.
-open_sheet = "Open {name}'s sheet"
+# The same for a fighter several live battles hold (issue #574). {count}: how
+# many. {battles}: their names, the oldest first, each a link to its page.
+in_battles = "{name} is in {count} battles on the hex board, {battles}: finish or delete each one, or have {name} surrender there, to free them."
 set_pools_summary = "Set Fatigue / Body"
 set_pools_button = "Set"
 mark_dead_summary = "Mark dead"
@@ -526,16 +535,15 @@ initiative_joiner = ", "
 # {turn}: the turn the table is in.
 initiative_none = "No initiative has been rolled for turn {turn}."
 # Under it all, and what a screen reader hears of Next turn. {next_turn}:
-# next_turn_button. {accept_all}: the button of that name ([roll] below).
-initiative_note = "Every fighter who can act rolls for initiative as a fight is set up, and again each time “{next_turn}” begins a turn. A roll counts once it is accepted, and “{accept_all}” takes every one as it stands. Initiative sets the order the fighters move in. Blows are struck in order of adjusted DEX, highest first."
+# next_turn_button. {end_turn}: the workbench's end_turn_button. {accept_all}:
+# the button of that name ([roll] below).
+initiative_note = "Every fighter who can act rolls for initiative as a fight is set up, and again each time “{next_turn}” or “{end_turn}” begins a turn. A roll counts once it is accepted, and “{accept_all}” takes every one as it stands. Initiative sets the order the fighters move in. Blows are struck in order of adjusted DEX, highest first."
 # Over the rolls for initiative thrown and not yet accepted, a row a fighter:
 # it says what they are for, and each row only whose it is and the dice.
 initiative_waiting = "Rolls for initiative, waiting to be accepted"
-# Under the order where no roll can be taken (the expedition has ended, or
-# there is no fight to order), for those who have none. {names}: them.
-initiative_not_rolled = "Not rolled for this turn: {names}."
-# Beside a fighter in the order who has fallen since they rolled. {state}: unconscious or dead.
-initiative_fallen = "({state} since)"
+# Beside a fighter in the order who can do nothing now. {reason}: unconscious
+# or dead, or the workbench's held_by_a_battle or not_playable.
+initiative_cannot_act = "Cannot act: {reason}"
 # The Game Master's own total for one fighter, over the dice.
 set_initiative_summary = "Set a total by hand"
 set_initiative_fighter_label = "Fighter"
@@ -544,8 +552,8 @@ set_initiative_button = "Set total"
 # Said when Set total is pressed with the total the fighter has. {name}: the
 # fighter. {total}: it.
 initiative_total_same = "{name}'s initiative is already {total}."
-# {roll}, {accept}, {accept_all}: the buttons of a roll ([roll] below).
-no_dice_note = "Each roll is thrown here and shown before it counts. “{accept}” takes it, “{roll}” throws it again, and a number typed over it, what a player's dice showed, is taken in its place. On the workbench, “{accept_all}” takes it and rolls the rest of the blow."
+# {roll}, {accept}, {accept_rest}: the buttons of a roll ([roll] below).
+no_dice_note = "Each roll is thrown here and shown before it counts. “{accept}” takes it, “{roll}” throws it again, and a number typed over it, what a player's dice showed, is taken in its place. On the workbench, “{accept_rest}” takes it and rolls the rest of the blow at once."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -599,6 +607,8 @@ from_down = "because the target is down"
 # count (skill, DEX, the weapon, wounds, a strike in close, the range).
 breakdown = "Of the {bonus}: {position} {where}, {modifier} your modifier, {rest} everything else the rules count."
 range_label = "Range in hexes (empty: hand to hand)"
+# Under that label in place of an empty box, while dice held fix the range.
+range_none = "Hand to hand"
 modifier_label = "Your modifier"
 unpair_button = "Part them"
 # The line of one pairing. {weapon}: the weapon in hand, or one of the two
@@ -655,9 +665,9 @@ option = "{letter}: {line}"
 option_cost = "costs {cost}"
 end_combat_button = "End combat"
 end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
-# Beside End combat, which is off, while there is nothing to end: nobody is
-# seated, no turn is counted and no initiative is rolled. Said too when a page
-# drawn before the fight ended asks for it.
+# Said when a page drawn before the fight ended asks to end it: nobody is
+# seated, no turn is counted and no initiative is rolled. The page has no End
+# combat then.
 no_combat_to_end = "There is no fight to end"
 # Said when a stance asked for is the stance already held, or let go of one
 # not held: nothing changed.
@@ -708,13 +718,15 @@ changed_since = "The count is {days} now, not the count this page showed, so it 
 # showed. The panel drawn again shows the terrain as it is.
 terrain_changed_since = "The terrain has changed since this page showed it, so nothing was changed"
 # The terrain the party is in, which the days added are checked in: its
-# list's label and the button that sets it.
+# list's label. Choosing a terrain in the list sets it.
 terrain_label = "Terrain"
-terrain_button = "Set terrain"
+# Under the list while the keyboard goes through it shut: what it shows is not
+# set until Enter is pressed or the list is left.
+terrain_held = "Not set yet: press Enter, or leave the list, to set it"
 # Said, not refused, when the terrain is set to what it is. {terrain}: it.
 terrain_already = "The terrain is already {terrain}"
-# Beside a control that is switched off, saying why (Spencer, 2026-12-24:
-# no control is enabled unless pressing it is a valid choice, #490). "+1
+# In place of a button that would be refused or do nothing, saying what is
+# wanting (Spencer, 2026-12-27: such a control is left out, #582). "+1
 # day" with no terrain says day_encounters.no_terrain instead.
 # "+1 day" at the most the count holds. {maximum}: that most.
 more_at_most = "The count holds no more than {maximum} days"
@@ -722,10 +734,6 @@ more_at_most = "The count holds no more than {maximum} days"
 set_same = "The count is {days} already: type another to set it"
 # "Set" while the box holds no count the panel takes. {maximum}: the most.
 set_invalid = "The count is a whole number from 0 to {maximum}"
-# "Set terrain" while the list shows the terrain set. {terrain}: it.
-terrain_same = "The party is in the {terrain} already: choose another to set it"
-# "Set terrain" while the list shows no terrain at all.
-terrain_choose = "Choose a terrain to set it"
 
 # How the dashboard and its log name dice. A die goes by its number of faces,
 # "1d10", as the rules write it; these are the dice with a name of their own.
@@ -748,8 +756,10 @@ label = "{dice} for the {purpose} ({minimum} to {maximum})"
 row_label = "{name}: {roll}"
 roll_button = "Roll"
 accept_button = "Accept"
-# Takes the number shown and rolls every die that follows it.
+# Where several rolls wait together: takes every one at the number shown.
 accept_all_button = "Accept all"
+# On the workbench: takes the number shown and rolls every die that follows it.
+accept_rest_button = "Accept, roll the rest"
 # Under Accept all where several rolls wait together and it takes them all: why
 # it is off, while the number in any of their boxes is none its dice can show.
 set_why_not = "A number above is one its dice cannot show. Its row says what they can show."
@@ -824,7 +834,8 @@ odds = "{dice}, an encounter on {faces}"
 # Faces in a row, there and in the log, as "1–3" rather than "1, 2, 3".
 # {first}, {last}: the run's first and last face.
 faces_run = "{first}–{last}"
-# Before the last of several runs of faces: "1–3, 5 or 9–10".
+# Before the last of several runs of faces, "1–3, 5 or 9–10", and of several
+# choices the workbench names.
 faces_or_word = "or"
 # The same for a check none of whose faces means an encounter.
 odds_never = "{dice}, never an encounter"
@@ -980,6 +991,23 @@ final_mark = "cannot be undone"
 # {line}: the older line Undo would take back in its place.
 undo_last_stands = "The last line cannot be taken back: {last}"
 undo_last_stands_instead = "The last line cannot be taken back: {last}. Undo would take back an earlier one: {line}"
+# Under what Undo would take back, for the lines that still stand and that Undo
+# passes over to reach it, and why (issue #575). {line}: the line, as
+# the log names it. {reason}: one of the undo_passed_ words below, or
+# undo_sealed; left out where that is said as why Undo is stopped.
+undo_passes_over = "Undo passes over a line that still stands: {line}. {reason}"
+# The same when it passes over several for one reason. {count}: how many.
+# {line}: the newest of them.
+undo_passes_over_several = "Undo passes over {count} lines that still stand, the newest of them: {line}. {reason}"
+# Said of the last line alone, which undo_last_stands has just named.
+undo_last_stands_why = "Why that line stands: {reason}"
+# Why it is passed over: it is a survival save that was failed; it set the
+# initiative of a turn that is over, or took a fighter's action in one; or it
+# was set aside, which the log keeps without saying what stood in the way, so
+# these words claim no more than that.
+undo_passed_failed_save = "A failed survival save is a death, and only Revive reverses one."
+undo_passed_turn_over = "It counted only in its own turn, which is over."
+undo_passed_set_aside = "Undo was tried on it and could not take it back, or it was written before Undo could take back lines of its kind. Set by hand what should change."
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
 # the combat panel's closed_ words.
 fight_closed = "{name}'s fight is closed: {reason}"
@@ -1086,13 +1114,12 @@ undo_confirm = "Undo \"{line}\"? {name} is taken out of the party, and the chara
 undo_kept = "{name} is out of the party; the character is kept, since somebody has taken it up"
 
 [edit_panel]
-# A member's name on the party card opens the member's sheet in a panel on the
-# dashboard, to be edited there. {name}: the character. The name button's
-# accessible name.
+# The name of a party member, or of a person among the monsters, opens their
+# sheet in a panel on the dashboard, to be edited there. {name}: the character.
+# The name's accessible name.
 open_editor = "Edit {name}'s sheet"
-# Beside the name: the button that shows the sheet to read, in the drawer.
-# Its accessible name is the party panel's open_sheet.
-sheet_button = "Sheet"
+# Drawn after the name, in small letters and part of it: what pressing it does.
+name_cue = "Edit"
 # The panel's heading. {name}: the character.
 heading = "Editing {name}"
 # The framed sheet's accessible name. {name}: the character.
@@ -1120,7 +1147,8 @@ target_label = "Select target"
 choose_one = "Choose…"
 # The last entry of Select target: for an option aimed at nobody.
 nobody = "Nobody (an option aimed at nobody)"
-# An entry of Select actor, which lists the fighters in the turn's order
+# An entry of Select actor, which lists the fighters in the turn's order, and
+# on the combat panel's list for initiative one who has not rolled yet
 # (next_actor_none says which). {name}: who. {initiative}: initiative or initiative_not_rolled.
 actor_entry = "{name}, {initiative}"
 initiative = "initiative {total}"
@@ -1144,17 +1172,59 @@ next_actor_none = "Everyone else in the turn's order has acted this turn or cann
 # next_turn_button.
 actor_has_acted = "{name} has taken their action this turn: {next_actor} moves on to the next fighter."
 actor_has_acted_last = "{name} has taken their action this turn, and everyone else has acted or cannot act: {next_turn} begins the next turn."
+# When nobody is left to act but rolls for initiative are still owed. {owed}:
+# initiative_still_owed.
+actor_has_acted_owed = "{name} has taken their action this turn. {owed}"
+initiative_still_owed = "Rolls for initiative are still waiting to be accepted."
 # In place of the choices when nobody is chosen and nobody is left to choose,
 # as late in a turn as at its start: everyone has acted or cannot act (fallen,
 # or held by a battle on the hex board). {next_turn}: the combat panel's
 # next_turn_button.
 turn_over = "Everyone in the turn's order has acted this turn or cannot act: {next_turn} begins the next turn."
-# In place of the choices after Next turn, while rolls for initiative wait to
-# be accepted and no actor is chosen. {next_actor}: next_actor_button.
+# In place of the workbench's choices once the turn is over. {turn}: it.
+turn_over_heading = "Turn {turn} is over"
+turn_over_note = "Nobody is left to act this turn."
+# Over the reasons of those who had not acted and could not.
+turn_over_idle = "Could not act:"
+# Ends the turn though somebody can still act, once the question is answered.
+# {still_open}: what keeps the turn open, in the sentences below it. The second
+# question when nobody is left out but for a roll for initiative.
+end_turn_button = "End turn"
+end_turn_confirm = "{still_open} End the turn without them?"
+end_turn_confirm_owing = "{still_open} End the turn all the same?"
+# Who keeps the turn open, in End turn's question and Next turn's refusal
+# (turn_not_over). {names}: everybody who has not acted, whoever a battle on
+# the hex board holds among them in the question. The second pair is said
+# first, of those who have acted (a stance taken by hand) and whose roll for
+# initiative is not accepted yet. The _one of each for one name alone.
+not_acted = "{names} have not acted."
+not_acted_one = "{names} has not acted."
+owes_initiative = "{names} have acted, but their rolls for initiative are not accepted yet."
+owes_initiative_one = "{names} has acted, but their roll for initiative is not accepted yet."
+# Beside a fighter in the turn's order, on the combat panel: how their turn
+# stands. Nothing is beside one still to act. {target}: who they attacked; the
+# second when that one has left the table. {option}: the rules' name for an
+# action of their own.
+acting_now = "Acting now"
+deed_attacked = "Attacked {target}"
+deed_attacked_departed = "Attacked"
+deed_defended = "Defended"
+deed_dodged = "Dodged"
+deed_own = "Own action: {option}"
+# Why one held by a live battle cannot act ({reason} of the combat panel's
+# initiative_cannot_act).
+held_by_a_battle = "in a battle on the hex board"
+# The same, for one whose character cannot be played.
+not_playable = "character unfinished or gone"
+# In place of the choices while rolls for initiative wait to be accepted and
+# no actor has been chosen, as a fight is set up and after Next turn.
+# {next_actor}: next_actor_button.
 waits_for_initiative = "Who moves first is not known until every roll for initiative is accepted; the first to move is then chosen here. To go on without them, choose an actor or press {next_actor}."
 # Meanwhile, in the actor's options, the target's response and the dice, which
 # wait for the same.
 waits_too = "Waiting for the rolls for initiative."
+# In place of all of the workbench while nobody is at the table.
+nobody_to_act = "Nobody is here to act yet: add a character to the party, or generate an encounter."
 choose_actor_first = "Choose an actor first."
 choose_target_first = "Choose a target, or nobody, first."
 # In place of those two when the actor or the target chosen can no longer
@@ -1163,6 +1233,11 @@ choose_target_first = "Choose a target, or nobody, first."
 # stands again, or is free again, is chosen again.
 actor_unchosen = "{reason}. Choose another actor."
 target_unchosen = "{reason}. Choose another target."
+# The same when there is no other fighter to attack. {instead}: the one after
+# it, which stands alone where no target had been chosen. {end_turn}:
+# end_turn_button.
+target_unchosen_last = "{reason}. {instead}"
+nobody_to_attack = "There is nobody to attack: choose Nobody for an option that needs no target, or press {end_turn}."
 choose_option_first = "Choose one of the actor's options first."
 actor_box_heading = "Actor"
 target_box_heading = "Target"
@@ -1183,27 +1258,32 @@ response_none = "None"
 response_defending = "Defend"
 response_dodging = "Dodge"
 responses_nobody = "The option chosen is aimed at nobody: there is nothing to respond to."
-# Beside a response the target's own menu does not offer. {response}: its
-# name above.
+# Refused with, when a page posts a response that is not listed: the first when
+# the target's own menu does not offer it, the second when the rules read the
+# same blow with it as without (Defend against a shot). {response}: its name
+# above.
 response_not_offered = "{name} cannot {response} here"
-# Beside the responses: Defend and Dodge are the target's own action for the
-# turn, which the {game_master} may still choose for them.
+response_changes_nothing = "{response} would change nothing about this attack on {name}"
+# Beside the responses, before one is chosen: Defend and Dodge are the target's
+# own action for the turn, which the {game_master} may still choose for them.
+# {responses}: those of the two the target can take.
 target_has_acted = "{name} has acted this turn: a response now is the {game_master}'s call."
-target_acts_later = "{name} acts after {actor} this turn: a response now is {name}'s action for the turn."
-# Without scripts, the button that sends a choice.
-choose_button = "Choose"
-choose_response_first = "Choose the target's response first."
+response_spends_action = "{responses} now uses up {name}'s action for this turn."
+# {target}: who is attacked. {responses}: what they can choose.
+choose_response_first = "Choose {target}'s response: {responses}."
 # The dice held are every die the attack rolls.
 every_die_in = "Every die is in."
 rolls_no_dice = "The option chosen rolls no dice here."
 # Above the locked choices while dice are held for the pair.
 dice_held = "Dice are held for {actor} against {target}: Start over to change the choices."
 dice_legend = "Dice"
-# For an action that rolls no dice.
+# There only while pressing it would do something: the first once every die of
+# an attack is held; the second for an action that rolls no dice.
 resolve_button = "Resolve the attack"
-# Beside that button while a roll waits to be accepted. {accept},
-# {accept_all}: that roll's own buttons.
-resolve_waits = "Accepting the last roll resolves it: “{accept}”, or “{accept_all}”."
+resolve_own_button = "Take this action"
+# Refused with, when either is asked for while a roll waits to be accepted.
+# {accept}, {accept_rest}: that roll's own buttons.
+resolve_waits = "Accepting the last roll resolves it: “{accept}”, or “{accept_rest}”."
 # Under the dice: what every die held would do, nothing written yet.
 outcome_before_heading = "If resolved now:"
 # Above the choices once an action is resolved, as its line was written,

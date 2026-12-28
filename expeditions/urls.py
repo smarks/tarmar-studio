@@ -2,6 +2,7 @@ from django.urls import path
 
 from .combat_views import (
     end_combat,
+    end_turn,
     fighter_mark_dead,
     fighter_revive,
     fighter_save,
@@ -29,7 +30,7 @@ from .encounter_views import (
     figure_refine,
     figure_remove,
     figure_rename,
-    figure_sheet,
+    figure_sheet_changed,
     figure_tables_roll,
     figure_vary,
     people_add,
@@ -49,7 +50,6 @@ from .views import (
     member_mark_dead,
     member_pools,
     member_revive,
-    member_sheet,
     member_sheet_changed,
     party_add,
     party_choose,
@@ -124,9 +124,9 @@ urlpatterns = [
         name="encounter_clear",
     ),
     path(
-        "<int:pk>/figures/<int:figure_id>/sheet/",
-        figure_sheet,
-        name="figure_sheet",
+        "<int:pk>/figures/<int:figure_id>/sheet/changed/",
+        figure_sheet_changed,
+        name="figure_sheet_changed",
     ),
     path(
         "<int:pk>/figures/<int:figure_id>/rename/",
@@ -179,6 +179,7 @@ urlpatterns = [
     path("<int:pk>/combat/mark-dead/", fighter_mark_dead, name="fighter_mark_dead"),
     path("<int:pk>/combat/revive/", fighter_revive, name="fighter_revive"),
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
+    path("<int:pk>/combat/end-turn/", end_turn, name="end_turn"),
     path("<int:pk>/combat/roll-initiative/", roll_initiative, name="roll_initiative"),
     path("<int:pk>/combat/set-initiative/", set_initiative, name="set_initiative"),
     path("<int:pk>/combat/workbench/", workbench_choose, name="workbench_choose"),
@@ -200,11 +201,6 @@ urlpatterns = [
         "<int:pk>/combat/workbench/damage/",
         workbench_set_damage,
         name="workbench_set_damage",
-    ),
-    path(
-        "<int:pk>/sheet/<int:character_id>/",
-        member_sheet,
-        name="member_sheet",
     ),
     path(
         "<int:pk>/sheet/<int:character_id>/changed/",

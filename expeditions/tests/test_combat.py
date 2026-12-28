@@ -59,6 +59,7 @@ from expeditions.wording import words
 
 from .helpers import (
     ExpeditionTestCase,
+    begin_next_turn,
     pair,
     with_fixed_wording,
 )
@@ -114,7 +115,7 @@ class TableTestCase(ExpeditionTestCase):
     def next_turn(self):
         """Begin the next turn, as a page just drawn would ask for it."""
         self.expedition.refresh_from_db()
-        return combat.next_turn(
+        return begin_next_turn(
             self.expedition.pk, self.game_master, self.expedition.turn
         )
 
@@ -1348,7 +1349,8 @@ class StanceAndTurnTest(TableTestCase):
         event = self.stance(kael, DEFENDING)
         self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
         self.assertEqual(event.kind, combat.KIND_STANCE)
-        self.assertFalse(event.undoable)
+        # It took their action, which Undo gives back.
+        self.assertTrue(event.undoable)
         said = words()
         self.assertEqual(
             event.message,
@@ -1365,6 +1367,8 @@ class StanceAndTurnTest(TableTestCase):
         let_go = self.stance(kael, DEFENDING, False)
         self.assertEqual(self.state_of(member=self.kael), {})
         self.assertIn(said.combat_panel.log_not_defending, let_go.message)
+        # The same button takes the stance again.
+        self.assertFalse(let_go.undoable)
 
     def test_defending_and_dodging_are_one_action_and_down_is_beside_them(self):
         wolf = figure_ref(self.wolf.pk)
@@ -1439,13 +1443,13 @@ class StanceAndTurnTest(TableTestCase):
                 self.subTest(seen=stale),
                 self.assertRaises(combat.ExpeditionRefusal) as refused,
             ):
-                combat.next_turn(self.expedition.pk, self.game_master, stale)
+                begin_next_turn(self.expedition.pk, self.game_master, stale)
             self.assertEqual(str(refused.exception), refusal)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
         self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
         self.assertEqual(self.kinds(), kinds_before)
-        combat.next_turn(self.expedition.pk, self.game_master, 1)
+        begin_next_turn(self.expedition.pk, self.game_master, 1)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 2)
 

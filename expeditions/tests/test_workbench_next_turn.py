@@ -19,11 +19,11 @@ from expeditions.models import (
 )
 from expeditions.panels import TURN_PANELS
 from expeditions.seating import DEFENDING, figure_ref, seat_ref
-from expeditions.services import ExpeditionRefusal, MovedOn
+from expeditions.services import ExpeditionRefusal, MovedOn, live_fights
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard
+from .helpers import LiveBoard, begin_next_turn, waits_for_initiative
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 from .test_workbench_resolve import ResolveTestCase
@@ -86,8 +86,7 @@ class WaitingForInitiativeTest(NextTurnTestCase):
     """While rolls for the turn's initiative are owed, nobody is chosen."""
 
     def waits(self) -> str:
-        said = words().workbench
-        return said.waits_for_initiative.format(next_actor=said.next_actor_button)
+        return waits_for_initiative()
 
     def read_by(self, game_master: Any) -> workbench.WorkbenchReading:
         return workbench.reading(
@@ -118,7 +117,10 @@ class WaitingForInitiativeTest(NextTurnTestCase):
         expedition = Expedition.objects.get(pk=self.expedition.pk)
         order = initiative.of_turn(expedition) or ()
         seats = combat.seats_at_the_table(expedition)
-        return [seat_ref(seat) for seat in initiative.joined(seats, order)]
+        return [
+            seat_ref(seat)
+            for seat in initiative.joined(seats, order, live_fights(expedition))
+        ]
 
     def accept_all_but(self, last: str) -> None:
         """Accept every roll owed but one fighter's, Mira's a 6 and the rest
@@ -260,7 +262,7 @@ class WaitingForInitiativeTest(NextTurnTestCase):
     def test_a_game_master_who_began_the_turn_before_follows_into_this_one(self):
         """Untouched since their own Next turn, theirs is still open."""
         another = self.create_dm(username="another-gm")
-        combat.next_turn(self.expedition.pk, another, 0)
+        begin_next_turn(self.expedition.pk, another, 0)
         self.begin(*MIRA_FIRST)
         self.assertEqual(self.read_by(another).actor, self.mira_ref)
 
@@ -361,13 +363,16 @@ class TheFirstOfTheNewTurnTest(NextTurnTestCase):
         self.assert_on(self.kael_ref)
 
     def test_one_a_live_battle_holds_is_passed_over(self):
-        """Mira rolls first, on the board of a live battle: the workbench
-        goes where Next actor would."""
+        """Mira, at the head of the Actions order, is on the board of a live
+        battle: she rolls nothing (issue #580), and the workbench goes to the
+        first of the rest."""
+        Character.objects.filter(pk=self.mira.pk).update(dexterity=17)
+        self.assertEqual(self.actions_order()[0], self.mira_ref)
         self.on_a_live_board(self.mira)
-        self.begin(*MIRA_FIRST)
+        self.begin((1,), (6,))
         order = self.rolled_order()
-        self.assertEqual(order[0], self.mira_ref)
-        self.assert_on(order[1])
+        self.assertCountEqual(order, [self.kael_ref, self.wolf_ref])
+        self.assert_on(order[0])
 
     def test_a_first_mover_taken_onto_a_live_board_since_is_passed_over(self):
         self.begin(*MIRA_FIRST)
@@ -447,7 +452,7 @@ class PagesDrawnBeforeTest(NextTurnTestCase):
         self.chosen(DEFENDING)
         before = [getattr(self.draft(), field) for field in workbench.DRAFT_FIELDS]
         with self.assertRaises(ExpeditionRefusal):
-            combat.next_turn(self.expedition.pk, self.game_master, 0)
+            begin_next_turn(self.expedition.pk, self.game_master, 0)
         after = [getattr(self.draft(), field) for field in workbench.DRAFT_FIELDS]
         self.assertEqual(after, before)
 
@@ -477,7 +482,7 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         self.post(
             "workbench_choose", {**self.form(self.bench()), "actor": self.wolf_ref}
         )
-        answer = self.post("next_turn", {"turn": "0"})
+        answer = self.post_next_turn("0")
         self.assertEqual(answer.status_code, 200)
         panels = answer.json()["panels"]
         self.assertEqual(set(panels), set(TURN_PANELS))
@@ -485,14 +490,14 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         bench = self.bench(panels["combat"])
         self.assertEqual(self.form(bench)["actor"], "")
         # What everything after the actor waits for is written in full once,
-        # under Select target; the two boxes, still drawn, and the dice, where
-        # Resolve is off, each say it in a few words.
+        # where Select target will be; the two boxes, still drawn, and the roll that
+        # waits each say it in a few words.
         said = words().workbench
         waits = said.waits_for_initiative.format(next_actor=said.next_actor_button)
         self.assertEqual(panels["combat"].count(escape(waits)), 1)
         self.assertIn(f'id="{WAITS_FOR}">{escape(waits)}</p>', bench)
-        self.assertEqual(bench.count(f'disabled aria-describedby="{WAITS_FOR}"'), 1)
-        self.assertEqual(self.why_resolve_is_off(bench), said.waits_too)
+        self.assertNotIn('<select name="target"', bench)
+        self.assert_the_roll_waits(bench, said.waits_too)
         self.assertEqual(bench.count(f">{escape(said.waits_too)}</p>"), 3)
         for box in ("actor", "target"):
             self.assertIn(f'id="expedition-workbench-{box}-box"', bench)

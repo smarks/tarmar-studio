@@ -199,15 +199,15 @@ def how_days_are_checked(
 
 @dataclass(frozen=True)
 class DaysControls:
-    """Why each of the days panel's controls is switched off, or ``""`` where
-    it is on (Spencer, 2026-12-24, #490: no control is enabled unless pressing
-    it is a valid choice, and one that is off says why where it stands).
+    """Why each of the days panel's controls is off, which here is left out of
+    the page with the reason in its place, or ``""`` where it is there (#582:
+    a control is on the dashboard only when using it would do something).
 
     The page draws each control from these, and ``expedition.js`` works the
-    count's and the terrain's out again as they are typed or chosen, from the
-    sentences below. The server refuses or answers the same cases itself,
-    since a page can be stale (:func:`step_days`, :func:`set_days`,
-    :func:`set_terrain`).
+    count's out again as it is typed, from the sentences below. The terrain
+    has no button to switch: choosing it in its list sets it (#578). The
+    server refuses or answers the same cases itself, since a page can be
+    stale (:func:`step_days`, :func:`set_days`).
 
     Attributes:
         more: Why "+1 day" is off: the count is at the most it holds, or the
@@ -224,9 +224,6 @@ class DaysControls:
         most_added: The most days set at once past the count while each is
             checked (:data:`MAX_DAYS_CHECKED_AT_ONCE`), or ``None`` where days
             added are not checked.
-        terrain_same: Why "Set terrain" is off while the list shows the
-            terrain set, as it does when drawn; ``""`` where none is set.
-        terrain_choose: Why it is off while the list shows no terrain.
     """
 
     more: str
@@ -235,13 +232,6 @@ class DaysControls:
     count_no_terrain: str
     count_too_many: str
     most_added: int | None
-    terrain_same: str
-    terrain_choose: str
-
-    @property
-    def terrain(self) -> str:
-        """Why "Set terrain" is off as the panel is drawn."""
-        return self.terrain_same or self.terrain_choose
 
 
 def has_no_terrain(expedition: Expedition) -> bool:
@@ -286,12 +276,6 @@ def days_controls(expedition: Expedition) -> DaysControls:
             else ""
         ),
         most_added=most_added,
-        terrain_same=(
-            ""
-            if has_no_terrain(expedition)
-            else said.terrain_same.format(terrain=expedition.terrain)
-        ),
-        terrain_choose=said.terrain_choose,
     )
 
 

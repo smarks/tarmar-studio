@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
+from characters.embedding import embedded_sheet_address
 from characters.models import Character
 from characters.services import CharacterChangeError
 from characters.views.characters import pool_value
@@ -20,7 +21,7 @@ from common.pagination import PAGE_SIZE
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import create_character, main_of, menu_of
 from encounters.generation import TERRAINS
-from expeditions import combat, saves_waiting, services, views
+from expeditions import combat, saves_waiting, services, views, workbench
 from expeditions import days as day_count
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
@@ -222,7 +223,6 @@ class GatingTest(ExpeditionTestCase):
             "party_picker",
             "dashboard",
             "addable_picker",
-            "member_sheet",
             # Whether "add a person" would take who is written (#493).
             "person_check",
         }
@@ -230,8 +230,6 @@ class GatingTest(ExpeditionTestCase):
     #: Of those, the one a POST is also meant for: the form that starts an
     #: expedition.
     ALSO_POSTED = frozenset({"create"})
-    #: Reads of a figure that is a person: a GET, and a 404 for a monster.
-    READS_A_PERSON = frozenset({"figure_sheet"})
 
     def test_an_address_that_changes_anything_takes_only_a_post(self):
         """A Game Master's GET of every address: the reads answer, and each
@@ -242,18 +240,7 @@ class GatingTest(ExpeditionTestCase):
         for name, url in self.addresses().items():
             with self.subTest(address=name):
                 expected = 200 if name in self.READ_BY_GET else 405
-                if name in self.READS_A_PERSON:
-                    # The walk's figure is a monster, which has no sheet.
-                    expected = 404
                 self.assertEqual(self.client.get(url).status_code, expected)
-        self.assert_nothing_changed()
-
-    def test_a_read_of_a_person_takes_no_post_either(self):
-        self.login_as(self.game_master)
-        for name in self.READS_A_PERSON:
-            with self.subTest(address=name):
-                response = self.post_json(self.addresses()[name], {})
-                self.assertEqual(response.status_code, 405)
         self.assert_nothing_changed()
 
     def test_an_address_that_only_reads_takes_no_post(self):
@@ -288,13 +275,9 @@ class GatingTest(ExpeditionTestCase):
             ).status_code,
             404,
         )
-        self.assertEqual(
-            self.client.get(
-                reverse("expeditions:member_sheet", args=[self.expedition.pk, beyond])
-            ).status_code,
-            404,
-        )
         for name, args in (
+            ("member_sheet_changed", [self.expedition.pk, beyond]),
+            ("figure_sheet_changed", [self.expedition.pk, beyond]),
             ("member_pools", [self.expedition.pk, beyond]),
             ("member_pools", [beyond, self.kael.pk]),
             ("party_remove", [self.expedition.pk, beyond]),
@@ -503,7 +486,7 @@ class DashboardPageTest(ExpeditionTestCase):
         content = main_of(self.page().content.decode())
         self.assertIn(f"{condition.fatigue}/{condition.fatigue_maximum}", content)
         self.assertIn(f"{condition.body}/{condition.body_maximum}", content)
-        self.assertIn(self.url("member_sheet", self.kael.pk), content)
+        self.assertIn(embedded_sheet_address(self.kael.pk), content)
         self.assertIn(self.url("member_pools", self.kael.pk), content)
 
     @with_fixed_wording
@@ -523,7 +506,8 @@ class DashboardPageTest(ExpeditionTestCase):
         self.assertIn("Kael", content)
         self.assertIn("party_panel.deleted", content)
         self.assertIn(self.url("party_remove", self.kael.pk), content)
-        for control in ("member_sheet", "member_pools", "member_mark_dead"):
+        self.assertNotIn(embedded_sheet_address(self.kael.pk), content)
+        for control in ("member_pools", "member_mark_dead"):
             self.assertNotIn(self.url(control, self.kael.pk), content)
 
     @with_fixed_wording
@@ -532,7 +516,8 @@ class DashboardPageTest(ExpeditionTestCase):
         missing = ", ".join(Character.objects.get(pk=self.mira.pk).missing_parts)
         content = main_of(self.page().content.decode())
         self.assertIn(f"party_panel.incomplete {missing}", content)
-        for control in ("member_sheet", "party_remove", "member_mark_dead"):
+        self.assertIn(embedded_sheet_address(self.mira.pk), content)
+        for control in ("party_remove", "member_mark_dead"):
             self.assertIn(self.url(control, self.mira.pk), content)
         for control in ("member_pools", "member_revive"):
             self.assertNotIn(self.url(control, self.mira.pk), content)
@@ -662,7 +647,7 @@ class DashboardPageTest(ExpeditionTestCase):
         services.end_expedition(self.expedition.pk, self.game_master)
         content = main_of(self.page().content.decode())
         self.assertIn(escape(words().dashboard.ended_notice), content)
-        self.assertIn(self.url("member_sheet", self.kael.pk), content)
+        self.assertIn(embedded_sheet_address(self.kael.pk), content)
         for control in ("member_pools", "party_remove", "party_add", "end"):
             args = [self.kael.pk] if control.startswith(("member", "party_r")) else []
             self.assertNotIn(self.url(control, *args), content)
@@ -908,32 +893,6 @@ class DashboardPageTest(ExpeditionTestCase):
         self.assertEqual(self.client.get(self.url("addable_picker")).status_code, 404)
 
 
-class SheetDrawerTest(ExpeditionTestCase):
-    def setUp(self):
-        super().setUp()
-        self.login_as(self.game_master)
-
-    def test_the_drawer_is_the_panel_s_sheet_without_a_session_s_controls(self):
-        response = self.client.get(self.url("member_sheet", self.kael.pk))
-        self.assertTemplateUsed(response, "gm/_panel_sheet.html")
-        self.assertEqual(response.context["sheet"].pk, self.kael.pk)
-        content = response.content.decode()
-        self.assertIn(reverse("characters:edit", args=[self.kael.pk]), content)
-        self.assertIn("gm-sheet-attributes", content)
-        self.assertNotIn("gm-sheet-detach", content)
-        self.assertNotIn("data-popout-item", content)
-
-    def test_the_sheet_of_someone_who_is_not_a_member_is_not_found(self):
-        stranger = create_character(self.player, name="Stranger")
-        self.assertEqual(
-            self.client.get(self.url("member_sheet", stranger.pk)).status_code, 404
-        )
-        Character.objects.filter(pk=self.kael.pk).update(is_deleted=True)
-        self.assertEqual(
-            self.client.get(self.url("member_sheet", self.kael.pk)).status_code, 404
-        )
-
-
 class EndpointTest(ExpeditionTestCase):
     def setUp(self):
         super().setUp()
@@ -1117,11 +1076,16 @@ class EndpointTest(ExpeditionTestCase):
                 {**shown, views.DAYS_STEP: views.DAY_STEP_SENT, views.DAYS_SEEN: "0"},
             ),
             ("days", {**shown, views.DAYS_COUNT: "2", views.DAYS_SEEN: "1"}),
-            ("next_turn", {"turn": "0"}),
         ):
             with self.subTest(change=name, body=body):
                 accepted()
                 self.assertIn(due, self.saves_after(self.url(name), body))
+        accepted()
+        without = workbench.turn_standing(self.expedition).mark
+        self.assertIn(
+            due,
+            self.saves_after(self.url("end_turn"), {"turn": "0", "without": without}),
+        )
 
     def test_a_right_lost_before_the_service_ran_is_still_a_403(self):
         """The service asks again who is asking; its refusal is answered as
@@ -1366,9 +1330,9 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
 
     def test_at_the_most_days_there_is_no_day_to_add(self):
         self.set_on_the_record(days_in_wilderness=MAX_DAYS_IN_WILDERNESS)
-        more = re.search(r"<button[^>]*expedition-days-more[^>]*>", self.content())
-        assert more is not None
-        self.assertIn(" disabled", more.group())
+        content = self.content()
+        self.assertNotIn('id="expedition-days-more"', content)
+        self.assertIn('id="expedition-days-more-why"', content)
 
     def test_the_notes_are_shown_in_their_box_as_text(self):
         notes = "The ford is out </textarea><script>alert(1)</script> & more"
@@ -1427,9 +1391,9 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         # cause of its death; and its Refine form: a box for each whole
         # number of its stat block, and a name and a damage for each attack
         # and for the spare one. And the rolls for initiative the two members
-        # and the monster owe.
+        # and the monster owe, and the workbench's own, waiting for its choices.
         self.assertEqual(
-            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1) + 3
+            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1) + 3 + 1
         )
         for box in boxes:
             with self.subTest(box=box):
@@ -1437,10 +1401,10 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         # A list chosen from is put back by a browser as a box is: the days
         # panel's terrain; the encounters panel's terrain, the kind and the
         # difficulty; on the Refine form the armour tier and each attack's
-        # weapon class; and the combat workbench's Select actor and Select
-        # target.
+        # weapon class; and the combat workbench's Select actor (Select
+        # target comes once there is an actor, #582).
         selects = re.findall(r"<select[^>]*>", self.content())
-        self.assertEqual(len(selects), 1 + 3 + 1 + attacks + 1 + 2)
+        self.assertEqual(len(selects), 1 + 3 + 1 + attacks + 1 + 1)
         for select in selects:
             with self.subTest(select=select):
                 self.assertIn('autocomplete="off"', select)

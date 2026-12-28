@@ -9,23 +9,22 @@ panels for a change to what stands on the page, and the log with each.
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.http import (
-    Http404,
     HttpRequest,
-    HttpResponse,
     HttpResponseBase,
     JsonResponse,
 )
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET
 
 from characters.views.characters import pool_value
 from common.helpers import _parse_json_body, database_integer
-from gm.character_sheet import CharacterSheet
 
 from . import encounters, person_tables, refine
 from .log_entries import heading_of
-from .models import Expedition
+from .models import Expedition, ExpeditionFigure
 from .panels import drawn
 from .services import ExpeditionRefusal
 from .views import (
@@ -37,6 +36,7 @@ from .views import (
     game_master_endpoint,
     game_master_page,
     panels_answer,
+    sheet_changed_answer,
 )
 from .wording import words
 
@@ -92,18 +92,31 @@ def _figure_card_answer(
         logged: False when nothing was written to the log, which is then
             not drawn again.
     """
+    return card_answer(
+        request,
+        pk,
+        said,
+        lambda context: _figure_card(context, figure_id),
+        logged=logged,
+    )
 
-    def figure_card(context: dict):
-        for group in context["encounter_groups"]():
-            for card in group.cards:
-                if card.figure.pk == figure_id:
-                    template = (
-                        PERSON_CARD_TEMPLATE if card.person else FIGURE_CARD_TEMPLATE
-                    )
-                    return figure_card_name(figure_id), template, {"card": card}
-        return None
 
-    return card_answer(request, pk, said, figure_card, logged=logged)
+def _figure_card(
+    context: dict[str, Any], figure_id: int
+) -> tuple[str, str, dict[str, Any]] | None:
+    """A figure's card to draw (:data:`expeditions.views.CardFinder`), or
+    ``None`` when it no longer stands.
+
+    Args:
+        context: The dashboard's context.
+        figure_id: The figure.
+    """
+    for group in context["encounter_groups"]():
+        for card in group.cards:
+            if card.figure.pk == figure_id:
+                template = PERSON_CARD_TEMPLATE if card.person else FIGURE_CARD_TEMPLATE
+                return figure_card_name(figure_id), template, {"card": card}
+    return None
 
 
 def _text(data: dict, key: str) -> str:
@@ -282,29 +295,25 @@ def figure_remove(request: HttpRequest, pk: int, figure_id: int) -> HttpResponse
     return panels_answer(request, pk, event, FIGURES_GONE_PANELS)
 
 
-@require_GET
-@game_master_page
-def figure_sheet(request: HttpRequest, pk: int, figure_id: int) -> HttpResponse:
-    """A person's whole sheet, for the dashboard's drawer.
+@game_master_endpoint
+def figure_sheet_changed(
+    request: HttpRequest, pk: int, figure_id: int
+) -> HttpResponseBase:
+    """A person's sheet was saved in the dashboard's edit panel (#576): their
+    card and the combat panel, drawn again
+    (:func:`expeditions.views.sheet_changed_answer`).
 
-    A 404 for a figure that does not stand on this expedition's dashboard,
-    for a monster (which has no sheet: its card is its whole stat block),
-    and for a person whose character has been deleted.
+    A 404 for a figure that does not stand on this expedition's dashboard and
+    for a monster, which has no sheet. A person whose character was deleted
+    from the panel still stands, a name and a Remove button, and is drawn so.
     """
     expedition = get_object_or_404(Expedition, pk=pk, is_deleted=False)
-    figure = (
-        expedition.figures.select_related("character")
-        .filter(pk=figure_id, encounter__cleared_at__isnull=True)
-        .first()
-    )
-    character = figure.character if figure is not None else None
-    if character is None or character.is_deleted:
-        raise Http404(words().refusals.not_found)
-    return render(
+    figure = encounters.standing_figure(expedition, figure_id)
+    if figure.character_id is None:
+        raise ExpeditionFigure.DoesNotExist
+    return sheet_changed_answer(
         request,
-        "expeditions/_sheet_drawer.html",
-        {
-            "sheet": CharacterSheet.from_character(character),
-            "words": words().dashboard,
-        },
+        expedition,
+        figure.character_id,
+        lambda context: _figure_card(context, figure_id),
     )

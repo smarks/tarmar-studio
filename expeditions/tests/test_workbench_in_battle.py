@@ -11,19 +11,21 @@ import re
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
-from django.utils.html import escape
+from django.utils.safestring import mark_safe
 
 from battle.models import Battle, BattleCombatant
+from battle.wording import listed_markup
 from characters import services as character_services
 from characters.models import Character
 from common.test_helpers import create_character
+from common.wording import fill_with_markup
 from expeditions import services, workbench
 from expeditions.combat import member_ref
 from expeditions.models import Pairing
 from expeditions.seating import DEFENDING
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
+from gm.models import GMSession
 from parties.models import PartyMembership
 
 from .helpers import LiveBoard, pair
@@ -31,14 +33,17 @@ from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
-from .test_workbench_resolve import DAMAGE_FACE, ResolveTestCase
+from .test_workbench_resolve import ResolveTestCase
 
 
 class TheLiveFightReaderTest(LiveBoard, TableTestCase):
     def test_it_names_the_battle_until_the_battle_lets_the_character_go(self):
-        self.assertIsNone(character_services.live_fight_of(self.mira))
+        self.assertEqual(character_services.live_fights_of([self.mira.pk]), {})
         battle = self.on_a_live_board(self.mira)
-        self.assertEqual(character_services.live_fight_of(self.mira), battle)
+        self.assertEqual(
+            character_services.live_fights_of([self.mira.pk]),
+            {self.mira.pk: (battle,)},
+        )
         self.assertTrue(character_services.seated_in_a_live_fight(self.mira))
         for freed in (
             {"status": Battle.STATUS_FINISHED},
@@ -48,7 +53,7 @@ class TheLiveFightReaderTest(LiveBoard, TableTestCase):
             with self.subTest(freed=freed):
                 was = {name: getattr(battle, name) for name in freed}
                 Battle.objects.filter(pk=battle.pk).update(**freed)
-                self.assertIsNone(character_services.live_fight_of(self.mira))
+                self.assertEqual(character_services.live_fights_of([self.mira.pk]), {})
                 self.assertFalse(character_services.seated_in_a_live_fight(self.mira))
                 Battle.objects.filter(pk=battle.pk).update(**was)
 
@@ -60,7 +65,32 @@ class TheLiveFightReaderTest(LiveBoard, TableTestCase):
         mill = self.on_a_live_board(person, name="The Mill")
         with self.assertNumQueries(1):
             fights = services.live_fights(self.expedition)
-        self.assertEqual(fights, {self.mira.pk: ford, person.pk: mill})
+        self.assertEqual(fights, {self.mira.pk: (ford,), person.pk: (mill,)})
+
+    def test_every_battle_that_holds_a_character_is_named_in_one_query(self):
+        """Issue #574: each once, the oldest first, and one that lets them go
+        leaves the rest."""
+        held_by = tuple(
+            self.on_a_live_board(self.mira, name=name)
+            for name in ("The Ford", "The Mill", "The Weir")
+        )
+        with self.assertNumQueries(1):
+            fights = services.live_fights(self.expedition)
+        self.assertEqual(fights, {self.mira.pk: held_by})
+        Battle.objects.filter(pk=held_by[0].pk).update(is_deleted=True)
+        self.assertEqual(
+            services.live_fights(self.expedition), {self.mira.pk: held_by[1:]}
+        )
+
+    def test_a_battle_in_two_game_master_sessions_is_named_once(self):
+        """The query joins the sessions, which brings its seat back twice."""
+        battle = self.on_a_live_board(self.mira)
+        for _number in range(2):
+            session = GMSession.objects.create(user=self.game_master, battle=battle)
+            session.characters.add(self.mira)
+        self.assertEqual(
+            services.live_fights(self.expedition), {self.mira.pk: (battle,)}
+        )
 
 
 class InABattleTestCase(LiveBoard, ResolveTestCase):
@@ -71,33 +101,20 @@ class InABattleTestCase(LiveBoard, ResolveTestCase):
         self.battle = self.on_a_live_board(self.mira)
         self.mira_held = self.refusal_of("Mira")
 
-    def strike(self, actor: str, target: str) -> None:
-        """Resolve the actor's attack on the target, a hit that fells
-        nobody."""
-        self.choose(actor=actor)
-        read = self.choose(actor=actor, target=target)
-        letter = self.the_attack(read).letter
-        self.choose(actor=actor, target=target, letter=letter)
-        self.choose(
-            actor=actor,
-            target=target,
-            letter=letter,
-            response=workbench.RESPONSE_NONE,
-        )
-        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
-
 
 class AHeldFighterIsNotChosenTest(InABattleTestCase):
-    def test_they_are_listed_in_both_lists_with_why_and_cannot_be_chosen(self):
+    def test_they_are_in_neither_list_and_cannot_be_chosen(self):
+        """The battle that holds them is named beside the lists (#582)."""
         self.choose(actor=self.kael_ref)
         read = self.read()
-        for name, entries in (
-            ("actors", read.actors),
-            ("shown targets", read.shown_targets),
+        for name, entries, shown in (
+            ("actors", read.actors, read.shown_actors),
+            ("targets", read.targets, read.shown_targets),
         ):
             with self.subTest(entries=name):
                 mira = next(one for one in entries if one.ref == self.mira_ref)
                 self.assertEqual(mira.why_not, self.mira_held)
+                self.assertNotIn(mira, shown)
         for given in (
             {"actor": self.mira_ref},
             {"actor": self.kael_ref, "target": self.mira_ref},
@@ -107,8 +124,8 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
                     self.choose(**given)
                 self.assertEqual(str(refused.exception), self.mira_held)
         self.assertEqual(
-            [(card.ref, card.battle) for card in read.in_battle],
-            [(self.mira_ref, self.battle)],
+            [(card.ref, card.battles) for card in read.in_battle],
+            [(self.mira_ref, (self.battle,))],
         )
 
     def test_a_pairing_s_select_is_off_either_way_round(self):
@@ -124,7 +141,8 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
                 self.assertEqual(str(refused.exception), self.mira_held)
 
     def test_a_fallen_fighter_is_left_out_of_the_targets_though_held(self):
-        """Only the battle's hold keeps an entry that cannot be chosen."""
+        """And the battle's hold on them is not said: their death is what
+        keeps them from being chosen."""
         self.choose(actor=self.kael_ref)
         Character.objects.filter(pk=self.mira.pk).update(
             is_alive=False, death_cause="a fall"
@@ -142,8 +160,11 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
         self.on_a_live_board(self.kael, name="The Mill")
         read = self.read()
         self.assertEqual(read.target, "")
+        # Mira is held already, so there is nobody else to attack.
+        instead = said.nobody_to_attack.format(end_turn=said.end_turn_button)
         self.assertEqual(
-            read.resolve_why_not, said.target_unchosen.format(reason=kael_held)
+            read.resolve_why_not,
+            said.target_unchosen_last.format(reason=kael_held, instead=instead),
         )
         self.choose(actor=self.wolf_ref, target="")
         Battle.objects.all().update(is_deleted=True)
@@ -156,6 +177,23 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
         )
 
 
+class SelectAfterActingTest(ResolveTestCase):
+    def test_a_pairing_whose_attacker_has_acted_has_no_select_until_next_turn(self):
+        """Chosen, the workbench could do nothing with it this turn (#582)."""
+        self.strike(self.wolf_ref, self.kael_ref)
+        (entry,) = self.read().pairings
+        self.assertEqual(
+            entry.select_why_not,
+            words().workbench.actor_has_acted.format(
+                name=self.wolf.display_name,
+                next_actor=words().workbench.next_actor_button,
+            ),
+        )
+        self.next_turn()
+        (entry,) = self.read().pairings
+        self.assertEqual(entry.select_why_not, "")
+
+
 class TheTurnPassesOverThemTest(InABattleTestCase):
     def test_a_whole_turn_never_lands_on_them_and_ends_at_next_turn(self):
         """The stuck turn of issue #522: once Kael and the wolf have acted,
@@ -163,6 +201,14 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.strike(self.wolf_ref, self.kael_ref)
         self.assertEqual(self.read().actor, self.kael_ref)
         self.strike(self.kael_ref, self.wolf_ref)
+        # The rolls for initiative still owed hold the turn open (#583).
+        self.assertEqual(
+            self.read().resolve_why_not,
+            words().workbench.actor_has_acted_owed.format(
+                name="Kael", owed=words().workbench.initiative_still_owed
+            ),
+        )
+        self.roll_initiative_as_shown()
         read = self.read()
         self.assertEqual(read.actor, self.kael_ref)
         self.assertEqual(read.next_actor, "")
@@ -182,6 +228,7 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.strike(self.wolf_ref, self.kael_ref)
         self.strike(self.kael_ref, self.wolf_ref)
         self.assertEqual(self.read().actor, self.mira_ref)
+        self.roll_initiative_as_shown()
         Battle.objects.update(is_deleted=False)
         read = self.read()
         over = words().workbench.turn_over.format(
@@ -289,8 +336,10 @@ class DiceAlreadyHeldTest(LiveBoard, ResolveTestCase):
         self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
         self.assertEqual(read.dice_why_not, held)
         self.assertEqual(read.resolve_why_not, held)
-        kael = next(one for one in read.shown_targets if one.chosen)
+        kael = next(one for one in read.targets if one.chosen)
         self.assertEqual(kael.why_not, held)
+        # Said with the name where the choice is shown in words.
+        self.assertEqual(kael.said, f"{kael.words} ({held})")
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_now()
         self.assertEqual(str(refused.exception), held)
@@ -322,30 +371,59 @@ class TheBattleOnThePageTest(LiveBoard, WorkbenchPanelTestCase):
         super().setUp()
         self.mira_ref = member_ref(self.mira.pk)
 
-    def link_to(self, battle: Battle) -> str:
-        address = reverse("battle:detail", args=[battle.pk])
-        return f'<a href="{address}">{escape(battle.name)}</a>'
-
-    def test_the_lists_say_why_and_the_battle_is_linked_beside_them(self):
+    def test_the_lists_leave_them_out_and_the_battle_is_linked_beside_them(self):
         battle = self.on_a_live_board(self.mira)
         self.post(
             "workbench_choose", {**self.form(self.bench()), "actor": self.kael_ref}
         )
         bench = self.bench()
-        why = escape(self.refusal_of("Mira"))
         for name in ("actor", "target"):
             with self.subTest(select=name):
                 entries = found(rf'<select name="{name}".*?</select>', bench)
-                self.assertRegex(
-                    entries,
-                    rf'<option value="{self.mira_ref}" disabled>[^<]*{re.escape(why)}',
-                )
+                self.assertNotIn(f'value="{self.mira_ref}"', entries)
                 self.assertIn(
                     'aria-describedby="expedition-workbench-in-battle"', entries
                 )
         notes = found(r'<div[^>]*id="expedition-workbench-in-battle".*?</div>', bench)
         self.assertIn(self.link_to(battle), notes)
         self.assertIn("Mira", notes)
+
+    def test_every_place_names_every_battle_that_holds_them(self):
+        """Issue #574: the party's row, a person's card, the combat card, the
+        workbench's note and the row in Add a character."""
+        person = self.a_person()
+        assert person.character is not None
+        fenon = create_character(self.game_master, name="Fenon")
+        held_by = [
+            self.on_a_live_board(self.mira, person.character, fenon, name=name)
+            for name in ("The Ford & the Mill", "The Weir", "The Weir")
+        ]
+        said = words().party_panel.in_battles
+        self.post(
+            "workbench_choose", {**self.form(self.bench()), "actor": self.kael_ref}
+        )
+        content = self.content()
+        notes = re.findall(
+            r'<p class="expedition-saves-note expedition-in-battle">(.*?)</p>', content
+        )
+        for name, times in (
+            # On the row, the combat card and beside the workbench's lists.
+            (self.mira.name, 3),
+            # On their own card, the combat card and beside the lists.
+            (person.display_name, 3),
+            # On the row of Add a character.
+            (fenon.name, 1),
+        ):
+            with self.subTest(name=name):
+                expected = fill_with_markup(
+                    said,
+                    name=name,
+                    count=str(len(held_by)),
+                    battles=listed_markup(
+                        [mark_safe(self.link_to(battle)) for battle in held_by]
+                    ),
+                )
+                self.assertEqual(notes.count(expected), times)
 
     def test_no_note_with_nobody_held(self):
         self.assertNotIn("expedition-in-battle", self.content())

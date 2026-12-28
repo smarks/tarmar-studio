@@ -16,14 +16,19 @@ day_step, day_check, days_controls, days_no_terrain, days_words, terrains,
 bench_drawn and roll_words (for the survival saves a day makes due) and words (the dashboard's, for the refusal's
 button).
 
-No control is on unless pressing it is a valid choice (#490), and one that is
-off says why beside it, in the line its aria-describedby names: "+1 day" at
-the most days or with no terrain (then the line under the count is left out,
-since the reason beside the button says it); "Set" while its box holds the
-count or no count it takes, or a higher count with no terrain; "Set terrain"
-while the list shows the terrain set, or none. The forms carry the reasons
-for expedition.js to work the last two out again as the box is typed in or
-the list chosen from (days_controls, expeditions/days.py).
+A control is there only while using it would do something (#582), and a line in
+its place says what is wanting: "+1 day" at the most days or with no terrain
+(then the line under the count is left out, since the line in place of the
+button says it); "Set" while its box holds the count or no count it takes, or a
+higher count with no terrain. The room "Set" takes is kept while it is away,
+and the box is described by what is wanting. Its form carries the lines for
+expedition.js to work it out again as the box is typed in (days_controls,
+expeditions/days.py).
+
+The terrain has no button (#578): the list shows the terrain the party is in,
+and choosing another sets it (expedition.js). Gone through by the keyboard
+while it is shut, it is set once the list is left or Enter pressed, and the
+line under it, written from data-terrain-held, says so meanwhile.
 {% endcomment %}
 {% load expeditions %}
 {% include "expeditions/_refusal.html" with message="" %}
@@ -32,13 +37,14 @@ the list chosen from (days_controls, expeditions/days.py).
 {% with controls=days_controls %}
 {% if not days_no_terrain %}<p class="expedition-days-check" id="expedition-days-check">{{ day_check }}</p>{% endif %}
 <div class="expedition-days-steps">
-    <form method="post" action="{% url 'expeditions:days' expedition.pk %}" data-expedition-action>
+    {% if controls.more %}<p class="control-why" id="expedition-days-more-why">{{ controls.more }}</p>{% else %}
+    <form method="post" action="{% url 'expeditions:days' expedition.pk %}" data-expedition-action data-expedition-repeatable>
         <input type="hidden" name="step" value="{{ day_step }}">
         <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
         <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
-        <button type="submit" class="button" id="expedition-days-more" data-focus-key="days-more" aria-describedby="expedition-days-more-why"{% if controls.more %} disabled{% endif %}>{{ days_words.more_button }}</button>
+        <button type="submit" class="button" id="expedition-days-more" data-focus-key="days-more">{{ days_words.more_button }}</button>
     </form>
-    <p class="control-why" id="expedition-days-more-why"{% if not controls.more %} hidden{% endif %}>{{ controls.more }}</p>
+    {% endif %}
 </div>
 {% saves_waiting_at "days" %}
 <details class="expedition-control" id="expedition-days-by-hand" data-expedition-details="days-set">
@@ -47,24 +53,23 @@ the list chosen from (days_controls, expeditions/days.py).
         <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
         <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
         <label>{{ days_words.set_label }}
-            <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count">
+            <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count" aria-describedby="expedition-days-set-why">
         </label>
-        <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set" aria-describedby="expedition-days-set-why" disabled>{{ days_words.set_button }}</button>
+        <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set" aria-describedby="expedition-days-set-why" hidden disabled>{{ days_words.set_button }}</button>
         <p class="control-why" id="expedition-days-set-why">{{ controls.count_same }}</p>
     </form>
 </details>
-<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-terrain" data-expedition-action data-expedition-days-terrain data-why-same="{{ controls.terrain_same }}" data-why-choose="{{ controls.terrain_choose }}">
+<form method="post" action="{% url 'expeditions:days' expedition.pk %}" class="expedition-control-form expedition-days-terrain" data-expedition-action data-expedition-days-terrain data-terrain-held="{{ days_words.terrain_held }}">
     <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
     <label>{{ days_words.terrain_label }}
-        <select name="terrain" id="expedition-days-terrain" data-focus-key="days-terrain" autocomplete="off" required>
+        <select name="terrain" id="expedition-days-terrain" data-focus-key="days-terrain" autocomplete="off" required aria-describedby="expedition-days-terrain-held">
             {% if days_no_terrain %}<option value="" selected></option>{% endif %}
             {% for terrain in terrains %}
             <option value="{{ terrain }}"{% if terrain == expedition.terrain %} selected{% endif %}>{{ terrain|capfirst }}</option>
             {% endfor %}
         </select>
     </label>
-    <button type="submit" class="button secondary" id="expedition-days-terrain-set" data-focus-key="days-terrain-set" aria-describedby="expedition-days-terrain-why" disabled>{{ days_words.terrain_button }}</button>
-    <p class="control-why" id="expedition-days-terrain-why">{{ controls.terrain }}</p>
+    <p class="control-why" id="expedition-days-terrain-held" role="status" data-expedition-terrain-held></p>
 </form>
 {% endwith %}
 {% endif %}

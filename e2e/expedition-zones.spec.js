@@ -33,6 +33,7 @@ const {
     fighterRef, inTheDatabase, endExpedition, reopenExpedition,
     NEW_EXPEDITION, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITIONS_PATH,
     BY_HAND, openByHand, nextTurnAndItsInitiative, NEAR_THE_FOOT, standAt, STAGE_TITLE,
+    beginNextTurn,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
@@ -387,8 +388,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         // Another terrain set: the bar names it.
         const terrain = await page.locator(`${DAYS_TERRAIN} option:not([value="${started}"])`).first().getAttribute('value');
         const before = (await page.locator(FACT_TERRAIN).textContent()).trim();
-        await page.selectOption(DAYS_TERRAIN, terrain);
-        await untilPainted(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-terrain-set'));
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, terrain));
         await expect(page.locator(FACT_TERRAIN)).toHaveAttribute('data-terrain', terrain);
         await expect(page.locator(FACT_TERRAIN)).not.toHaveText(before);
         await expect(page.locator(FACT_DAY)).toHaveAttribute('data-day', '1');
@@ -405,7 +405,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await addBeastNamed(page, beast, 1);
         await expect(page.locator(FACT_COMBAT)).toHaveCount(0);
         for (const turn of ['1', '2']) {
-            await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+            await beginNextTurn(page);
             await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', turn);
             await expect(page.locator(FACT_COMBAT)).toHaveAttribute('data-turn', turn);
             await expect(page.locator(FACT_COMBAT)).toContainText(turn);
@@ -428,7 +428,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         const dashboard = await startExpedition(page, named('E2E Ended In A Fight'));
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 1);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         await expect(page.locator(FACT_COMBAT)).toHaveAttribute('data-turn', '1');
 
         // Ended without End combat: the record keeps the turn, and the bar
@@ -525,7 +525,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 1);
         // A fight on, so the bar says all it can.
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         await expect(page.locator(FACT_COMBAT)).toBeVisible();
 
         for (const last of [END_EXPEDITION, REOPEN_EXPEDITION]) {

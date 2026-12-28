@@ -20,7 +20,7 @@ from battle.services import _write_back
 from characters import services as character_services
 from characters.models import Character
 from common.test_helpers import FacesRoller
-from expeditions import combat, due, initiative, services, undo, workbench
+from expeditions import due, initiative, services, undo, workbench
 from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_INITIATIVE_ROLLED,
@@ -35,7 +35,7 @@ from expeditions.wording import words
 from gm.models import GMSession
 from parties.models import Party, PartyMembership
 
-from .helpers import bench_as_shown
+from .helpers import begin_next_turn, bench_as_shown
 from .test_due import DueTestCase
 from .test_resolve import Named
 
@@ -214,7 +214,7 @@ class TwoConnectionsTest(TransactionTestCase):
 
     def initiative_owed(self) -> list[due.RollShown]:
         """Next turn pressed: the rolls owed as a page then shows them."""
-        combat.next_turn(self.table.expedition.pk, self.table.game_master, 0)
+        begin_next_turn(self.table.expedition.pk, self.table.game_master, 0)
         drawn = self.draw().initiative
         assert drawn is not None
         return [
@@ -345,7 +345,7 @@ class TwoConnectionsTest(TransactionTestCase):
         save, it would hold the one the other wants next."""
         other = self.both_dying_in_another_expedition()
         first_set = self.accept_all_saves(self.table.fresh())()
-        combat.next_turn(other.pk, self.table.game_master, 0)
+        begin_next_turn(other.pk, self.table.game_master, 0)
         accept = self.accept_all_saves(Expedition.objects.get(pk=other.pk))
         undone = self.while_held(
             lambda: character_services.lock_characters([self.low.pk]),

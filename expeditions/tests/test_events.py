@@ -36,6 +36,7 @@ from expeditions.models import (
     KIND_RENAMED,
     KIND_REVIVE,
     KIND_SENTENCE_TABLES,
+    KIND_STANCE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
     KIND_TERRAIN_SET,
@@ -158,6 +159,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # Slice 7: an action resolved at the combat table, which
                 # holds what it took and what the table knew before.
                 KIND_ACTION,
+                # A Defend or Dodge taken by hand, which took the fighter's
+                # action and holds what they were doing before (issue #583).
+                KIND_STANCE,
                 # Slice 9: a survival save that was made, which holds what
                 # it left on the record and what was there before.
                 KIND_SURVIVAL_SAVE,

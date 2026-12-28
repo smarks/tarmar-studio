@@ -31,12 +31,14 @@ from expeditions.combat import (
     read_exchange,
 )
 from expeditions.dice import Owed
+from expeditions.log_entries import heading_of
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
     ARC_SIDE,
     ARCS,
     KIND_READIED,
+    ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
     Seat,
@@ -55,6 +57,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
 from .helpers import (
+    begin_next_turn,
     hold_total,
     pair,
     ready_on_the_workbench,
@@ -450,7 +453,7 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         )
         return card
 
-    def make_ready(self, seen: object) -> object:
+    def make_ready(self, seen: object) -> ExpeditionEvent:
         return combat.make_ready(
             self.expedition.pk, self.game_master, self.kael_ref, seen
         )
@@ -507,6 +510,14 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         line.refresh_from_db()
         self.assertFalse(line.undoable)
         self.assertIsNone(line.undone_at)
+        # Undo's note on it (#575) claims no change and no death: neither was.
+        said = words().log
+        self.assertIn(
+            said.undo_passes_over.format(
+                line=heading_of(line), reason=said.undo_passed_set_aside
+            ),
+            undo.offer(self.expedition).passed_over,
+        )
 
     def test_undo_after_the_reload_changed_since_leaves_it_and_says_so(self):
         self.act(A_MISS, self.shooting)
@@ -833,7 +844,7 @@ class ALastShotStatedTest(StatedTestCase):
         # The next turn, its initiative the site's: still beside Kael, the
         # archer has no last shot back.
         self.never.stop()
-        combat.next_turn(self.expedition.pk, self.game_master, 0)
+        begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.never.start()
         self.assertIsNone(read_exchange(self.fresh(self.at_kael)).owed)
         self.assert_nothing_to_choose(self.at_kael)
@@ -1527,6 +1538,4 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
         self.assertIn(escape(combat.stale_words()), bench.group(0))
         self.assertIn(self.url("start_over", self.shooting.pk), bench.group(0))
         self.assertNotIn("data-roll", bench.group(0))
-        self.assertRegex(
-            bench.group(0), r'id="expedition-workbench-resolve"[^>]* disabled'
-        )
+        self.assertNotIn('id="expedition-workbench-resolve"', bench.group(0))

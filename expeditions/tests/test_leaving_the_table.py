@@ -35,7 +35,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import Party, PartyMembership, seat_character
 
-from .helpers import hold_total, pair
+from .helpers import hold_total, pair, response_wanted
 from .test_create_character import CreateCharacterTestCase
 from .test_resolve import Named
 from .test_workbench_resolve import DAMAGE_FACE
@@ -542,7 +542,7 @@ class AResponseGoesWithWhoeverLeavesTest(MiraIsTheTargetTestCase):
                     read = self.read()
                     self.assertEqual((read.target, read.response), (self.mira_ref, ""))
                     self.assertEqual(
-                        read.resolve_why_not, words().workbench.choose_response_first
+                        read.resolve_why_not, response_wanted("Mira", DEFENDING)
                     )
 
     def test_one_back_before_the_table_heard_is_as_one_never_seated(self):

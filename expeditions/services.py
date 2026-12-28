@@ -31,7 +31,6 @@ from django.utils import timezone
 
 from battle.models import Battle
 from characters import services as character_services
-from characters.embedding import embedded_sheet_address
 from characters.models import Character, CurrentCondition, characters_visible_to
 from parties.models import Party, PartyMembership, live_parties, seat_character
 from parties.refusal_words import refusal_words as parties_refusal_words
@@ -217,8 +216,9 @@ class MemberRow:
         weapon_in_hand: The name of the weapon in hand, or ``""`` for none.
         carries_no_weapon: Whether the character has no weapon at all
             (``Character.carries_no_weapon``); false when not shown.
-        battle: The live battle on the hex board that holds them
-            (:func:`live_fights`), when they are shown; else ``None``.
+        battles: The live battles on the hex board that hold them, the
+            oldest first (:func:`live_fights`), when they are shown; empty
+            for none.
     """
 
     membership: PartyMembership
@@ -227,7 +227,7 @@ class MemberRow:
     condition: CurrentCondition | None
     weapon_in_hand: str
     carries_no_weapon: bool
-    battle: Battle | None = None
+    battles: tuple[Battle, ...] = ()
 
     @property
     def ref(self) -> str:
@@ -239,11 +239,6 @@ class MemberRow:
         """Whether the character's pools are known, so they can be set."""
         return self.shown and self.condition is not None
 
-    @property
-    def editor_address(self) -> str:
-        """The member's sheet as the dashboard's edit panel frames it (#427)."""
-        return embedded_sheet_address(self.character.pk)
-
 
 def weapon_in_hand_name(character: Character) -> str:
     """The name of the weapon the character starts a fight with, the one its
@@ -254,10 +249,10 @@ def weapon_in_hand_name(character: Character) -> str:
     return character.equipment_rows[index].name
 
 
-def live_fights(expedition: Expedition) -> dict[int, Battle]:
-    """The live battle on the hex board that holds each character at the
-    expedition's table, the party's members and the people standing, by the
-    character's primary key
+def live_fights(expedition: Expedition) -> dict[int, tuple[Battle, ...]]:
+    """The live battles on the hex board that hold each character at the
+    expedition's table, the party's members and the people standing, the
+    oldest first, by the character's primary key
     (:func:`characters.services.live_fights_of`): one query for them all,
     which a page makes once and hands to each reader."""
     at_the_table = Q(
@@ -272,7 +267,9 @@ def live_fights(expedition: Expedition) -> dict[int, Battle]:
 
 
 def member_rows(
-    expedition: Expedition, viewer: Any, fights: Mapping[int, Battle] | None = None
+    expedition: Expedition,
+    viewer: Any,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> list[MemberRow]:
     """The party's members, in roster order, as ``viewer`` may see them.
 
@@ -311,7 +308,7 @@ def member_rows(
                 condition=condition,
                 weapon_in_hand=weapon_in_hand_name(character) if shown else "",
                 carries_no_weapon=shown and character.carries_no_weapon,
-                battle=fights.get(character.pk) if shown else None,
+                battles=fights.get(character.pk, ()) if shown else (),
             )
         )
     return rows
@@ -1196,14 +1193,14 @@ class Unchanged:
 
 #: The lines that begin the turn the table is in: a turn begun, and combat
 #: ended, which takes the turn count back to none.
-_TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
+TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
 
 
 def turn_began(expedition: Expedition) -> int:
     """Where the turn the table is in began in the log: the sequence of the
     newest turn begun or combat ended, or 0 when there is neither."""
     return (
-        expedition.events.filter(kind__in=_TURN_BOUNDARIES)
+        expedition.events.filter(kind__in=TURN_BOUNDARIES)
         .order_by(f"-{EVENT_SEQUENCE}")
         .values_list(EVENT_SEQUENCE, flat=True)
         .first()

@@ -9,7 +9,7 @@
  */
 
 const { untilTheNextPressCounts } = require('./answered');
-const { expect, searchPicker, untilAnswered } = require('./fixtures');
+const { expect, searchPicker, untilAnswered, TEST_ADMIN } = require('./fixtures');
 const { runDjangoShell, readDjangoJson, readDjangoJsonOnce } = require('./django');
 const { pinDice } = require('./dice');
 
@@ -31,6 +31,8 @@ const EXPEDITION_POSTS = {
     peopleAdd: '/encounters/add-people/',
     encounterClear: /\/encounters\/\d+\/clear\/$/,
     figurePools: /\/figures\/\d+\/pools\/$/,
+    /** A person's sheet saved in the edit panel. */
+    figureSheetChanged: /\/figures\/\d+\/sheet\/changed\/$/,
     figureRename: /\/figures\/\d+\/rename\/$/,
     figureVary: /\/figures\/\d+\/vary\/$/,
     figureRefine: /\/figures\/\d+\/refine\/$/,
@@ -39,6 +41,7 @@ const EXPEDITION_POSTS = {
     unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
     stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
+    endTurn: '/combat/end-turn/',
     rollInitiative: '/combat/roll-initiative/',
     setInitiative: '/combat/set-initiative/',
     /** Roll pressed for one of the rolls outside the workbench. */
@@ -94,6 +97,17 @@ const PAIRING = '.expedition-pairing';
 const WORKBENCH = '#expedition-workbench';
 const WORKBENCH_LINE = '#expedition-workbench-line';
 const WORKBENCH_ROLL = '#expedition-workbench-roll';
+/** That roll before everything is chosen for it, every control of it off, and
+ *  once it is thrown and may be accepted (#581). */
+const WORKBENCH_ROLL_WAITING = `${WORKBENCH_ROLL}[data-roll-waiting]`;
+const WORKBENCH_ROLL_THROWN = `${WORKBENCH_ROLL}:not([data-roll-waiting])`;
+/** What to press next, at the foot of the workbench (#583): Next actor while
+ *  somebody else can act, End turn while anybody can, Next turn once nobody. */
+const NEXT_ACTOR = '#expedition-workbench-next-actor';
+const END_TURN = '#expedition-end-turn';
+const NEXT_TURN = '#expedition-next-turn';
+/** What stands in place of the choices once the turn is over. */
+const TURN_OVER = '#expedition-turn-over';
 /** Every request to an expedition, its page and a reload of it included: a die
  *  may be thrown at any of them, since a roll is made as what asks for it is
  *  drawn. startExpedition pins them all, for every tab, to a seed whose numbers
@@ -179,7 +193,7 @@ const PENDING_FORM = '[data-expedition-pending]';
  * form posted through submitAction has been painted, or its refusal shown.
  *
  * Only those forms carry the mark. A self-saving field's save (autosave.js)
- * and a card's repaint (repaintMember) post without it, so this does not wait
+ * and a card's repaint (repaintCharacter) post without it, so this does not wait
  * for them; nor for a pending form that a paint has since replaced, which is
  * no longer on the page to be found. Then until the next press counts, for the
  * presses a spec makes by hand, without untilAnswered.
@@ -228,6 +242,22 @@ function chooseAndPaint(page, action) {
 }
 
 /**
+ * Every control on the dashboard that is there and disabled, which none may
+ * be (#582) but the dice of an attack being set up and a form on its way. A
+ * button that is hidden is not there; one in a shut fold is.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>} each one's opening tag
+ */
+async function disabledControls(page) {
+    await untilNothingPending(page);
+    return page.locator('#expedition-dashboard').evaluate((dashboard, waiting) => (
+        Array.from(dashboard.querySelectorAll(':disabled, [aria-disabled="true"]'))
+            .filter((control) => !control.closest(waiting) && getComputedStyle(control).visibility !== 'hidden')
+            .map((control) => control.cloneNode(false).outerHTML)
+    ), WORKBENCH_ROLL_WAITING);
+}
+
+/**
  * Choose on the combat workbench, each choice sent as it changes: the actor
  * and the target by their refs, the range when one is given, one of the
  * actor's options and, when the option asks for one, the target's response.
@@ -256,12 +286,12 @@ async function chooseOnTheWorkbench(page, {
     }
     if (letter === null) return bench;
     const options = '#expedition-workbench-options input[name="letter"]';
-    const option = bench.locator(letter ? `${options}[value="${letter}"]` : `${options}:not([disabled])`).first();
+    const option = bench.locator(letter ? `${options}[value="${letter}"]` : options).first();
     await expect(option).toBeEnabled();
     if (!await option.isChecked()) await chooseAndPaint(page, () => option.check());
     const responses = bench.locator('#expedition-workbench-responses');
     const chosen = responses.locator(`input[value="${response}"]`);
-    if (await responses.getAttribute('disabled') === null && !await chosen.isChecked()) {
+    if (await responses.locator('input').count() > 0 && !await chosen.isChecked()) {
         await chooseAndPaint(page, () => chosen.check());
     }
     return bench;
@@ -302,7 +332,7 @@ async function setOnTheWorkbench(page, name, value) {
  * @param {object} [options] - as untilAnswered takes them
  */
 async function stateOnTheWorkbench(page, total, options = {}) {
-    const roll = page.locator(`${COMBAT} ${WORKBENCH_ROLL}`);
+    const roll = page.locator(`${COMBAT} ${WORKBENCH_ROLL_THROWN}`);
     await untilPainted(page, EXPEDITION_POSTS.workbenchState, async () => {
         await roll.locator('input[name="total"]').fill(String(total));
         await roll.locator(`${WORKBENCH_ROLL}-accept`).click();
@@ -594,12 +624,31 @@ async function savesOf(page, ref) {
 }
 
 /**
+ * Begin the next turn as the page lets the Game Master, whoever has acted:
+ * Next turn once everybody who can has, else End turn, its question answered
+ * yes (#583). Comes back once the turn begun is painted.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Response>} the server's answer
+ */
+async function beginNextTurn(page) {
+    await untilNothingPending(page);
+    await expect(page.locator(`${NEXT_TURN}, ${END_TURN}`)).toBeVisible();
+    if (await page.locator(NEXT_TURN).count()) {
+        return untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+    }
+    return untilPainted(page, EXPEDITION_POSTS.endTurn, async () => {
+        await page.click(END_TURN);
+        await page.click(CONFIRM_YES);
+    });
+}
+
+/**
  * Begin the next turn and accept every roll for its initiative, so the
  * workbench is on the first to move.
  * @param {import('@playwright/test').Page} page
  */
 async function nextTurnAndItsInitiative(page) {
-    await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+    await beginNextTurn(page);
     await acceptEveryInitiative(page);
 }
 
@@ -627,7 +676,7 @@ async function typeAHit(page, end = 'min') {
     const face = await bench.locator(WORKBENCH_LINE).getAttribute('data-face');
     expect(Number(face)).toBeLessThan(20);
     await stateOnTheWorkbench(page, face);
-    const owed = bench.locator(WORKBENCH_ROLL);
+    const owed = bench.locator(WORKBENCH_ROLL_THROWN);
     while (await owed.count()) {
         await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute(end));
     }
@@ -1377,7 +1426,71 @@ print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain
 `, QUIET_DAYS_TAG);
 }
 
+/**
+ * Put a character on the board of a live battle of the Game Master's.
+ * @param {string} characterName - the exact name the spec gave them
+ * @param {string} battleName
+ * @returns {string} the path of the battle's own page
+ */
+function onALiveBoard(characterName, battleName) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from battle.services import create_battle
+from characters.models import Character
+battle = create_battle(
+    get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)}),
+    name=${JSON.stringify(battleName)}, count=1, seed=3,
+    character_ids=(Character.objects.get(name=${JSON.stringify(characterName)}).pk,),
+)
+print("BATTLE " + json.dumps(reverse("battle:detail", args=[battle.pk])))
+`, 'BATTLE');
+}
+
+/** Delete the battles of a name, which lets go whoever they hold. */
+function deleteBattlesNamed(name) {
+    inTheDatabase(`
+from battle.models import Battle
+Battle.objects.filter(name=${JSON.stringify(name)}).delete()
+`);
+}
+
+/** The dashboard's edit panel, and the sheet framed in it. */
+const EDIT_PANEL = '#expedition-edit-panel';
+const EDIT_PANEL_CLOSE = `${EDIT_PANEL} [data-edit-panel-close]`;
+/** The name on a card that opens the character's sheet in it. */
+const OPENS_EDITOR = '[data-expedition-edit-panel]';
+
+/**
+ * Open a character's sheet in the edit panel by the name on their card, a
+ * party member's or a person's, and come back once the editor is there.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {import('@playwright/test').Locator} card
+ * @param {(name: import('@playwright/test').Locator) => Promise<unknown>} [press]
+ *     how the name is pressed, a click unless told otherwise
+ * @returns {Promise<import('@playwright/test').FrameLocator>} the sheet
+ */
+async function openEditorOf(page, card, press = (name) => name.click()) {
+    const name = card.locator(OPENS_EDITOR);
+    const character = await card.getAttribute('data-character-id');
+    await press(name);
+    await expect(page.locator(EDIT_PANEL)).toBeVisible();
+    const frame = `${EDIT_PANEL} iframe`;
+    await expect(page.locator(frame)).toHaveAttribute('src', new RegExp(`/${character}/`));
+    const sheet = page.frameLocator(frame);
+    await expect(sheet.locator('#id_name')).toHaveValue(/\S/);
+    return sheet;
+}
+
 module.exports = {
+    disabledControls,
+    EDIT_PANEL,
+    EDIT_PANEL_CLOSE,
+    OPENS_EDITOR,
+    openEditorOf,
+    onALiveBoard,
+    deleteBattlesNamed,
     untilNothingPending,
     OUTCOME,
     expectOutcome,
@@ -1393,6 +1506,13 @@ module.exports = {
     WORKBENCH,
     WORKBENCH_LINE,
     WORKBENCH_ROLL,
+    WORKBENCH_ROLL_WAITING,
+    WORKBENCH_ROLL_THROWN,
+    NEXT_ACTOR,
+    END_TURN,
+    NEXT_TURN,
+    TURN_OVER,
+    beginNextTurn,
     SEED_OF_A_NATURAL_20,
     SEED_OF_A_NATURAL_1,
     WORKBENCH_OUTCOME,

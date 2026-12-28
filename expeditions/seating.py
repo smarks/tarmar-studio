@@ -30,6 +30,7 @@ from typing import Any
 from tarmar_engine.state import CombatantState, WeaponState
 
 from battle.adaptation import snapshot_beast
+from battle.models import Battle
 from battle.profiles import tarmar_engine_profile
 from battle.services import snapshot_character
 from bestiary.models import Beast
@@ -38,6 +39,10 @@ from characters.models import Character
 
 from .figures import STAT_FIELDS
 from .models import ExpeditionFigure, Seat, Workbench
+
+# Read from here by whatever writes or reads a seat's table state.
+from .payload_keys import TABLE_STATE_AFTER as TABLE_STATE_AFTER
+from .payload_keys import TABLE_STATE_BEFORE as TABLE_STATE_BEFORE
 from .wording import words
 
 #: What a seat may keep of the table's own state, by the engine's field
@@ -49,6 +54,9 @@ DODGING = "dodging"
 PRONE = "prone"
 OFF_BALANCE = "off_balance"
 LAST_SHOT_SPENT = "last_shot_spent"
+#: The stances that are a figure's action for the turn, held at any point of
+#: it, and that answer a blow. It holds one of them at a time.
+ACTION_STANCES: tuple[str, ...] = (DEFENDING, DODGING)
 TABLE_STATE_FLAGS: tuple[str, ...] = (
     DEFENDING,
     DODGING,
@@ -70,12 +78,8 @@ TABLE_STATE_ARMS: tuple[str, ...] = (
     WEAPON_SKILLS,
 )
 TABLE_STATE_FIELDS: tuple[str, ...] = (*TABLE_STATE_FLAGS, *TABLE_STATE_ARMS)
-#: How a line keeps a seat's table state before and after what it did: an
-#: action, for each of its two figures, and a turn begun, for each seat the
-#: turn changed (:data:`TURN_TABLE_STATES`). Undo reads both.
-TABLE_STATE_BEFORE = "table_state_before"
-TABLE_STATE_AFTER = "table_state_after"
-#: Where a turn's line keeps them, by the seat's primary key as text.
+#: Where a turn's line keeps each seat's table state before it and after, by
+#: the seat's primary key as text.
 TURN_TABLE_STATES = "table_states"
 #: Where a line about one seat's table state alone keeps which seat, by its
 #: primary key: a fighter made ready to shoot again.
@@ -241,6 +245,30 @@ def character_of(seat: Seat) -> Character | None:
     return seat.figure.character if seat.figure is not None else seat.member
 
 
+def battles_holding(
+    seat: Seat, fights: Mapping[int, tuple[Battle, ...]]
+) -> tuple[Battle, ...]:
+    """The live battles on the hex board that hold a seat's fighter, the
+    oldest first: while one does, they can do nothing at this table. Never any
+    for a monster.
+
+    Args:
+        seat: The seat.
+        fights: The live battles holding those at the table
+            (:func:`expeditions.services.live_fights`).
+    """
+    character = character_of(seat)
+    return () if character is None else fights.get(character.pk, ())
+
+
+def is_dead(seat: Seat) -> bool:
+    """Whether a seat's fighter is dead, by its own record."""
+    if seat.figure is not None and seat.figure.is_monster:
+        return seat.figure.is_dead
+    character = character_of(seat)
+    return character is not None and not character.is_alive
+
+
 def seat_name(seat: Seat) -> str:
     """What the table calls a seat's fighter: a member's own name, or a
     figure's name on the dashboard."""
@@ -330,13 +358,16 @@ def kept_after(figure: CombatantState, fresh: CombatantState) -> dict[str, Any]:
     return kept
 
 
+def stance_in(table_state: Mapping[str, Any]) -> str:
+    """The stance a table state holds that answers a blow, one of
+    :data:`ACTION_STANCES`, or ``""`` for neither."""
+    return next((stance for stance in ACTION_STANCES if table_state.get(stance)), "")
+
+
 def stance_held(seat: Seat) -> str:
     """The stance a seat's fighter holds that answers a blow:
     :data:`DEFENDING`, :data:`DODGING`, or ``""`` for neither."""
-    return next(
-        (stance for stance in (DEFENDING, DODGING) if seat.table_state.get(stance)),
-        "",
-    )
+    return stance_in(seat.table_state)
 
 
 def keep_table_state(

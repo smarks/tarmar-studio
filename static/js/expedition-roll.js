@@ -2,20 +2,26 @@
  * thrown and waiting to be accepted: expeditions/templates/expeditions/_roll.html.
  *
  * As the number in its box changes, the line beneath says what that number
- * comes to, and Accept and Accept all are on only for a number the dice can
- * show. No rule of the game is here: the server sends what every number comes
- * to (`data-bands`, each a lowest, a highest, words and whether a fighter dies
- * of it) and what to say of any other (`data-cannot-show`), and this file looks
+ * comes to, and Accept and Accept all are there only for a number the dice can
+ * show; the room they take is kept (tarmar-studio #582, expedition.css). No
+ * rule of the game is here: the server sends what every number comes to
+ * (`data-bands`, each a lowest, a highest, words and whether a fighter dies of
+ * it) and what to say of any other (`data-cannot-show`), and this file looks
  * the number up. Roll, Accept and Accept all are ordinary dashboard forms, which
  * expedition.js posts.
  *
+ * A roll that is not thrown yet, since something is still to be chosen for its
+ * attack, is marked `data-roll-waiting`: its controls are off as the server
+ * drew them, and nothing here switches them on.
+ *
  * Several rolls may wait together as one set
  * (expeditions/templates/expeditions/_roll_set.html), with one Accept all for
- * them: it is off, the server's reason (`data-why-not`) written under it,
+ * them: it is hidden, the server's reason (`data-why-not`) written under it,
  * while the number in any of their boxes is none its dice can show.
  */
 (function (root) {
-  const ROLL = '[data-roll]';
+  /** A roll thrown; one that waits for a choice is off until it is drawn again. */
+  const ROLL = '[data-roll]:not([data-roll-waiting])';
   const TOTAL = 'input[name="total"]';
   const VERDICT = '[data-roll-verdict]';
   const ACCEPTS = 'button[data-roll-accept]';
@@ -29,6 +35,17 @@
   const SET_WHY_NOT = '[data-roll-set-why-not]';
   /** A whole number as typed: no point, no exponent, no sign but a minus. */
   const WHOLE = /^-?\d+$/;
+
+  /**
+   * Bring a button or take it away. Away it is disabled as well as hidden, so
+   * that Enter in the box beside it sends nothing.
+   * @param {HTMLButtonElement} button
+   * @param {boolean} off
+   */
+  function takeAway(button, off) {
+    button.hidden = off;
+    button.disabled = off;
+  }
 
   /**
    * What the number in a roll's box comes to, in the server's words.
@@ -60,7 +77,7 @@
     roll.toggleAttribute(GRAVE, verdict !== null && verdict.grave);
     roll.querySelector(TOTAL).setAttribute('aria-invalid', String(verdict === null));
     roll.querySelectorAll(ACCEPTS).forEach((button) => {
-      button.disabled = verdict === null;
+      takeAway(button, verdict === null);
     });
   }
 
@@ -73,7 +90,7 @@
    */
   function refreshSet(set) {
     const off = Boolean(set.querySelector(`[${IMPOSSIBLE}]`));
-    set.querySelector(SET_ACCEPT).disabled = off;
+    takeAway(set.querySelector(SET_ACCEPT), off);
     const line = set.querySelector(SET_WHY_NOT);
     const said = off ? set.dataset.whyNot : '';
     if (line.textContent !== said) line.textContent = said;

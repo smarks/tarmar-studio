@@ -24,13 +24,13 @@ const {
     armWithASword, partyCards, othersCards, fighterRef, untilPainted, setFatigue, LOG_ENTRY, COMBAT,
     INITIATIVE_ROLLS, INITIATIVE_ROW, WORKBENCH_WAITS, DOUBLE_PRESS_DAY, acceptWithADoublePress, initiativeRow, initiativeWaiting,
     acceptEveryInitiative, chooseThePricedAttack, onTheRecord, setOnTheWorkbench, WORKBENCH_ROLL,
+    beginNextTurn,
 } = require('./expedition');
 
-const ORDER = '#expedition-initiative .expedition-initiative-order li';
+const ORDER = '#expedition-initiative .expedition-initiative-order li[data-initiative-total]';
 const ACCEPT_ALL = `${INITIATIVE_ROLLS}-accept-all`;
 const WHY_NOT = `${INITIATIVE_ROLLS}-why-not`;
 const ACTOR = '#expedition-workbench-actor';
-const NEXT_TURN = '#expedition-next-turn';
 const COMBAT_REFUSAL = `${COMBAT} > [data-expedition-error]`;
 
 /** The turn's initiative as the server keeps it: each fighter's die, by ref. */
@@ -70,7 +70,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await addMember(page, member);
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 2);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+        await beginNextTurn(page);
         const refs = [
             await fighterRef(partyCards(page).first()),
             await fighterRef(othersCards(page).nth(0)),
@@ -173,8 +173,8 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         for (const wrong of ['7', '0', '-1']) {
             await box(page, first).fill(wrong);
             await expect(page.locator(`${initiativeRow(first)}-verdict`)).toHaveText(why);
-            await expect(page.locator(`${initiativeRow(first)}-accept`)).toBeDisabled();
-            await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+            await expect(page.locator(`${initiativeRow(first)}-accept`)).toBeHidden();
+            await expect(page.locator(ACCEPT_ALL)).toBeHidden();
             await expect(page.locator(WHY_NOT)).toBeVisible();
             await expect(page.locator(ACCEPT_ALL)).toHaveAccessibleDescription(
                 `${title} ${await page.locator(WHY_NOT).textContent()}`,
@@ -184,7 +184,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await accept(page, memberRef);
         await expect(box(page, first)).toHaveValue('-1');
         expect(await thrownFor(page, initiativeRow(first))).toBe(thrown[first]);
-        await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+        await expect(page.locator(ACCEPT_ALL)).toBeHidden();
         await expect(page.locator(WHY_NOT)).toBeVisible();
         expect(Object.keys(kept(dashboard))).toEqual([memberRef]);
         // Put right, both are on again and the reason is gone.
@@ -319,7 +319,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         expect(Object.keys(kept(dashboard)).sort()).toEqual([...refs, joined].sort());
 
         // The next turn: the member down, nobody is left to fight the beasts.
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+        await beginNextTurn(page);
         await expect(page.locator(INITIATIVE_ROW)).toHaveCount(4);
         await setFatigue(page, member, 0);
         await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
@@ -345,7 +345,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
                     expect(await thrownFor(page, initiativeRow(ref))).toBe(thrown[ref]);
                 }
                 await throwTheFirstNumbers(page);
-                await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+                await beginNextTurn(page);
                 expect(Object.keys(await initiativeWaiting(page))).toEqual(refs);
             }
         }

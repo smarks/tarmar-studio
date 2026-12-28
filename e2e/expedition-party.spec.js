@@ -23,6 +23,7 @@ const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, NEW_EXPEDITION, END_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, memberRow, addMember,
     setFatigue, fatigueOf, choosePartyNamed, inTheDatabase, deleteExpeditionsNamed, LOG_ENTRY,
     SAVE_ROW, GRAVE, untilPainted, NEAR_THE_TOP, standAt,
+    EDIT_PANEL, EDIT_PANEL_CLOSE, OPENS_EDITOR, openEditorOf,
 } = require('./expedition');
 const { readDjangoJson } = require('./django');
 
@@ -281,25 +282,6 @@ print("ASKED " + json.dumps(time.time()))
         expect(unhurt.current).toBe(unhurt.maximum);
         await expect(row.locator('.expedition-pool-body .expedition-pool-figure')).toHaveText(/^\d+\/\d+$/);
         await expect(row.locator('.expedition-member-state')).not.toBeEmpty();
-
-        // The whole sheet to read, one press away (Sheet, beside the name, which
-        // opens it to edit: expedition-edit-panel.spec.js); it stays until closed. Beside the
-        // page, as here, it leaves the page in reach of the keyboard, and
-        // Escape closes it from anywhere.
-        const drawer = page.locator('#expedition-sheet-drawer');
-        await expect(drawer).toBeHidden();
-        await row.locator('.expedition-member-sheet').click();
-        await expect(drawer).toBeVisible();
-        await expect(drawer.locator('.gm-sheet-name')).toHaveText(first);
-        await expect(drawer.locator('.gm-sheet-attributes')).toBeVisible();
-        await expect(drawer.locator('.gm-sheet-detach')).toHaveCount(0);
-        await expect(drawer.locator('[data-expedition-drawer-close]')).toBeFocused();
-        await page.keyboard.press('Shift+Tab');
-        expect(await drawer.evaluate((panel) => panel.contains(document.activeElement))).toBe(false);
-        expect(await page.locator('.expedition-grid').evaluate((grid) => grid.inert)).toBe(false);
-        await page.keyboard.press('Escape');
-        await expect(drawer).toBeHidden();
-        await expect(row.locator('.expedition-member-sheet')).toBeFocused();
 
         // Set Fatigue: the card, the log, the live status, a reload and the
         // party agree; the control stays open with the focus still on it.
@@ -601,25 +583,17 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         });
         await page.setViewportSize(PHONE_SCREEN);
 
-        // The drawer takes the whole screen, the page behind it is out of
-        // reach while it does, and its close button is in reach. The menu is
-        // shut first: open, it is drawn over the member's card.
+        // The edit panel takes the whole screen, and its close button is in
+        // reach. The menu is shut first: open, it is drawn over the member's
+        // card.
         await shutExpeditionMenu(page);
-        await row.locator('.expedition-member-sheet').click();
-        const drawer = page.locator('#expedition-sheet-drawer');
-        await expect(drawer).toBeVisible();
-        const drawn = await drawer.boundingBox();
+        await openEditorOf(page, row);
+        const drawn = await page.locator(EDIT_PANEL).boundingBox();
         expect(Math.round(drawn.width)).toBe(PHONE_SCREEN.width);
-        expect(await page.locator('.expedition-grid').evaluate((grid) => grid.inert)).toBe(true);
-        // Over everything, it holds the keyboard: Tab goes round inside it.
-        await expect(drawer.locator('[data-expedition-drawer-close]')).toBeFocused();
-        await page.keyboard.press('Shift+Tab');
-        expect(await drawer.evaluate((panel) => panel.contains(document.activeElement))).toBe(true);
-        await page.keyboard.press('Tab');
-        await expect(drawer.locator('[data-expedition-drawer-close]')).toBeFocused();
-        await drawer.locator('[data-expedition-drawer-close]').click();
-        await expect(drawer).toBeHidden();
-        expect(await page.locator('.expedition-grid').evaluate((grid) => grid.inert)).toBe(false);
+        await expect(page.locator(EDIT_PANEL_CLOSE)).toBeFocused();
+        await page.click(EDIT_PANEL_CLOSE);
+        await expect(page.locator(EDIT_PANEL)).toBeHidden();
+        await expect(row.locator(OPENS_EDITOR)).toBeFocused();
     });
 
     test('a player has no dashboard: no menu entry and no page', async ({ page }) => {

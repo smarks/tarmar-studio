@@ -19,6 +19,7 @@ const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, armWithASword, deleteExpeditionsNamed,
     LOG_ENTRY, COMBAT, WORKBENCH_LAST_BLOW, OUTCOME, expectOutcome, partyCards, othersCards, fighterRef,
     chooseThePricedAttack, stateOnTheWorkbench, typeAHit, setFatigue, daysThatMeetNothing,
+    beginNextTurn,
 } = require('./expedition');
 
 /** A d20 that hits nothing and fumbles nothing. */
@@ -78,9 +79,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         expect(await expectOutcome(dice, 'good')).toBe(membersHit);
 
         // A turn on, the beast misses: neither.
-        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => (
-            page.locator(`${COMBAT} form[action$="/combat/next-turn/"] button`).click()
-        ));
+        await beginNextTurn(page);
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
         await stateOnTheWorkbench(page, A_MISS);
         await written();

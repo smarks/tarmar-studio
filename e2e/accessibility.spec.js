@@ -42,6 +42,8 @@ const {
     onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
     DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW,
     SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE, saveRow, savesOf, acceptEverySave,
+    beginNextTurn, WORKBENCH_ROLL_THROWN, TURN_OVER, acceptEveryInitiative, setMonsterBody,
+    openEditorOf,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -108,7 +110,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         expeditionName = '';
     });
 
-    test('the dashboard has no axe violations at any of the three widths, its sheet drawer open or shut', async ({ page }) => {
+    test('the dashboard has no axe violations at any of the three widths, its edit panel open or shut', async ({ page }) => {
         test.setTimeout(120000);
         const member = uniqueName('Axe Member');
         await loginAs(page, TEST_ADMIN);
@@ -190,8 +192,8 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
 
             await shutExpeditionMenu(page);
-            await memberRow(page, member).locator('.expedition-member-sheet').click();
-            await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
+            await openEditorOf(page, memberRow(page, member));
+            // The framed sheet too, a weapon among its equipment.
             const open = await violations(page);
             expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
         }
@@ -207,7 +209,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await addMember(page, member);
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 3);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         const rows = page.locator(INITIATIVE_ROW);
         await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
             rows.first().locator('button[data-roll-accept]').click()
@@ -219,7 +221,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             const waiting = await violations(page);
             expect(waiting, `${viewport.name}, waiting:\n${describe(waiting)}`).toEqual([]);
             await rows.nth(1).locator('input[name="total"]').fill('9');
-            await expect(page.locator(`${INITIATIVE_ROLLS}-accept-all`)).toBeDisabled();
+            await expect(page.locator(`${INITIATIVE_ROLLS}-accept-all`)).toBeHidden();
             const off = await violations(page);
             expect(off, `${viewport.name}, one that cannot be:\n${describe(off)}`).toEqual([]);
         }
@@ -268,13 +270,13 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
-        // A count past the most the server holds: Set is off for it, with
-        // its reason beside it, and the form sent anyway (as a stale or
+        // A count past the most the server holds: Set is away for it, with
+        // its reason under it, and the form sent anyway (as a stale or
         // scripted page would) is refused, in words, on the panel.
         await openByHand(page, BY_HAND.daysCount);
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
-        await expect(page.locator('#expedition-days-set')).toBeDisabled();
+        await expect(page.locator('#expedition-days-set')).toBeHidden();
         await expect(page.locator('#expedition-days-set-why')).toBeVisible();
         await untilAnswered(page, EXPEDITION_POSTS.days, () => (
             page.locator('#expedition-days-set-count').evaluate((box) => box.form.requestSubmit())
@@ -356,7 +358,7 @@ character.save(update_fields=["fatigue_damage"])
             const found = await violations(page);
             expect(found, `${viewport.name}:\n${describe(found)}`).toEqual([]);
             await total(memberRef).fill('2');
-            await expect(page.locator(`${saveRow(memberRef)}-accept`)).toBeDisabled();
+            await expect(page.locator(`${saveRow(memberRef)}-accept`)).toBeHidden();
             const impossible = await violations(page);
             expect(impossible, `${viewport.name}, impossible:\n${describe(impossible)}`).toEqual([]);
         }
@@ -397,8 +399,11 @@ character.save(update_fields=["fatigue_damage"])
             }
         };
 
+        // Nothing chosen: the roll waits, every control of it off (#581).
+        await atEveryWidth('a roll that waits');
+
         // The member's blow at the beast chosen, no response: the boxes,
-        // the options and responses, the dice and Resolve on.
+        // the options and responses, and the dice on.
         const memberRef = await fighterRef(partyCards(page).first());
         await chooseThePricedAttack(page, dashboard, {
             actor: memberRef,
@@ -430,7 +435,7 @@ character.save(update_fields=["fatigue_damage"])
         // The rest typed. Each die is the least it can show, so the blow
         // cannot fell the beast, as a rolled one could on some throws: the
         // outcome written below stays the beast's whatever is thrown.
-        while (await roll.count()) {
+        while (await bench.locator(WORKBENCH_ROLL_THROWN).count()) {
             await stateOnTheWorkbench(page, await roll.locator('input[name="total"]').getAttribute('min'));
         }
 
@@ -449,6 +454,15 @@ character.save(update_fields=["fatigue_damage"])
         await chooseAndPaint(page, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
         await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();
         await atEveryWidth('nobody the target');
+
+        // One who has acted, chosen again; and the turn over (#583).
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-actor').selectOption(memberRef));
+        await expect(bench.locator('#expedition-workbench-acted')).toBeVisible();
+        await atEveryWidth('one who has acted');
+        await acceptEveryInitiative(page);
+        await setMonsterBody(page, 0);
+        await expect(bench.locator(TURN_OVER)).toBeVisible();
+        await atEveryWidth('the turn over');
     });
 
     test('the expedition list and the form that starts one have no axe violations', async ({ page }) => {

@@ -1,0 +1,48 @@
+{% comment %}
+The foot of the combat workbench: the one place that holds what to press next
+(issue #583). Next turn once everybody who can act has acted; before that, Next
+actor while somebody else can act, and End turn, which ends the turn without
+those who have not. A button that would be refused is not drawn.
+
+End turn asks first, naming everybody who has not acted and, apart from them,
+whoever has and owes a roll for initiative, as every question of the dashboard
+is asked (data-expedition-confirm, expedition.js), and sends whom
+it named (without), so that an answer to another list ends nothing. Without
+scripts the question stands beside the button with a box to tick, and the form
+is sent as an ordinary one.
+
+The two that begin a turn cannot be undone, and may be drawn where Next actor or
+Accept was just pressed: data-expedition-no-undo has expedition.js count a quick
+second press from the moment they were drawn. A turn begun leaves the keyboard
+on the turn's own heading, over the rolls for its initiative.
+
+Takes bench, expedition and workbench_words and combat_words.
+{% endcomment %}
+{% with standing=bench.standing %}
+{% if standing.is_over %}
+<div class="expedition-workbench-next" id="expedition-workbench-foot" data-expedition-focus-after="turn">
+    <form method="post" action="{% url 'expeditions:next_turn' expedition.pk %}" data-expedition-action>
+        <noscript>{% csrf_token %}</noscript>
+        {# The turn this page shows: "next" is the one after it, and a page drawn before the turn moved on is told so. #}
+        <input type="hidden" name="turn" value="{{ bench.turn }}">
+        <button type="submit" class="button" id="expedition-next-turn" data-expedition-no-undo data-focus-key="next-turn" aria-describedby="expedition-initiative-note">{{ combat_words.next_turn_button }}</button>
+    </form>
+</div>
+{% elif standing.to_act %}
+<div class="expedition-workbench-next" id="expedition-workbench-foot" data-expedition-focus-after="turn">
+    {% if not bench.next_actor_why_not %}
+    <form method="post" action="{% url 'expeditions:workbench_next_actor' expedition.pk %}" data-expedition-action data-expedition-focus-after="workbench-heading">
+        <input type="hidden" name="seen" value="{{ bench.mark }}">
+        <button type="submit" class="button{% if not bench.actor_acted %} secondary{% endif %}" id="expedition-workbench-next-actor" data-focus-key="workbench-next-actor">{{ workbench_words.next_actor_button }}</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{% url 'expeditions:end_turn' expedition.pk %}" id="expedition-end-turn-form" data-expedition-action
+          data-expedition-confirm="{{ standing.question }}" data-expedition-confirm-label="{{ workbench_words.end_turn_button }}">
+        <noscript>{% csrf_token %}<label><input type="checkbox" name="confirmed" value="1" required> {{ standing.question }}</label></noscript>
+        <input type="hidden" name="turn" value="{{ bench.turn }}">
+        <input type="hidden" name="without" value="{{ standing.mark }}">
+        <button type="submit" class="button expedition-end-turn" id="expedition-end-turn" data-expedition-no-undo data-focus-key="end-turn-{{ bench.turn }}" aria-describedby="expedition-initiative-note">{{ workbench_words.end_turn_button }}</button>
+    </form>
+</div>
+{% endif %}
+{% endwith %}

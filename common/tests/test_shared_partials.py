@@ -7,6 +7,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
+from common.templatetags.page_address import PAGE_ADDRESS
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
 
 
@@ -119,6 +120,17 @@ class SignInUrlTagTest(SimpleTestCase):
 
     def test_it_points_at_login_and_comes_back_here(self):
         tag, _ = self.render("/tarmar/battles/7/")
+
+        self.assertEqual(
+            tag, f"{reverse('login')}?next=/tarmar/battles/7/{CHOSEN_MARK}"
+        )
+
+    def test_a_page_that_names_its_own_address_is_come_back_to_there(self):
+        """The answer to a refused post is drawn at an address that takes
+        only a post (tarmar-studio #573)."""
+        request = RequestFactory().post("/tarmar/battles/7/start/")
+        context = Context({"request": request, PAGE_ADDRESS: "/tarmar/battles/7/"})
+        tag = Template("{% load sign_in %}{% sign_in_url %}").render(context)
 
         self.assertEqual(
             tag, f"{reverse('login')}?next=/tarmar/battles/7/{CHOSEN_MARK}"

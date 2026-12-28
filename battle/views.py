@@ -74,6 +74,7 @@ from common.pickers import NO_SUCH_PICKER, asked_for, picker_body_response
 from common.rate_limit import too_many_requests_json
 from common.refusal_words import refusal_words as common_refusal_words
 from common.seeds import InvalidSeed, parse_seed
+from common.templatetags.page_address import PAGE_ADDRESS
 
 from . import (
     agreement,
@@ -123,6 +124,7 @@ from .persistence import (
 from .pickers import SETUP_PICKER_KINDS, claim_picker, setup_picker
 from .refusal_words import refusal_words
 from .refusals import BattleRefusal, RosterChanged
+from .return_links import battle_address, dashboard_way_back, expedition_left
 from .services import (
     BARE_HANDED_KEY,
     BEAST_ENTRY,
@@ -830,6 +832,9 @@ def _setup_context(
         # search that reaches every page (#864).
         "shelf_picker": setup_picker(draft, actor, "characters"),
         "setup_url": setup_url,
+        # The page's own address, for its sign-in links: the request's is the
+        # endpoint's on a page answering a refused post (#573).
+        PAGE_ADDRESS: setup_url,
         "max_seed": MAX_SEED - 1,
         "has_open_seats": any(row["kind"] == OPEN_SEAT_ENTRY for row in rows),
         # Each line's "Played by" menu (#338): what it saves as, and the
@@ -2309,7 +2314,13 @@ def windowed_events(battle, *, show_all: bool) -> tuple[list, int]:
     return list(battle.events.filter(turn__gte=first_shown)), earlier_turns
 
 
-def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict:
+def arena_context(
+    battle,
+    actor: Actor,
+    *,
+    show_all_turns: bool = False,
+    expedition_id: int | None = None,
+) -> dict:
     """The template context the arena partial renders a started battle from.
 
     ``battle/_arena_advance.html``, ``battle/_arena_restart.html``,
@@ -2325,6 +2336,8 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
             and whether the controls are offered at all.
         show_all_turns: Render the whole event log rather than the last
             :data:`LOG_TURN_WINDOW` turns of it (#662).
+        expedition_id: The expedition whose dashboard the page was reached
+            from, which the log's links keep (tarmar-studio #573).
     """
     events, earlier_turns = windowed_events(battle, show_all=show_all_turns)
     seats = seat_summaries(battle, actor)
@@ -2340,8 +2353,8 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
         "log_turn_window": LOG_TURN_WINDOW,
         "earlier_turns": earlier_turns,
         "showing_all_turns": show_all_turns,
-        "full_log_url": f"{reverse('battle:detail', args=[battle.pk])}?log=all",
-        "windowed_log_url": reverse("battle:detail", args=[battle.pk]),
+        "full_log_url": battle_address(battle.pk, expedition_id, log="all"),
+        "windowed_log_url": battle_address(battle.pk, expedition_id),
         # What the arena and roster panels draw, in the one shape both rules
         # profiles answer in (#251). json_script serializes it, so the browser
         # parses exactly what the advance endpoint returns thereafter.
@@ -2740,6 +2753,10 @@ class BattleDetailView(
         context = super().get_context_data(**kwargs)
         battle = context["battle"]
         actor = actor_of(self.request)
+        # The adventure dashboard it was reached from (tarmar-studio #573).
+        way_back = dashboard_way_back(self.request)
+        expedition_id = None if way_back is None else expedition_left(self.request)
+        context["way_back"] = way_back
         # The arena's own context (#345): what the arena partial and
         # battle.js need, shared with the GM chat's Battle tab.
         # ``?log=all`` opens the whole event log rather than its last few
@@ -2749,8 +2766,14 @@ class BattleDetailView(
                 battle,
                 actor,
                 show_all_turns=self.request.GET.get("log") == "all",
+                expedition_id=expedition_id,
             )
         )
+        # The page's own address, which its forms and its poll come back to:
+        # the request's is the endpoint's on a page answering a refused post.
+        context[PAGE_ADDRESS] = context[
+            "full_log_url" if context["showing_all_turns"] else "windowed_log_url"
+        ]
         context["combatants"] = battle.combatants.select_related("character", "beast")
         context["is_dm"] = actor.is_dm
         context["is_guest"] = actor.is_guest
@@ -3152,7 +3175,7 @@ def combatant_control(request, pk, combatant_id):
         return _refuse(request, battle, str(mode_error))
     if wants_json(request):
         return JsonResponse(battle_payload(battle, actor, [], request))
-    return redirect("battle:detail", pk=battle.pk)
+    return _back_or_detail(request, battle)
 
 
 @require_POST
@@ -3194,6 +3217,9 @@ def battle_delete(request, pk):
     that made it). Deleting an already-deleted battle is a 404 rather than a
     second write, which is also what stops a double-submit from moving
     ``deleted_at``.
+
+    Deleted from a page reached from an adventure dashboard, it goes back
+    there (tarmar-studio #573); from anywhere else, to the battle list.
     """
     actor = actor_of(request)
     battle = get_object_or_404(deletable_battles(actor), pk=pk, is_deleted=False)
@@ -3205,7 +3231,8 @@ def battle_delete(request, pk):
         battle.name,
         battle.pk,
     )
-    return redirect("battle:list")
+    way_back = dashboard_way_back(request)
+    return redirect("battle:list" if way_back is None else way_back.url)
 
 
 @require_POST
@@ -3234,7 +3261,7 @@ def battle_restore(request, pk):
     battle.is_deleted = False
     battle.deleted_at = None
     battle.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
-    return redirect("battle:detail", pk=battle.pk)
+    return _back_or_detail(request, battle)
 
 
 @require_POST
@@ -3394,7 +3421,7 @@ def battle_start(request, pk):
         start_battle(battle.pk, open_places_seen=open_places_seen)
     except BattleRefusal as start_error:
         return _detail_with_error(request, battle, str(start_error))
-    return redirect("battle:detail", pk=pk)
+    return _back_or_detail(request, battle)
 
 
 @require_POST
@@ -3428,7 +3455,7 @@ def seat_claim(request, pk, combatant_id):
         )
     except BattleRefusal as claim_error:
         return _detail_with_error(request, battle, str(claim_error))
-    return redirect("battle:detail", pk=pk)
+    return _back_or_detail(request, battle)
 
 
 @require_POST
@@ -3440,7 +3467,7 @@ def seat_release(request, pk, combatant_id):
         release_seat(battle.pk, combatant_id, actor.user, guest_key=actor.guest_key)
     except BattleRefusal as release_error:
         return _detail_with_error(request, battle, str(release_error))
-    return redirect("battle:detail", pk=pk)
+    return _back_or_detail(request, battle)
 
 
 @require_POST
@@ -3459,7 +3486,7 @@ def seat_ready(request, pk, combatant_id):
         )
     except BattleRefusal as ready_error:
         return _detail_with_error(request, battle, str(ready_error))
-    return redirect("battle:detail", pk=pk)
+    return _back_or_detail(request, battle)
 
 
 def _seat_hand_off(

@@ -34,7 +34,7 @@ configuration (``battle.wording``, config/battle-rulings.toml).
     {% if magic_bounds.can_rule %}
     <form method="post" action="{{ magic_bounds_url }}" class="magic-bounds-lift-form">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% include "battle/_back_here.html" %}
         <input type="hidden" name="{{ magic_bounds.fields.lifted }}" value="true">
         <label>
             <span class="sr-only">{{ magic_bounds.words.figure_label }}</span>

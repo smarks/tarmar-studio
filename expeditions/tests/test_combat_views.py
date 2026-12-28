@@ -174,12 +174,15 @@ class ThePanelTest(CombatPanelTestCase):
                 said.no_dice_note.format(
                     roll=words().roll.roll_button,
                     accept=words().roll.accept_button,
-                    accept_all=words().roll.accept_all_button,
+                    accept_rest=words().roll.accept_rest_button,
                 )
             ),
             panel,
         )
-        self.assertIn(f'action="{self.url("next_turn")}"', panel)
+        # Nobody has acted: End turn is what ends the turn, and Next turn is
+        # nowhere on the page (#583).
+        self.assertIn(f'action="{self.url("end_turn")}"', panel)
+        self.assertNotIn(f'action="{self.url("next_turn")}"', panel)
 
     def test_a_card_shows_the_fighter_as_the_engine_would_seat_them(self):
         Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=3)
@@ -237,7 +240,7 @@ class ThePanelTest(CombatPanelTestCase):
             workbench.reading(self.expedition, self.game_master).mark,
         )
         self.assertIn(f'action="{self.url("unpair", pairing.pk)}"', entry)
-        # Both may be pressed: neither is disabled, and no reason is given.
+        # Both may be pressed, and no reason is given.
         self.assertNotIn("disabled", entry)
         self.assertNotIn("why-not", entry)
 
@@ -272,12 +275,10 @@ class ThePanelTest(CombatPanelTestCase):
         read = workbench.reading(self.expedition, self.game_master)
         self.assertEqual(bench.count("data-option="), len(read.shown_options))
         self.assertLess(len(read.shown_options), len(read.options))
-        # The pair chosen, its Select says so and cannot be pressed again.
+        # The pair chosen, that is said in place of its Select.
         entry = self.entry(pairing, self.panel())
         self.assertIn(escape(words().workbench.pairing_chosen), entry)
-        self.assertRegex(
-            entry, r'data-focus-key="select-\d+" disabled aria-describedby='
-        )
+        self.assertNotIn('data-focus-key="select-', entry)
 
     def test_with_no_number_the_workbench_prices_nothing_and_keeps_the_range(self):
         pairing = self.kael_at_the_wolf(range_hexes=6)
@@ -414,6 +415,8 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         answer = self.select(self.kael_at_the_wolf()).json()
 
         def lines(markup):
+            # The token against forged posts is masked anew each time.
+            markup = re.sub(r'(?<=name="csrfmiddlewaretoken" value=")\w+', "", markup)
             return [line.strip() for line in markup.splitlines() if line.strip()]
 
         page = lines(self.client.get(self.url("dashboard")).content.decode())
@@ -662,7 +665,7 @@ class StanceAndTurnEndpointsTest(CombatPanelTestCase):
 
     def test_the_next_turn_answers_with_the_panel_and_the_line(self):
         self.stance(DEFENDING)
-        response = self.post_json(self.url("next_turn"), {"turn": "0"})
+        response = self.post_next_turn("0")
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         line = self.expedition.events.get(kind=KIND_TURN)
@@ -799,7 +802,13 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         bench = self.choose(self.bench(), actor=self.wolf_ref)
         bench = self.choose(bench, target=workbench.NOBODY)
         bench = self.choose(bench, letter="k")
-        self.assertNotRegex(bench, r'id="expedition-workbench-resolve"[^>]* disabled')
+        # No die to come: no roll, not even one that waits, and the button
+        # says what it does (#581).
+        resolve = found(
+            r'<button[^>]*id="expedition-workbench-resolve".*?</button>', bench
+        )
+        self.assertNotIn(" disabled", resolve)
+        self.assertIn(escape(words().workbench.resolve_own_button), resolve)
         self.assertNotIn("data-roll", bench)
         self.assertIn(escape(words().workbench.rolls_no_dice), bench)
         response = self.post_json(
@@ -895,10 +904,10 @@ class UndoEndpointTest(CombatPanelTestCase):
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
         # The answer to a change draws the log again, the question with it:
-        # here a stance taken, a line Undo does not take back.
+        # here a fighter gone down, a line Undo does not take back.
         answer = self.post_json(
             self.url("stance"),
-            {"fighter": member_ref(self.kael.pk), "stance": DEFENDING, "taken": "1"},
+            {"fighter": member_ref(self.kael.pk), "stance": PRONE, "taken": "1"},
         ).json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
@@ -927,8 +936,9 @@ class UndoEndpointTest(CombatPanelTestCase):
 
     def test_the_undo_form_names_the_line_offered_and_not_the_newest(self):
         """The newest line is often one Undo does not take back (a member
-        added, a turn begun). The form's hidden number is the offered
-        line's: sent the newest line's instead, nothing is undone."""
+        added, a turn begun, a fighter gone down). The form's hidden number is
+        the offered line's: sent the newest line's instead, nothing is
+        undone."""
         offered = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
@@ -936,7 +946,7 @@ class UndoEndpointTest(CombatPanelTestCase):
             self.expedition.pk,
             self.game_master,
             member_ref(self.kael.pk),
-            DEFENDING,
+            PRONE,
             True,
         )
         assert newest is not None
@@ -991,30 +1001,33 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertEqual(self.expedition.days_in_wilderness, 1)
 
     def test_next_turn_from_a_page_the_turn_has_left_behind_is_refused(self):
-        form = found(r'<form[^>]*/combat/next-turn/".*?</form>', self.panel())
-        self.assertEqual(form_fields(form), {"turn": "0"})
+        form = found(r'<form[^>]*/combat/end-turn/".*?</form>', self.panel())
+        drawn = form_fields(re.sub(r"<noscript>.*?</noscript>", "", form))
         self.assertEqual(
-            self.post_json(self.url("next_turn"), form_fields(form)).status_code, 200
+            drawn,
+            {"turn": "0", "without": workbench.turn_standing(self.expedition).mark},
         )
+        self.assertEqual(self.post_json(self.url("end_turn"), drawn).status_code, 200)
         refusal = words().refusals.turn_moved_on.format(turn=1)
         for body, why in (
-            (form_fields(form), refusal),
+            (drawn, refusal),
             ({"turn": ""}, refusal),
             ({"turn": "soon"}, refusal),
             ({"turn": "9" * 5000}, refusal),
             # No turn named at all: said as that, not as a turn moved on.
             ({}, words().refusals.nothing_seen),
         ):
-            with self.subTest(body=body):
-                response = self.post_json(self.url("next_turn"), body)
-                answer = self.assert_refused(
-                    response, why, None if why != refusal else TURN_PANELS
-                )
-                if "panels" in answer:
-                    # Drawn again, the button begins the turn after this one.
-                    self.assertIn(
-                        'name="turn" value="1"', answer["panels"][PANEL_COMBAT]
+            for url in ("next_turn", "end_turn"):
+                with self.subTest(url=url, body=body):
+                    response = self.post_json(self.url(url), body)
+                    answer = self.assert_refused(
+                        response, why, None if why != refusal else TURN_PANELS
                     )
+                    if "panels" in answer:
+                        # Drawn again, the button begins the turn after this one.
+                        self.assertIn(
+                            'name="turn" value="1"', answer["panels"][PANEL_COMBAT]
+                        )
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
 
@@ -1246,8 +1259,8 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
     def test_an_answer_says_when_it_was_read(self) -> None:
         """Before anything in it was, so an answer with a later one has all
         that this one's change did; a refusal and a rename say so too."""
-        first = self.post_json(self.url("next_turn"), {"turn": "0"}).json()
-        refused = self.post_json(self.url("next_turn"), {"turn": "0"})
+        first = self.post_next_turn("0").json()
+        refused = self.post_next_turn("0")
         self.assertEqual(refused.status_code, 409)
         renamed = self.post_json(
             self.url("update_field"),
@@ -1261,7 +1274,7 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
                 seen.append(time.time_ns() // 1000) or dashboard_context(*asked)
             ),
         ):
-            last = self.post_json(self.url("next_turn"), {"turn": "1"}).json()
+            last = self.post_next_turn("1").json()
         read = [
             answer[views.READ_AT] for answer in (first, refused.json(), renamed, last)
         ]
@@ -1416,7 +1429,7 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
         self.dying(self.kael)
         for turn in ("0", None):
             if turn is not None:
-                self.post_json(self.url("next_turn"), {"turn": turn})
+                self.post_next_turn(turn)
                 self.assertTrue(self.initiative_shown())
             else:
                 self.roll_initiative_as_shown()
@@ -1514,7 +1527,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         Character.objects.filter(pk=character.pk).update(
             fatigue_damage=character.pools()[0] * 2
         )
-        answer = self.post_json(self.url("next_turn"), {"turn": "0"}).json()
+        answer = self.post_next_turn("0").json()
         self.assertEqual(tuple(answer["panels"]), TURN_PANELS)
         forms = self.save_forms(answer["panels"][PANEL_SAVES])
         self.assertEqual(len(forms), 3)
@@ -1531,9 +1544,9 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         accept = self.url("fighter_save")
         self.post_json(accept, self.as_drawn(self.wolf_ref))
         self.assertEqual(self.saves_shown(), {})
-        self.post_json(self.url("next_turn"), {"turn": "0"})
+        self.post_next_turn("0")
         drawn = self.as_drawn(self.wolf_ref)
-        self.post_json(self.url("next_turn"), {"turn": "1"})
+        self.post_next_turn("1")
         # The page drawn before that turn began is stale.
         self.assert_refused(
             self.post_json(accept, drawn), words().roll.moved_on, TURN_PANELS
@@ -1722,12 +1735,17 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
             ).json()
         self.assertTrue(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
         card = self.card(self.wolf_ref, answer["panels"][PANEL_COMBAT])
-        # Dead: no save owed, and the workbench offers them as nobody's
-        # actor, saying why, while Kael can still be chosen.
+        # Dead: no save owed, and the workbench does not offer them as an
+        # actor, the turn's order saying why, while Kael can still be chosen.
         self.assertIn(escape(said.combat_panel.dead), card)
         bench = self.bench(answer["panels"][PANEL_COMBAT])
-        self.assertRegex(bench, rf'<option value="{self.wolf_ref}"[^>]* disabled>')
-        self.assertNotRegex(bench, rf'<option value="{self.kael_ref}"[^>]* disabled>')
+        self.assertNotIn(f'<option value="{self.wolf_ref}"', bench)
+        self.assertIn(f'<option value="{self.kael_ref}"', bench)
+        row = found(
+            rf'<li data-initiative-ref="{self.wolf_ref}".*?</li>',
+            answer["panels"][PANEL_COMBAT],
+        )
+        self.assertIn('data-turn-mark="cannot"', row)
         self.assertEqual(self.save_forms(answer["panels"][PANEL_SAVES]), [])
         monsters = self.monsters_card(answer["panels"]["monsters"])
         self.assertIn(escape(said.combat_panel.dead), monsters)
@@ -1798,6 +1816,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
             "fighter_mark_dead",
             "fighter_revive",
             "next_turn",
+            "end_turn",
             "undo",
         ):
             bad = self.client.post(

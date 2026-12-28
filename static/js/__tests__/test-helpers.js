@@ -36,4 +36,15 @@ function flush() {
     return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-module.exports = { jsonResponse, resolvedJsonResponse, flush };
+/**
+ * A MessageChannel for jsdom, which has none: a message posted is heard in the
+ * next task. A test file gives it to the window its script runs in.
+ */
+class NextTaskChannel {
+    constructor() {
+        this.port1 = { onmessage: null, close: () => {} };
+        this.port2 = { postMessage: () => setTimeout(() => this.port1.onmessage(), 0) };
+    }
+}
+
+module.exports = { jsonResponse, resolvedJsonResponse, flush, NextTaskChannel };

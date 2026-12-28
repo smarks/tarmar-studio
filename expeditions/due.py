@@ -40,6 +40,8 @@ from django.utils.safestring import SafeString
 from django.utils.text import capfirst
 
 from battle.models import Battle
+from battle.profiles import tarmar_engine_profile
+from battle.roll_outcomes import ATTACK_PURPOSE
 from characters.rules import DiceRollRules
 from characters.services import SURVIVAL_SAVE_DICE
 from common.rolling import Roller
@@ -58,7 +60,13 @@ from .dice import HeldDie, LowestFaces, Owed, refuse_unless_shown, whole_total
 from .models import Expedition, ExpeditionEvent, RollDue, Seat
 from .panels import ARRANGED_PANELS, TURN_PANELS
 from .resolve import engine_lines, rolls_kept
-from .services import ExpeditionRefusal, MovedOn, locked, refuse_unless_seen
+from .services import (
+    ExpeditionRefusal,
+    MovedOn,
+    live_fights,
+    locked,
+    refuse_unless_seen,
+)
 from .wording import words
 
 #: What a key begins with: which of the dashboard's rolls it names.
@@ -154,11 +162,14 @@ class RollView:
         seats: Every seat its fighter has, as the page names each
             (:attr:`expeditions.falls.SaveOwing.seats`); none but for a
             survival save.
+        waits: What is still to be chosen before the roll is thrown, in
+            words; ``""`` for one thrown. One that waits is drawn in its
+            place with every control off and no number in its box.
     """
 
     key: str
     label: str
-    value: int
+    value: int | None
     minimum: int
     maximum: int
     adds: str
@@ -172,6 +183,7 @@ class RollView:
     name: str = ""
     dice: str = ""
     seats: tuple[str, ...] = ()
+    waits: str = ""
 
     @property
     def row_label(self) -> SafeString:
@@ -192,14 +204,20 @@ class RollView:
     @property
     def comes_to(self) -> workbench.Band:
         """What the number the site threw comes to."""
+        assert self.value is not None, "a roll that waits comes to nothing yet"
         return next(
             band for band in self.bands if band.lowest <= self.value <= band.highest
         )
 
     @property
+    def is_grave(self) -> bool:
+        """Whether a fighter dies of the number the site threw."""
+        return not self.waits and self.comes_to.grave
+
+    @property
     def verdict(self) -> str:
-        """That, in words."""
-        return self.comes_to.words
+        """That, in words; or what a roll not thrown yet waits for."""
+        return self.waits or self.comes_to.words
 
     @property
     def bands_json(self) -> str:
@@ -266,12 +284,22 @@ class BenchDrawn:
             page only shows the expedition.
         saves: The survival saves waiting to be accepted, one for each
             fighter dying; ``None`` likewise.
+        waiting: The first roll of the attack being set up, not thrown yet:
+            every control off, and what is still to be chosen said by it
+            (issue #581); ``None`` when no choice is wanting.
     """
 
     read: workbench.WorkbenchReading
     roll: RollView | None
     initiative: RollSet | None = None
     saves: RollSet | None = None
+    waiting: RollView | None = None
+
+    @property
+    def shown_roll(self) -> RollView | None:
+        """The roll the page draws on the workbench: the one due, or the
+        one that waits, in the same place."""
+        return self.roll or self.waiting
 
 
 def _key(*parts: str | int) -> str:
@@ -283,6 +311,7 @@ def _dice_due(
     expedition: Expedition,
     game_master: Any,
     read: workbench.WorkbenchReading | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> tuple[DieDue, ...]:
     """The rolls due now on a Game Master's dashboard, read from the records:
     their workbench's first, then the table's, for initiative and for
@@ -292,13 +321,15 @@ def _dice_due(
         expedition: The expedition.
         game_master: Whose dashboard.
         read: The workbench, when the caller has read it already.
+        fights: The live battles holding those at the table, when the caller
+            has read them already.
     """
     if not expedition.is_under_way:
         return ()
     seats = seats_at_the_table(expedition)
     return (
         *_workbench_due(expedition, game_master, read),
-        *_initiative_due(expedition, seats),
+        *_initiative_due(expedition, seats, fights),
         *_saves_due(expedition, seats),
     )
 
@@ -309,7 +340,9 @@ def _initiative_key(turn: int, fighter: str) -> str:
 
 
 def _initiative_due(
-    expedition: Expedition, seats: Sequence[Seat] | None = None
+    expedition: Expedition,
+    seats: Sequence[Seat] | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> tuple[DieDue, ...]:
     """The rolls for initiative owed for the turn the table is in
     (:func:`expeditions.initiative.owing`); none on an expedition that has
@@ -321,11 +354,14 @@ def _initiative_due(
     Args:
         expedition: The expedition.
         seats: Every fighter at the table, when the caller has read them.
+        fights: The live battles holding them, when the caller has read them.
     """
     if not expedition.is_under_way:
         return ()
     if seats is None:
         seats = seats_at_the_table(expedition)
+    if fights is None:
+        fights = live_fights(expedition)
     return tuple(
         DieDue(
             key=_initiative_key(expedition.turn, one.ref),
@@ -334,7 +370,7 @@ def _initiative_due(
             fighter=one.ref,
             name=one.name,
         )
-        for one in initiative.owing(seats, initiative.of_turn(expedition) or ())
+        for one in initiative.owing(seats, initiative.of_turn(expedition) or (), fights)
     )
 
 
@@ -469,10 +505,13 @@ class _Standing:
 
 
 def _standing(
-    expedition: Expedition, game_master: Any, read: workbench.WorkbenchReading | None
+    expedition: Expedition,
+    game_master: Any,
+    read: workbench.WorkbenchReading | None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> _Standing:
     """What is due and what has been thrown, read and nothing written."""
-    due = _dice_due(expedition, game_master, read)
+    due = _dice_due(expedition, game_master, read, fights)
     thrown = {row.key: row for row in expedition.rolls_due.all()}
     stale = thrown.keys() - {die.key for die in due}
     if stale:
@@ -663,10 +702,60 @@ def _roll_set(
             name=die.name,
             dice=owed.dice,
             seats=() if die.save is None else die.save.seats,
-            **shown,
+            minimum=owed.minimum,
+            maximum=owed.maximum,
         )
 
     return RollSet(rolls=tuple(view(die) for die in due), accept_all=accept)
+
+
+def _workbench_urls(expedition: Expedition) -> RollUrls:
+    """Where the workbench's roll posts."""
+    return RollUrls(
+        roll=_posts_to(expedition, "workbench_roll"),
+        accept=_posts_to(expedition, "workbench_state"),
+        accept_all=_posts_to(expedition, "workbench_resolve"),
+    )
+
+
+def _workbench_waiting(
+    expedition: Expedition, read: workbench.WorkbenchReading
+) -> RollView | None:
+    """The first roll of the attack being set up on the workbench, before
+    everything is chosen for it: nothing is thrown, and its controls are off
+    until it is (issue #581). ``None`` when no choice is wanting
+    (:attr:`expeditions.workbench.WorkbenchReading.awaits_a_choice`)."""
+    if not read.awaits_a_choice:
+        return None
+    if read.priced and read.exchange is not None and read.exchange.owed is not None:
+        owed = read.exchange.owed
+    else:
+        # No attack chosen yet: the roll every attack begins with.
+        asked = LowestFaces()
+        asked.roll(
+            tarmar_engine_profile().resolution.attack_dice, purpose=ATTACK_PURPOSE
+        )
+        (owed,) = asked.owed
+    return RollView(
+        key="",
+        label=words().roll.label.format(
+            dice=owed.dice,
+            purpose=owed.purpose,
+            minimum=owed.minimum,
+            maximum=owed.maximum,
+        ),
+        value=None,
+        adds="",
+        needs="",
+        bands=(),
+        why_not="",
+        mark="",
+        urls=_workbench_urls(expedition),
+        sends={},
+        waits=read.dice_why_not,
+        minimum=owed.minimum,
+        maximum=owed.maximum,
+    )
 
 
 def _workbench_roll(
@@ -701,11 +790,7 @@ def _workbench_roll(
         bands=bands,
         why_not=said.cannot_show.format(dice=owed.dice, **shown),
         mark=proposal_mark(proposal),
-        urls=RollUrls(
-            roll=_posts_to(expedition, "workbench_roll"),
-            accept=_posts_to(expedition, "workbench_state"),
-            accept_all=_posts_to(expedition, "workbench_resolve"),
-        ),
+        urls=_workbench_urls(expedition),
         sends={
             SEEN: read.mark,
             HELD: len(read.exchange.stated),
@@ -720,7 +805,7 @@ def bench_drawn(
     expedition: Expedition,
     game_master: Any,
     *,
-    fights: Mapping[int, Battle] | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> BenchDrawn:
     """The combat workbench for a page or a panel being drawn, with the die
     it owes, and the rolls owed for initiative and the survival saves, thrown
@@ -745,7 +830,7 @@ def bench_drawn(
     read = workbench.reading(expedition, game_master, fights=fights)
     if not (expedition.is_under_way and game_master.can_manage_users):
         return BenchDrawn(read, None)
-    standing = _standing(expedition, game_master, read)
+    standing = _standing(expedition, game_master, read, fights)
     if not standing.settled:
         with locked(expedition.pk, game_master, under_way=False) as held:
             # The caller read the battles before the lock, and one may have
@@ -760,6 +845,7 @@ def bench_drawn(
         None if proposal is None else _workbench_roll(expedition, read, proposal),
         _roll_set(expedition, standing, _INITIATIVE),
         _roll_set(expedition, standing, _SAVES),
+        _workbench_waiting(expedition, read) if proposal is None else None,
     )
 
 
@@ -1110,6 +1196,7 @@ def _write_initiative(
         expedition.turn,
         {die.fighter: held for die, held in taken},
         initiative.of_turn(expedition) or (),
+        live_fights(expedition),
     )
     return keep_initiative(
         expedition,
@@ -1123,7 +1210,7 @@ def _write_initiative(
 def _why_no_initiative(expedition: Expedition) -> str:
     """Why nobody owes a roll for the turn's initiative."""
     return initiative.why_not_roll(
-        seats_at_the_table(expedition)
+        seats_at_the_table(expedition), live_fights(expedition)
     ) or words().refusals.initiative_already_rolled.format(turn=expedition.turn)
 
 

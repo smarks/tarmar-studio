@@ -18,6 +18,7 @@ the page at the control it applies to.
 visitor takes the offer — sign in and find the battle still there.
 """
 
+import re
 from datetime import timedelta
 
 from django.contrib.auth.models import AnonymousUser
@@ -602,6 +603,17 @@ class GuestJourneyTest(GuestClientMixin):
         lobby = self.client.get(reverse("battle:detail", args=[battle.pk]))
         self.assertContains(lobby, "Sign in")
         self.assertContains(lobby, escape(refusal_words().guest_notes.claim_character))
+        # A refused claim is answered at the endpoint's address, which takes
+        # only a post: signing in from it comes back to the lobby (#573).
+        refused = self.client.post(
+            reverse("battle:seat-claim", args=[battle.pk, seat.pk]),
+            {"character_id": "1"},
+        )
+        lobby_address = reverse("battle:detail", args=[battle.pk])
+        self.assertContains(
+            refused, f"?next={lobby_address}&amp;chosen=1", status_code=400
+        )
+        self.assertNotContains(refused, f"?next={lobby_address}seats", status_code=400)
         claimed = self.client.post(
             reverse("battle:seat-claim", args=[battle.pk, seat.pk]),
             {"archetype": "archer"},
@@ -639,6 +651,18 @@ class GuestJourneyTest(GuestClientMixin):
             reverse("battle:start", args=[battle.pk]), {"open_places": "1"}
         )
         self.assertFalse(battle.combatants.filter(is_open_seat=True).exists())
+
+    def test_signing_in_from_a_refused_begin_comes_back_to_the_setup(self):
+        """The answer to a refused Begin is drawn at an address that takes
+        only a post (tarmar-studio #573)."""
+        draft = self.open_draft()
+        refused = self.client.post(reverse("battle:setup-start", args=[draft.pk]))
+        self.assertEqual(refused.status_code, 400)
+        setup = reverse("battle:setup", args=[draft.pk])
+        came_back = re.findall(r'\?next=([^"&]*)&amp;chosen=1', refused.text)
+        self.assertTrue(came_back)
+        self.assertEqual(set(came_back), {setup})
+        self.assertEqual(self.client.get(setup).status_code, 200)
 
 
 class GuestListScopeTest(GuestClientMixin):

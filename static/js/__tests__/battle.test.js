@@ -1795,6 +1795,41 @@ describe('initBattlePage', () => {
         expect(document.getElementById('battle-working-grants')).toBeNull();
     });
 
+    // The answer to a refused form is drawn at the endpoint's address, which
+    // takes only a post: what is repainted on it comes back to the battle's
+    // own page, which the turn panel carries (tarmar-studio #573).
+    test('on a page answering a refused form, what is repainted comes back to its own address', async () => {
+        const own = '/tarmar/battles/1/?expedition=4';
+        mountDetailPage();
+        document.body.insertAdjacentHTML('beforeend', `
+            <div id="turn-panel" data-page-url="${own}"></div>
+            <div id="battle-stale-slot"></div><div id="battle-surrender"></div>
+            ${rulingPanel('battle-hth-agreement', '[]', 'No pair is marked.')}`);
+        battle.initBattlePage();
+        require('../api.js');
+        const answer = respondWithRulings({
+            'battle-hth-agreement': rulingPanel('battle-hth-agreement', '[[1, 2]]', 'They may close.'),
+        });
+        const data = await answer.json();
+        global.fetch = jest.fn().mockResolvedValue({
+            ...answer,
+            json: async () => ({
+                ...data,
+                stale_html: staleNotice(ALDWIN_STALE, 'a-token', '/tarmar/battles/1/advance/'),
+                surrender_html: `<form data-combatant="1" data-confirm="Give up?">
+                    <input type="hidden" name="next" value="/tarmar/battles/1/advance/"></form>`,
+            }),
+        });
+
+        document.getElementById('advance-turn').click();
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+        for (const part of ['battle-hth-agreement', 'battle-stale-slot', 'battle-surrender']) {
+            const next = document.querySelector(`#${part} input[name="next"]`);
+            expect([part, next.value]).toEqual([part, own]);
+        }
+    });
+
     describe('the Surrender buttons (tarmar-studio #411)', () => {
         const button = (combatant, question) => `<form class="battle-surrender-form"
             action="/surrender/${combatant}/" data-combatant="${combatant}"
@@ -7364,6 +7399,18 @@ describe('a poll that reloads asks once (#210)', () => {
         } finally {
             jest.useRealTimers();
         }
+    });
+
+    // The address names the expedition it was reached from, or the whole log
+    // (tarmar-studio #573): the same page, so reloaded; another, so gone to.
+    test.each([
+        ['its own', () => `${window.location.pathname}?expedition=4`, 0, 1],
+        ['another', () => '/tarmar/battles/1/?expedition=4', 1, 0],
+    ])('an address with a query is compared by its page: %s', (_name, address, gone, reloaded) => {
+        const { reloadFromPoll } = require('../api.js');
+        reloadFromPoll(0, address());
+        expect(pageNavigation.go.mock.calls).toEqual(gone ? [[address()]] : []);
+        expect(pageNavigation.reload).toHaveBeenCalledTimes(reloaded);
     });
 
     test('an answer that lands after the lobby reloaded asks for nothing', async () => {

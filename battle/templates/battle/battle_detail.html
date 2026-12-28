@@ -71,6 +71,7 @@ so, and whoever runs it can put it back from here.
     {% endif %}
     <form method="post" action="{% url 'battle:restore' battle.pk %}">
         {% csrf_token %}
+        {% include "battle/_back_here.html" %}
         <button type="submit" class="battle-button battle-button-outline"
                 {% if restore_refusal %}disabled aria-describedby="battle-restore-limit"{% endif %}>
             Restore this battle
@@ -134,6 +135,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
               {% if start_question %}data-confirm="{{ start_question }}"
               data-confirm-label="{{ start_question_button }}"{% endif %}>
             {% csrf_token %}
+            {% include "battle/_back_here.html" %}
             {# What the page showed: the server refuses if more are open now. #}
             <input type="hidden" name="open_places" value="{{ open_places }}">
             <button type="submit" class="battle-button {% if start_question %}battle-button-outline{% else %}battle-button-primary{% endif %}">
@@ -142,7 +144,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
         </form>
         {% endif %}
         <div class="battle-actions-secondary">
-            <a href="{% url 'battle:list' %}" class="battle-button battle-button-quiet">All battles</a>
+            {% include "battle/_ways_out.html" %}
             {% include "battle/_delete_battle.html" %}
         </div>
     </div>
@@ -158,13 +160,13 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
 
             {% comment %}It goes to the battle list, so it says so (issue #339, item 30);
                it used to read "New battle". The list is where a new one starts.{% endcomment %}
-            <a href="{% url 'battle:list' %}" class="battle-button battle-button-quiet">All battles</a>
+            {% include "battle/_ways_out.html" %}
             {% include "battle/_delete_battle.html" %}
         </div>
         {% else %}
         <div class="battle-actions-secondary">
             {% include "battle/_surrender_slot.html" %}
-            <a href="{% url 'battle:list' %}" class="battle-button battle-button-quiet">All battles</a>
+            {% include "battle/_ways_out.html" %}
         </div>
         {% endif %}
     </div>
@@ -175,7 +177,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
 
 {% if battle.status == "lobby" %}
 <div class="battle-panel battle-lobby-panel" id="battle-lobby"
-     data-page-url="{% url 'battle:detail' battle.pk %}"
+     data-page-url="{{ page_address }}"
      data-state-url="{% url 'battle:state' battle.pk %}">
     <h2>{{ lobby_words.heading }}</h2>
     <p class="lobby-lede">
@@ -287,6 +289,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                     <form method="post"
                           action="{% url 'battle:seat-claim' battle.pk seat.combatant_id %}">
                         {% csrf_token %}
+                        {% include "battle/_back_here.html" %}
                         {% include "_picker.html" with picker=claim_picker instance=seat.combatant_id %}
                         <button type="submit" class="battle-button battle-button-primary">
                             Join with this character
@@ -304,6 +307,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                     <form method="post"
                           action="{% url 'battle:seat-claim' battle.pk seat.combatant_id %}">
                         {% csrf_token %}
+                        {% include "battle/_back_here.html" %}
                         <label>
                             Generate a fighter
                             <select name="archetype" required>
@@ -323,7 +327,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                     {% endcomment %}
                     {% if not is_guest %}
                     <p class="seat-claim-new">
-                        <a href="{% url 'characters:create' %}?next={{ request.get_full_path|urlencode }}">
+                        <a href="{% url 'characters:create' %}?next={{ page_address|urlencode }}">
                             Create a new character
                         </a>
                         — this lobby will be waiting when you come back.
@@ -350,6 +354,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                 <form method="post"
                       action="{% url 'battle:seat-ready' battle.pk seat.combatant_id %}">
                     {% csrf_token %}
+                    {% include "battle/_back_here.html" %}
                     {% if seat.is_ready %}
                     <button type="submit" class="battle-button battle-button-outline">
                         Not ready after all
@@ -366,6 +371,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                       data-confirm="{% filled lobby_words.give_up_confirm name=seat.display_name %}"
                       data-confirm-label="{{ lobby_words.give_up_confirm_button }}">
                     {% csrf_token %}
+                    {% include "battle/_back_here.html" %}
                     <button type="submit" class="battle-button battle-button-quiet">
                         {{ lobby_words.give_up_place }}
                     </button>
@@ -376,6 +382,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                       data-confirm="{% filled lobby_words.release_confirm name=seat.display_name player=seat.player %}"
                       data-confirm-label="{{ lobby_words.release_confirm_button }}">
                     {% csrf_token %}
+                    {% include "battle/_back_here.html" %}
                     <button type="submit" class="battle-button battle-button-quiet">
                         {{ lobby_words.release_place }}
                     </button>

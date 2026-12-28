@@ -7,8 +7,8 @@
  * dashboard action (`data-expedition-action`), so expedition.js posts it and
  * puts the panel the server draws in reply in place; this file only says
  * when. Nothing here works out a number or decides what may be chosen: a
- * control that cannot be used is drawn disabled by the server, with its
- * reason beside it.
+ * control that cannot be used is not drawn by the server, which says in its
+ * place what is wanting.
  *
  * The form that sets a blow's damage by hand (`data-damage-set`) is this
  * file's too, for one thing: neither of its boxes is ever left empty. A box

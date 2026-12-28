@@ -27,6 +27,7 @@ from django.urls import reverse
 from encounters.generation import PLAINS
 
 from .figures import BODY_POOL, FATIGUE_POOL, validate_stats
+from .payload_keys import TABLE_STATE_BEFORE
 
 #: What an event is, by the key of its line in ``config/expeditions.toml``'s
 #: ``[log]`` table (or the table :data:`KIND_SENTENCE_TABLES` names), so a
@@ -72,9 +73,10 @@ KIND_INITIATIVE_ROLLED = "initiative_rolled"
 #: One fighter's initiative total for a turn set by the Game Master's hand,
 #: and everyone ordered again by the engine.
 KIND_INITIATIVE_SET = "initiative_set"
-#: The lines that hold a turn's initiative: undoable only until the next
-#: turn begins (expeditions.combat.next_turn).
-INITIATIVE_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET)
+#: The lines that matter only in the turn they were written in, its initiative
+#: and the stances that took a fighter's action for it: undoable only until
+#: that turn is over (expeditions.combat.close_the_turn_s_lines).
+ONE_TURN_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET, KIND_STANCE)
 #: Dice the site rolled for a blow on the combat workbench, set aside unused
 #: by Start over: said, so that no roll is thrown away unseen.
 KIND_DICE_SET_ASIDE = "dice_set_aside"
@@ -145,8 +147,17 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: an expedition ended is reopened and one started is deleted; a name is put
 #: back by typing the old one. A party chosen, a figure removed and an
 #: encounter cleared have no way back at all: each asks before it is done.
-#: A stance taken is let go with the same button, and a turn begun stands:
-#: the count is a tally of what the table has played.
+#: A turn begun stands: the count is a tally of what the table has played.
+#:
+#: A stance has its own way back, the same button on the fighter's card, and
+#: is not undone here but in one case: a Defend or a Dodge taken there is the
+#: fighter's action for the turn, which the button does not give back. So the
+#: line of one holds what the table knew of the fighter before it and after,
+#: until the turn is over. A stance let go, a fighter gone down and one stood
+#: up took no action, and their lines hold nothing to put back; nor do lines
+#: written before a stance could be undone. A Defend or Dodge given as the
+#: response to a blow is part of the blow, and has no line of its own: it goes
+#: back with the action's.
 #:
 #: An action resolved on the dashboard (a blow, a shot, a weapon picked up)
 #: holds, for each of its two figures, what it took from each pool and what
@@ -184,6 +195,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_INITIATIVE_ROLLED,
         KIND_INITIATIVE_SET,
         KIND_DAMAGE_SET,
+        KIND_STANCE,
     }
 )
 
@@ -370,7 +382,10 @@ class ExpeditionEvent(models.Model):
         line set aside because what it changed has been changed again since.
         The log marks such a line, so that it is not read as the next thing
         Undo would do. (A line that has been undone is never one of these:
-        undoing a line leaves it marked as one that could be.)"""
+        undoing a line leaves it marked as one that could be.) Nor is a
+        stance's that never held what to put back (:data:`UNDOABLE_KINDS`)."""
+        if self.kind == KIND_STANCE and TABLE_STATE_BEFORE not in self.payload:
+            return False
         return self.kind in UNDOABLE_KINDS and not self.undoable
 
     def clean(self) -> None:
@@ -790,10 +805,11 @@ class Workbench(models.Model):
     (:mod:`expeditions.workbench`).
 
     Attributes:
-        first_mover_open: Next turn was pressed and this Game Master has
-            chosen nothing since. The actor is then whoever moves first as
-            the table stands, read each time and never kept in ``actor``
-            (:func:`expeditions.workbench.draft_of`).
+        first_mover_open: This Game Master has chosen nothing since they
+            began the turn. The actor is then whoever moves first as the
+            table stands, read each time and never kept in ``actor``
+            (:func:`expeditions.workbench.draft_of`, which reads a Game
+            Master with no row yet the same way).
         actor: The fighter chosen to act, as the page names them; ``""``
             while none is.
         target: The fighter they act on, ``"nobody"`` for an option aimed

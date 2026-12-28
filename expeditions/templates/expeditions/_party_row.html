@@ -27,11 +27,7 @@ was open and gives the keyboard focus back.
 <li class="expedition-member{% if not row.shown %} expedition-member-gone{% elif not character.is_alive %} expedition-member-dead{% endif %}" data-character-id="{{ character.pk }}" data-expedition-card="member-{{ character.pk }}"{% if row.shown %} data-expedition-repaint="{% url 'expeditions:member_sheet_changed' expedition.pk character.pk %}"{% endif %} data-expedition-error-scope>
     <div class="expedition-member-head">
         {% if row.shown %}
-        {% filled party_words.open_sheet name=character.name as open_sheet_label %}
-        {% filled edit_panel_words.open_editor name=character.name as open_editor_label %}
-        {# The name opens the member's sheet in the edit panel, to be changed there (#427, static/js/expedition-edit-panel.js); Sheet shows it to read, in the drawer. #}
-        <button type="button" class="expedition-member-name" data-expedition-edit-panel="{{ row.editor_address }}" data-expedition-edit-panel-name="{{ character.name }}" data-focus-key="member-{{ character.pk }}" aria-label="{{ open_editor_label }}">{{ character.name }}</button>
-        <button type="button" class="button secondary expedition-member-sheet" data-expedition-sheet="{% url 'expeditions:member_sheet' expedition.pk character.pk %}" data-focus-key="member-sheet-{{ character.pk }}" aria-label="{{ open_sheet_label }}">{{ edit_panel_words.sheet_button }}</button>
+        {% include "expeditions/_editor_name.html" with character_id=character.pk name=character.name focus_name="member" focus_id=character.pk %}
         <span class="party-member-detail">{% filled party_words.owner player=character.user.username %}</span>
         {% else %}
         <strong class="expedition-member-name-only">{{ character.name }}</strong>
@@ -57,7 +53,7 @@ was open and gives the keyboard focus back.
     {% else %}
     <p class="expedition-member-state expedition-member-incomplete">{% filled party_words.incomplete missing=character.missing_parts|join:", " %}</p>
     {% endif %}
-    {% if row.battle %}{% include "expeditions/_in_battle.html" with name=character.name battle=row.battle %}{% endif %}
+    {% if row.battles %}{% include "expeditions/_in_battle.html" with name=character.name battles=row.battles %}{% endif %}
     {% endif %}
 
     {% include "expeditions/_refusal.html" with message="" %}

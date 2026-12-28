@@ -15,7 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from characters.models import Character
-from expeditions import combat
+from expeditions import combat, workbench
 from expeditions.combat import figure_ref, member_ref
 from expeditions.models import (
     Encounter,
@@ -28,7 +28,6 @@ from expeditions.models import (
 )
 from expeditions.panels import PANEL_COMBAT
 from expeditions.seating import DODGING
-from expeditions.wording import words
 from parties.models import PartyMembership
 
 from .helpers import ControlsReading, pair, with_fixed_wording
@@ -37,8 +36,6 @@ END_COMBAT = "expedition-end-combat"
 
 
 class EndCombatControlTestCase(ControlsReading):
-    WHY = {END_COMBAT: "expedition-end-combat-why"}
-
     def setUp(self):
         super().setUp()
         (self.wolf,) = self.stand()
@@ -46,7 +43,7 @@ class EndCombatControlTestCase(ControlsReading):
         self.wolf_ref = figure_ref(self.wolf.pk)
 
     def assert_nothing_to_end(self, panel: str) -> None:
-        self.assert_off(panel, END_COMBAT, words().combat_panel.no_combat_to_end)
+        self.assert_left_out(panel, END_COMBAT)
 
     def take_a_stance(self, ref: str) -> Any:
         return combat.set_stance(
@@ -55,7 +52,7 @@ class EndCombatControlTestCase(ControlsReading):
 
 
 @with_fixed_wording
-class EndCombatIsOffExactlyWhenItEndsNothingTest(EndCombatControlTestCase):
+class EndCombatIsLeftOutExactlyWhenItEndsNothingTest(EndCombatControlTestCase):
     """The button as the page draws it, against what the press would do."""
 
     def ends_something(self) -> bool:
@@ -70,7 +67,7 @@ class EndCombatIsOffExactlyWhenItEndsNothingTest(EndCombatControlTestCase):
         self.assertIs(self.ends_something(), something)
         page = self.drawn_page()
         if something:
-            self.assert_on(page, END_COMBAT)
+            self.assert_there(page, END_COMBAT)
         else:
             self.assert_nothing_to_end(page)
 
@@ -193,19 +190,22 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
     def initiative_panel(self) -> str:
         return self.panel_after("roll_initiative", **self.initiative_sent())
 
-    def test_a_stance_turns_it_on_and_end_combat_turns_it_off(self):
-        self.assert_on(self.stance_panel(self.kael_ref), END_COMBAT)
+    def test_a_stance_brings_it_and_end_combat_takes_it_away(self):
+        self.assert_there(self.stance_panel(self.kael_ref), END_COMBAT)
         self.assert_nothing_to_end(self.panel_after("end_combat"))
         self.assert_nothing_to_end(self.drawn_page())
 
-    def test_initiative_turns_it_on_and_its_undo_turns_it_off(self):
-        self.assert_on(self.initiative_panel(), END_COMBAT)
+    def test_initiative_brings_it_and_its_undo_takes_it_away(self):
+        self.assert_there(self.initiative_panel(), END_COMBAT)
         self.assert_nothing_to_end(self.undo_panel())
 
-    def test_next_turn_turns_it_on(self):
-        self.assert_on(self.panel_after("next_turn", turn="0"), END_COMBAT)
+    def test_next_turn_brings_it(self):
+        without = workbench.turn_standing(self.expedition).mark
+        self.assert_there(
+            self.panel_after("end_turn", turn="0", without=without), END_COMBAT
+        )
 
-    def test_the_only_one_seated_leaving_turns_it_off(self):
+    def test_the_only_one_seated_leaving_takes_it_away(self):
         """A member removed, a figure removed, an encounter cleared, and an
         encounter's arrival undone: each takes the seat with it."""
 
@@ -222,7 +222,7 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
         def arrival_undone(_wolf: ExpeditionFigure) -> str:
             return self.undo_panel()
 
-        self.assert_on(self.stance_panel(self.kael_ref), END_COMBAT)
+        self.assert_there(self.stance_panel(self.kael_ref), END_COMBAT)
         self.assert_nothing_to_end(self.panel_after("party_remove", self.kael.pk))
         leaves: tuple[Callable[[ExpeditionFigure], str], ...] = (
             removed,
@@ -232,7 +232,7 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
         for leaving in leaves:
             with self.subTest(leaving=leaving.__name__):
                 wolf = the_wolf_anew()
-                self.assert_on(self.stance_panel(figure_ref(wolf.pk)), END_COMBAT)
+                self.assert_there(self.stance_panel(figure_ref(wolf.pk)), END_COMBAT)
                 self.assert_nothing_to_end(leaving(wolf))
 
     def test_somebody_added_leaves_it_as_it_was(self):
@@ -243,9 +243,9 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
         beast = self.wolf.beast
         assert beast is not None
         added = self.panel_after("beasts_add", beast=beast.slug, count="1")
-        self.assert_on(added, END_COMBAT)
+        self.assert_there(added, END_COMBAT)
 
-    def test_a_page_drawn_before_the_fight_ended_is_drawn_again_with_it_off(self):
+    def test_a_page_drawn_before_the_fight_ended_is_drawn_again_without_it(self):
         """Pressed from another tab that still shows it on: nothing is ended
         twice, and the answer draws it off."""
         self.stance_panel(self.kael_ref)

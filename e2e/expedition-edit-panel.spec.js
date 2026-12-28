@@ -1,7 +1,7 @@
 /**
- * The adventure dashboard's edit panel (tarmar-studio #427): a member's name
- * opens the member's sheet in a panel on the dashboard, to be changed there,
- * with no change of page. The panel closes only once every change made on
+ * The adventure dashboard's edit panel (tarmar-studio #427): the name of a
+ * party member, or of a person among the monsters (#576), opens their sheet in
+ * a panel on the dashboard, to be changed there, with no change of page. The panel closes only once every change made on
  * the sheet is saved, and the member's card is drawn again from the record.
  *
  * No control is found by what it says: the dashboard's words are
@@ -9,18 +9,18 @@
  */
 
 const {
-    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, POSTS,
+    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, POSTS, scrollsSideways,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { PHONE_SCREEN } = require('./phone-layout');
+const { PHONE_SCREEN, expectTouchTarget } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, COMBAT, WORKBENCH, WORKBENCH_ROLL, partyCards, othersCards, fighterRef,
-    chooseOnTheWorkbench, stateOnTheWorkbench, untilPainted,
+    armWithASword, COMBAT, WORKBENCH, WORKBENCH_ROLL_THROWN, partyCards, othersCards, fighterRef,
+    chooseOnTheWorkbench, stateOnTheWorkbench, untilPainted, addPeople,
+    EDIT_PANEL: PANEL, EDIT_PANEL_CLOSE: CLOSE, OPENS_EDITOR, openEditorOf,
 } = require('./expedition');
 
-const PANEL = '#expedition-edit-panel';
-const CLOSE = `${PANEL} [data-edit-panel-close]`;
+const PERSON = '.expedition-figure.expedition-person';
 const STATUS = `${PANEL} [data-edit-panel-status]`;
 const FRAME = `${PANEL} iframe`;
 const SHEET_NAME = '#id_name';
@@ -54,9 +54,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
     }
 
     async function openPanel(page, member) {
-        await memberRow(page, member).locator('.expedition-member-name').click();
-        await expect(page.locator(PANEL)).toBeVisible();
-        const sheet = page.frameLocator(FRAME);
+        const sheet = await openEditorOf(page, memberRow(page, member));
         await expect(sheet.locator(SHEET_NAME)).toHaveValue(member);
         return sheet;
     }
@@ -168,7 +166,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
         await expectSamePage(page, path);
     });
 
-    test('Escape closes it from the sheet or the panel, and Sheet still shows the sheet to read', async ({ page }) => {
+    test('Escape closes it from the sheet or the panel', async ({ page }) => {
         test.setTimeout(90000);
         const { member } = await dashboardWithAMember(page);
 
@@ -184,10 +182,76 @@ test.describe('The adventure dashboard: the edit panel', () => {
         await expect(page.locator(CLOSE)).toBeFocused();
         await page.keyboard.press('Escape');
         await expect(page.locator(PANEL)).toBeHidden();
+    });
 
-        // The drawer is still there to read the sheet in.
-        await memberRow(page, member).locator('.expedition-member-sheet').click();
-        await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
+    test('a person among the monsters is edited by their name too, and their card shows the change', async ({ page }) => {
+        test.setTimeout(90000);
+        await loginAs(page, TEST_ADMIN);
+        expeditionName = uniqueName('E2E Edit A Person');
+        const path = await startExpedition(page, expeditionName);
+        await addPeople(page, 'bandits', 1);
+        await page.evaluate(() => { window.stillThisPage = true; });
+        const person = page.locator(PERSON);
+        const name = person.locator(OPENS_EDITOR);
+
+        // From the keyboard: Enter on the name.
+        const sheet = await openEditorOf(page, person, async () => {
+            await name.focus();
+            await page.keyboard.press('Enter');
+        });
+        // A change that shows on the card: the pools follow the Constitution.
+        const pool = person.locator('.expedition-pool-fatigue .expedition-pool-figure');
+        const before = await pool.textContent();
+        const constitution = sheet.locator('[data-field="constitution"] input');
+        const was = Number(await constitution.inputValue());
+        await constitution.fill(String(was > 10 ? was - 2 : was + 2));
+        await untilAnswered(page, EXPEDITION_POSTS.figureSheetChanged, () => page.click(CLOSE));
+        await expect(page.locator(PANEL)).toBeHidden();
+        await expect(pool).not.toHaveText(before);
+        await expect(name).toBeFocused();
+        await expectSamePage(page, path);
+    });
+
+    test('the names say they edit, and on a phone each opens the editor over the whole screen', async ({ page }) => {
+        test.setTimeout(120000);
+        const { member } = await dashboardWithAMember(page);
+        await addPeople(page, 'bandits', 1);
+        await page.setViewportSize(PHONE_SCREEN);
+        for (const card of [memberRow(page, member), page.locator(PERSON)]) {
+            const name = card.locator(OPENS_EDITOR);
+            await expectTouchTarget(name, 'the name');
+            // The word a reader sees after the name is the page's own.
+            const cue = await name.getAttribute('data-edit-cue');
+            expect(cue).toMatch(/\S/);
+            expect(await name.evaluate((link) => getComputedStyle(link, '::after').content)).toBe(`"${cue}"`);
+            // Inline-block, so the name's underline stops short of it.
+            expect(await name.evaluate((link) => getComputedStyle(link, '::after').display)).toBe('inline-block');
+            expect(await name.getAttribute('aria-label')).toContain((await name.textContent()).trim());
+
+            await openEditorOf(page, card);
+            const drawn = await page.locator(PANEL).boundingBox();
+            expect(Math.round(drawn.width)).toBe(PHONE_SCREEN.width);
+            await page.click(CLOSE);
+            await expect(page.locator(PANEL)).toBeHidden();
+        }
+        expect(await scrollsSideways(page), 'the page scrolls sideways').toBe(false);
+    });
+
+    test('with no scripts a name leads to the sheet to edit', async ({ page, browser }) => {
+        test.setTimeout(90000);
+        const { member, path } = await dashboardWithAMember(page);
+        const address = new URL(page.url()).origin;
+        const context = await browser.newContext({
+            javaScriptEnabled: false, storageState: await page.context().storageState(),
+        });
+        try {
+            const plain = await context.newPage();
+            await plain.goto(`${address}${path}`);
+            await memberRow(plain, member).locator(OPENS_EDITOR).click();
+            await expect(plain.locator(SHEET_NAME)).toHaveValue(member);
+        } finally {
+            await context.close();
+        }
     });
 
     test('a link off the sheet goes in the whole window, and there is no link back to the list', async ({ page }) => {
@@ -261,7 +325,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
         ));
         await expect(changed).toHaveCount(0);
         await page.reload();
-        await expect(bench.locator(WORKBENCH_ROLL)).toBeVisible();
+        await expect(bench.locator(WORKBENCH_ROLL_THROWN)).toBeVisible();
         await expect(changed).toHaveCount(0);
     });
 

@@ -9,7 +9,8 @@ same in-page panel every other confirmation in the app uses, never the
 browser's native confirm().
 
 Nothing renders for a viewer who may not delete, and the endpoint enforces
-the same rule; the template only agrees with it.
+the same rule; the template only agrees with it. The page's own address goes
+with it, for the way back to an adventure dashboard (tarmar-studio #573).
 {% endcomment %}
 {% if can_delete and not battle.is_deleted %}
 <form method="post" action="{% url 'battle:delete' battle.pk %}"
@@ -17,6 +18,7 @@ the same rule; the template only agrees with it.
       data-confirm-label="Delete"
       data-confirm-danger="true">
     {% csrf_token %}
+    {% include "battle/_back_here.html" %}
     <button type="submit" class="battle-button battle-button-quiet">
         Delete this battle
     </button>
