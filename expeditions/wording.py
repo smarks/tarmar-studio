@@ -723,6 +723,10 @@ class WorkbenchWords:
     choose_target_first: str = sentence()
     actor_unchosen: str = sentence("reason", required=("reason",))
     target_unchosen: str = sentence("reason", required=("reason",))
+    target_unchosen_last: str = sentence(
+        "reason", "instead", required=("reason", "instead")
+    )
+    nobody_to_attack: str = sentence("end_turn")
     choose_option_first: str = sentence()
     actor_box_heading: str = sentence()
     target_box_heading: str = sentence()

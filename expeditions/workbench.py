@@ -342,15 +342,12 @@ class Choice:
         words: What the entry says.
         why_not: Why it cannot be chosen, in words; ``""`` when it can.
         chosen: Whether it is the one chosen.
-        in_battle: Whether a live battle on the hex board is all that keeps
-            them from being chosen (issue #522).
     """
 
     ref: str
     words: str
     why_not: str = ""
     chosen: bool = False
-    in_battle: bool = False
 
     @property
     def said(self) -> str:
@@ -714,15 +711,25 @@ class WorkbenchReading:
         """Whether an attack may still be set up here and something is yet to
         be chosen for it: its dice are to come, so the page keeps their place
         (:attr:`expeditions.due.BenchDrawn.waiting`). Not so once the turn
-        is over or the actor has acted, nor for an action aimed at nobody,
-        which rolls none."""
+        is over or the actor has acted, nor while there is nobody to attack,
+        nor for an action aimed at nobody, which rolls none."""
         if self.held or self.actor_acted or self.standing.is_over:
+            return False
+        if self.nobody_to_attack:
             return False
         if self.target == NOBODY or self.options_note and self.target:
             return False
         if not self.letter:
             return True
         return self.priced and not self.response
+
+    @property
+    def nobody_to_attack(self) -> bool:
+        """Whether nobody at the table but the actor can be attacked; with
+        no actor chosen, whether nobody could be whoever is. Who can act can
+        be attacked, and the other way round."""
+        able = {choice.ref for choice in self.actors if not choice.why_not}
+        return not able - {self.actor} if self.actor else len(able) < 2
 
     @property
     def acted_note(self) -> str:
@@ -765,15 +772,25 @@ class WorkbenchReading:
         are none yet, or, when every option is one the workbench cannot
         take, that nothing here can be chosen and what to do instead: with
         Nobody the target, choose a target; else play it at the table or
-        choose another target."""
+        choose another target. While dice are held no choice can be made, so
+        only why the actor has none is said."""
         if self.shown_options:
             return ""
-        if self.options_why_not:
+        if self.options_why_not or self.held:
             return self.options_why_not
         said = words().workbench
         if self.target == NOBODY:
             return said.options_none_alone
         return said.options_none
+
+    @property
+    def option_first(self) -> str:
+        """Said in place of the responses until an option is chosen: to
+        choose one, or why there is none to choose; ``""`` while dice are
+        held, when none can be."""
+        if self.held:
+            return ""
+        return self.options_note or words().workbench.choose_option_first
 
     @property
     def actor(self) -> str:
@@ -1288,9 +1305,10 @@ def _choices_why_not(read: WorkbenchReading) -> str:
     if read.actor_acted:
         return read.actor_acted
     if not read.target:
-        return read.unchosen_why_not or said.choose_target_first
+        # In the words the actor's options wait in, for the same thing.
+        return read.options_why_not
     if not read.letter:
-        return read.options_note or said.choose_option_first
+        return read.option_first
     if read.target == NOBODY:
         # The actor's own action: no pairing, no response, and none of the
         # pair's dice (expeditions.resolve.resolve_own_action).
@@ -1369,7 +1387,6 @@ def _read(
             words=_name_and_initiative(cards[ref], order),
             why_not=_why_not_act(cards[ref]),
             chosen=ref == actor,
-            in_battle=cards[ref].only_a_battle_holds,
         )
         for ref in acting
     )
@@ -1429,11 +1446,11 @@ def _read(
             base, target_why_not=first, options_why_not=after, responses_why_not=after
         )
     target = draft.target
+    cannot = ""
     if held_for is None and target != NOBODY:
         if target in by_ref and target != actor:
-            if cannot := _why_not_struck(cards[target]):
-                target, unchosen = "", said.target_unchosen.format(reason=cannot)
-        else:
+            cannot = _why_not_struck(cards[target])
+        if cannot or target not in by_ref or target == actor:
             target = ""
     targets = tuple(
         Choice(
@@ -1441,24 +1458,39 @@ def _read(
             words=cards[seat_ref(seat)].name,
             why_not=_why_not_struck(cards[seat_ref(seat)]),
             chosen=seat_ref(seat) == target,
-            in_battle=cards[seat_ref(seat)].only_a_battle_holds,
         )
         for seat in seats
         if seat_ref(seat) != actor
     ) + (Choice(ref=NOBODY, words=said.nobody, chosen=target == NOBODY),)
+    # What can be done with nobody to attack: the engine always offers a
+    # fighter who can act an option of their own (to dodge, to defend when
+    # engaged, to stand up when down).
+    instead = (
+        said.nobody_to_attack.format(end_turn=said.end_turn_button)
+        if base.nobody_to_attack
+        else ""
+    )
+    if cannot:
+        unchosen = (
+            said.target_unchosen_last.format(reason=cannot, instead=instead)
+            if instead
+            else said.target_unchosen.format(reason=cannot)
+        )
     actor_box = _box(cards[actor], order)
     base = replace(
         base, targets=targets, actor_box=actor_box, unchosen_why_not=unchosen
     )
     if not target:
-        first = unchosen or said.choose_target_first
+        first = unchosen or instead or said.choose_target_first
         return replace(base, options_why_not=first, responses_why_not=first)
     if target == NOBODY:
         options = _alone_options(by_ref[actor], cards[actor])
+        base = replace(base, options=_chosen(options, draft.letter))
         return replace(
             base,
-            options=_chosen(options, draft.letter),
-            responses_why_not=said.responses_nobody,
+            responses_why_not=(
+                said.responses_nobody if base.letter else base.option_first
+            ),
         )
     return _read_pair(expedition, draft, by_ref, cards, order, base, target, held_for)
 
@@ -1642,7 +1674,7 @@ def _read_pair(
     )
     chosen = next((option for option in options if option.chosen), None)
     if chosen is None:
-        return replace(base, responses_why_not=said.choose_option_first)
+        return replace(base, responses_why_not=base.option_first)
     if not chosen.aimed:
         return replace(base, responses_why_not=said.responses_nobody)
     names = {

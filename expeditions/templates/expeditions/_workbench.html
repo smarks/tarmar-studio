@@ -124,7 +124,7 @@ and words, and roll, roll_words for the dice.
                 </div>
                 {% endif %}
                 {# Only the options that can be chosen are listed (issue #518); with none, one line says why in their place. #}
-                <fieldset class="expedition-workbench-options" id="expedition-workbench-options"{% if not bench.shown_options %} aria-describedby="expedition-workbench-options-why-not"{% endif %}>
+                <fieldset class="expedition-workbench-options" id="expedition-workbench-options"{% if bench.options_note %} aria-describedby="expedition-workbench-options-why-not"{% endif %}>
                     <legend>{{ workbench_words.options_legend }}</legend>
                     {% for option in bench.shown_options %}
                     {% if bench.held %}<div class="expedition-workbench-option expedition-option-held{% if not option.chosen %} expedition-room-kept{% endif %}"{% if option.chosen %} data-option-held="{{ option.letter }}"{% endif %}>{% else %}
@@ -134,7 +134,7 @@ and words, and roll, roll_words for the dice.
                         {% if option.attack %}{{ option.line }}{% else %}{% filled combat_words.option letter=option.letter line=option.line %}{% endif %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %}
                     {% if bench.held %}</div>{% else %}</label>{% endif %}
                     {% empty %}
-                    <p class="expedition-saves-note" id="expedition-workbench-options-why-not">{{ bench.options_note }}</p>
+                    {% if bench.options_note %}<p class="expedition-saves-note" id="expedition-workbench-options-why-not">{{ bench.options_note }}</p>{% endif %}
                     {% endfor %}
                 </fieldset>
                 {% with exchange=bench.exchange %}
@@ -153,7 +153,7 @@ and words, and roll, roll_words for the dice.
             <div class="expedition-workbench-box" id="expedition-workbench-target-box">
                 <h4>{{ workbench_words.target_box_heading }}</h4>
                 {% if bench.target_box %}{% include "expeditions/_workbench_box.html" with box=bench.target_box %}{% endif %}
-                <fieldset class="expedition-workbench-responses" id="expedition-workbench-responses"{% if not bench.shown_responses %} aria-describedby="expedition-workbench-responses-why-not"{% endif %}>
+                <fieldset class="expedition-workbench-responses" id="expedition-workbench-responses"{% if bench.responses_why_not %} aria-describedby="expedition-workbench-responses-why-not"{% endif %}>
                     <legend>{{ workbench_words.responses_legend }}</legend>
                     {# What a response costs the target, before one is chosen (issue #583). #}
                     {% if bench.order_note %}<p class="expedition-next-step" id="expedition-workbench-order-note">{{ bench.order_note }}</p>{% endif %}
@@ -166,7 +166,7 @@ and words, and roll, roll_words for the dice.
                         {{ response.label }}{% if response.needs %} <span class="party-member-detail">{{ response.needs }}</span>{% endif %}
                     {% if bench.held %}</div>{% else %}</label>{% endif %}
                     {% empty %}
-                    <p class="expedition-saves-note" id="expedition-workbench-responses-why-not">{{ bench.responses_why_not }}</p>
+                    {% if bench.responses_why_not %}<p class="expedition-saves-note" id="expedition-workbench-responses-why-not">{{ bench.responses_why_not }}</p>{% endif %}
                     {% endfor %}
                 </fieldset>
             </div>

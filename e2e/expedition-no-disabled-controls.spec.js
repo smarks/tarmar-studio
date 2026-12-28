@@ -14,9 +14,9 @@ const { uniqueName } = require('./unique-name');
 const {
     BY_HAND, COMBAT, CONFIRM_YES, EXPEDITION_POSTS, INITIATIVE_ROLLS, NEXT_TURN, TURN_OVER, WORKBENCH, WORKBENCH_LINE,
     WORKBENCH_ROLL, WORKBENCH_ROLL_THROWN, WORKBENCH_ROLL_WAITING,
-    acceptEveryInitiative, addBeastNamed, addMember, armWithASword, chooseAndPaint, chooseOnTheWorkbench,
+    acceptEveryInitiative, addBeastNamed, addMember, armWith, armWithASword, chooseAndPaint, chooseOnTheWorkbench,
     chooseThePricedAttack, deleteBattlesNamed, deleteExpeditionsNamed, disabledControls, fighterRef, inTheDatabase,
-    onALiveBoard, openByHand, othersCards, partyCards, setFatigue, startExpedition, stateOnTheWorkbench, untilPainted,
+    onALiveBoard, openByHand, othersCards, partyCards, setFatigue, setMonsterBody, startExpedition, stateOnTheWorkbench, untilPainted,
 } = require('./expedition');
 
 const ACTOR = '#expedition-workbench-actor';
@@ -132,8 +132,24 @@ print("{}")
         await stateOnTheWorkbench(page, face);
         await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
         await noneDisabled(page, 'dice held');
+
+        // The beast felled, the dice held for it go no further: what is left
+        // is to start over. Then the member has nobody to attack, and Undo
+        // stands the beast up again.
+        await setMonsterBody(page, -99);
+        await expect(bench.locator('#expedition-workbench-dice-why-not')).toBeVisible();
+        await expect(bench.locator('#expedition-workbench-responses-why-not')).toHaveCount(0);
+        await noneDisabled(page, 'dice held for one who has fallen');
         await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
         await noneDisabled(page, 'the dice let go');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
+        await expect(bench.locator(`${TARGET} option:not([value=""])`)).toHaveCount(1);
+        await expect(bench.locator(WORKBENCH_ROLL_WAITING)).toHaveCount(0);
+        await expect(page.locator('#expedition-end-turn')).toBeVisible();
+        await noneDisabled(page, 'the last enemy down');
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
+        await expect(bench.locator(`${TARGET} option[value="${beastRef}"]`)).toHaveCount(1);
+        await noneDisabled(page, 'an undo');
 
         // A whole turn of misses: the beast's, then the member's.
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
@@ -169,7 +185,15 @@ print("{}")
         await expect(page.locator('#expedition-undo-stopped')).toBeVisible();
         await noneDisabled(page, 'a fighter held by a battle');
         deleteBattlesNamed(battleName);
+
+        // Free again, with a bow: a shot, which there is no Defend against.
+        armWith(member, 'longbow');
         await page.reload();
+        await chooseOnTheWorkbench(page, { actor: memberRef, target: beastRef, range: '5', letter: null });
+        await chooseAndPaint(page, () => bench.locator('[data-option-attack] input').first().check());
+        await expect(bench.locator('[data-response="none"]')).toBeVisible();
+        await expect(bench.locator('[data-response="defending"]')).toHaveCount(0);
+        await noneDisabled(page, 'a shot at range');
 
         await page.click(END_COMBAT);
         await untilPainted(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));

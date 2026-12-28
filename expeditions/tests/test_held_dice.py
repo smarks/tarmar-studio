@@ -706,6 +706,25 @@ class HeldDicePanelTestCase(WorkbenchPanelTestCase):
 
 
 class HeldDicePanelTest(HeldDicePanelTestCase):
+    def test_the_actor_felled_the_page_says_only_why_and_to_start_over(self):
+        self.chosen()
+        self.post(
+            "workbench_state", {**form_fields(accept_form(self.bench())), "total": "20"}
+        )
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        bench = self.bench()
+        said = words().workbench
+        self.assertIn('id="expedition-workbench-held"', bench)
+        self.assertIn('id="expedition-workbench-start-over"', bench)
+        down = words().combat_panel.is_down.format(name=self.wolf.display_name)
+        self.assertIn(
+            f'id="expedition-workbench-options-why-not">{escape(down)}</p>', bench
+        )
+        for unhelpful in (said.choose_option_first, said.options_none):
+            self.assertNotIn(escape(unhelpful), bench)
+        self.assertNotIn("expedition-workbench-responses-why-not", bench)
+
     def setUp(self):
         """The turn's initiative in: the workbench's is the one roll due."""
         super().setUp()
@@ -734,17 +753,20 @@ class HeldDicePanelTest(HeldDicePanelTestCase):
             r'<strong class="expedition-chosen-value">(.*?)</strong>', choices
         )
         arcs = dict(combat.arc_choices())
+        self.expedition.refresh_from_db()
+        read = workbench.reading(self.expedition, self.game_master)
+        actor = next(choice for choice in read.actors if choice.chosen)
+        self.assertEqual(actor.ref, self.wolf_ref)
         self.assertEqual(
             [unescape(value) for value in chosen],
             [
-                unescape(chosen[0]),
+                actor.words,
                 "Kael",
                 arcs[ARC_FRONT],
                 words().combat_panel.range_none,
                 "0",
             ],
         )
-        self.assertIn(self.wolf.display_name, unescape(chosen[0]))
         self.assertEqual(choices.count("data-option-held="), 1)
         self.assertEqual(
             re.findall(r'data-response-held="([^"]*)"', choices),

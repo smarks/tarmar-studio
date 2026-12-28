@@ -160,8 +160,11 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
         self.on_a_live_board(self.kael, name="The Mill")
         read = self.read()
         self.assertEqual(read.target, "")
+        # Mira is held already, so there is nobody else to attack.
+        instead = said.nobody_to_attack.format(end_turn=said.end_turn_button)
         self.assertEqual(
-            read.resolve_why_not, said.target_unchosen.format(reason=kael_held)
+            read.resolve_why_not,
+            said.target_unchosen_last.format(reason=kael_held, instead=instead),
         )
         self.choose(actor=self.wolf_ref, target="")
         Battle.objects.all().update(is_deleted=True)

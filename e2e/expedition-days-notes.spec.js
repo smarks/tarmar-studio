@@ -553,10 +553,11 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(fill(said.set_same, 'days', 0));
         await expect(page.locator(SET_COUNT)).toHaveAccessibleDescription(fill(said.set_same, 'days', 0));
-        // Enter in the box sends nothing while there is nothing to set.
+        // Enter in the box sends nothing while there is nothing to set; read
+        // at the end, once a count sent the same way has been answered.
         const sent = [];
         page.on('request', (request) => {
-            if (request.method() === 'POST' && request.url().includes(EXPEDITION_POSTS.days.replaceAll('*', ''))) sent.push(request.url());
+            if (request.method() === 'POST' && request.url().includes(EXPEDITION_POSTS.days)) sent.push(request.postDataJSON().days);
         });
         await page.locator(SET_COUNT).press('Enter');
         const box = await page.locator(SET_COUNT).boundingBox();
@@ -566,7 +567,6 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(SET_WHY)).toBeHidden();
         // The box typed in has not moved, and the button came to its own room.
         expect(await page.locator(SET_COUNT).boundingBox()).toEqual(box);
-        expect(sent).toEqual([]);
         // The plains' days are checked, so no more may be set at once past
         // the count than may each be checked: one more than that is off, and
         // says why.
@@ -627,6 +627,10 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         expect(pointedAt.ring).toBeGreaterThanOrEqual(3);
 
         expect(onTheRecord(dashboard).kinds).toEqual(['started']);
+        await pinQuietDays(page, { days: 2 });
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.locator(SET_COUNT).press('Enter'));
+        await expect(daysCount(page)).toHaveText('2');
+        expect(sent).toEqual(['2']);
     });
 
     /** The terrains the list offers but the one it shows, in its order. */

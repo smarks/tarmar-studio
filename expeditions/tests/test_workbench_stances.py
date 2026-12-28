@@ -559,6 +559,23 @@ class AResponseThatChangesNothingTest(AStanceAlreadyHeldTestCase):
                     )
                 self.assertEqual(str(refused.exception), held.why_not)
 
+    def test_one_that_raises_a_number_already_at_its_limit_is_not_offered(self):
+        """Only a natural 20 hits, with the response or without."""
+        self.attacks(self.wolf_ref)
+        letter = self.read().letter
+        read = self.choose(
+            actor=self.kael_ref,
+            target=self.wolf_ref,
+            letter=letter,
+            modifier=str(-combat.MAX_SITUATIONAL),
+        )
+        assert read.exchange is not None
+        self.assertEqual(read.exchange.face, 20)
+        self.assertGreater(
+            self.target_number(DEFENDING), self.target_number(workbench.RESPONSE_NONE)
+        )
+        self.assertEqual(self.shown(read), [workbench.RESPONSE_NONE])
+
     def test_against_a_blow_there_is_defend_and_no_dodge_for_man_or_beast(self):
         for target in (self.wolf_ref, combat.member_ref(self.mira.pk)):
             with self.subTest(target=target):

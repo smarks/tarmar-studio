@@ -1233,6 +1233,11 @@ choose_target_first = "Choose a target, or nobody, first."
 # stands again, or is free again, is chosen again.
 actor_unchosen = "{reason}. Choose another actor."
 target_unchosen = "{reason}. Choose another target."
+# The same when there is no other fighter to attack. {instead}: the one after
+# it, which stands alone where no target had been chosen. {end_turn}:
+# end_turn_button.
+target_unchosen_last = "{reason}. {instead}"
+nobody_to_attack = "There is nobody to attack: choose Nobody for an option that needs no target, or press {end_turn}."
 choose_option_first = "Choose one of the actor's options first."
 actor_box_heading = "Actor"
 target_box_heading = "Target"

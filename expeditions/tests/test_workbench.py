@@ -21,7 +21,7 @@ from common.rolling import Roller
 from expeditions import combat, initiative, workbench
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.models import Pairing, Seat, Workbench
-from expeditions.seating import DEFENDING, DODGING, seat_ref, seated
+from expeditions.seating import DEFENDING, DODGING, PRONE, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
@@ -576,7 +576,9 @@ class ResponsesTest(WorkbenchTestCase):
         self.assertFalse(any(option.aimed for option in read.options))
         self.assertIsNone(read.target_box)
         self.assertFalse(read.facts_shown)
-        self.assertEqual(read.responses_why_not, words().workbench.responses_nobody)
+        # Until one is chosen, the responses say to choose one, as the dice do.
+        first = words().workbench.choose_option_first
+        self.assertEqual((read.responses_why_not, read.dice_why_not), (first, first))
 
     def test_what_a_response_costs_the_target_is_said_beside_the_responses(self):
         said = words().workbench
@@ -772,6 +774,84 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
         self.assertTrue(row.cannot)
 
 
+class NobodyToAttackTest(WorkbenchTestCase):
+    """No other fighter can be attacked, and the actor can still act."""
+
+    def setUp(self):
+        super().setUp()
+        self.party.memberships.filter(character=self.mira).delete()
+        said = words().workbench
+        self.instead = said.nobody_to_attack.format(end_turn=said.end_turn_button)
+
+    def the_wolf_falls(self) -> str:
+        """Fell the wolf; why it cannot be a target."""
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        return words().combat_panel.target_is_down.format(name=self.wolf.display_name)
+
+    def assert_says(self, read: workbench.WorkbenchReading, line: str) -> None:
+        self.assertEqual(
+            {read.options_note, read.responses_why_not, read.dice_why_not}, {line}
+        )
+
+    def assert_only_nobody(self, line: str) -> None:
+        read = self.read()
+        self.assertEqual(
+            [choice.ref for choice in read.shown_targets], [workbench.NOBODY]
+        )
+        self.assert_says(read, line)
+        self.assertFalse(read.awaits_a_choice)
+        self.assertTrue(read.standing.to_act)
+
+    def test_the_target_falls_while_chosen(self):
+        read = self.kael_at_the_wolf()
+        attack = self.the_attack(read)
+        down = self.the_wolf_falls()
+        line = words().workbench.target_unchosen_last.format(
+            reason=down, instead=self.instead
+        )
+        for letter in ("", attack.letter):
+            with self.subTest(letter=letter):
+                Workbench.objects.update(letter=letter)
+                self.assertEqual(
+                    (self.draft().target, self.draft().letter), (self.wolf_ref, letter)
+                )
+                self.assert_only_nobody(line)
+
+    def test_no_target_was_chosen(self):
+        self.the_wolf_falls()
+        self.choose(actor=self.kael_ref)
+        self.assert_only_nobody(self.instead)
+        # And Nobody offers an option to choose, standing or down.
+        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        self.assertTrue(read.shown_options)
+        seat = self.seat(member=self.kael)
+        Seat.objects.filter(pk=seat.pk).update(table_state={PRONE: True})
+        self.assertTrue(self.read().shown_options)
+
+    def test_there_was_never_an_enemy(self):
+        self.expedition.figures.all().delete()
+        self.choose(actor=self.kael_ref)
+        self.assert_only_nobody(self.instead)
+
+    def test_no_dice_wait_before_the_actor_is_chosen_either(self):
+        self.assertTrue(self.choose(actor="").awaits_a_choice)
+        self.the_wolf_falls()
+        self.assertFalse(self.read().awaits_a_choice)
+
+    def test_with_another_there_it_is_another_target(self):
+        self.stand()
+        read = self.kael_at_the_wolf()
+        attack = self.the_attack(read)
+        down = self.the_wolf_falls()
+        line = words().workbench.target_unchosen.format(reason=down)
+        for letter in ("", attack.letter):
+            with self.subTest(letter=letter):
+                Workbench.objects.update(letter=letter)
+                self.assert_says(self.read(), line)
+                self.assertTrue(self.read().awaits_a_choice)
+
+
 class TurnAndFightTest(WorkbenchTestCase):
     def test_next_turn_lets_the_choices_go_and_end_combat_the_draft(self):
         read = self.kael_at_the_wolf()
@@ -833,6 +913,33 @@ class WorkbenchPanelTestCase(CombatPanelTestCase):
 
 
 class WorkbenchPanelTest(WorkbenchPanelTestCase):
+    def test_with_nobody_to_attack_no_dice_wait_and_the_turn_can_be_ended(self):
+        self.party.memberships.filter(character=self.mira).delete()
+        self.post(
+            "workbench_choose", {**self.form(self.bench()), "actor": self.kael_ref}
+        )
+        self.post(
+            "workbench_choose", {**self.form(self.bench()), "target": self.wolf_ref}
+        )
+        self.assertIn(" data-roll-waiting ", self.bench())
+        self.wolf.fatigue_damage = self.wolf.fatigue_maximum
+        self.wolf.save(update_fields=["fatigue_damage"])
+        said = words().workbench
+        instead = escape(said.nobody_to_attack.format(end_turn=said.end_turn_button))
+        for state in ("the target fell while chosen", "no target was chosen"):
+            with self.subTest(state):
+                bench = self.bench()
+                self.assertNotIn("data-roll-waiting", bench)
+                self.assertIn(
+                    instead,
+                    found(r'(?<=id="expedition-workbench-dice-why-not">)[^<]*', bench),
+                )
+                self.assertIn('id="expedition-end-turn"', bench)
+            self.post("workbench_choose", {**self.form(self.bench()), "actor": ""})
+            self.post(
+                "workbench_choose", {**self.form(self.bench()), "actor": self.kael_ref}
+            )
+
     def test_before_an_actor_there_is_that_choice_alone_and_a_line_says_so(self):
         self.post("workbench_choose", {**self.form(self.bench()), "actor": ""})
         bench = self.bench()
