@@ -148,13 +148,13 @@ test.describe('The adventure dashboard: a press an answer comes in the middle of
         const dashboard = await start(page);
         await pinDice(page, DAYS_ADDRESS, daysThatMeetNothing({ terrain: 'desert' }).seed);
         await stepToTheDesert(page);
-        const days = page.waitForRequest((request) => (
-            request.url().endsWith(EXPEDITION_POSTS.days) && 'step' in request.postDataJSON()
+        const days = page.waitForResponse((response) => (
+            response.url().endsWith(EXPEDITION_POSTS.days) && 'step' in response.request().postDataJSON()
         ));
 
         await pressAcross(page, MORE, EXPEDITION_POSTS.days);
 
-        expect((await days).postDataJSON()).toMatchObject({ seen_terrain: 'desert', seen_days: '0' });
+        expect((await days).request().postDataJSON()).toMatchObject({ seen_terrain: 'desert', seen_days: '0' });
         await expect(daysCount(page)).toHaveText('1');
         await expect(page.locator(TERRAIN)).toHaveValue('desert');
         await expect(page.locator('[data-expedition-error]:visible')).toHaveCount(0);

@@ -376,7 +376,9 @@ beast.save(update_fields=['fatigue_damage'])
             // The answer three seconds coming, and Next turn drawn by it.
             await page.clock.pauseAt(new Date(start + 3000));
             letGo();
-            if (expectStatus) expect((await answered).status()).toBe(expectStatus);
+            const answer = await answered;
+            await answer.finished();
+            if (expectStatus) expect(answer.status()).toBe(expectStatus);
             await expect(page.locator(NEXT_TURN)).toBeVisible();
             await bringUnder(page, NEXT_TURN, at);
             await page.mouse.click(...at);

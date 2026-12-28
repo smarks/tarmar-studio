@@ -717,14 +717,14 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         await page.selectOption(DAYS_TERRAIN, first);
         await page.selectOption(DAYS_TERRAIN, second);
-        const counted = page.waitForRequest((request) => (
-            EXPEDITION_POSTS.days === new URL(request.url()).pathname.slice(-EXPEDITION_POSTS.days.length)
-            && request.method() === 'POST' && 'step' in request.postDataJSON()
+        const counted = page.waitForResponse((response) => (
+            new URL(response.url()).pathname.endsWith(EXPEDITION_POSTS.days)
+            && response.request().method() === 'POST' && 'step' in response.request().postDataJSON()
         ));
         await page.click(MORE);
         await letOneGo();
         await letOneGo();
-        expect((await counted).postDataJSON().seen_terrain).toBe(second);
+        expect((await counted).request().postDataJSON().seen_terrain).toBe(second);
         await expect(daysCount(page)).toHaveText('1');
         await expect(page.locator(DAYS_TERRAIN)).toHaveValue(second);
         expect(onTheRecord(dashboard).kinds).toEqual(['started', 'terrain_set', 'terrain_set', 'days']);
@@ -746,7 +746,9 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         await page.selectOption(DAYS_TERRAIN, another);
         await page.click(UNDO);
+        const set = page.waitForResponse((response) => response.url().endsWith(EXPEDITION_POSTS.days));
         await letOneGo();
+        await set;
         await expect(page.locator('#expedition-undo-would')).not.toHaveText(offered);
         await expect(page.locator('[data-expedition-error]:visible')).toHaveCount(0);
         await expect(page.locator(UNDO)).toBeFocused();
