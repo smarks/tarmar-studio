@@ -55,6 +55,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
 from .helpers import (
+    begin_next_turn,
     hold_total,
     pair,
     ready_on_the_workbench,
@@ -833,7 +834,7 @@ class ALastShotStatedTest(StatedTestCase):
         # The next turn, its initiative the site's: still beside Kael, the
         # archer has no last shot back.
         self.never.stop()
-        combat.next_turn(self.expedition.pk, self.game_master, 0)
+        begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.never.start()
         self.assertIsNone(read_exchange(self.fresh(self.at_kael)).owed)
         self.assert_nothing_to_choose(self.at_kael)
@@ -1527,6 +1528,4 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
         self.assertIn(escape(combat.stale_words()), bench.group(0))
         self.assertIn(self.url("start_over", self.shooting.pk), bench.group(0))
         self.assertNotIn("data-roll", bench.group(0))
-        self.assertRegex(
-            bench.group(0), r'id="expedition-workbench-resolve"[^>]* disabled'
-        )
+        self.assertNotIn('id="expedition-workbench-resolve"', bench.group(0))

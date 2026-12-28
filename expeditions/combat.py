@@ -36,7 +36,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from typing import Any, TypeGuard
@@ -113,6 +114,7 @@ from .seating import member_ref as member_ref
 from .services import (
     PAYLOAD_CLOSED,
     ExpeditionRefusal,
+    MovedOn,
     NotAMember,
     Unchanged,
     leave_table,
@@ -1296,7 +1298,91 @@ def set_initiative(
 
 
 def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
-    """Begin the next turn of combat.
+    """Begin the next turn of combat (:func:`_begin_the_next_turn`), once
+    everybody who can act has acted (issue #583): Next turn.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        seen: The turn the page that asked was showing. "Next" is the turn
+            after that one: a page drawn before the turn moved on would
+            otherwise begin yet another, and let go of stances taken in the
+            turn it never showed.
+
+    Returns:
+        The turn's log line, naming the turn begun.
+
+    Raises:
+        ExpeditionRefusal: The page did not say which turn it showed.
+        MovedOn: The turn is no longer that one; or somebody can act and has
+            not, or owes a roll for the turn's initiative
+            (:class:`expeditions.workbench.TurnStanding`).
+    """
+    # Imported here: the workbench is built on this module and imports it.
+    from . import workbench
+
+    with _turn_shown(expedition_id, actor, seen) as expedition:
+        standing = workbench.turn_standing(expedition)
+        if standing.to_act:
+            raise MovedOn(standing.refusal, TURN_PANELS)
+        return _begin_the_next_turn(expedition, actor)
+
+
+def end_turn(
+    expedition_id: int, actor: Any, seen: object, without: object
+) -> ExpeditionEvent:
+    """End the turn though somebody has still to act, and begin the next
+    exactly as :func:`next_turn` does (issue #583): End turn, confirmed.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        seen: The turn the page that asked was showing, as for
+            :func:`next_turn`.
+        without: The confirmation: whom the question named, and as what
+            (:attr:`expeditions.workbench.TurnStanding.mark`).
+
+    Returns:
+        The turn's log line, naming the turn begun.
+
+    Raises:
+        ExpeditionRefusal: The page did not say which turn it showed, or
+            whom the question named.
+        MovedOn: The turn is no longer that one; or the question would now
+            name others, or say something else of them; or nobody keeps the
+            turn open.
+    """
+    from . import workbench
+
+    with _turn_shown(expedition_id, actor, seen) as expedition:
+        standing = workbench.turn_standing(expedition)
+        refuse_unless_seen(
+            without,
+            standing.mark if standing.to_act else None,
+            words().refusals.end_turn_moved_on,
+            TURN_PANELS,
+        )
+        return _begin_the_next_turn(expedition, actor)
+
+
+@contextmanager
+def _turn_shown(expedition_id: int, actor: Any, seen: object) -> Iterator[Expedition]:
+    """The expedition with its row locked, held to being in the turn the page
+    showed, with whoever has left the table taken off it."""
+    with locked(expedition_id, actor) as expedition:
+        refuse_unless_seen(
+            seen,
+            expedition.turn,
+            words().refusals.turn_moved_on.format(turn=expedition.turn),
+            TURN_PANELS,
+        )
+        clear_departed(expedition, actor)
+        yield expedition
+
+
+def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
+    """Begin the next turn, in the lock of :func:`next_turn` or
+    :func:`end_turn`.
 
     The count goes up by one and every figure's turn begins the engine's
     way (:func:`_turn_begun`): Defend and Dodge are let go, a figure that is
@@ -1317,84 +1403,63 @@ def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
     A turn begun stands: Undo passes over its line, and reaches the lines
     before it.
 
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        seen: The turn the page that asked was showing. "Next" is the turn
-            after that one: a page drawn before the turn moved on would
-            otherwise begin yet another, and let go of stances taken in the
-            turn it never showed.
-
     Returns:
         The turn's log line, naming the turn begun.
-
-    Raises:
-        ExpeditionRefusal: The page did not say which turn it showed, or
-            the turn is no longer that one.
     """
-    # Imported here: the workbench is built on this module and imports it.
     from . import workbench
 
-    with locked(expedition_id, actor) as expedition:
-        refuse_unless_seen(
-            seen,
-            expedition.turn,
-            words().refusals.turn_moved_on.format(turn=expedition.turn),
-            TURN_PANELS,
-        )
-        clear_departed(expedition, actor)
-        # Dice still held were thrown in the turn that is ending: they are
-        # let go, and what the workbench changed to hold them handed back,
-        # before the turn's own steps.
-        let_go = [
-            let_go_of_dice(expedition, actor, pairing)
-            for pairing in expedition.pairings.select_related(*PAIRING_FIGHTERS)
-            if pairing.stated
-        ]
-        # A seat that keeps nothing has nothing for a turn to change: no
-        # stance, no crossbow being loaded, no last shot spent. What the
-        # turn changed is kept on its line, so an undo of an earlier action
-        # can tell the turn's own steps from a change made since by hand.
-        changed: dict[str, dict[str, dict[str, Any]]] = {}
-        for seat in expedition.seats.exclude(table_state={}).select_related(
-            "member", "figure__character", "figure__beast"
-        ):
-            kept = _turn_begun(expedition, seat)
-            if kept != seat.table_state:
-                changed[str(seat.pk)] = {
-                    TABLE_STATE_BEFORE: seat.table_state,
-                    TABLE_STATE_AFTER: kept,
-                }
-                keep_table_state(seat, kept)
-        expedition.turn += 1
-        expedition.save(update_fields=["turn", "updated_at"])
-        # A response is a turn's choice, as Defend and Dodge are let go at
-        # the turn's start: the workbench's drafts let go of theirs.
-        Workbench.objects.filter(expedition=expedition).update(response="")
-        # The turn ending had its initiative played on: Undo passes over its
-        # lines from here, rather than offering one it would refuse.
-        expedition.events.filter(
-            kind__in=INITIATIVE_KINDS, undoable=True, undone_at__isnull=True
-        ).update(undoable=False)
-        begun = record_event(
-            expedition,
-            KIND_TURN,
-            actor=actor,
-            payload={"turn": expedition.turn, TURN_TABLE_STATES: changed},
-            lines=[
-                line
-                for held in let_go
-                for line in (
-                    words().log.dice_let_go.format(
-                        attacker=held.attacker, target=held.target
-                    ),
-                    *held.left_unsaid,
-                )
-            ],
-            turn=expedition.turn,
-        )
-        workbench.begin_turn(expedition, actor)
-        return begun
+    # Dice still held were thrown in the turn that is ending: they are
+    # let go, and what the workbench changed to hold them handed back,
+    # before the turn's own steps.
+    let_go = [
+        let_go_of_dice(expedition, actor, pairing)
+        for pairing in expedition.pairings.select_related(*PAIRING_FIGHTERS)
+        if pairing.stated
+    ]
+    # A seat that keeps nothing has nothing for a turn to change: no
+    # stance, no crossbow being loaded, no last shot spent. What the
+    # turn changed is kept on its line, so an undo of an earlier action
+    # can tell the turn's own steps from a change made since by hand.
+    changed: dict[str, dict[str, dict[str, Any]]] = {}
+    for seat in expedition.seats.exclude(table_state={}).select_related(
+        "member", "figure__character", "figure__beast"
+    ):
+        kept = _turn_begun(expedition, seat)
+        if kept != seat.table_state:
+            changed[str(seat.pk)] = {
+                TABLE_STATE_BEFORE: seat.table_state,
+                TABLE_STATE_AFTER: kept,
+            }
+            keep_table_state(seat, kept)
+    expedition.turn += 1
+    expedition.save(update_fields=["turn", "updated_at"])
+    # A response is a turn's choice, as Defend and Dodge are let go at
+    # the turn's start: the workbench's drafts let go of theirs.
+    Workbench.objects.filter(expedition=expedition).update(response="")
+    # The turn ending had its initiative played on: Undo passes over its
+    # lines from here, rather than offering one it would refuse.
+    expedition.events.filter(
+        kind__in=INITIATIVE_KINDS, undoable=True, undone_at__isnull=True
+    ).update(undoable=False)
+    begun = record_event(
+        expedition,
+        KIND_TURN,
+        actor=actor,
+        payload={"turn": expedition.turn, TURN_TABLE_STATES: changed},
+        lines=[
+            line
+            for held in let_go
+            for line in (
+                words().log.dice_let_go.format(
+                    attacker=held.attacker, target=held.target
+                ),
+                *held.left_unsaid,
+            )
+        ],
+        turn=expedition.turn,
+    )
+    workbench.begin_turn(expedition, actor)
+    return begun
 
 
 def fight_to_end(expedition: Expedition, seats: Iterable[Seat]) -> bool:

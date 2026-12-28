@@ -2,6 +2,7 @@ from django.urls import path
 
 from .combat_views import (
     end_combat,
+    end_turn,
     fighter_mark_dead,
     fighter_revive,
     fighter_save,
@@ -179,6 +180,7 @@ urlpatterns = [
     path("<int:pk>/combat/mark-dead/", fighter_mark_dead, name="fighter_mark_dead"),
     path("<int:pk>/combat/revive/", fighter_revive, name="fighter_revive"),
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
+    path("<int:pk>/combat/end-turn/", end_turn, name="end_turn"),
     path("<int:pk>/combat/roll-initiative/", roll_initiative, name="roll_initiative"),
     path("<int:pk>/combat/set-initiative/", set_initiative, name="set_initiative"),
     path("<int:pk>/combat/workbench/", workbench_choose, name="workbench_choose"),

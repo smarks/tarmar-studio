@@ -9,9 +9,12 @@ shoot again and a turn begun do, and arranging the table does not.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from http import HTTPStatus
 from typing import Any
 
-from django.http import HttpRequest, HttpResponseBase
+from django.http import HttpRequest, HttpResponse, HttpResponseBase
+from django.shortcuts import redirect
 
 from common.helpers import _parse_json_body
 
@@ -19,7 +22,7 @@ from . import combat, damage_set, due, falls, workbench
 from . import undo as undoing
 from .due import ASKED, HELD, KEY, SEEN, SET_OF_ROLLS, SHOWN, TOTAL
 from .log_entries import heading_of
-from .models import ExpeditionEvent
+from .models import Expedition, ExpeditionEvent
 from .panels import (
     ACTION_PANELS,
     ARRANGED_PANELS,
@@ -43,6 +46,10 @@ STANCE = "stance"
 TAKEN = "taken"
 CAUSE = "cause"
 TURN = "turn"
+#: Whom End turn's question named, as the page sends it back.
+WITHOUT = "without"
+#: The box End turn's question is ticked in on a page with no scripts.
+CONFIRMED = "confirmed"
 SEQUENCE = "sequence"
 #: The losses a blow's damage is set to by hand.
 FATIGUE = "fatigue"
@@ -112,11 +119,66 @@ def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
 
     What is drawn again is :data:`expeditions.panels.TURN_PANELS`.
     """
+    return _turn_answer(
+        request,
+        pk,
+        lambda data: combat.next_turn(pk, request.user, whole_number(data.get(TURN))),
+    )
+
+
+@game_master_endpoint
+def end_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """End the turn the page was showing (``turn``) without those its
+    question named (``without``), and begin the next. Answered as
+    :func:`next_turn` is. An ordinary form, from a page with no script to ask
+    the question, says it was answered (``confirmed``)."""
+
+    def end(data: dict[str, Any]) -> ExpeditionEvent:
+        answered = not _is_a_form(request) or data.get(CONFIRMED)
+        return combat.end_turn(
+            pk,
+            request.user,
+            whole_number(data.get(TURN)),
+            data.get(WITHOUT) if answered else None,
+        )
+
+    return _turn_answer(request, pk, end)
+
+
+def _is_a_form(request: HttpRequest) -> bool:
+    """Whether a press came as an ordinary form, from a page with no scripts,
+    and not as the JSON ``expedition.js`` sends."""
+    return request.content_type in (
+        "application/x-www-form-urlencoded",
+        "multipart/form-data",
+    )
+
+
+def _turn_answer(
+    request: HttpRequest, pk: int, begin: Callable[[dict[str, Any]], ExpeditionEvent]
+) -> HttpResponseBase:
+    """The answer to a press that begins a turn: the panels drawn again; or,
+    for an ordinary form, the dashboard again, or a refusal in its words.
+
+    Args:
+        request: The press.
+        pk: The expedition's primary key.
+        begin: Begins the turn, given what the press sent.
+    """
+    if _is_a_form(request):
+        try:
+            begin(request.POST.dict())
+        except ExpeditionRefusal as refusal:
+            return HttpResponse(
+                str(refusal),
+                status=HTTPStatus.CONFLICT,
+                content_type="text/plain; charset=utf-8",
+            )
+        return redirect(Expedition.objects.get(pk=pk))
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = combat.next_turn(pk, request.user, whole_number(data.get(TURN)))
-    return panels_answer(request, pk, event, TURN_PANELS)
+    return panels_answer(request, pk, begin(data), TURN_PANELS)
 
 
 @game_master_endpoint
@@ -246,7 +308,7 @@ def reroll(request: HttpRequest, pk: int) -> HttpResponseBase:
 @game_master_endpoint
 def workbench_resolve(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Resolve the action chosen on the workbench: one that rolls no dice, or
-    whose dice are all held. From a roll's Accept all, which names the roll
+    whose dice are all held. From a roll's "Accept, roll the rest", which names the roll
     (``key``), the number in its box (``total``) is accepted and the site
     rolls every die that follows, in the same press. The page sends the
     draft, the dice held and the roll asked for as it showed them."""

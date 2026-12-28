@@ -180,6 +180,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, combat.member_ref(self.kael.pk), ""
             ),
             "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player, 0),
+            "end_turn": lambda: combat.end_turn(
+                self.expedition.pk,
+                self.player,
+                0,
+                workbench.turn_standing(self.expedition).mark,
+            ),
             "accept_initiative": lambda: due.accept_initiative(
                 self.expedition.pk, self.player, roll_shown
             ),

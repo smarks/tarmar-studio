@@ -28,6 +28,10 @@ target (issue #520).
 What is typed here and not sent is for the turn and the pair the form names
 (data-expedition-typed-for), and is dropped when another is drawn.
 
+Once everybody who can act has acted, none of it is drawn: that the turn is over
+stands in its place (_turn_over.html). What to press next is always at the foot
+(_turn_foot.html, issue #583).
+
 Next turn puts the workbench on the first fighter in the new turn's order who
 can act, nothing chosen for them (issue #545), once every roll for initiative
 is accepted. Until then, unless the Game Master chooses an actor, everything
@@ -36,15 +40,20 @@ target, and in a few words in each box and beside the dice (issue #561).
 
 Takes bench (a WorkbenchReading), expedition, arcs, max_range,
 max_modifier, combat_words, workbench_words, edit_panel_words, party_words
-and words.
+and words, and roll, roll_words for the dice.
 {% endcomment %}
 {% load expeditions wording %}
 <section class="expedition-workbench" id="expedition-workbench" aria-labelledby="expedition-workbench-heading" data-expedition-error-scope>
     <h3 id="expedition-workbench-heading" tabindex="-1" data-focus-key="workbench-heading">{{ workbench_words.heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
+    {% if bench.standing.is_over %}
+    {% include "expeditions/_turn_over.html" %}
+    {% else %}
     {# The action last resolved, above the choices: it stays as the workbench moves on to the next actor, until the next is resolved or it is undone (issue #520). #}
     {% if bench.last_blow %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.last_blow outcome_id="expedition-workbench-last-blow" %}{% endif %}
     {% saves_waiting_at "workbench" %}
+    {# An actor who has acted: that alone, and the list to choose another from. Dice held keep the choices they were thrown for in view. #}
+    {% with acted=bench.acted_note %}
     <form method="post" action="{% url 'expeditions:workbench_choose' expedition.pk %}" id="expedition-workbench-form" class="expedition-workbench-form" data-expedition-action data-workbench-form data-expedition-typed-for="{{ bench.pair_mark }}">
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         {% if bench.held %}<p class="expedition-saves-note" id="expedition-workbench-held">{{ bench.held }}</p>{% endif %}
@@ -57,6 +66,7 @@ and words.
                     {% for choice in bench.actors %}<option value="{{ choice.ref }}"{% if choice.chosen %} selected{% endif %}{% if choice.why_not %} disabled{% endif %}>{{ choice.words }}{% if choice.why_not %} ({{ choice.why_not }}){% endif %}</option>{% endfor %}
                 </select>
             </label>
+            {% if not acted %}
             <label>{{ workbench_words.target_label }}
                 <select name="target" id="expedition-workbench-target" autocomplete="off" data-focus-key="workbench-target"{% if bench.target_why_not %} disabled aria-describedby="expedition-workbench-target-why-not"{% elif bench.in_battle %} aria-describedby="expedition-workbench-in-battle"{% endif %}>
                     <option value=""{% if not bench.target %} selected{% endif %}>{{ workbench_words.choose_one }}</option>
@@ -65,8 +75,11 @@ and words.
                 </select>
             </label>
             {% if bench.target_why_not %}<p class="expedition-saves-note" id="expedition-workbench-target-why-not">{{ bench.target_why_not }}</p>{% endif %}
+            {% endif %}
         </div>
+        {% if acted %}<p class="expedition-next-step" id="expedition-workbench-acted">{{ acted }}</p>{% endif %}
         {% if bench.in_battle %}<div id="expedition-workbench-in-battle">{% for card in bench.in_battle %}{% include "expeditions/_in_battle.html" with name=card.name battle=card.battle %}{% endfor %}</div>{% endif %}
+        {% if not acted %}
         <div class="expedition-workbench-boxes">
             <div class="expedition-workbench-box" id="expedition-workbench-actor-box">
                 <h4>{{ workbench_words.actor_box_heading }}</h4>
@@ -124,6 +137,8 @@ and words.
                 {% if bench.target_box %}{% include "expeditions/_workbench_box.html" with box=bench.target_box %}{% endif %}
                 <fieldset class="expedition-workbench-responses" id="expedition-workbench-responses"{% if not bench.shown_responses %} disabled aria-describedby="expedition-workbench-responses-why-not"{% endif %}>
                     <legend>{{ workbench_words.responses_legend }}</legend>
+                    {# What a response costs the target, before one is chosen (issue #583). #}
+                    {% if bench.order_note %}<p class="expedition-next-step" id="expedition-workbench-order-note">{{ bench.order_note }}</p>{% endif %}
                     {# Only the responses the target can take are listed (issue #518); None always can. #}
                     {% for response in bench.shown_responses %}
                     <label class="expedition-workbench-response" data-response="{{ response.value }}">
@@ -134,17 +149,15 @@ and words.
                     <p class="expedition-saves-note" id="expedition-workbench-responses-why-not">{{ bench.responses_why_not }}</p>
                     {% endfor %}
                 </fieldset>
-                {% if bench.order_note %}<p class="expedition-saves-note" id="expedition-workbench-order-note">{{ bench.order_note }}</p>{% endif %}
             </div>
         </div>
+        {% endif %}
         {# Without scripts a control's change is sent by this button; with them, each control sends itself. #}
         <noscript><button type="submit" class="button">{{ workbench_words.choose_button }}</button></noscript>
         </fieldset>
     </form>
-    {% include "expeditions/_workbench_dice.html" %}
-    <form method="post" action="{% url 'expeditions:workbench_next_actor' expedition.pk %}" class="expedition-workbench-next" data-expedition-action>
-        <input type="hidden" name="seen" value="{{ bench.mark }}">
-        <button type="submit" class="button secondary" id="expedition-workbench-next-actor" data-focus-key="workbench-next-actor"{% if bench.next_actor_why_not %} disabled aria-describedby="expedition-workbench-next-why-not"{% endif %}>{{ workbench_words.next_actor_button }}</button>
-        {% if bench.next_actor_why_not %}<span class="expedition-saves-note" id="expedition-workbench-next-why-not">{{ bench.next_actor_why_not }}</span>{% endif %}
-    </form>
+    {% if not acted %}{% include "expeditions/_workbench_dice.html" %}{% endif %}
+    {% endwith %}
+    {% endif %}
+    {% include "expeditions/_turn_foot.html" %}
 </section>

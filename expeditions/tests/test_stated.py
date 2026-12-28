@@ -26,6 +26,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
 from .helpers import (
+    begin_next_turn,
     bench_as_shown,
     hold_total,
     pair,
@@ -787,7 +788,7 @@ class AMemberSOwnOptionsTest(StatedTestCase):
         # His action for the turn was the blow: the pick-up is the next
         # turn's, whose initiative the site rolls.
         self.never.stop()
-        combat.next_turn(self.expedition.pk, self.game_master, 0)
+        begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.never.start()
         event = self.own_action(self.kael_ref, "q")
 

@@ -30,6 +30,7 @@ from expeditions.seating import NotSeated, seat_ref, seated
 from expeditions.services import ExpeditionRefusal, Unchanged
 from expeditions.wording import words
 
+from .helpers import begin_next_turn
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
 from .test_encounter_views import found
@@ -202,7 +203,7 @@ class RolledByTheEngineTest(InitiativeTestCase):
         self.assertEqual(str(refused.exception), refusals.initiative_no_foe)
         self.assertEqual(self.kept(), {})
         # Next turn begins the turn and writes no initiative line.
-        turn = combat.next_turn(self.expedition.pk, self.game_master, 0)
+        turn = begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.assertEqual(self.kinds()[-1], KIND_TURN)
         self.assertEqual(turn.kind, KIND_TURN)
         # The other side: the party all down, the wolf up again.
@@ -596,7 +597,7 @@ class ThePanelTest(CombatPanelTestCase):
         said = words().combat_panel
         self.assertIn(escape(said.initiative_heading.format(turn=0)), strip)
         self.assertIn(escape(said.initiative_waiting), strip)
-        self.assertNotIn("data-initiative-ref", strip)
+        self.assertNotIn("data-initiative-total", strip)
         self.assertNotIn(escape(said.initiative_none.format(turn=0)), strip)
 
     def test_every_roll_and_accept_all_are_sent_where_they_are_taken(self):
@@ -618,11 +619,10 @@ class ThePanelTest(CombatPanelTestCase):
         )
         strip = self.strip()
         self.assertEqual(
-            re.findall(r'data-initiative-ref="([^"]+)"', strip), [self.wolf_ref]
+            re.findall(r'data-initiative-ref="([^"]+)" data-initiative-total', strip),
+            [self.wolf_ref],
         )
         self.assertEqual(self.rows(strip), [self.kael_ref, member_ref(self.mira.pk)])
-        # Each row names its fighter: who still owes is not said again.
-        self.assertNotIn('id="expedition-initiative-joined"', strip)
 
     def test_once_the_expedition_has_ended_who_has_not_rolled_is_only_named(self):
         shown = self.initiative_shown()
@@ -632,12 +632,16 @@ class ThePanelTest(CombatPanelTestCase):
         services.end_expedition(self.expedition.pk, self.game_master)
         strip = self.strip()
         self.assertEqual(self.rows(strip), [])
-        self.assertIn(
-            escape(
-                words().combat_panel.initiative_not_rolled.format(names="Kael, Mira")
-            ),
-            strip,
-        )
+        said = words().workbench
+        for name in ("Kael", "Mira"):
+            self.assertIn(
+                escape(
+                    said.actor_entry.format(
+                        name=name, initiative=said.initiative_not_rolled
+                    )
+                ),
+                strip,
+            )
 
     def test_with_no_fight_to_order_no_roll_is_shown_and_it_says_why(self):
         self.wolf.is_dead = True
@@ -682,7 +686,7 @@ class ThePanelTest(CombatPanelTestCase):
         self.roll()
         (newcomer,) = self.stand()
         strip = self.strip()
-        self.assertEqual(len(re.findall(r'data-initiative-ref="', strip)), 3)
+        self.assertEqual(strip.count("data-initiative-total="), 3)
         self.assertEqual(self.rows(strip), [figure_ref(newcomer.pk)])
         self.assertIn(escape(newcomer.display_name), strip)
         self.assertEqual(self.roll().status_code, 200)
@@ -771,5 +775,5 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertNotIn(" disabled", form)
         said = words().combat_panel
         self.assertIn(
-            escape(said.initiative_fallen.format(state=said.unconscious)), item
+            escape(said.initiative_cannot_act.format(reason=said.unconscious)), item
         )

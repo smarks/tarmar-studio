@@ -26,6 +26,7 @@ const {
     expeditionIdOf, MONSTERS_PANEL, FIGHTER_CARD, OTHERS_CARD, LOG_UNDER, fighterRef,
     chooseOnTheWorkbench, expectOutcome, setMonsterBody, untilPainted,
     SAVES_PANEL, SAVE_ROW, SAVES_WAITING, SAVES_PLACES, savesLink, GRAVE, saveRow, savesWaiting, savesOf, acceptSave, rollSaveWithSeed,
+    beginNextTurn, WORKBENCH_ROLL_THROWN,
 } = require('./expedition');
 
 /**
@@ -205,8 +206,8 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.figures[0].save_due).toBe(false);
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveText(record.figures[0].state);
         await expect(beastCard(page).locator('.expedition-fighter-state')).toHaveText(record.figures[0].state);
-        await expect(combat.locator('#expedition-workbench-roll')).toHaveCount(0);
-        await expect(combat.locator('#expedition-workbench-resolve')).toBeDisabled();
+        await expect(combat.locator(WORKBENCH_ROLL_THROWN)).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-resolve')).toHaveCount(0);
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
 
         // Deep below nothing it owes a save: shown over the page, and named
@@ -230,9 +231,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         // the roll it asked for is another one, by its key.
         const keyOf = () => owed.locator('input[name="key"]').first().inputValue();
         const before = await keyOf();
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => (
-            combat.locator('form[action$="/combat/next-turn/"] button').click()
-        ));
+        await beginNextTurn(page);
         await expect(owed).toBeVisible();
         expect(await keyOf()).not.toBe(before);
 
@@ -337,7 +336,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await monsterCard(page).locator('form[action$="/combat/revive/"] button').click();
         await untilPainted(page, EXPEDITION_POSTS.fighterRevive, () => page.click(CONFIRM_YES));
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         await expect(owed).toBeVisible();
     });
 
@@ -366,9 +365,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(lives.total).toBe(save.target);
 
         // A turn begins, and its answer shows the turn's own save.
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => (
-            combat.locator('form[action$="/combat/next-turn/"] button').click()
-        ));
+        await beginNextTurn(page);
         await expect(owed).toBeVisible();
 
         // Made: the record keeps the save, and Undo puts the record back as
@@ -450,7 +447,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
 
         // The next turn asks for another, accepted on the page as it now is,
         // and these dice fail it.
-        await untilPainted(other, EXPEDITION_POSTS.nextTurn, () => other.click('#expedition-next-turn'));
+        await beginNextTurn(other);
         await rollSaveWithSeed(other, beastRef, failed.seed);
         await acceptSave(other, beastRef);
         record = onTheRecord(dashboard);

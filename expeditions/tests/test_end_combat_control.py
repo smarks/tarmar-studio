@@ -15,7 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from characters.models import Character
-from expeditions import combat
+from expeditions import combat, workbench
 from expeditions.combat import figure_ref, member_ref
 from expeditions.models import (
     Encounter,
@@ -203,7 +203,10 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
         self.assert_nothing_to_end(self.undo_panel())
 
     def test_next_turn_turns_it_on(self):
-        self.assert_on(self.panel_after("next_turn", turn="0"), END_COMBAT)
+        without = workbench.turn_standing(self.expedition).mark
+        self.assert_on(
+            self.panel_after("end_turn", turn="0", without=without), END_COMBAT
+        )
 
     def test_the_only_one_seated_leaving_turns_it_off(self):
         """A member removed, a figure removed, an encounter cleared, and an

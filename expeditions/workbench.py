@@ -48,6 +48,8 @@ from tarmar_engine.engine import ATTACK_HIT, ATTACK_MISS
 
 from battle.models import Battle
 from battle.roll_outcomes import WINNING_OUTCOMES
+from battle.wording import listed
+from common.prose_list import listed_in_words
 from common.rolling import Roller
 from parties.models import PartyMembership
 
@@ -106,6 +108,7 @@ from .models import (
 )
 from .panels import ACTION_PANELS, ARRANGED_PANELS
 from .resolve import (
+    PAYLOAD_OPTION,
     PAYLOAD_PAIRING,
     PAYLOAD_SEATS,
     PAYLOAD_SETUP,
@@ -437,6 +440,129 @@ class PairingChoice:
 
 
 @dataclass(frozen=True)
+class OrderRow:
+    """One fighter at the table as the list for initiative shows them, with
+    how their turn stands (issue #583). One still to act has nothing beside
+    them.
+
+    Attributes:
+        ref: How the page names them.
+        words: Their name with their initiative this turn, or that it is not
+            rolled yet.
+        total: What they rolled, all told, or what the Game Master set;
+            ``None`` while it is not rolled.
+        is_down: Whether they are dead or unconscious.
+        is_acting: Whether they are the actor on this Game Master's
+            workbench now, their action still to take.
+        deed: What they did with their action this turn, in words; ``""``
+            while they have not acted.
+        cannot: That they cannot act now and why, in words; ``""`` when they
+            can, or have acted and stand.
+    """
+
+    ref: str
+    words: str
+    total: int | None = None
+    is_down: bool = False
+    is_acting: bool = False
+    deed: str = ""
+    cannot: str = ""
+
+
+@dataclass(frozen=True)
+class TurnStanding:
+    """Who has still to act this turn, the table's own and so the same for
+    every Game Master (issue #583): what decides whether the turn is over.
+
+    Attributes:
+        to_act: Those who can act and have not, or still owe a roll for the
+            turn's initiative, in the turn's order. They hold the turn open.
+        owing: Those of them who have acted, by a stance taken by hand, and
+            owe only the roll: they are never said not to have acted.
+        idle: Those who have not acted and cannot: down, dead, not seated,
+            or held by a live battle. They do not hold it open.
+        somebody: Whether anybody is at the table at all.
+    """
+
+    to_act: tuple[FighterCard, ...]
+    owing: tuple[FighterCard, ...]
+    idle: tuple[FighterCard, ...]
+    somebody: bool
+
+    @property
+    def is_over(self) -> bool:
+        """Whether everybody who can act has acted, so that Next turn is
+        what comes next."""
+        return self.somebody and not self.to_act
+
+    @property
+    def left_out(self) -> tuple[FighterCard, ...]:
+        """Whom End turn's question names: everybody who holds the turn open,
+        and whoever only a live battle holds, since freeing them would let
+        them act."""
+        return (
+            *self.to_act,
+            *(card for card in self.idle if card.only_a_battle_holds),
+        )
+
+    @property
+    def mark(self) -> str:
+        """:attr:`left_out` as End turn sends it back, each with what the
+        question says of them: an answer to another question ends nothing."""
+        named = json.dumps(
+            [[card.ref, card.name, card in self.owing] for card in self.left_out]
+        )
+        return hashlib.sha256(named.encode()).hexdigest()
+
+    def _still_open(self, named: Sequence[FighterCard]) -> str:
+        """What keeps the turn open, of the fighters given: who has acted and
+        owes only a roll for initiative, then who has not acted, each in a
+        sentence of its own and only where there is somebody to name."""
+        said = words().workbench
+        owing = [card.name for card in named if card in self.owing]
+        idle = [card.name for card in named if card not in self.owing]
+        return " ".join(
+            (one if len(names) == 1 else several).format(names=listed(names))
+            for names, one, several in (
+                (owing, said.owes_initiative_one, said.owes_initiative),
+                (idle, said.not_acted_one, said.not_acted),
+            )
+            if names
+        )
+
+    @property
+    def refusal(self) -> str:
+        """Why Next turn begins no turn, naming :attr:`to_act`."""
+        return words().refusals.turn_not_over.format(
+            still_open=self._still_open(self.to_act)
+        )
+
+    @property
+    def question(self) -> str:
+        """What End turn asks before it ends the turn, naming
+        :attr:`left_out`."""
+        said = words().workbench
+        left_out = self.left_out
+        only_rolls = all(card in self.owing for card in left_out)
+        asked = said.end_turn_confirm_owing if only_rolls else said.end_turn_confirm
+        return asked.format(still_open=self._still_open(left_out))
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """Why each of those who could not act could not, in words, but for
+        whoever only a live battle holds: that is said with the link that
+        frees them (:attr:`held_by_battles`)."""
+        return tuple(
+            _why_not_act(card) for card in self.idle if not card.only_a_battle_holds
+        )
+
+    @property
+    def held_by_battles(self) -> tuple[FighterCard, ...]:
+        """Those who could not act only because a live battle holds them."""
+        return tuple(card for card in self.idle if card.only_a_battle_holds)
+
+
+@dataclass(frozen=True)
 class WorkbenchReading:
     """The workbench as it stands, for one Game Master.
 
@@ -471,8 +597,9 @@ class WorkbenchReading:
         responses: The target's responses, once an option aimed at them is
             chosen.
         responses_why_not: Why there are none to choose.
-        order_note: Whether the target has acted this turn or acts after
-            the actor, in words; ``""`` otherwise.
+        order_note: That the target has acted this turn, or that a response
+            would spend the action they have still to take, in words; ``""``
+            otherwise.
         arc: The arc chosen for the pair.
         range_hexes: The range chosen, or ``None`` hand to hand.
         modifier: The Game Master's modifier chosen.
@@ -503,6 +630,9 @@ class WorkbenchReading:
             draft keeps naming them, so one who stands again, or whose
             battle lets them go, reads as chosen again.
         turn: The combat turn the table is in.
+        order: Everybody at the table, each with how their turn stands: the
+            turn's movement order, then whoever has not rolled for it yet.
+        standing: Who has still to act this turn.
     """
 
     mark: str
@@ -534,6 +664,31 @@ class WorkbenchReading:
     last_blow: Outcome | None = None
     unchosen_why_not: str = ""
     turn: int = 0
+    order: tuple[OrderRow, ...] = ()
+    standing: TurnStanding = TurnStanding(to_act=(), owing=(), idle=(), somebody=False)
+
+    @property
+    def awaits_a_choice(self) -> bool:
+        """Whether an attack may still be set up here and something is yet to
+        be chosen for it: its dice are to come, so the page keeps their place
+        (:attr:`expeditions.due.BenchDrawn.waiting`). Not so once the turn
+        is over or the actor has acted, nor for an action aimed at nobody,
+        which rolls none."""
+        if self.held or self.actor_acted or self.standing.is_over:
+            return False
+        if self.target == NOBODY or self.options_note and self.target:
+            return False
+        if not self.letter:
+            return True
+        return self.priced and not self.response
+
+    @property
+    def acted_note(self) -> str:
+        """Said in place of every choice but the actor's: that the one
+        chosen has acted this turn, and what comes next (issue #583);
+        ``""`` while they have not, or while dice held keep the choices they
+        were thrown for in view."""
+        return "" if self.held else self.actor_acted
 
     @property
     def shown_targets(self) -> tuple[Choice, ...]:
@@ -650,6 +805,15 @@ def _initiative_words(reading: initiative.InitiativeReading, ref: str) -> str:
     if total is None:
         return said.initiative_not_rolled
     return said.initiative.format(total=total)
+
+
+def _name_and_initiative(
+    card: FighterCard, reading: initiative.InitiativeReading
+) -> str:
+    """A fighter's name with their initiative this turn."""
+    return words().workbench.actor_entry.format(
+        name=card.name, initiative=_initiative_words(reading, card.ref)
+    )
 
 
 def _box(card: FighterCard, reading: initiative.InitiativeReading) -> Box | None:
@@ -784,6 +948,168 @@ class TurnSoFar:
         return self.acted_at is not None
 
 
+def _deeds(expedition: Expedition, refs: Sequence[str]) -> dict[str, ExpeditionEvent]:
+    """For each of the fighters named who has taken their action this turn,
+    the line that was it (:func:`_is_action_of`): the first, whatever
+    response the Game Master has since chosen for them. A Defend or Dodge is
+    corrected by the other taken by hand, which is then what they did. Read
+    in one pass of the turn's lines that stand, so an action undone is no
+    deed."""
+    deeds: dict[str, ExpeditionEvent] = {}
+    for line in _turn_lines(expedition):
+        for ref in refs:
+            if not _is_action_of(line, ref):
+                continue
+            corrects = line.kind == KIND_STANCE and bool(
+                _stance_of(deeds.get(ref), ref)
+            )
+            if ref not in deeds or corrects:
+                deeds[ref] = line
+    return deeds
+
+
+def _stance_of(line: ExpeditionEvent | None, ref: str) -> str:
+    """The stance (:data:`ACTION_STANCES`) that was a fighter's whole action,
+    from the line that was it: taken by hand, as a response, or as an action
+    of their own; ``""`` for any other action, or none."""
+    if line is None:
+        return ""
+    if line.kind == KIND_STANCE or line.payload[PAYLOAD_SEATS][0].get(SEAT_REF) != ref:
+        return _stance_taken(line)
+    option = line.payload.get(PAYLOAD_OPTION)
+    return next(
+        (stance for stance, name in RESPONSE_OPTIONS.items() if name == option), ""
+    )
+
+
+def _stance_taken(line: ExpeditionEvent) -> str:
+    """The stance a stance line, or a workbench action's response, took as
+    somebody's action (:data:`ACTION_STANCES`)."""
+    if line.kind == KIND_STANCE:
+        if STANCE_CHANGED in line.payload:
+            return line.payload[STANCE_CHANGED]
+        held = line.payload[STANCE_TABLE_STATE]
+    else:
+        _, held = line.payload[PAYLOAD_SETUP][SETUP_STANCE]
+    return next(stance for stance in ACTION_STANCES if held.get(stance))
+
+
+def _deed_words(
+    line: ExpeditionEvent, ref: str, cards: Mapping[str, FighterCard]
+) -> str:
+    """What a fighter did with their action, in a few words, from the line
+    that was it (:func:`_deeds`)."""
+    said = words().workbench
+    if stance := _stance_of(line, ref):
+        return {DEFENDING: said.deed_defended, DODGING: said.deed_dodged}[stance]
+    if damage_set.aimed(line):
+        target = cards.get(line.payload[PAYLOAD_SEATS][1].get(SEAT_REF))
+        if target is None:
+            return said.deed_attacked_departed
+        return said.deed_attacked.format(target=target.name)
+    option = line.payload.get(PAYLOAD_OPTION) or ""
+    return said.deed_own.format(option=option.lower())
+
+
+def _cannot_act_reason(card: FighterCard) -> str:
+    """Why a fighter can do nothing now, in the few words that stand beside
+    their name (:func:`_why_not_act` says it in a sentence); ``""`` when they
+    can."""
+    said = words().workbench
+    if card.figure is None:
+        return said.not_playable
+    if card.only_a_battle_holds:
+        return said.held_by_a_battle
+    return card.state
+
+
+def _order_rows(
+    acting: Sequence[str],
+    order: initiative.InitiativeReading,
+    cards: Mapping[str, FighterCard],
+    deeds: Mapping[str, ExpeditionEvent],
+    actor: str,
+) -> tuple[OrderRow, ...]:
+    """Everybody at the table, each with how their turn stands: the turn's
+    movement order, then whoever has not rolled for it yet, each saying so.
+
+    Args:
+        acting: Everybody at the table, in the turn's order
+            (:func:`expeditions.initiative.turn_order`).
+        order: The turn's initiative.
+        cards: Each one's card.
+        deeds: The line that was each one's action (:func:`_deeds`).
+        actor: The actor on this Game Master's workbench, or ``""``.
+    """
+    said = words()
+    rolled = {entry.ref: entry for entry in order.entries}
+    rows = []
+    for ref in acting:
+        card, entry, line = cards[ref], rolled.get(ref), deeds.get(ref)
+        why = _cannot_act_reason(card)
+        if line is not None and card.only_a_battle_holds:
+            why = ""
+        rows.append(
+            OrderRow(
+                ref=ref,
+                words=_name_and_initiative(card, order)
+                if entry is None
+                else entry.words,
+                total=None if entry is None else entry.total,
+                is_down=bool(card.state),
+                is_acting=ref == actor and line is None and not why,
+                deed="" if line is None else _deed_words(line, ref, cards),
+                cannot=said.combat_panel.initiative_cannot_act.format(reason=why)
+                if why
+                else "",
+            )
+        )
+    return tuple(rows)
+
+
+def _standing(
+    acting: Sequence[str],
+    cards: Mapping[str, FighterCard],
+    acted: set[str],
+    order: initiative.InitiativeReading,
+) -> TurnStanding:
+    """Who has still to act (:class:`TurnStanding`), from what is read of the
+    table already.
+
+    Args:
+        acting: Everybody at the table, in the turn's order.
+        cards: Each one's card.
+        acted: Those who have taken their action this turn.
+        order: The turn's initiative: whoever can act and still owes a roll
+            for it holds the turn open, though a stance taken by hand has
+            been their action.
+    """
+    can_act = {ref for ref in acting if not _why_not_act(cards[ref])}
+    owing: set[str] = set()
+    if order.is_owed:
+        owing = {ref for ref in can_act & acted if order.total_of(ref) is None}
+    to_act = (can_act - acted) | owing
+    return TurnStanding(
+        to_act=tuple(cards[ref] for ref in acting if ref in to_act),
+        owing=tuple(cards[ref] for ref in acting if ref in owing),
+        idle=tuple(
+            cards[ref] for ref in acting if ref not in can_act and ref not in acted
+        ),
+        somebody=bool(acting),
+    )
+
+
+def turn_standing(expedition: Expedition) -> TurnStanding:
+    """Who has still to act this turn, read from the records: what Next turn
+    and End turn are held to (:func:`expeditions.combat.next_turn`)."""
+    seats = seats_at_the_table(expedition)
+    fights = live_fights(expedition)
+    order = initiative.reading(expedition, seats)
+    acting = [seat_ref(seat) for seat in initiative.turn_order(seats, order)]
+    cards = {seat_ref(seat): card_of(seat, fights) for seat in seats}
+    return _standing(acting, cards, _acted_this_turn(expedition, acting), order)
+
+
 def _turn_so_far(expedition: Expedition, ref: str) -> TurnSoFar:
     """A fighter's action this turn (:func:`_is_action_of`), read from the
     lines since the turn began that stand (not undone).
@@ -792,7 +1118,10 @@ def _turn_so_far(expedition: Expedition, ref: str) -> TurnSoFar:
     execute its chosen action in the Actions phase (the engine's
     ``spec/combat/turn-sequence.md``, phase 5). A Defend or Dodge held at
     any point of the turn is that action: letting it go by hand later does
-    not un-take it; only an undo of the line that took it does.
+    not un-take it. Undo gives back an action resolved on the workbench,
+    with the response it was answered with; it passes over a stance taken by
+    hand (:mod:`expeditions.undo`), whose action stays taken until the next
+    turn.
     """
     acted_at: int | None = None
     for line in _turn_lines(expedition):
@@ -816,8 +1145,7 @@ def _turn_lines(expedition: Expedition) -> list[ExpeditionEvent]:
 def _acted_this_turn(expedition: Expedition, refs: Sequence[str]) -> set[str]:
     """Which of the fighters named have taken their action this turn
     (:attr:`TurnSoFar.has_acted`), read in one pass of the turn's lines."""
-    lines = _turn_lines(expedition)
-    return {ref for ref in refs if any(_is_action_of(line, ref) for line in lines)}
+    return set(_deeds(expedition, refs))
 
 
 def _has_acted(expedition: Expedition, ref: str) -> bool:
@@ -882,8 +1210,13 @@ def _resolve_why_not(read: WorkbenchReading) -> str:
         return why_not
     said = words().roll
     return words().workbench.resolve_waits.format(
-        accept=said.accept_button, accept_all=said.accept_all_button
+        accept=said.accept_button, accept_rest=said.accept_rest_button
     )
+
+
+def _either(labels: Sequence[str]) -> str:
+    """Choices named in a sentence, the last after "or"."""
+    return listed_in_words(labels, and_word=words().day_encounters.faces_or_word)
 
 
 def _rolls_none(exchange: Exchange) -> str:
@@ -914,7 +1247,7 @@ def _choices_why_not(read: WorkbenchReading) -> str:
     if not read.target:
         return read.unchosen_why_not or said.choose_target_first
     if not read.letter:
-        return said.choose_option_first
+        return read.options_note or said.choose_option_first
     if read.target == NOBODY:
         # The actor's own action: no pairing, no response, and none of the
         # pair's dice (expeditions.resolve.resolve_own_action).
@@ -931,7 +1264,11 @@ def _choices_why_not(read: WorkbenchReading) -> str:
         # Dice held from before the workbench were thrown with no response
         # chosen: the target's stance as it stands is the one. The actor's
         # own action, taken facing the target, has nothing to respond to.
-        return said.choose_response_first
+        assert read.target_box is not None, "an attack is priced at a fighter"
+        return said.choose_response_first.format(
+            target=read.target_box.card.name,
+            responses=_either([one.label for one in read.shown_responses]),
+        )
     if not read.held and (
         refused := reverse_refusal(exchange.pairing, reverse_of(exchange.pairing))
     ):
@@ -986,34 +1323,36 @@ def _read(
     actors = tuple(
         Choice(
             ref=ref,
-            words=said.actor_entry.format(
-                name=cards[ref].name, initiative=_initiative_words(order, ref)
-            ),
+            words=_name_and_initiative(cards[ref], order),
             why_not=_why_not_act(cards[ref]),
             chosen=ref == actor,
             in_battle=cards[ref].only_a_battle_holds,
         )
         for ref in acting
     )
-    acted = _acted_this_turn(expedition, acting)
+    deeds = _deeds(expedition, acting)
+    acted = set(deeds)
+    standing = _standing(acting, cards, acted, order)
     next_actor = _next_in_order(acting, cards, draft.actor, acted)
     # Next turn left the first mover open (:func:`begin_turn`).
     waits = draft.first_mover_open and order.is_owed
     if waits:
         unchosen = said.waits_for_initiative.format(next_actor=said.next_actor_button)
-    if acting and not actor and not next_actor:
-        # Nobody chosen and nobody left to choose, whether they have acted or
-        # none of them can: Next turn is what is left.
+    if not actor and not next_actor and standing.somebody:
+        # Nobody chosen and nobody left to choose: Next turn is what is left,
+        # or the rolls for initiative still owed.
         waits = False
-        unchosen = said.turn_over.format(
-            next_turn=words().combat_panel.next_turn_button
+        unchosen = (
+            said.turn_over.format(next_turn=words().combat_panel.next_turn_button)
+            if standing.is_over
+            else said.initiative_still_owed
         )
     so_far = _turn_so_far(expedition, actor) if actor else None
     base = WorkbenchReading(
         mark=mark,
         actors=actors,
         actor_acted=(
-            _acted_words(cards[actor].name, next_actor)
+            _acted_words(cards[actor].name, next_actor, standing)
             if so_far is not None and so_far.has_acted
             else ""
         ),
@@ -1028,6 +1367,8 @@ def _read(
         in_battle=tuple(cards[ref] for ref in acting if cards[ref].only_a_battle_holds),
         unchosen_why_not=unchosen,
         turn=expedition.turn,
+        order=_order_rows(acting, order, cards, deeds, actor),
+        standing=standing,
     )
     if not actor:
         first = unchosen or said.choose_actor_first
@@ -1069,9 +1410,7 @@ def _read(
             options=_chosen(options, draft.letter),
             responses_why_not=said.responses_nobody,
         )
-    return _read_pair(
-        expedition, draft, by_ref, cards, order, acting, base, target, held_for
-    )
+    return _read_pair(expedition, draft, by_ref, cards, order, base, target, held_for)
 
 
 def _pairings(
@@ -1127,14 +1466,18 @@ def _why_not_select(
     return ""
 
 
-def _acted_words(name: str, next_actor: str) -> str:
+def _acted_words(name: str, next_actor: str, standing: TurnStanding) -> str:
     """Why an actor who has taken their action this turn can take no other:
-    pointing to Next actor, or to Next turn when everyone else has acted or
-    cannot act
+    pointing to Next actor; or to Next turn once the turn is over; or, with
+    neither, to the rolls for initiative still owed
     (:attr:`WorkbenchReading.actor_acted`)."""
     said = words().workbench
     if next_actor:
         return said.actor_has_acted.format(name=name, next_actor=said.next_actor_button)
+    if not standing.is_over:
+        return said.actor_has_acted_owed.format(
+            name=name, owed=said.initiative_still_owed
+        )
     return said.actor_has_acted_last.format(
         name=name, next_turn=words().combat_panel.next_turn_button
     )
@@ -1160,7 +1503,6 @@ def _read_pair(
     by_ref: Mapping[str, Seat],
     cards: Mapping[str, FighterCard],
     order: initiative.InitiativeReading,
-    acting: Sequence[str],
     base: WorkbenchReading,
     target: str,
     stored: Pairing | None,
@@ -1295,7 +1637,7 @@ def _read_pair(
         ),
         responses=responses,
         exchange=exchange,
-        order_note=_order_note(expedition, cards, acting, actor, target),
+        order_note=_order_note(expedition, cards[target].name, target, responses),
     )
 
 
@@ -1414,21 +1756,26 @@ def _last_blow(
 
 def _order_note(
     expedition: Expedition,
-    cards: Mapping[str, FighterCard],
-    acting: Sequence[str],
-    actor: str,
+    name: str,
     target: str,
+    responses: Sequence[ResponseChoice],
 ) -> str:
-    """What the response control says of the target's own action this turn
-    (Defend and Dodge are it): that the target has acted, or acts after the
-    actor. Either way the response stays the Game Master's to choose."""
+    """What the response control says, before one is chosen, of the target's
+    own action this turn (Defend and Dodge are it): that the target has acted
+    already, or that a response offered would spend the action they have
+    still to take (issue #583). ``""`` when none on offer would. Either way
+    the response stays the Game Master's to choose."""
     said = words().workbench
-    name = cards[target].name
     if _has_acted(expedition, target):
         return said.target_has_acted.format(name=name)
-    if acting.index(target) > acting.index(actor):
-        return said.target_acts_later.format(name=name, actor=cards[actor].name)
-    return ""
+    spends = [
+        one.label
+        for one in responses
+        if one.value in ACTION_STANCES and not one.why_not
+    ]
+    if not spends:
+        return ""
+    return said.response_spends_action.format(name=name, responses=_either(spends))
 
 
 def _fighter(given: object, by_ref: Mapping[str, Seat]) -> str:
@@ -1681,17 +2028,18 @@ def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading
     letting go of everything chosen after the actor.
 
     Raises:
-        ExpeditionRefusal: The page showed another draft; or Next actor
-            cannot be pressed now, in the words the page shows beside it
-            (:attr:`WorkbenchReading.next_actor_why_not`): dice are held
-            for the pair, or everyone else has acted or cannot act.
+        MovedOn: The page showed another draft; or there is nobody to go on
+            to (:attr:`WorkbenchReading.next_actor_why_not`): dice are held
+            for the pair, or everyone else has acted or cannot act. The page
+            draws the button only while there is, so one that sent it no
+            longer shows the record, and is drawn again.
     """
     with locked(expedition_id, actor) as expedition:
         draft = _draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
         fights = live_fights(expedition)
         read = reading(expedition, actor, draft, fights=fights)
         if read.next_actor_why_not:
-            raise ExpeditionRefusal(read.next_actor_why_not)
+            raise MovedOn(read.next_actor_why_not, ARRANGED_PANELS)
         _choose_actor(draft, read.next_actor)
         draft.save()
         return reading(expedition, actor, draft, fights=fights)

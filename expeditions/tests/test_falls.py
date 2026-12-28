@@ -19,7 +19,7 @@ from characters.models import Character
 from characters.services import CharacterChangeError
 from common.rolling import Roller
 from common.test_helpers import too_long_refusal
-from expeditions import combat, due, encounters, falls, services, undo, workbench
+from expeditions import due, encounters, falls, services, undo, workbench
 from expeditions.combat import ATTACKER_ID, combat_table, read_exchange
 from expeditions.dice import HeldDice, HeldDie
 from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS, encounter_groups
@@ -49,6 +49,7 @@ from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
 from .helpers import (
+    begin_next_turn,
     pair,
     roll_fighter_save,
     survival_save_showing,
@@ -646,7 +647,7 @@ class AStalePressTest(FallTestCase):
         self.kael_dying()
         with survival_save_showing(1, 1, 1):
             stale = self.saves_shown()
-            combat.next_turn(self.expedition.pk, self.game_master, 0)
+            begin_next_turn(self.expedition.pk, self.game_master, 0)
             for fighter, record, seat in (
                 (guard_ref, character.pk, {"figure": guard}),
                 (self.kael_ref, self.kael.pk, {"member_id": self.kael.pk}),
@@ -703,7 +704,7 @@ class UndoAndTheFallenTest(FallTestCase):
             first = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.kael_ref
             )
-            combat.next_turn(self.expedition.pk, self.game_master, 0)
+            begin_next_turn(self.expedition.pk, self.game_master, 0)
             second = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.kael_ref
             )
@@ -855,7 +856,7 @@ class UndoAndTheFallenTest(FallTestCase):
             words().refusals.undo_dead.format(name=self.wolf.display_name),
         )
         ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(is_dead=False)
-        combat.next_turn(self.expedition.pk, self.game_master, 0)
+        begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.save(self.wolf_ref, MADE)
         encounters.remove_figure(self.expedition.pk, self.game_master, self.wolf.pk)
         with self.assertRaises(SetAside) as refused:

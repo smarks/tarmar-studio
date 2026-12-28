@@ -1065,13 +1065,31 @@ describe('a form that asks first', () => {
         expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({});
     });
 
-    test('a no posts nothing', async () => {
+    test('a no posts nothing, and leaves the keyboard on the button that asked', async () => {
         loadPage();
-        window.confirmDialog = jest.fn(() => Promise.resolve(false));
+        window.confirmDialog = jest.fn(() => {
+            document.activeElement.blur();
+            return Promise.resolve(false);
+        });
 
         await submit(removeUrl(7));
 
         expect(global.fetch).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(form(removeUrl(7)).querySelector('button[type="submit"]'));
+    });
+
+    test('a no given by going on to something else leaves the keyboard there', async () => {
+        loadPage();
+        document.body.insertAdjacentHTML('beforeend', '<button type="button" id="elsewhere">Elsewhere</button>');
+        const elsewhere = document.getElementById('elsewhere');
+        window.confirmDialog = jest.fn(() => {
+            elsewhere.focus();
+            return Promise.resolve(false);
+        });
+
+        await submit(removeUrl(7));
+
+        expect(document.activeElement).toBe(elsewhere);
     });
 });
 

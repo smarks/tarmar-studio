@@ -42,6 +42,7 @@ const {
     onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
     DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW,
     SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE, saveRow, savesOf, acceptEverySave,
+    beginNextTurn, WORKBENCH_ROLL_THROWN, TURN_OVER, acceptEveryInitiative, setMonsterBody,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -207,7 +208,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await addMember(page, member);
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 3);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         const rows = page.locator(INITIATIVE_ROW);
         await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
             rows.first().locator('button[data-roll-accept]').click()
@@ -397,8 +398,11 @@ character.save(update_fields=["fatigue_damage"])
             }
         };
 
+        // Nothing chosen: the roll waits, every control of it off (#581).
+        await atEveryWidth('a roll that waits');
+
         // The member's blow at the beast chosen, no response: the boxes,
-        // the options and responses, the dice and Resolve on.
+        // the options and responses, and the dice on.
         const memberRef = await fighterRef(partyCards(page).first());
         await chooseThePricedAttack(page, dashboard, {
             actor: memberRef,
@@ -430,7 +434,7 @@ character.save(update_fields=["fatigue_damage"])
         // The rest typed. Each die is the least it can show, so the blow
         // cannot fell the beast, as a rolled one could on some throws: the
         // outcome written below stays the beast's whatever is thrown.
-        while (await roll.count()) {
+        while (await bench.locator(WORKBENCH_ROLL_THROWN).count()) {
             await stateOnTheWorkbench(page, await roll.locator('input[name="total"]').getAttribute('min'));
         }
 
@@ -449,6 +453,15 @@ character.save(update_fields=["fatigue_damage"])
         await chooseAndPaint(page, () => bench.locator('#expedition-workbench-target').selectOption(nobody));
         await expect(bench.locator('#expedition-workbench-responses-why-not')).toBeVisible();
         await atEveryWidth('nobody the target');
+
+        // One who has acted, chosen again; and the turn over (#583).
+        await chooseAndPaint(page, () => bench.locator('#expedition-workbench-actor').selectOption(memberRef));
+        await expect(bench.locator('#expedition-workbench-acted')).toBeVisible();
+        await atEveryWidth('one who has acted');
+        await acceptEveryInitiative(page);
+        await setMonsterBody(page, 0);
+        await expect(bench.locator(TURN_OVER)).toBeVisible();
+        await atEveryWidth('the turn over');
     });
 
     test('the expedition list and the form that starts one have no axe violations', async ({ page }) => {

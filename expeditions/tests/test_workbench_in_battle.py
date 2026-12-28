@@ -31,7 +31,7 @@ from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
-from .test_workbench_resolve import DAMAGE_FACE, ResolveTestCase
+from .test_workbench_resolve import ResolveTestCase
 
 
 class TheLiveFightReaderTest(LiveBoard, TableTestCase):
@@ -70,21 +70,6 @@ class InABattleTestCase(LiveBoard, ResolveTestCase):
         super().setUp()
         self.battle = self.on_a_live_board(self.mira)
         self.mira_held = self.refusal_of("Mira")
-
-    def strike(self, actor: str, target: str) -> None:
-        """Resolve the actor's attack on the target, a hit that fells
-        nobody."""
-        self.choose(actor=actor)
-        read = self.choose(actor=actor, target=target)
-        letter = self.the_attack(read).letter
-        self.choose(actor=actor, target=target, letter=letter)
-        self.choose(
-            actor=actor,
-            target=target,
-            letter=letter,
-            response=workbench.RESPONSE_NONE,
-        )
-        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
 
 
 class AHeldFighterIsNotChosenTest(InABattleTestCase):
@@ -163,6 +148,14 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.strike(self.wolf_ref, self.kael_ref)
         self.assertEqual(self.read().actor, self.kael_ref)
         self.strike(self.kael_ref, self.wolf_ref)
+        # The rolls for initiative still owed hold the turn open (#583).
+        self.assertEqual(
+            self.read().resolve_why_not,
+            words().workbench.actor_has_acted_owed.format(
+                name="Kael", owed=words().workbench.initiative_still_owed
+            ),
+        )
+        self.roll_initiative_as_shown()
         read = self.read()
         self.assertEqual(read.actor, self.kael_ref)
         self.assertEqual(read.next_actor, "")
@@ -182,6 +175,7 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.strike(self.wolf_ref, self.kael_ref)
         self.strike(self.kael_ref, self.wolf_ref)
         self.assertEqual(self.read().actor, self.mira_ref)
+        self.roll_initiative_as_shown()
         Battle.objects.update(is_deleted=False)
         read = self.read()
         over = words().workbench.turn_over.format(

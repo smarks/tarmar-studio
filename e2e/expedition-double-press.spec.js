@@ -22,9 +22,9 @@ const {
     INITIATIVE_ROLLS, INITIATIVE_ROW, COMBAT, WORKBENCH_ROLL, WORKBENCH_LINE, chooseThePricedAttack, daysThatMeetNothing,
     initiativeRow, savesLink, untilPainted, untilNothingPending, DOUBLE_PRESS_DAY, choosePartyNamed, inTheDatabase, CONFIRM_PANEL,
     CONFIRM_YES, CONFIRM_NO, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITION_MENU_BUTTON, NEAR_THE_FOOT, NEAR_THE_TOP, standAt, STAGE_TITLE, addPeople, figureCards, openExpeditionMenu, EXPEDITIONS_PATH,
+    beginNextTurn, NEXT_TURN, WORKBENCH_ROLL_THROWN, setMonsterBody,
 } = require('./expedition');
 
-const NEXT_TURN = '#expedition-next-turn';
 const DAYS_MORE = '#expedition-days-more';
 const VIEWPORTS = [
     { width: 390, height: 664 }, { width: 414, height: 720 }, { width: 820, height: 1180 }, { width: 1280, height: 800 },
@@ -234,6 +234,10 @@ test.describe('A double press on the adventure dashboard', () => {
         const { member, memberRef } = await aTable(page, { width: 1280, height: 800 }, 'E2E Double same');
         const { maximum: whole } = await fatigueOf(memberRow(page, member));
         await pinDice(page, '**/days/', daysThatMeetNothing().seed);
+        // Both down, so that each turn is over as it begins (#583) and Next
+        // turn is drawn again where it was pressed.
+        await setFatigue(page, member, 0);
+        await setMonsterBody(page, 0);
         for (const by of ['mouse', 'Enter']) {
             for (const [control, post] of [[DAYS_MORE, EXPEDITION_POSTS.days], [NEXT_TURN, EXPEDITION_POSTS.nextTurn]]) {
                 const posts = await twice(page, control, post, by);
@@ -255,7 +259,7 @@ test.describe('A double press on the adventure dashboard', () => {
         const { lives } = await savesOf(page, memberRef);
         const under = [];
         for (const down of DOWN) {
-            await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+            await beginNextTurn(page);
             await page.locator(`${saveRow(memberRef)}-total`).fill(String(lives.total));
             let letGo;
             const held = new Promise((resolve) => { letGo = resolve; });
@@ -280,7 +284,7 @@ test.describe('A double press on the adventure dashboard', () => {
             await page.unroute(address);
             expect(posts.map((path) => path.endsWith(EXPEDITION_POSTS.fighterSave)), `${down} down: ${posts}`).toEqual([true]);
         }
-        expect(under).toContain('expedition-next-turn');
+        expect(under).toContain('expedition-end-combat');
     });
 
     for (const viewport of [VIEWPORTS[0], VIEWPORTS[3]]) {
@@ -290,7 +294,7 @@ test.describe('A double press on the adventure dashboard', () => {
             test.setTimeout(180000);
             const { dashboard, member } = await aTable(page, viewport, 'E2E Double asks');
             for (const by of ['mouse', 'Enter']) {
-                await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+                await beginNextTurn(page);
                 await asksThenAnswers(page, '#expedition-end-combat', EXPEDITION_POSTS.endCombat, by);
                 // Mark dead asks nothing: it takes a cause and posts, once,
                 // and the Revive drawn in its place is not pressed.
@@ -331,7 +335,7 @@ Expedition.objects.filter(pk=${Number(dashboard.match(/(\d+)\/$/)[1])}).update(i
                 await dead.locator('input[name="cause"]').fill('A fall');
                 await untilPainted(page, post, () => dead.locator('button[type="submit"]').click());
             }
-            await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+            await beginNextTurn(page);
             // The newest line stood a figure, which Undo asks about, and it is
             // a beast on its feet, which Vary is for.
             const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
@@ -343,7 +347,7 @@ Expedition.objects.filter(pk=${Number(dashboard.match(/(\d+)\/$/)[1])}).update(i
                 .filter((form) => form.querySelector('button[type="submit"]:not([disabled])'))
                 .map((form) => form.getAttribute('action')));
             for (const path of [
-                /\/\d+\/revive\/$/, /\/combat\/revive\/$/, /\/combat\/end\/$/, /\/figures\/\d+\/remove\/$/,
+                /\/\d+\/revive\/$/, /\/combat\/revive\/$/, /\/combat\/end\/$/, /\/combat\/end-turn\/$/, /\/figures\/\d+\/remove\/$/,
                 /\/party\/\d+\/remove\/$/, /\/vary\/$/, /\/clear\/$/, /\/undo\/$/, /\/delete\/$/, /\/\d+\/end\/$/,
             ]) {
                 expect(asking.some((action) => path.test(action)), `something asks before ${path}: ${asking}`).toBe(true);
@@ -387,7 +391,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             const { member, memberRef } = await aTable(page, viewport, 'E2E Double link');
             const { maximum: whole } = await fatigueOf(memberRow(page, member));
             await setFatigue(page, member, -whole);
-            await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+            await beginNextTurn(page);
             /** Double-click a place; what it posted, and what came there. */
             const doubleClick = async (at) => {
                 await untilNothingPending(page);
@@ -583,6 +587,8 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             const { member, memberRef } = await aTable(page, viewport, 'E2E Double save');
             const { maximum: whole } = await fatigueOf(memberRow(page, member));
             await setFatigue(page, member, -whole);
+            // The beast down too: nobody can act, and Next turn is there.
+            await setMonsterBody(page, 0);
             const { lives } = await savesOf(page, memberRef);
             await pinDice(page, '**/days/', daysThatMeetNothing().seed);
             const save = (first) => async (button) => {
@@ -596,10 +602,10 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             };
             // The next day asks for another, then the next turn does.
             await sweep(page, save(() => untilPainted(page, EXPEDITION_POSTS.days, () => page.click(DAYS_MORE))));
-            const nextTurn = () => untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+            const nextTurn = () => beginNextTurn(page);
             await nextTurn();
             await sweep(page, save(nextTurn));
-            // Wherever on the screen it stood: Next turn comes under its right
+            // Wherever on the screen it stood: End combat comes under its right
             // side at some of them on a phone, and is not pressed.
             const under = [];
             for (const down of DOWN) {
@@ -610,7 +616,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
                 expect(pressed.posts.map((path) => path.endsWith(post)), `${down} down: ${pressed.posts}`).toEqual([true]);
                 under.push(pressed.under);
             }
-            if (viewport.width < 768) expect(under).toContain('expedition-next-turn');
+            if (viewport.width < 768) expect(under).toContain('expedition-end-combat');
 
             // Next turn itself, right after an Accept and elsewhere on the
             // screen, is a press of its own.
@@ -632,7 +638,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             test.setTimeout(240000);
             const { memberRef, beastRef } = await aTable(page, viewport, 'E2E Double initiative');
             await sweep(page, async (button) => {
-                await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+                await beginNextTurn(page);
                 if (button === 'accept') {
                     await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => page.click(`${initiativeRow(beastRef)}-accept`));
                     await expect(page.locator(INITIATIVE_ROW)).toHaveCount(1);
@@ -660,7 +666,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
                 await page.locator(`${COMBAT} ${WORKBENCH_ROLL}-total`).fill(String(face - 1));
                 return {
                     control: `${WORKBENCH_ROLL}-${button}`,
-                    gone: WORKBENCH_ROLL,
+                    gone: WORKBENCH_ROLL_THROWN,
                     post: button === 'accept' ? EXPEDITION_POSTS.workbenchState : EXPEDITION_POSTS.workbenchResolve,
                 };
             });

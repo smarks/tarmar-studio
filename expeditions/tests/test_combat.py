@@ -59,6 +59,7 @@ from expeditions.wording import words
 
 from .helpers import (
     ExpeditionTestCase,
+    begin_next_turn,
     pair,
     with_fixed_wording,
 )
@@ -114,7 +115,7 @@ class TableTestCase(ExpeditionTestCase):
     def next_turn(self):
         """Begin the next turn, as a page just drawn would ask for it."""
         self.expedition.refresh_from_db()
-        return combat.next_turn(
+        return begin_next_turn(
             self.expedition.pk, self.game_master, self.expedition.turn
         )
 
@@ -1439,13 +1440,13 @@ class StanceAndTurnTest(TableTestCase):
                 self.subTest(seen=stale),
                 self.assertRaises(combat.ExpeditionRefusal) as refused,
             ):
-                combat.next_turn(self.expedition.pk, self.game_master, stale)
+                begin_next_turn(self.expedition.pk, self.game_master, stale)
             self.assertEqual(str(refused.exception), refusal)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
         self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
         self.assertEqual(self.kinds(), kinds_before)
-        combat.next_turn(self.expedition.pk, self.game_master, 1)
+        begin_next_turn(self.expedition.pk, self.game_master, 1)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 2)
 

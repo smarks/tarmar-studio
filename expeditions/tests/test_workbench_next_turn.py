@@ -23,7 +23,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard
+from .helpers import LiveBoard, begin_next_turn
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 from .test_workbench_resolve import ResolveTestCase
@@ -260,7 +260,7 @@ class WaitingForInitiativeTest(NextTurnTestCase):
     def test_a_game_master_who_began_the_turn_before_follows_into_this_one(self):
         """Untouched since their own Next turn, theirs is still open."""
         another = self.create_dm(username="another-gm")
-        combat.next_turn(self.expedition.pk, another, 0)
+        begin_next_turn(self.expedition.pk, another, 0)
         self.begin(*MIRA_FIRST)
         self.assertEqual(self.read_by(another).actor, self.mira_ref)
 
@@ -447,7 +447,7 @@ class PagesDrawnBeforeTest(NextTurnTestCase):
         self.chosen(DEFENDING)
         before = [getattr(self.draft(), field) for field in workbench.DRAFT_FIELDS]
         with self.assertRaises(ExpeditionRefusal):
-            combat.next_turn(self.expedition.pk, self.game_master, 0)
+            begin_next_turn(self.expedition.pk, self.game_master, 0)
         after = [getattr(self.draft(), field) for field in workbench.DRAFT_FIELDS]
         self.assertEqual(after, before)
 
@@ -477,7 +477,7 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         self.post(
             "workbench_choose", {**self.form(self.bench()), "actor": self.wolf_ref}
         )
-        answer = self.post("next_turn", {"turn": "0"})
+        answer = self.post_next_turn("0")
         self.assertEqual(answer.status_code, 200)
         panels = answer.json()["panels"]
         self.assertEqual(set(panels), set(TURN_PANELS))
@@ -485,14 +485,14 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         bench = self.bench(panels["combat"])
         self.assertEqual(self.form(bench)["actor"], "")
         # What everything after the actor waits for is written in full once,
-        # under Select target; the two boxes, still drawn, and the dice, where
-        # Resolve is off, each say it in a few words.
+        # under Select target; the two boxes, still drawn, and the roll that
+        # waits each say it in a few words.
         said = words().workbench
         waits = said.waits_for_initiative.format(next_actor=said.next_actor_button)
         self.assertEqual(panels["combat"].count(escape(waits)), 1)
         self.assertIn(f'id="{WAITS_FOR}">{escape(waits)}</p>', bench)
         self.assertEqual(bench.count(f'disabled aria-describedby="{WAITS_FOR}"'), 1)
-        self.assertEqual(self.why_resolve_is_off(bench), said.waits_too)
+        self.assert_the_roll_waits(bench, said.waits_too)
         self.assertEqual(bench.count(f">{escape(said.waits_too)}</p>"), 3)
         for box in ("actor", "target"):
             self.assertIn(f'id="expedition-workbench-{box}-box"', bench)

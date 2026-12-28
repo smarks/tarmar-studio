@@ -9,13 +9,18 @@
  * the number up. Roll, Accept and Accept all are ordinary dashboard forms, which
  * expedition.js posts.
  *
+ * A roll that is not thrown yet, since something is still to be chosen for its
+ * attack, is marked `data-roll-waiting`: its controls are off as the server
+ * drew them, and nothing here switches them on.
+ *
  * Several rolls may wait together as one set
  * (expeditions/templates/expeditions/_roll_set.html), with one Accept all for
  * them: it is off, the server's reason (`data-why-not`) written under it,
  * while the number in any of their boxes is none its dice can show.
  */
 (function (root) {
-  const ROLL = '[data-roll]';
+  /** A roll thrown; one that waits for a choice is off until it is drawn again. */
+  const ROLL = '[data-roll]:not([data-roll-waiting])';
   const TOTAL = 'input[name="total"]';
   const VERDICT = '[data-roll-verdict]';
   const ACCEPTS = 'button[data-roll-accept]';

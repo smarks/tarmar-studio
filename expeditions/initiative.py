@@ -608,12 +608,6 @@ class InitiativeReading:
         """What a fighter rolled this turn, or ``None`` if they did not."""
         return next((entry.total for entry in self.entries if entry.ref == ref), None)
 
-    @property
-    def joined_names(self) -> str:
-        """The names of those who have not rolled, as the panel lists them."""
-        joiner = words().combat_panel.initiative_joiner
-        return joiner.join(self.joined)
-
 
 def reading(expedition: Expedition, seats: Sequence[Seat]) -> InitiativeReading:
     """The turn's initiative for the panel, the names read from the seats of

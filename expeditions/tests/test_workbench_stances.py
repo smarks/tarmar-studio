@@ -23,6 +23,7 @@ from expeditions.seating import DEFENDING, DODGING, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
+from .helpers import response_wanted
 from .test_encounter_views import found
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
@@ -266,12 +267,11 @@ class AResponseNobodyChoseTest(TheLastActIsShownTestCase):
         self.assertEqual(read.response, "")
         assert read.exchange is not None and defended is not None
         self.assertNotEqual(read.exchange.target_number, defended.target_number)
-        self.assertEqual(read.resolve_why_not, words().workbench.choose_response_first)
+        wanted = response_wanted(self.wolf.display_name, DEFENDING)
+        self.assertEqual(read.resolve_why_not, wanted)
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_now()
-        self.assertEqual(
-            str(refused.exception), words().workbench.choose_response_first
-        )
+        self.assertEqual(str(refused.exception), wanted)
         self.answers(workbench.RESPONSE_NONE)
         event = self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         self.assertNotIn(combat.SETUP_STANCE, event.payload[PAYLOAD_SETUP])

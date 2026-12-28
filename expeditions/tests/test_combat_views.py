@@ -174,12 +174,15 @@ class ThePanelTest(CombatPanelTestCase):
                 said.no_dice_note.format(
                     roll=words().roll.roll_button,
                     accept=words().roll.accept_button,
-                    accept_all=words().roll.accept_all_button,
+                    accept_rest=words().roll.accept_rest_button,
                 )
             ),
             panel,
         )
-        self.assertIn(f'action="{self.url("next_turn")}"', panel)
+        # Nobody has acted: End turn is what ends the turn, and Next turn is
+        # nowhere on the page (#583).
+        self.assertIn(f'action="{self.url("end_turn")}"', panel)
+        self.assertNotIn(f'action="{self.url("next_turn")}"', panel)
 
     def test_a_card_shows_the_fighter_as_the_engine_would_seat_them(self):
         Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=3)
@@ -414,6 +417,8 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         answer = self.select(self.kael_at_the_wolf()).json()
 
         def lines(markup):
+            # The token against forged posts is masked anew each time.
+            markup = re.sub(r'(?<=name="csrfmiddlewaretoken" value=")\w+', "", markup)
             return [line.strip() for line in markup.splitlines() if line.strip()]
 
         page = lines(self.client.get(self.url("dashboard")).content.decode())
@@ -662,7 +667,7 @@ class StanceAndTurnEndpointsTest(CombatPanelTestCase):
 
     def test_the_next_turn_answers_with_the_panel_and_the_line(self):
         self.stance(DEFENDING)
-        response = self.post_json(self.url("next_turn"), {"turn": "0"})
+        response = self.post_next_turn("0")
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         line = self.expedition.events.get(kind=KIND_TURN)
@@ -799,7 +804,13 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         bench = self.choose(self.bench(), actor=self.wolf_ref)
         bench = self.choose(bench, target=workbench.NOBODY)
         bench = self.choose(bench, letter="k")
-        self.assertNotRegex(bench, r'id="expedition-workbench-resolve"[^>]* disabled')
+        # No die to come: no roll, not even one that waits, and the button
+        # says what it does (#581).
+        resolve = found(
+            r'<button[^>]*id="expedition-workbench-resolve".*?</button>', bench
+        )
+        self.assertNotIn(" disabled", resolve)
+        self.assertIn(escape(words().workbench.resolve_own_button), resolve)
         self.assertNotIn("data-roll", bench)
         self.assertIn(escape(words().workbench.rolls_no_dice), bench)
         response = self.post_json(
@@ -991,30 +1002,33 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertEqual(self.expedition.days_in_wilderness, 1)
 
     def test_next_turn_from_a_page_the_turn_has_left_behind_is_refused(self):
-        form = found(r'<form[^>]*/combat/next-turn/".*?</form>', self.panel())
-        self.assertEqual(form_fields(form), {"turn": "0"})
+        form = found(r'<form[^>]*/combat/end-turn/".*?</form>', self.panel())
+        drawn = form_fields(re.sub(r"<noscript>.*?</noscript>", "", form))
         self.assertEqual(
-            self.post_json(self.url("next_turn"), form_fields(form)).status_code, 200
+            drawn,
+            {"turn": "0", "without": workbench.turn_standing(self.expedition).mark},
         )
+        self.assertEqual(self.post_json(self.url("end_turn"), drawn).status_code, 200)
         refusal = words().refusals.turn_moved_on.format(turn=1)
         for body, why in (
-            (form_fields(form), refusal),
+            (drawn, refusal),
             ({"turn": ""}, refusal),
             ({"turn": "soon"}, refusal),
             ({"turn": "9" * 5000}, refusal),
             # No turn named at all: said as that, not as a turn moved on.
             ({}, words().refusals.nothing_seen),
         ):
-            with self.subTest(body=body):
-                response = self.post_json(self.url("next_turn"), body)
-                answer = self.assert_refused(
-                    response, why, None if why != refusal else TURN_PANELS
-                )
-                if "panels" in answer:
-                    # Drawn again, the button begins the turn after this one.
-                    self.assertIn(
-                        'name="turn" value="1"', answer["panels"][PANEL_COMBAT]
+            for url in ("next_turn", "end_turn"):
+                with self.subTest(url=url, body=body):
+                    response = self.post_json(self.url(url), body)
+                    answer = self.assert_refused(
+                        response, why, None if why != refusal else TURN_PANELS
                     )
+                    if "panels" in answer:
+                        # Drawn again, the button begins the turn after this one.
+                        self.assertIn(
+                            'name="turn" value="1"', answer["panels"][PANEL_COMBAT]
+                        )
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
 
@@ -1246,8 +1260,8 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
     def test_an_answer_says_when_it_was_read(self) -> None:
         """Before anything in it was, so an answer with a later one has all
         that this one's change did; a refusal and a rename say so too."""
-        first = self.post_json(self.url("next_turn"), {"turn": "0"}).json()
-        refused = self.post_json(self.url("next_turn"), {"turn": "0"})
+        first = self.post_next_turn("0").json()
+        refused = self.post_next_turn("0")
         self.assertEqual(refused.status_code, 409)
         renamed = self.post_json(
             self.url("update_field"),
@@ -1261,7 +1275,7 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
                 seen.append(time.time_ns() // 1000) or dashboard_context(*asked)
             ),
         ):
-            last = self.post_json(self.url("next_turn"), {"turn": "1"}).json()
+            last = self.post_next_turn("1").json()
         read = [
             answer[views.READ_AT] for answer in (first, refused.json(), renamed, last)
         ]
@@ -1416,7 +1430,7 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
         self.dying(self.kael)
         for turn in ("0", None):
             if turn is not None:
-                self.post_json(self.url("next_turn"), {"turn": turn})
+                self.post_next_turn(turn)
                 self.assertTrue(self.initiative_shown())
             else:
                 self.roll_initiative_as_shown()
@@ -1514,7 +1528,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         Character.objects.filter(pk=character.pk).update(
             fatigue_damage=character.pools()[0] * 2
         )
-        answer = self.post_json(self.url("next_turn"), {"turn": "0"}).json()
+        answer = self.post_next_turn("0").json()
         self.assertEqual(tuple(answer["panels"]), TURN_PANELS)
         forms = self.save_forms(answer["panels"][PANEL_SAVES])
         self.assertEqual(len(forms), 3)
@@ -1531,9 +1545,9 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         accept = self.url("fighter_save")
         self.post_json(accept, self.as_drawn(self.wolf_ref))
         self.assertEqual(self.saves_shown(), {})
-        self.post_json(self.url("next_turn"), {"turn": "0"})
+        self.post_next_turn("0")
         drawn = self.as_drawn(self.wolf_ref)
-        self.post_json(self.url("next_turn"), {"turn": "1"})
+        self.post_next_turn("1")
         # The page drawn before that turn began is stale.
         self.assert_refused(
             self.post_json(accept, drawn), words().roll.moved_on, TURN_PANELS
@@ -1798,6 +1812,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
             "fighter_mark_dead",
             "fighter_revive",
             "next_turn",
+            "end_turn",
             "undo",
         ):
             bad = self.client.post(

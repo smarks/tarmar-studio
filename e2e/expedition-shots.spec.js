@@ -25,6 +25,7 @@ const {
     armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE, WORKBENCH_ROLL,
     WORKBENCH_LAST_BLOW, partyCards, othersCards, fighterRef, chooseThePricedAttack,
     stateOnTheWorkbench, acceptAll, asksFor, LOG_UNDER, untilPainted,
+    beginNextTurn,
 } = require('./expedition');
 
 /** The engine's name for a shot, as its menu names it. */
@@ -174,7 +175,7 @@ test.describe('The adventure dashboard: shots and throws', () => {
         await expect(ready).toHaveCount(1);
 
         // A turn counts it down by one.
-        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         record = onTheRecord(dashboard);
         expect(record.cards[ref].reload).toBe(loading.reload - 1);
         await expect(chips).toHaveText(record.cards[ref].chips);

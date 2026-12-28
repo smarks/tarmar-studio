@@ -1,11 +1,12 @@
 {% comment %}
 The combat workbench's dice (issue #427): the die the attack chosen owes,
 thrown and waiting to be accepted (_roll.html, issue #561), one after
-another; the dice accepted so far; Resolve, for an action that rolls no dice
-or whose dice are all in; and Start over, which lets the dice go and hands
-back what was set up to hold them. The first die accepted commits the
-choices, and the last writes the action. Where no die can be taken, why
-stands in its place.
+another, or, while something is still to be chosen, the first of them in its
+place with every control off and what to choose said by it (issue #581); the
+dice accepted so far; Resolve, only while pressing it would do something: for an
+action that rolls no dice or whose dice are all in; and Start over
+(_start_over.html). The first die accepted commits the choices, and the last
+writes the action. Where no die is to come, why stands in its place.
 
 Resolve carries the draft, the dice held and the roll asked for as this page
 shows them, so a page another tab has moved on is refused and drawn again.
@@ -20,25 +21,21 @@ edit_panel_words.
     {% if exchange.stated %}<p class="expedition-stated-so-far" id="expedition-workbench-held-dice">{% filled combat_words.stated_so_far totals=exchange.stated|join:", " %}</p>{% endif %}
     {# A member's sheet saved in the edit panel since the dice were held: their figures may have changed under them, until the dice are resolved or let go (Pairing.sheet_changed_while_held). #}
     {% if exchange.stated and exchange.pairing.sheet_changed_while_held %}<p class="expedition-saves-note expedition-sheet-changed" id="expedition-workbench-sheet-changed" data-sheet-changed>{{ edit_panel_words.held_dice_changed }}</p>{% endif %}
-    {% if bench.dice_why_not %}<p class="expedition-saves-note" id="expedition-workbench-dice-why-not">{{ bench.dice_why_not }}</p>{% endif %}
+    {# Where no roll is drawn, why. One that waits says so itself (_roll.html). #}
+    {% if bench.dice_why_not and not roll %}<p class="expedition-next-step" id="expedition-workbench-dice-why-not">{{ bench.dice_why_not }}</p>{% endif %}
     {# Accepted, the die gives its place to the next, and the last leaves the keyboard on the workbench's heading, over what was resolved. #}
     {% if roll %}<div id="expedition-workbench-rolls" data-expedition-focus-after="workbench-heading">{% include "expeditions/_roll.html" with roll_id="expedition-workbench-roll" %}</div>{% endif %}
     {# What every die held would do, before anything is written; the action once resolved is shown above the choices (_workbench.html). #}
     {% if bench.outcome %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.outcome outcome_id="expedition-workbench-outcome" %}{% endif %}
+    {# There only while pressing it would do something (issue #581). #}
+    {% if not bench.resolve_why_not %}
     <form method="post" action="{% url 'expeditions:workbench_resolve' expedition.pk %}" class="expedition-control-form" data-expedition-action>
         <input type="hidden" name="seen" value="{{ bench.mark }}">
         <input type="hidden" name="held" value="{{ exchange.stated|length|default:0 }}">
         <input type="hidden" name="asked" value="{{ bench.asked_mark }}">
-        {# One reason is written once: Resolve waits for what the dice wait for, until a roll is due. #}
-        <button type="submit" class="button" id="expedition-workbench-resolve" data-focus-key="workbench-resolve"{% if bench.resolve_why_not == bench.dice_why_not and bench.resolve_why_not %} disabled aria-describedby="expedition-workbench-dice-why-not"{% elif bench.resolve_why_not %} disabled aria-describedby="expedition-workbench-resolve-why-not"{% endif %}>{{ workbench_words.resolve_button }}</button>
-        {% if bench.resolve_why_not and bench.resolve_why_not != bench.dice_why_not %}<span class="expedition-saves-note" id="expedition-workbench-resolve-why-not">{{ bench.resolve_why_not }}</span>{% endif %}
-    </form>
-    {% if exchange.stated %}
-    <form method="post" action="{% url 'expeditions:start_over' expedition.pk exchange.pairing.pk %}" class="expedition-control-form" data-expedition-action>
-        {# The dice this page shows as held: those are the ones it lets go of. #}
-        <input type="hidden" name="stated" value="{{ exchange.stated_mark }}">
-        <button type="submit" class="button secondary" id="expedition-workbench-start-over" data-focus-key="workbench-start-over">{{ combat_words.start_over_button }}</button>
+        <button type="submit" class="button" id="expedition-workbench-resolve" data-focus-key="workbench-resolve"{% if bench.dice_why_not %} aria-describedby="expedition-workbench-dice-why-not"{% endif %}>{% if bench.priced %}{{ workbench_words.resolve_button }}{% else %}{{ workbench_words.resolve_own_button }}{% endif %}</button>
     </form>
     {% endif %}
+    {% include "expeditions/_start_over.html" %}
 </fieldset>
 {% endwith %}

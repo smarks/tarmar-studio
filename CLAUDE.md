@@ -189,7 +189,8 @@ The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anythin
 - `/tarmar/export/` - Character export
 - `/tarmar/gm/expeditions/` - Adventure dashboard: the list of expeditions (DM/admin only)
 - `/tarmar/gm/expeditions/<id>/` - One expedition's dashboard: the survival saves waiting to be accepted over the rest, the party panel, encounters and monsters, the days in the wilderness, the notes and the log
-- `/tarmar/gm/expeditions/<id>/combat/next-turn/` - Next turn: begin the turn after the one the page showed, for which every fighter who can act owes a roll for initiative, thrown and shown at once and waiting to be accepted; the workbench goes to the first to move once every one is in (POST)
+- `/tarmar/gm/expeditions/<id>/combat/next-turn/` - Next turn: begin the turn after the one the page showed, once everybody who can act has acted (refused before that), for which every fighter who can act owes a roll for initiative, thrown and shown at once and waiting to be accepted; the workbench goes to the first to move once every one is in (POST)
+- `/tarmar/gm/expeditions/<id>/combat/end-turn/` - End turn: begin the next turn as Next turn does though somebody can still act, once the page's question naming whoever has not acted is answered; refused when that list has changed since it was asked (POST)
 - `/tarmar/gm/expeditions/<id>/combat/roll-initiative/` - Put rolls for the turn's initiative on the record: one fighter's as shown and accepted (`key`), or every one owed together (`rolls`), each at the number in its box (POST)
 - `/tarmar/gm/expeditions/<id>/combat/save/` - Put survival saves on the record, in a fight or out of one: one dying fighter's as shown and accepted (`key`), or every one owed together (`rolls`), each at the number in its box; a failed one is a death (POST)
 - `/tarmar/gm/expeditions/<id>/rolls/reroll/` - Roll: throw a roll the dashboard shows outside the workbench again, before it is accepted (POST; writes no line)
@@ -197,7 +198,7 @@ The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anythin
 - `/tarmar/gm/expeditions/<id>/combat/workbench/next-actor/` - Choose the next fighter in the turn's order who can act and has not acted this turn, round to the top of the order: the movement order once initiative is rolled, the Actions order before (POST)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/state/` - Accept: take the number in the roll's box, the site's own or one typed in, for the die the chosen option owes; the last die writes the action (POST)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/roll/` - Roll: throw the roll the workbench shows again, before it is accepted (POST; writes no line)
-- `/tarmar/gm/expeditions/<id>/combat/workbench/resolve/` - Write the chosen action: Accept all, which takes the number in the roll's box and rolls every die that follows, or Resolve, for an option that rolls no dice; then move on to the next actor in the turn's order, the action kept shown above the choices (POST)
+- `/tarmar/gm/expeditions/<id>/combat/workbench/resolve/` - Write the chosen action: Accept, roll the rest, which takes the number in the roll's box and rolls every die that follows; or Take this action, for an option that rolls no dice, and Resolve the attack, where every die is held already; then move on to the next actor in the turn's order, the action kept shown above the choices (POST)
 - `/tarmar/gm/expeditions/<id>/combat/workbench/damage/` - Set the damage of the blow last resolved by hand (POST)
 - `/tarmar/gm/` - GM chatbot (requires login)
 - `/tarmar/gm/stream/` - GM SSE streaming endpoint

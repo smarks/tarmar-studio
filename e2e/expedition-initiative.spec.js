@@ -27,10 +27,11 @@ const {
     armWithASword, expeditionIdOf, untilPainted, chooseOnTheWorkbench, LOG_ENTRY, COMBAT, CONFIRM_YES,
     BY_HAND, openByHand, INITIATIVE_ROW, WORKBENCH_WAITS, initiativeRow, initiativeWaiting,
     acceptEveryInitiative, nextTurnAndItsInitiative,
+    beginNextTurn,
 } = require('./expedition');
 
 const STRIP = '#expedition-initiative';
-const ORDER = `${STRIP} .expedition-initiative-order li`;
+const ORDER = `${STRIP} .expedition-initiative-order li[data-initiative-total]`;
 /** The fact in the bar across the top of the page that says the fight's turn. */
 const FACT_COMBAT = '#expedition-fact-combat';
 /** A seed for the pinned dice; any whole number will do. */
@@ -133,8 +134,8 @@ test.describe('The adventure dashboard: initiative', () => {
         // Next turn throws again for the turn it begins, on pinned dice: what
         // waits is what the site's dice throw on that seed, and once accepted
         // the order is the engine's on them.
-        await pinDice(page, '**/combat/next-turn/', SEED);
-        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await pinDice(page, '**/combat/end-turn/', SEED);
+        await beginNextTurn(page);
         await expect(combat.locator(ORDER)).toHaveCount(0);
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'turn');
         record = onTheRecord(dashboard, { seed: SEED });

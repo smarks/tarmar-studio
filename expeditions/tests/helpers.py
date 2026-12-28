@@ -21,6 +21,7 @@ from bestiary.models import Beast
 from characters import services as character_services
 from characters.combat import MATRIX
 from characters.models import Character
+from common.prose_list import listed_in_words
 from common.rolling import Roller, RollRecord
 from common.test_helpers import (
     BaseTestCase,
@@ -63,6 +64,7 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
+from expeditions.seating import DEFENDING, DODGING
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
 from expeditions.wording import ExpeditionsWording, words
 from parties.models import Party, PartyMembership
@@ -316,6 +318,20 @@ class ExpeditionTestCase(BaseTestCase):
         self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
         undo.undo(self.expedition.pk, self.game_master, offered.sequence)
 
+    def post_next_turn(self, turn: object) -> Any:
+        """Begin the next turn over the wire, as :func:`begin_next_turn`
+        does.
+
+        Args:
+            turn: The turn the page was showing.
+        """
+        standing = workbench.turn_standing(self.expedition)
+        if standing.to_act:
+            return self.post_json(
+                self.url("end_turn"), {"turn": turn, "without": standing.mark}
+            )
+        return self.post_json(self.url("next_turn"), {"turn": turn})
+
     def post_days(self, body: dict[str, Any]) -> Any:
         """Post to the days endpoint as the days panel does, carrying the
         count and the terrain it shows."""
@@ -454,6 +470,41 @@ class ControlsReading(ExpeditionTestCase):
             f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
         )
         self.assertEqual(self.why(page, control), (False, why))
+
+
+def response_wanted(target: str, *stances: str) -> str:
+    """What the workbench says while an attack waits for the target's
+    response, every other choice made.
+
+    Args:
+        target: Whose response, by name.
+        stances: What they can choose besides None.
+    """
+    said = words().workbench
+    labels = {DEFENDING: said.response_defending, DODGING: said.response_dodging}
+    named = [said.response_none, *(labels[stance] for stance in stances)]
+    return said.choose_response_first.format(
+        target=target,
+        responses=listed_in_words(named, and_word=words().day_encounters.faces_or_word),
+    )
+
+
+def begin_next_turn(
+    expedition_id: int, game_master: Any, seen: object
+) -> ExpeditionEvent:
+    """Begin the next turn as the page would have the Game Master do it: Next
+    turn once everybody who can act has acted, else End turn, its question
+    naming those who have not answered yes.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        game_master: Who presses it.
+        seen: The turn the page was showing.
+    """
+    standing = workbench.turn_standing(Expedition.objects.get(pk=expedition_id))
+    if standing.to_act:
+        return combat.end_turn(expedition_id, game_master, seen, standing.mark)
+    return combat.next_turn(expedition_id, game_master, seen)
 
 
 def pair(expedition_id: int, attacker: str, target: str) -> Pairing:

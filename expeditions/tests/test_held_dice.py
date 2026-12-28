@@ -34,6 +34,7 @@ from .helpers import (
     bench_as_shown,
     hold_total,
     pair,
+    response_wanted,
     roll_and_hold,
     set_facts,
     state_on_the_workbench,
@@ -167,7 +168,7 @@ class TheCommitTest(HeldDiceTestCase):
             ):
                 self.choose(**change)
             self.assertEqual(str(refused.exception), read.held)
-        # Next actor is disabled for the same reason, and refused with it.
+        # Next actor is left out for the same reason, and refused with it.
         self.assertEqual(read.next_actor_why_not, read.held)
         with self.assertRaises(ExpeditionRefusal) as refused:
             workbench.next_actor(self.expedition.pk, self.game_master, read.mark)
@@ -270,7 +271,7 @@ class TheCommitTest(HeldDiceTestCase):
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref)
         letter = self.the_attack(read).letter
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref, letter=letter)
-        self.assertEqual(read.dice_why_not, words().workbench.choose_response_first)
+        self.assertEqual(read.dice_why_not, response_wanted("Kael", DEFENDING))
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.state(10)
         self.assertEqual(str(refused.exception), read.dice_why_not)
@@ -723,19 +724,15 @@ class HeldDicePanelTest(HeldDicePanelTestCase):
             r'<fieldset class="expedition-workbench-choices" disabled '
             r'aria-describedby="expedition-workbench-held"',
         )
-        # Next actor would be refused while the dice are held: it is
-        # disabled, the reason beside it.
-        self.assertRegex(
-            bench,
-            r'id="expedition-workbench-next-actor"[^>]* disabled '
-            r'aria-describedby="expedition-workbench-next-why-not"',
-        )
+        # Next actor would be refused while the dice are held: it is not
+        # drawn, and why the choices are locked is said over them.
+        self.assertNotIn('id="expedition-workbench-next-actor"', bench)
         held = escape(
             words().workbench.dice_held.format(
                 actor=self.wolf.display_name, target="Kael"
             )
         )
-        self.assertIn(f'id="expedition-workbench-next-why-not">{held}<', bench)
+        self.assertIn(f'id="expedition-workbench-held">{held}<', bench)
         start_over = found(
             r'<form[^>]*>(?:(?!</form>).)*id="expedition-workbench-start-over".*?</form>',
             bench,
@@ -772,11 +769,8 @@ class HeldDicePanelTest(HeldDicePanelTestCase):
         self.assertEqual(stale.json()["error"], words().roll.moved_on)
 
     def test_before_the_choices_are_made_no_roll_is_asked_for_and_it_says_why(self):
+        """The roll an attack begins with stands in its place, off, and says
+        what to choose first; nothing is thrown for it (issue #581)."""
         bench = self.bench()
-        self.assertNotIn("data-roll", bench)
+        self.assert_the_roll_waits(bench, words().workbench.choose_actor_first)
         self.assertFalse(RollDue.objects.exists())
-        self.assertIn(
-            '<p class="expedition-saves-note" id="expedition-workbench-dice-why-not">'
-            f"{escape(words().workbench.choose_actor_first)}</p>",
-            bench,
-        )

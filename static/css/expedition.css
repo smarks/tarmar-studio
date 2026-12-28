@@ -727,6 +727,19 @@
     padding-left: 1.75rem;
 }
 
+.expedition-initiative-order li {
+    overflow-wrap: anywhere;
+}
+
+/* Not rolled yet: listed after the order, and in no place in it. */
+.expedition-initiative-order li:not([data-initiative-total]) {
+    list-style: none;
+}
+
+.expedition-initiative-order .is-acting {
+    font-weight: 700;
+}
+
 .expedition-combat-sides {
     position: relative;
     display: grid;
@@ -874,6 +887,12 @@
     align-items: baseline;
     padding: 0.2rem 0;
     overflow-wrap: anywhere;
+}
+
+/* A response is one short word beside what it needs: the word is never the
+   part that gives way for want of width. */
+.expedition-workbench-response {
+    overflow-wrap: break-word;
 }
 
 /* The choices, one group so held dice can lock them all; no frame of its own. */
@@ -1030,7 +1049,66 @@
 }
 
 .expedition-workbench-next {
-    margin-top: 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-top: 0.75rem;
+}
+
+.expedition-workbench-next .button {
+    margin: 0;
+}
+
+/* The quieter way out of a turn, beside Next actor: words with a line under
+   them, in full ink so it never looks switched off. */
+.expedition-workbench-next .expedition-end-turn {
+    background: none;
+    color: var(--colour-ink);
+    text-decoration: underline;
+}
+
+.expedition-workbench-next .expedition-end-turn:hover {
+    background: var(--colour-surface-tint);
+}
+
+/* What to do next, or what a choice costs, in ordinary ink and set off by a
+   bar: it is there to be read before anything is pressed. */
+.expedition-next-step,
+.expedition-roll[data-roll-waiting] .expedition-roll-verdict {
+    margin: 0.3rem 0;
+    padding: 0.2rem 0.6rem;
+    border-left: 4px solid var(--colour-ink);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--colour-ink);
+    overflow-wrap: anywhere;
+}
+
+/* A roll that waits for a choice: its place kept, everything in it but what
+   to choose dimmed as a switched-off button is. */
+.expedition-roll[data-roll-waiting] .expedition-roll-label,
+.expedition-roll[data-roll-waiting] input {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.expedition-turn-over > h4 {
+    margin: 0 0 0.25rem;
+    font-size: 1.2rem;
+}
+
+.expedition-turn-over > p {
+    margin: 0 0 0.5rem;
+}
+
+#expedition-turn-over-idle {
+    margin: 0 0 0.5rem;
+}
+
+.expedition-turn-over-reason {
+    margin: 0.1rem 0;
+    overflow-wrap: anywhere;
 }
 
 /* Add a character: a handful of those who may be added in view, the rest by

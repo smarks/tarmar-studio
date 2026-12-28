@@ -31,7 +31,10 @@
  *   second half of a double press. That half does nothing (onPress), whatever
  *   it lands on, the same control and no control at all included. A press
  *   elsewhere works at once, and so does a control marked
- *   `data-expedition-press-again`, pressed again.
+ *   `data-expedition-press-again`, pressed again. For a control marked
+ *   `data-expedition-no-undo` (Next turn, End turn) the half second is counted
+ *   from when an answer was last drawn as well, so that an answer slow to
+ *   come cannot put it under a second press made for what stood there.
  * - Two answers may come in another order than the server read them in. What
  *   a panel shows is never drawn over with what was read before it
  *   (`read_at`).
@@ -120,6 +123,10 @@ if (typeof module !== 'undefined' && module.exports) {
   const FINGER_PX = 44;
   /** Marks a control meant to be pressed again quickly. */
   const PRESS_AGAIN = 'data-expedition-press-again';
+  /** Marks a control whose press cannot be undone (one that begins a turn),
+   *  and which an answer may draw where another was pressed: for it a second
+   *  press is counted from when the page last drew an answer, too. */
+  const NO_UNDO = 'data-expedition-no-undo';
   /** Which survival saves the page is showing, as the server wrote it. */
   const SAVES_SHOWN = '[data-saves-shown]';
   /** A form that sends the fields of others with its own, as a list by the
@@ -611,10 +618,16 @@ if (typeof module !== 'undefined' && module.exports) {
   /** The box whose label was pressed, until the browser's own click on it. */
   let labelled = null;
 
+  /** When an answer was last drawn. */
+  let lastDrawn = -Infinity;
+
   /** Whether a press at a time may still be one half of a double press with
-   *  the last of any of PRESSED_ONCE. */
-  function pressedLately(now = root.performance.now()) {
-    return lastPress !== null && now - lastPress.at <= DOUBLE_PRESS_MS;
+   *  the last of any of PRESSED_ONCE, for a control marked NO_UNDO or any
+   *  other. */
+  function pressedLately(now = root.performance.now(), noUndo = false) {
+    if (lastPress === null) return false;
+    const since = noUndo ? Math.max(lastPress.at, lastDrawn) : lastPress.at;
+    return now - since <= DOUBLE_PRESS_MS;
   }
 
   /**
@@ -624,9 +637,10 @@ if (typeof module !== 'undefined' && module.exports) {
    * through after itself or its like, and not after any other.
    * @param {MouseEvent} event - A click by the keyboard has no `detail`.
    * @param {boolean} again - Whether what it came to may be pressed again.
+   * @param {boolean} noUndo - Whether what it came to cannot be undone.
    */
-  function isSecondHalf(event, again) {
-    if (!pressedLately(event.timeStamp) || (again && lastPress.again)) return false;
+  function isSecondHalf(event, again, noUndo) {
+    if (!pressedLately(event.timeStamp, noUndo) || (again && lastPress.again)) return false;
     if (event.detail === 0) {
       return !movedSince && root.document.activeElement !== root.document.body;
     }
@@ -650,7 +664,8 @@ if (typeof module !== 'undefined' && module.exports) {
       return;
     }
     const again = control !== null && control.hasAttribute(PRESS_AGAIN);
-    if (isSecondHalf(event, again)) {
+    const noUndo = control !== null && control.hasAttribute(NO_UNDO);
+    if (isSecondHalf(event, again, noUndo)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       lastPress.at = event.timeStamp;
@@ -1036,6 +1051,7 @@ if (typeof module !== 'undefined' && module.exports) {
     refreshEncounterAdds(page);
     if (root.expeditionRoll) root.expeditionRoll.refresh(page);
     restoreFocus(page, before);
+    lastDrawn = root.performance.now();
     if (answer.unchanged) sayUnchanged(sent, answer.said);
     say(page, answer.said && answer.saves_due
       ? filledWords(page.dataset.saidWithSaves, { said: answer.said, saves: answer.saves_due })
@@ -1089,11 +1105,14 @@ if (typeof module !== 'undefined' && module.exports) {
         confirmLabel: form.dataset.expeditionConfirmLabel || undefined,
         anchor: form,
       });
-      if (!confirmed) return false;
-      // The question took the focus; the answer finds it back on the form's
-      // own button, so the panel drawn next knows which card it was on.
+      // The question took the focus, and took it away with it: it goes back to
+      // the form's own button, so that a No leaves the reader where they were
+      // and the panel drawn after a Yes knows which card it was on. A No given
+      // by going on to something else leaves the focus there.
       const button = form.querySelector('button[type="submit"]');
-      if (button) button.focus();
+      const focusLost = root.document.activeElement === root.document.body;
+      if (button && (confirmed || focusLost)) button.focus();
+      if (!confirmed) return false;
     }
     const address = (pressed && pressed.getAttribute('formaction')) || form.action;
     form.dataset.expeditionPending = 'yes';

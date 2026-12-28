@@ -123,6 +123,16 @@ describe('a roll waiting to be accepted', () => {
         expect([verdict(), marked()]).toEqual(['lives', false]);
     });
 
+    test('one that waits for a choice is left as the server drew it, off, its words kept', () => {
+        document.body.innerHTML = roll('', []).replace('data-roll ', 'data-roll data-roll-waiting ')
+            .replaceAll('data-roll-accept', 'disabled data-roll-accept')
+            .replace('aria-live="polite">', 'aria-live="polite">Choose a response');
+        refresh(document);
+        type('12');
+        expect(verdict()).toBe('Choose a response');
+        expect(accepts()).toEqual([false, false]);
+    });
+
     test('another box typed in changes nothing', () => {
         document.body.insertAdjacentHTML('beforeend', '<input type="number" name="total" id="elsewhere">');
         const box = document.getElementById('elsewhere');
@@ -370,6 +380,47 @@ describe('one roll whose place the blow\'s next die takes', () => {
         expect(global.fetch).toHaveBeenCalledTimes(1);
         pressOn(at('next'), { at: 1101 + DOUBLE_PRESS_MS, ...how });
         expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+
+    describe('a control whose press cannot be undone, drawn where another was pressed', () => {
+        const nextTurn = `<form action="/turn/" data-expedition-action>
+            <button type="submit" id="turn" data-expedition-no-undo>Next turn</button></form>`;
+        const now = () => performance.now();
+
+        /** Press Accept, its answer `after` milliseconds late, drawing both. */
+        async function drawnAfter(after) {
+            answers(after, nextTurn, '');
+            pressOn(at('accept'), { at: now() });
+            await wait(after);
+            expect(at('turn')).not.toBeNull();
+        }
+
+        test('takes no press made there until it has stood half a second, however late the answer', async () => {
+            await drawnAfter(3000);
+            expect(pressOn(at('turn'), { at: now() + 100 })).toBe(false);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            pressOn(at('turn'), { at: now() + 101 + DOUBLE_PRESS_MS });
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('any other control is heard as soon as the first press is long past', async () => {
+            await drawnAfter(3000);
+            pressOn(at('next'), { at: now() + 100 });
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('takes a press at once elsewhere on the screen', async () => {
+            await drawnAfter(3000);
+            pressOn(at('turn'), { at: now() + 100, y: 101 + FINGER_PX });
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('a page can ask whether it would be taken yet', async () => {
+            await drawnAfter(3000);
+            const { pressedLately } = window.expedition;
+            expect([pressedLately(now()), pressedLately(now(), true)]).toEqual([false, true]);
+            expect(pressedLately(now() + 1 + DOUBLE_PRESS_MS, true)).toBe(false);
+        });
     });
 
     test('a press made while the answer is awaited counts, though it posts nothing', async () => {

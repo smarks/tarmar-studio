@@ -1,0 +1,27 @@
+{% comment %}
+The combat workbench once everybody who can act has acted (issue #583), in
+place of every choice: that the turn is over, who could not act and why, with
+the link that frees whoever a battle on the hex board holds, and the action
+last resolved with the control that sets its damage. Next turn is under it
+(_turn_foot.html). Undo of the last action brings the choices back.
+
+Dice still held for the pair (their actor has fallen since) are said, with
+Start over; Next turn lets them go too.
+
+Takes bench, expedition, combat_words, workbench_words and party_words.
+{% endcomment %}
+{% load expeditions wording %}
+<div class="expedition-turn-over" id="expedition-turn-over">
+    <h4 id="expedition-turn-over-heading">{% filled workbench_words.turn_over_heading turn=bench.turn %}</h4>
+    <p>{{ workbench_words.turn_over_note }}</p>
+    {% if bench.standing.idle %}
+    <div id="expedition-turn-over-idle">
+        <p>{{ workbench_words.turn_over_idle }}</p>
+        {% for reason in bench.standing.reasons %}<p class="expedition-turn-over-reason">{{ reason }}</p>{% endfor %}
+        {% for card in bench.standing.held_by_battles %}{% include "expeditions/_in_battle.html" with name=card.name battle=card.battle %}{% endfor %}
+    </div>
+    {% endif %}
+    {% if bench.last_blow %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.last_blow outcome_id="expedition-workbench-last-blow" %}{% endif %}
+    {% saves_waiting_at "workbench" %}
+    {% if bench.held %}<p class="expedition-next-step" id="expedition-workbench-held">{{ bench.held }}</p>{% include "expeditions/_start_over.html" %}{% endif %}
+</div>

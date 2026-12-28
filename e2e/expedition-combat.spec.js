@@ -35,6 +35,7 @@ const {
     stateOnTheWorkbench, acceptAll, asksFor, MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
     daysThatMeetNothing, untilPainted, chooseAndPaint, openDamageSet,
     acceptEveryInitiative,
+    beginNextTurn, WORKBENCH_ROLL_THROWN,
 } = require('./expedition');
 
 /** The numbers the workbench's line carries on the page. */
@@ -202,7 +203,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
 
         // The next turn lets go of it, the engine's way, and counts the turn.
         await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '0');
-        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '1');
         await expect(beast.locator('.expedition-chip')).toHaveCount(0);
         record = onTheRecord(dashboard);
@@ -218,7 +219,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
             beast.locator('[data-focus-key^="prone-"]').click()
         ));
-        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         await expect(beast.locator('.expedition-chip')).toHaveCount(1);
         expect(Object.values(onTheRecord(dashboard).stances)).toContainEqual({ prone: true });
     });
@@ -240,9 +241,9 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             card.locator('form[action$="/pools/"] button[type="submit"]').click()
         ));
         await expect(combat.locator(`${OTHERS_CARD} .expedition-fighter-state`).first()).toBeVisible();
-        await expect(combat.locator(WORKBENCH_ROLL)).toHaveCount(0);
-        await expect(combat.locator('#expedition-workbench-resolve')).toBeDisabled();
-        await expect(combat.locator('#expedition-workbench-dice-why-not')).toHaveText(onTheRecord(dashboard).benchWhyNot);
+        await expect(combat.locator(WORKBENCH_ROLL_THROWN)).toHaveCount(0);
+        await expect(combat.locator('#expedition-workbench-resolve')).toHaveCount(0);
+        await expect(combat.locator(`${WORKBENCH_ROLL}-verdict`)).toHaveText(onTheRecord(dashboard).benchWhyNot);
     });
 
     test('a monster\'s blow thrown at the table is resolved, undone, and the fight closed with one line in the member\'s history', async ({ page }) => {
@@ -260,7 +261,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
             await stateOnTheWorkbench(page, onTheRecord(dashboard).bench.face);
             const total = combat.locator(`${WORKBENCH_ROLL} input[name="total"]`);
-            while (await combat.locator(WORKBENCH_ROLL).count()) {
+            while (await combat.locator(WORKBENCH_ROLL_THROWN).count()) {
                 await stateOnTheWorkbench(page, await total.getAttribute('max'));
             }
         };
@@ -364,7 +365,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Natural');
         const combat = page.locator(COMBAT);
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
-        const box = combat.locator(WORKBENCH_ROLL);
+        const box = combat.locator(WORKBENCH_ROLL_THROWN);
         const total = box.locator('input[name="total"]');
         await asksFor(page, 'attack', '1d20');
 
@@ -468,7 +469,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         // blow written: its outcome, and the damage set by hand beside it.
         // Rolled, a confirmed natural 20 could fell the beast
         // on some throws and not others; the least each die shows cannot.
-        const owed = combat.locator(WORKBENCH_ROLL);
+        const owed = combat.locator(WORKBENCH_ROLL_THROWN);
         while (await owed.count()) {
             await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
         }

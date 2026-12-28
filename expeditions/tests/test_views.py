@@ -20,7 +20,7 @@ from common.pagination import PAGE_SIZE
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import create_character, main_of, menu_of
 from encounters.generation import TERRAINS
-from expeditions import combat, saves_waiting, services, views
+from expeditions import combat, saves_waiting, services, views, workbench
 from expeditions import days as day_count
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
@@ -1117,11 +1117,16 @@ class EndpointTest(ExpeditionTestCase):
                 {**shown, views.DAYS_STEP: views.DAY_STEP_SENT, views.DAYS_SEEN: "0"},
             ),
             ("days", {**shown, views.DAYS_COUNT: "2", views.DAYS_SEEN: "1"}),
-            ("next_turn", {"turn": "0"}),
         ):
             with self.subTest(change=name, body=body):
                 accepted()
                 self.assertIn(due, self.saves_after(self.url(name), body))
+        accepted()
+        without = workbench.turn_standing(self.expedition).mark
+        self.assertIn(
+            due,
+            self.saves_after(self.url("end_turn"), {"turn": "0", "without": without}),
+        )
 
     def test_a_right_lost_before_the_service_ran_is_still_a_403(self):
         """The service asks again who is asking; its refusal is answered as
@@ -1427,9 +1432,9 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         # cause of its death; and its Refine form: a box for each whole
         # number of its stat block, and a name and a damage for each attack
         # and for the spare one. And the rolls for initiative the two members
-        # and the monster owe.
+        # and the monster owe, and the workbench's own, waiting for its choices.
         self.assertEqual(
-            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1) + 3
+            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1) + 3 + 1
         )
         for box in boxes:
             with self.subTest(box=box):

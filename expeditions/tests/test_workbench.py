@@ -573,13 +573,15 @@ class ResponsesTest(WorkbenchTestCase):
         self.assertFalse(read.facts_shown)
         self.assertEqual(read.responses_why_not, words().workbench.responses_nobody)
 
-    def test_the_target_s_place_in_the_order_is_said_beside_the_responses(self):
+    def test_what_a_response_costs_the_target_is_said_beside_the_responses(self):
         said = words().workbench
         Character.objects.filter(pk=self.kael.pk).update(dexterity=18)
         read = self.chose_the_attack()
         self.assertEqual(
             read.order_note,
-            said.target_acts_later.format(name=self.wolf.display_name, actor="Kael"),
+            said.response_spends_action.format(
+                name=self.wolf.display_name, responses=said.response_defending
+            ),
         )
         # Once the wolf has struck this turn, that is what is said.
         resolve_pairing(
@@ -626,7 +628,9 @@ class ResponsesTest(WorkbenchTestCase):
         self.chose_the_attack()
         self.assertEqual(
             self.read().order_note,
-            said.target_acts_later.format(name=self.wolf.display_name, actor="Kael"),
+            said.response_spends_action.format(
+                name=self.wolf.display_name, responses=said.response_defending
+            ),
         )
 
 
@@ -790,18 +794,39 @@ class WorkbenchPanelTestCase(CombatPanelTestCase):
     def post(self, name: str, fields: Mapping[str, object]):
         return self.post_json(self.url(name), fields)
 
-    def why_resolve_is_off(self, bench: str) -> str:
-        """The reason Resolve gives, as written among the dice with it;
-        ``""`` when it can be pressed."""
-        dice = found(
-            r'<fieldset[^>]*id="expedition-workbench-dice".*?</fieldset>', bench
+    def assert_the_roll_waits(self, bench: str, why: str) -> None:
+        """The roll an attack begins with stands in its place, every control
+        of it off and described by what is still to be chosen, and there is
+        no Resolve (issue #581)."""
+        self.assertEqual(self.why_no_resolve(bench), why)
+        roll = found(
+            r'<div class="expedition-roll" id="expedition-workbench-roll".*?</div>',
+            bench,
         )
-        button = found(r'<button[^>]*id="expedition-workbench-resolve"[^>]*>', dice)
-        if " disabled" not in button:
-            self.assertNotIn("aria-describedby", button)
+        self.assertIn(" data-roll-waiting ", roll)
+        controls = re.findall(r'<(?:button|input type="number")[^>]*>', roll)
+        self.assertEqual(len(controls), 4)
+        for control in controls:
+            with self.subTest(control=control):
+                self.assertRegex(control, r" disabled>$")
+                self.assertRegex(
+                    control, r'aria-describedby="expedition-workbench-roll-verdict[ "]'
+                )
+        self.assertIn(' value="" min="', roll)
+        self.assertNotIn('id="expedition-workbench-dice-why-not"', bench)
+
+    def why_no_resolve(self, bench: str) -> str:
+        """What the page says to do in place of Resolve, which is not on it:
+        what is still to be chosen, said by the roll that waits; that the
+        actor has acted; or, with a roll thrown, ``""``."""
+        self.assertNotIn('id="expedition-workbench-resolve"', bench)
+        if " data-roll-waiting " in bench:
+            said_by = "expedition-workbench-roll-verdict"
+        elif "data-roll " in bench:
             return ""
-        named = found(r'(?<=aria-describedby=")[^"]*', button)
-        return unescape(found(rf'(?<=id="{named}">)[^<]*', dice))
+        else:
+            said_by = "expedition-workbench-acted"
+        return unescape(found(rf'(?<=id="{said_by}")[^>]*>[^<]*', bench).split(">")[1])
 
 
 class WorkbenchPanelTest(WorkbenchPanelTestCase):

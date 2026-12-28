@@ -22,6 +22,7 @@ const { readDjangoJson } = require('./django');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWith, COMBAT, untilPainted, chooseAndPaint, expeditionIdOf, WORKBENCH_LAST_BLOW,
+    beginNextTurn,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -140,7 +141,7 @@ test.describe('The adventure dashboard: weapons on the combat workbench', () => 
         // the attack's line.
         await chooseAndPaint(page, () => change.check());
         await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
-        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await beginNextTurn(page);
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
         await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(beastRef));
         await chooseAndPaint(page, () => bench.locator('[data-option-attack] input[name="letter"]').check());

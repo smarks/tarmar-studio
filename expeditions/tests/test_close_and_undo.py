@@ -52,6 +52,7 @@ from expeditions.wording import words
 
 from .helpers import (
     LiveBoard,
+    begin_next_turn,
     pair,
     roll_member_save,
     survival_save_showing,
@@ -1029,7 +1030,7 @@ class UndoEveryKindTest(FightTestCase):
         )
         # A line of a kind Undo never takes back is no surprise, and is not
         # called final: a turn begun after it says nothing.
-        turn = combat.next_turn(self.expedition.pk, self.game_master, 0)
+        turn = begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.assertFalse(turn.is_final)
         self.assertEqual(undo.offer(self.expedition).last_stands, "")
         # The turn's line.

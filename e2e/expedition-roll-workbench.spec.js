@@ -2,8 +2,8 @@
  * A roll the combat workbench asks for (issue #561): thrown as it falls due
  * and shown before it counts. Roll throws it again; the number may be typed
  * over; what the number in the box comes to is said beneath as it changes;
- * Accept takes it, the last die writing the action, and Accept all takes it
- * and rolls the rest of the blow.
+ * Accept takes it, the last die writing the action, and "Accept, roll the
+ * rest" takes it and rolls the rest of the blow.
  *
  * The number that hits is the server's, on the workbench's own line, and the
  * words are the ones the server sent with the roll: none is written here
@@ -24,6 +24,7 @@ const {
     SEED_OF_A_NATURAL_20, SEED_OF_A_NATURAL_1, partyCards, othersCards, fighterRef,
     chooseThePricedAttack, stateOnTheWorkbench, acceptAll, asksFor, untilPainted,
     DOUBLE_PRESS_DAY, acceptWithADoublePress, tabWhileAnAcceptIsAwaited,
+    WORKBENCH_ROLL_THROWN,
 } = require('./expedition');
 
 const TOTAL = `${WORKBENCH_ROLL}-total`;
@@ -186,10 +187,10 @@ test.describe('A roll the combat workbench asks for', () => {
         await rollAgain(page, SEED_OF_A_NATURAL_1);
         await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => bench.locator(ACCEPT).click());
         await asksFor(page, 'fumble', '1d6');
-        await expect(bench.locator('#expedition-workbench-resolve')).toBeDisabled();
+        await expect(bench.locator('#expedition-workbench-resolve')).toHaveCount(0);
         await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => bench.locator(ACCEPT).click());
         await expect(bench.locator(WORKBENCH_LAST_BLOW)).toHaveAttribute('data-written', 'true');
-        await expect(bench.locator(WORKBENCH_ROLL)).toHaveCount(0);
+        await expect(bench.locator(WORKBENCH_ROLL_THROWN)).toHaveCount(0);
         const record = onTheRecord(dashboard);
         expect(record.actions).toBe(1);
         expect(record.newest_action_rolls).toMatchObject([

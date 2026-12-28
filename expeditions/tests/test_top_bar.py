@@ -28,7 +28,7 @@ from django.utils import timezone
 from django.utils.html import escape
 
 import expeditions
-from expeditions import combat, encounter_views, initiative, panels, services, views
+from expeditions import encounter_views, initiative, panels, services, views
 from expeditions.models import KIND_INITIATIVE_ROLLED, Expedition
 from expeditions.panels import (
     PANEL_COMBAT,
@@ -46,7 +46,7 @@ from expeditions.panels import (
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN, DAYS_STEP
 from expeditions.wording import words
 
-from .helpers import ExpeditionTestCase, with_fixed_wording
+from .helpers import ExpeditionTestCase, begin_next_turn, with_fixed_wording
 
 #: The suffix every set of panels an answer names is called by.
 PANELS_SUFFIX = "_PANELS"
@@ -270,7 +270,7 @@ class TopBarPageTest(ExpeditionTestCase):
         for turn in (0, 1):
             with self.subTest(turn=turn):
                 if turn:
-                    combat.next_turn(self.expedition.pk, self.game_master, turn - 1)
+                    begin_next_turn(self.expedition.pk, self.game_master, turn - 1)
                 in_combat = f'id="{FACT_COMBAT}" data-turn="{turn}"'
                 self.assertIn(in_combat, self.top_bar())
                 self.expedition.refresh_from_db()
@@ -554,7 +554,7 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
 
     def test_the_turn_comes_into_the_bar_with_the_fight_and_leaves_with_it(self):
         self.stand()
-        begun = self.bar_after(self.post_json(self.url("next_turn"), {"turn": "0"}))
+        begun = self.bar_after(self.post_next_turn("0"))
         self.assertIn('data-turn="1"', begun)
         self.assertIn(escape(words().top_bar.in_combat.format(turn=1)), begun)
         ended = self.bar_after(self.post_json(self.url("end_combat"), {}))
@@ -586,7 +586,7 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
 
     def test_a_turn_whose_initiative_is_undone_is_a_fight_still(self):
         self.stand()
-        self.post_json(self.url("next_turn"), {"turn": "0"})
+        self.post_next_turn("0")
         self.roll_initiative()
         self.assertIn(f'id="{FACT_COMBAT}" data-turn="1"', self.undo_last())
         self.assertIsNone(

@@ -326,7 +326,7 @@ class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):
         }
         posts = list(self.enabled_posts(self.content()))
         addresses = [address for address, _as_json, _fields in posts]
-        for name in ("workbench_state", "workbench_roll", "next_turn", "stance"):
+        for name in ("workbench_state", "workbench_roll", "end_turn", "stance"):
             self.assertIn(self.url(name), addresses)
         for address, as_json, fields in posts:
             with self.subTest(address=address, fields=fields):

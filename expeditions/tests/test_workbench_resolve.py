@@ -41,7 +41,15 @@ from expeditions.seating import DEFENDING, DODGING, PRONE, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
-from .helpers import LiveBoard, accept_all, accept_form, bench_as_shown, pair, set_facts
+from .helpers import (
+    LiveBoard,
+    accept_all,
+    accept_form,
+    bench_as_shown,
+    pair,
+    response_wanted,
+    set_facts,
+)
 from .test_encounter_views import found
 from .test_held_dice import HeldDicePanelTestCase, HeldDiceTestCase
 from .test_refine import form_fields
@@ -55,7 +63,7 @@ def waits_for_a_roll() -> str:
     """Why Resolve is off while a roll waits to be accepted."""
     said = words().roll
     return words().workbench.resolve_waits.format(
-        accept=said.accept_button, accept_all=said.accept_all_button
+        accept=said.accept_button, accept_rest=said.accept_rest_button
     )
 
 
@@ -68,6 +76,18 @@ class ResolveTestCase(HeldDiceTestCase):
         return workbench.resolve_chosen(
             self.expedition.pk, self.game_master, *self.shown()
         )
+
+    def strike(
+        self, actor: str, target: str, response: str = workbench.RESPONSE_NONE
+    ) -> ExpeditionEvent:
+        """Resolve the actor's attack on the target, a hit that fells
+        nobody."""
+        self.choose(actor=actor)
+        read = self.choose(actor=actor, target=target)
+        letter = self.the_attack(read).letter
+        self.choose(actor=actor, target=target, letter=letter)
+        self.choose(actor=actor, target=target, letter=letter, response=response)
+        return self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
 
     def undo_last(self):
         offered = self.shown_undo()
@@ -123,7 +143,7 @@ class TheOutcomeBeforeResolveTest(ResolveTestCase):
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref)
         letter = self.the_attack(read).letter
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref, letter=letter)
-        self.assertEqual(read.resolve_why_not, words().workbench.choose_response_first)
+        self.assertEqual(read.resolve_why_not, response_wanted("Kael", DEFENDING))
         with self.assertRaises(ExpeditionRefusal):
             self.resolve_now(Named((10,), (DAMAGE_FACE,)))
         self.assertFalse(Pairing.objects.exists())
@@ -387,6 +407,14 @@ class OneActionATurnTest(ResolveTestCase):
         assert read.actor_box is not None
         name = read.actor_box.card.name
         self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+        # The rolls for initiative still owed hold the turn open (#583).
+        self.assertEqual(
+            self.read().resolve_why_not,
+            words().workbench.actor_has_acted_owed.format(
+                name=name, owed=words().workbench.initiative_still_owed
+            ),
+        )
+        self.roll_initiative_as_shown()
         read = self.read()
         # Nobody to move on to: the workbench stays on Kael (issue #520).
         self.assertEqual((read.actor, read.target), (self.kael_ref, self.wolf_ref))
@@ -1132,12 +1160,7 @@ class ResolvePanelTest(HeldDicePanelTestCase):
         read = workbench.reading(self.expedition, self.game_master)
         self.assertNotIn(read.actor, ("", self.wolf_ref))
         self.assertEqual((read.target, read.letter, read.response), ("", "", ""))
-        self.assertRegex(
-            bench,
-            r'id="expedition-workbench-resolve"[^>]* disabled '
-            r'aria-describedby="expedition-workbench-dice-why-not"',
-        )
-        self.assertIn(escape(said.choose_target_first), bench)
+        self.assert_the_roll_waits(bench, said.choose_target_first)
 
     def test_an_aimed_option_played_at_the_table_is_not_listed_and_is_refused(self):
         """Issue #518: the page lists only what can be chosen; a page that
@@ -1177,30 +1200,19 @@ class ResolvePanelTest(HeldDicePanelTestCase):
                 )
                 self.assertEqual(draft.letter, "")
 
-    def test_before_the_choices_resolve_is_disabled_with_the_dice_s_reason(self):
-        bench = self.bench()
-        self.assertRegex(
-            bench,
-            r'id="expedition-workbench-resolve"[^>]* disabled '
-            r'aria-describedby="expedition-workbench-dice-why-not"',
-        )
-        self.assertNotIn('id="expedition-workbench-resolve-why-not"', bench)
-
-    def test_wherever_resolve_is_off_why_is_written_beside_it(self):
+    def test_wherever_there_is_no_resolve_the_page_says_what_to_do(self):
         """From an empty workbench to a roll waiting, one choice at a time,
         then on one who has acted. (After Next turn: test_workbench_next_turn.)"""
         said = words().workbench
-        roll = words().roll
-        waits = said.resolve_waits.format(
-            accept=roll.accept_button, accept_all=roll.accept_all_button
-        )
         bench = self.bench()
         for given, why_not in (
             ({}, said.choose_actor_first),
             ({"actor": self.kael_ref}, said.choose_target_first),
             ({"target": self.wolf_ref}, said.choose_option_first),
-            ({"letter": ""}, said.choose_response_first),
-            ({"response": workbench.RESPONSE_NONE}, waits),
+            (
+                {"letter": ""},
+                response_wanted(self.wolf.display_name, DEFENDING),
+            ),
         ):
             with self.subTest(given=given):
                 if "letter" in given:
@@ -1209,15 +1221,26 @@ class ResolvePanelTest(HeldDicePanelTestCase):
                     given = {"letter": read.exchange.priced_letter}
                 if given:
                     bench = self.choose(bench, **given)
-                self.assertEqual(self.why_resolve_is_off(bench), why_not)
+                self.assert_the_roll_waits(bench, why_not)
+        # The last choice made, the same element is live in the same place.
+        bench = self.choose(bench, response=workbench.RESPONSE_NONE)
+        self.assertNotIn("data-roll-waiting", bench)
+        self.assertEqual(self.why_no_resolve(bench), "")
+        roll = found(
+            r'<div class="expedition-roll" id="expedition-workbench-roll".*?</div>',
+            bench,
+        )
+        self.assertNotIn(" disabled", roll)
+        self.assertIn(escape(words().roll.accept_rest_button), roll)
         answer = self.post("workbench_resolve", form_fields(accept_form(bench)))
         bench = self.bench(answer.json()["panels"]["combat"])
         bench = self.choose(bench, actor=self.kael_ref)
         acted = workbench.reading(self.expedition, self.game_master).actor_acted
         self.assertTrue(acted)
-        self.assertEqual(self.why_resolve_is_off(bench), acted)
+        self.assertEqual(self.why_no_resolve(bench), acted)
+        self.assertNotIn("data-roll", bench)
 
-    def test_partly_held_resolve_names_the_buttons_to_press_beside_it(self):
+    def test_partly_held_there_is_no_resolve_but_the_next_die_s_own_buttons(self):
         bench = self.chosen()
         state = accept_form(bench)
         face = re.search(r'id="expedition-workbench-line" data-face="(\d+)"', bench)
@@ -1226,14 +1249,6 @@ class ResolvePanelTest(HeldDicePanelTestCase):
             "workbench_state", {**form_fields(state), "total": face.group(1)}
         )
         bench = self.bench(answer.json()["panels"]["combat"])
-        self.assertRegex(
-            bench,
-            r'id="expedition-workbench-resolve"[^>]* disabled '
-            r'aria-describedby="expedition-workbench-resolve-why-not"',
-        )
-        read = workbench.reading(self.expedition, self.game_master)
-        self.assertIn(
-            f'id="expedition-workbench-resolve-why-not">'
-            f"{escape(read.resolve_why_not)}<",
-            bench,
-        )
+        self.assertEqual(self.why_no_resolve(bench), "")
+        for button in ("accept", "accept-all"):
+            self.assertIn(f'id="expedition-workbench-roll-{button}"', bench)

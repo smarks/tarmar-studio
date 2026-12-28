@@ -121,12 +121,14 @@ const TAKES_DOUBLE_PRESSES = '/gm/expeditions/';
 
 /**
  * Wait until the next press on the adventure dashboard is one of its own
- * wherever it falls, and no longer the second half of the last.
+ * wherever it falls, and no longer the second half of the last, even on a
+ * control that cannot be undone (data-expedition-no-undo), which counts from
+ * when the page last drew an answer too.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<void>}
  */
 async function untilTheNextPressCounts(page) {
-    await page.waitForFunction(() => !window.expedition?.pressedLately());
+    await page.waitForFunction(() => !window.expedition?.pressedLately(undefined, true));
 }
 
 /**
