@@ -1,0 +1,18 @@
+{% comment %}
+The name of a character on the dashboard, a party member's or a person's: the
+way into the character's sheet, to be changed (issues #427 and #576). A press
+opens it in the edit panel (_edit_panel.html,
+static/js/expedition-edit-panel.js). It is a link to the sheet itself, so with
+no script, or opened in a tab of its own, it leads to the same editor. A word
+drawn after the name says what a press does (data-edit-cue, expedition.css),
+and the link's accessible name says it in full.
+
+The card it stands on names the character (data-character-id).
+
+Takes character_id, name, edit_panel_words, and focus_name and focus_id, which
+together are its focus key; and figure_name, true on a figure's card, where
+the name is marked as every figure's is.
+{% endcomment %}
+{% load expeditions wording %}
+{% filled edit_panel_words.open_editor name=name as open_editor_label %}
+<a href="{% url 'characters:edit' character_id %}" class="expedition-member-name{% if figure_name %} expedition-figure-name{% endif %}" data-expedition-edit-panel="{{ character_id|editor_address }}" data-expedition-edit-panel-name="{{ name }}" data-edit-cue="{{ edit_panel_words.name_cue }}" data-focus-key="{{ focus_name }}-{{ focus_id }}" aria-label="{{ open_editor_label }}">{{ name }}</a>

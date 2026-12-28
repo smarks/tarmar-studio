@@ -27,7 +27,7 @@ const {
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, figureCards, addBeastNamed, pinnedBand,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, MONSTERS_PANEL, LOG_UNDER,
-    BY_HAND, foldOf, openByHand,
+    BY_HAND, foldOf, openByHand, EDIT_PANEL, openEditorOf,
 } = require('./expedition');
 
 const ROLL = '#expedition-encounter-roll';
@@ -383,14 +383,12 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         expect(under).toBeGreaterThanOrEqual(band.count + 2);
         await expect(encounter.locator('.expedition-encounter-chain li')).toHaveCount(under);
 
-        // A person is a real character: the whole sheet opens in the drawer.
         const person = people.first();
         const personName = (await person.locator('.expedition-figure-name').textContent()).trim();
-        await person.locator('.expedition-figure-name').click();
-        const drawer = page.locator('#expedition-sheet-drawer');
-        await expect(drawer.locator('.gm-sheet')).toBeVisible();
+        // A person is a real character: their name opens the whole sheet.
+        await openEditorOf(page, person);
         await page.keyboard.press('Escape');
-        await expect(drawer).toBeHidden();
+        await expect(page.locator(EDIT_PANEL)).toBeHidden();
         await expect(person.locator('.expedition-figure-name')).toBeFocused();
 
         // Their pools are set on their own record, and the card shows it.

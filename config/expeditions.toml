@@ -326,9 +326,6 @@ reopen_button = "Reopen the expedition"
 reopen_confirm = "Reopen this expedition? It can be changed again until it is ended."
 # Under each box that saves itself: the expedition's name, and the notes.
 saves_note = "Saved when you leave the box."
-# The sheet drawer's accessible name, and its close button.
-sheet_heading = "Character sheet"
-sheet_close = "Close the sheet"
 # What the page says when a request did not get an answer it could read.
 request_failed = "The request did not get through. Nothing was changed; try again."
 # Beside a control that is off when the page carries no words for why: the
@@ -394,8 +391,6 @@ in_battle = "{name} is in {battle} on the hex board: finish or delete that battl
 # The same for a fighter several live battles hold (issue #574). {count}: how
 # many. {battles}: their names, the oldest first, each a link to its page.
 in_battles = "{name} is in {count} battles on the hex board, {battles}: finish or delete each one, or have {name} surrender there, to free them."
-# The accessible name of the button that opens a member's sheet.
-open_sheet = "Open {name}'s sheet"
 set_pools_summary = "Set Fatigue / Body"
 set_pools_button = "Set"
 mark_dead_summary = "Mark dead"
@@ -721,9 +716,11 @@ changed_since = "The count is {days} now, not the count this page showed, so it 
 # showed. The panel drawn again shows the terrain as it is.
 terrain_changed_since = "The terrain has changed since this page showed it, so nothing was changed"
 # The terrain the party is in, which the days added are checked in: its
-# list's label and the button that sets it.
+# list's label. Choosing a terrain in the list sets it.
 terrain_label = "Terrain"
-terrain_button = "Set terrain"
+# Under the list while the keyboard goes through it shut: what it shows is not
+# set until Enter is pressed or the list is left.
+terrain_held = "Not set yet: press Enter, or leave the list, to set it"
 # Said, not refused, when the terrain is set to what it is. {terrain}: it.
 terrain_already = "The terrain is already {terrain}"
 # Beside a control that is switched off, saying why (Spencer, 2026-12-24:
@@ -735,10 +732,6 @@ more_at_most = "The count holds no more than {maximum} days"
 set_same = "The count is {days} already: type another to set it"
 # "Set" while the box holds no count the panel takes. {maximum}: the most.
 set_invalid = "The count is a whole number from 0 to {maximum}"
-# "Set terrain" while the list shows the terrain set. {terrain}: it.
-terrain_same = "The party is in the {terrain} already: choose another to set it"
-# "Set terrain" while the list shows no terrain at all.
-terrain_choose = "Choose a terrain to set it"
 
 # How the dashboard and its log name dice. A die goes by its number of faces,
 # "1d10", as the rules write it; these are the dice with a name of their own.
@@ -1119,13 +1112,12 @@ undo_confirm = "Undo \"{line}\"? {name} is taken out of the party, and the chara
 undo_kept = "{name} is out of the party; the character is kept, since somebody has taken it up"
 
 [edit_panel]
-# A member's name on the party card opens the member's sheet in a panel on the
-# dashboard, to be edited there. {name}: the character. The name button's
-# accessible name.
+# The name of a party member, or of a person among the monsters, opens their
+# sheet in a panel on the dashboard, to be edited there. {name}: the character.
+# The name's accessible name.
 open_editor = "Edit {name}'s sheet"
-# Beside the name: the button that shows the sheet to read, in the drawer.
-# Its accessible name is the party panel's open_sheet.
-sheet_button = "Sheet"
+# Drawn after the name, in small letters and part of it: what pressing it does.
+name_cue = "Edit"
 # The panel's heading. {name}: the character.
 heading = "Editing {name}"
 # The framed sheet's accessible name. {name}: the character.

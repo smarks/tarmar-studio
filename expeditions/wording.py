@@ -199,8 +199,6 @@ class DashboardWords:
     reopen_button: str = sentence()
     reopen_confirm: str = sentence()
     saves_note: str = sentence()
-    sheet_heading: str = sentence()
-    sheet_close: str = sentence()
     request_failed: str = sentence()
     off_without_reason: str = sentence()
     dismiss_refusal: str = sentence()
@@ -242,7 +240,6 @@ class PartyPanelWords:
     carries_no_weapon: str = sentence()
     in_battle: str = sentence("name", "battle", required=("battle",))
     in_battles: str = sentence("name", "count", "battles", required=("battles",))
-    open_sheet: str = sentence("name")
     set_pools_summary: str = sentence()
     set_pools_button: str = sentence()
     mark_dead_summary: str = sentence()
@@ -452,13 +449,11 @@ class DaysPanelWords:
     changed_since: str = sentence("days")
     terrain_changed_since: str = sentence()
     terrain_label: str = sentence()
-    terrain_button: str = sentence()
+    terrain_held: str = sentence()
     terrain_already: str = sentence("terrain")
     more_at_most: str = sentence("maximum")
     set_same: str = sentence("days")
     set_invalid: str = sentence("maximum")
-    terrain_same: str = sentence("terrain")
-    terrain_choose: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -770,10 +765,10 @@ class WorkbenchWords:
 
 @dataclass(frozen=True)
 class EditPanelWords:
-    """The edit panel: a member's sheet, framed on the dashboard (#427)."""
+    """The edit panel: a character's sheet, framed on the dashboard (#427)."""
 
     open_editor: str = sentence("name", required=("name",))
-    sheet_button: str = sentence()
+    name_cue: str = sentence()
     heading: str = sentence("name", required=("name",))
     frame_title: str = sentence("name", required=("name",))
     close: str = sentence()

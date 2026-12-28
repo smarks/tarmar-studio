@@ -7,7 +7,9 @@
  * number typed and the keyboard are once a row has gone.
  */
 
-const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
+const { resolvedJsonResponse: jsonResponse, flush, NextTaskChannel } = require('./test-helpers');
+
+window.MessageChannel = NextTaskChannel;
 
 /** How long after one press expedition.js takes another for the second half
  *  of a double press, and how far from it. */

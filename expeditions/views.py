@@ -33,7 +33,7 @@ from django.http import (
     HttpResponseBase,
     JsonResponse,
 )
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views import View
@@ -58,7 +58,6 @@ from common.pickers import asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
 from common.wording import fill_with_markup, link_markup
 from encounters.generation import TERRAINS
-from gm.character_sheet import CharacterSheet
 from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES
 from parties.refusal_words import refusal_words as parties_refusal_words
 
@@ -621,11 +620,28 @@ def member_card_name(character_id: int) -> str:
     return f"member-{character_id}"
 
 
+#: How a card is found to be drawn: given the dashboard's context as it now
+#: stands, the card's name on the page, its template and what the template
+#: needs beside that context; or ``None`` when the card is no longer there.
+CardFinder = Callable[[dict[str, Any]], tuple[str, str, dict[str, Any]] | None]
+
+
+def _drawn_card(
+    request: HttpRequest, context: dict[str, Any], card_context: CardFinder
+) -> dict[str, str]:
+    """One card's markup by its name on the page; empty when it has gone."""
+    found = card_context(context)
+    if found is None:
+        return {}
+    name, template, its_own = found
+    return {name: render_to_string(template, {**context, **its_own}, request=request)}
+
+
 def card_answer(
     request: HttpRequest,
     pk: int,
     said: str,
-    card_context: Callable[[dict[str, Any]], tuple[str, str, dict[str, Any]] | None],
+    card_context: CardFinder,
     *,
     logged: bool = True,
 ) -> JsonResponse:
@@ -640,26 +656,59 @@ def card_answer(
         request: The request, for who is looking.
         pk: The expedition's primary key.
         said: What the page says of the change: the log line it wrote.
-        card_context: Given the dashboard's context as it now stands, the
-            card's name on the page, its template and what the template
-            needs beside that context; or ``None`` when the card is no
-            longer there to draw.
+        card_context: Finds the card.
         logged: False when nothing changed and nothing was written to the
             log: no panel but the survival saves, which the card links to, is
             then drawn again.
     """
     context = _read_again(request, pk)
-    cards = {}
-    found = card_context(context)
-    if found is not None:
-        name, template, its_own = found
-        cards[name] = render_to_string(
-            template, {**context, **its_own}, request=request
-        )
+    cards = _drawn_card(request, context, card_context)
     drawn_again = _rendered(
         request, context, CARD_CHANGE_PANELS if logged else (PANEL_SAVES,)
     )
     return JsonResponse({"success": True, "said": said, "cards": cards, **drawn_again})
+
+
+def sheet_changed_answer(
+    request: HttpRequest,
+    expedition: Expedition,
+    character_id: int,
+    card_context: CardFinder,
+) -> JsonResponse:
+    """The answer to a character's sheet saved in the dashboard's edit panel
+    (#427, #576): their card and the combat panel, drawn again.
+
+    The sheet saves through its own endpoints, which know nothing of the
+    expedition, so the dashboard says so here and is answered with what the
+    save may have changed: the card (pools, the weapon in hand) and every
+    combat row, whose numbers come from the sheet. A pairing holding dice with
+    the character in it is marked
+    (:func:`expeditions.combat.note_sheet_changed`) and says its figures may
+    have changed until its dice are let go. No log line is written, so the log
+    is not sent.
+
+    Args:
+        request: The request, for who is looking.
+        expedition: The expedition, which the caller has found the character
+            on.
+        character_id: The character whose sheet it is.
+        card_context: Finds their card.
+
+    Raises:
+        NotAMember: They left the dashboard while the answer was drawn.
+    """
+    note_sheet_changed(expedition, character_id)
+    context = _read_again(request, expedition.pk)
+    cards = _drawn_card(request, context, card_context)
+    if not cards:
+        raise services.NotAMember
+    return JsonResponse(
+        {
+            "success": True,
+            "cards": cards,
+            **_rendered(request, context, ARRANGED_PANELS),
+        }
+    )
 
 
 def member_card_answer(
@@ -673,29 +722,31 @@ def member_card_answer(
         event: The log line the change wrote.
         character_id: The member the change was to.
     """
-
-    def member_card(context: dict[str, Any]):
-        row = _member_row(context, character_id)
-        if row is None:
-            return None
-        return member_card_name(character_id), MEMBER_CARD_TEMPLATE, {"row": row}
-
-    return card_answer(request, pk, heading_of(event), member_card)
+    return card_answer(
+        request,
+        pk,
+        heading_of(event),
+        lambda context: _member_card(context, character_id),
+    )
 
 
-def _member_row(
+def _member_card(
     context: dict[str, Any], character_id: int
-) -> services.MemberRow | None:
-    """The party panel's row for a member, or ``None`` when it has none.
+) -> tuple[str, str, dict[str, Any]] | None:
+    """A member's card to draw (:data:`CardFinder`), or ``None`` when the
+    party panel has no row for them.
 
     Args:
         context: The dashboard's context (:func:`dashboard_context`).
         character_id: The member's character.
     """
-    return next(
+    row = next(
         (row for row in context["members"] if row.character.pk == character_id),
         None,
     )
+    if row is None:
+        return None
+    return member_card_name(character_id), MEMBER_CARD_TEMPLATE, {"row": row}
 
 
 def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, Any]:
@@ -1064,41 +1115,12 @@ def addable_picker_page(request: HttpRequest, pk: int) -> HttpResponse:
     )
 
 
-@require_GET
-@game_master_page
-def member_sheet(request: HttpRequest, pk: int, character_id: int) -> HttpResponse:
-    """A member's whole sheet, for the dashboard's drawer."""
-    expedition = get_object_or_404(
-        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
-    )
-    try:
-        character = services.member_character(expedition, character_id)
-    except services.NotAMember:
-        raise Http404(words().refusals.not_found) from None
-    return render(
-        request,
-        "expeditions/_sheet_drawer.html",
-        {
-            "sheet": CharacterSheet.from_character(character),
-            "words": words().dashboard,
-        },
-    )
-
-
 @game_master_endpoint
 def member_sheet_changed(
     request: HttpRequest, pk: int, character_id: int
 ) -> HttpResponseBase:
-    """A member's sheet was saved in the dashboard's edit panel (#427): the
-    member's card and the combat panel, drawn again.
-
-    The sheet saves through its own endpoints, which know nothing of the
-    expedition, so the dashboard says so here and is answered with what the
-    save may have changed: the card (pools, the weapon in hand) and every
-    combat row, whose numbers come from the sheet. A pairing holding dice with
-    the member in it is marked (:func:`expeditions.combat.note_sheet_changed`)
-    and says its figures may have changed until its dice are let go. No log
-    line is written, so the log is not sent.
+    """A member's sheet was saved in the dashboard's edit panel (#427): their
+    card and the combat panel, drawn again (:func:`sheet_changed_answer`).
 
     A member whose character was deleted from the panel is still on the
     roster, and their card is drawn as the dashboard draws it after a delete.
@@ -1108,21 +1130,11 @@ def member_sheet_changed(
     )
     # Asked first, so nothing is marked for a character not on the roster.
     services.require_on_roster(expedition, character_id)
-    note_sheet_changed(expedition, character_id)
-    context = _read_again(request, pk)
-    row = _member_row(context, character_id)
-    if row is None:
-        raise services.NotAMember
-    return JsonResponse(
-        {
-            "success": True,
-            "cards": {
-                member_card_name(character_id): render_to_string(
-                    MEMBER_CARD_TEMPLATE, {**context, "row": row}, request=request
-                )
-            },
-            **_rendered(request, context, ARRANGED_PANELS),
-        }
+    return sheet_changed_answer(
+        request,
+        expedition,
+        character_id,
+        lambda context: _member_card(context, character_id),
     )
 
 

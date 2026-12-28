@@ -12,11 +12,8 @@
 const { ESCAPE_KEY } = require('../api.js');
 const { AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD } = require('../autosave.js');
 const {
-    init, onKeydown, onElsewhere, showWhatIsAwaited, staysOpen, MENU,
+    init, onElsewhere, showWhatIsAwaited, staysOpen, MENU,
 } = require('../expedition-menu.js');
-
-/** A stand-in for the id expedition.js gives the sheet drawer. */
-const DRAWER = 'the-drawer';
 
 function page({ open = true } = {}) {
     document.body.innerHTML = `
@@ -28,9 +25,8 @@ function page({ open = true } = {}) {
             </div>
         </details>
         <div id="beside"><button type="button" id="end">End</button></div>
-        <button type="button" id="elsewhere">Sheet</button>
-        <h2 id="words">The stage</h2>
-        <div id="${DRAWER}" hidden></div>`;
+        <button type="button" id="elsewhere">+1 day</button>
+        <h2 id="words">The stage</h2>`;
     return document.getElementById('menu');
 }
 
@@ -59,13 +55,6 @@ function ask(button = 'delete') {
 
 /** MutationObserver answers in a microtask. */
 const observed = () => Promise.resolve();
-
-beforeEach(() => {
-    window.expedition = { DRAWER_ID: DRAWER };
-});
-afterEach(() => {
-    delete window.expedition;
-});
 
 describe('the top bar\'s menu', () => {
     test('the page marks its menu as the script looks for it', () => {
@@ -112,25 +101,6 @@ describe('the top bar\'s menu', () => {
         press('Enter');
         press('Tab');
         expect(menu.open).toBe(true);
-    });
-
-    test('Escape is the sheet drawer\'s while the drawer is open', () => {
-        const menu = page();
-        init();
-        document.getElementById(DRAWER).hidden = false;
-        press(ESCAPE_KEY);
-        expect(menu.open).toBe(true);
-        document.getElementById(DRAWER).hidden = true;
-        press(ESCAPE_KEY);
-        expect(menu.open).toBe(false);
-    });
-
-    test('Escape shuts it on a page whose drawer the script cannot name', () => {
-        const menu = page();
-        delete window.expedition;
-        document.getElementById(DRAWER).hidden = false;
-        onKeydown(new KeyboardEvent('keydown', { key: ESCAPE_KEY }));
-        expect(menu.open).toBe(false);
     });
 
     test('the names it reads are on the page as their owners put them', () => {
@@ -286,7 +256,7 @@ describe('the top bar\'s menu', () => {
     });
 
     test('a page with no menu is left alone', () => {
-        document.body.innerHTML = '<button type="button" id="elsewhere">Sheet</button>';
+        document.body.innerHTML = '<button type="button" id="elsewhere">+1 day</button>';
         expect(() => init()).not.toThrow();
         expect(() => {
             touch(document.getElementById('elsewhere'));

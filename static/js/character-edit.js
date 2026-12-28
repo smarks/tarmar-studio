@@ -1510,6 +1510,41 @@ function updateBulkDeleteButton() {
     if (button) button.disabled = selected.length === 0;
 }
 
+/** What each modifier a Game Master may give an item is called on its row. */
+const ITEM_MODIFIER_LABELS = {
+    to_hit_mod: 'Hit', damage_mod: 'Dmg', critical_mod: 'Crit',
+    stops_mod: 'Stops', dex_mod: 'DEX',
+};
+
+/**
+ * The accessible name of one control on an item's row, as an attribute: what
+ * the control is called there, then whose it is, since every row has the same.
+ *
+ * @param {string} label - The control's label as the row shows it.
+ * @param {string} itemName - The item, as spokenNames tells it apart.
+ * @returns {string} The aria-label attribute, escaped.
+ */
+function namedFor(label, itemName) {
+    return `aria-label="${escapeHtml(`${label}: ${itemName}`)}"`;
+}
+
+/**
+ * What to call each item where only its name is heard: its name, and for a
+ * second or later one of the same name its number among them.
+ *
+ * @param {Array<{originalIndex: number, name: string}>} rows
+ * @returns {Map<number, string>} By the item's equipment index.
+ */
+function spokenNames(rows) {
+    const counted = new Map();
+    return new Map([...rows].sort((one, other) => one.originalIndex - other.originalIndex)
+        .map(({ originalIndex, name }) => {
+            const count = (counted.get(name) || 0) + 1;
+            counted.set(name, count);
+            return [originalIndex, count === 1 ? name : `${name} (${count})`];
+        }));
+}
+
 // Render equipment list
 async function renderEquipmentList(equipment) {
     // Without the catalog the stored items still show (issue #797).
@@ -1533,6 +1568,7 @@ async function renderEquipmentList(equipment) {
     const modifierBound = escapeHtml(NUMBER_LIMITS.equipment_modifier);
     const quantityBound = escapeHtml(NUMBER_LIMITS.equipment_quantity);
     const notesMaxLength = escapeHtml(TEXT_LIMITS.item_notes);
+    const spoken = spokenNames(annotated);
 
     list.innerHTML = annotated.map(({ item, originalIndex, name, weight: itemWeight, category }) => {
         const index = originalIndex;
@@ -1561,86 +1597,73 @@ async function renderEquipmentList(equipment) {
             `;
         }
 
+        const itemName = spoken.get(originalIndex);
+        const named = (label) => namedFor(label, itemName);
+        const modifierField = (field) => `
+                        <div class="mod-field">
+                            <label>${ITEM_MODIFIER_LABELS[field]}:</label>
+                            <input type="number" value="${escapeHtml(item[field] || 0)}" data-field="${field}" min="-${modifierBound}" max="${modifierBound}" ${named(ITEM_MODIFIER_LABELS[field])}>
+                        </div>`;
+
         let modsHtml = category === 'weapons'
-            ? defaultWeaponControl(originalIndex)
-            : shieldInUseControl(category, originalIndex);
+            ? defaultWeaponControl(originalIndex, itemName)
+            : shieldInUseControl(category, originalIndex, itemName);
         if (!EQUIPMENT_CONFIG.canSetItemModifiers) {
             // A player sees an item's modifiers, never edits them: the rules
             // give equipment none, so they are a Game Master's grant (#752).
             const equipped = category === 'armor' ? `
                     <div class="item-equipped">
-                        <input type="checkbox" ${item.equipped ? 'checked' : ''} data-field="equipped">
+                        <input type="checkbox" ${item.equipped ? 'checked' : ''} data-field="equipped" ${named('Equipped')}>
                         <label>Equipped</label>
                     </div>` : '';
             modsHtml += equipped + itemModifierSummary(item);
         } else if (category === 'weapons') {
             modsHtml += `
                     <div class="item-mods">
-                        <div class="mod-field">
-                            <label>Hit:</label>
-                            <input type="number" value="${escapeHtml(item.to_hit_mod || 0)}" data-field="to_hit_mod" min="-${modifierBound}" max="${modifierBound}">
-                        </div>
-                        <div class="mod-field">
-                            <label>Dmg:</label>
-                            <input type="number" value="${escapeHtml(item.damage_mod || 0)}" data-field="damage_mod" min="-${modifierBound}" max="${modifierBound}">
-                        </div>
-                        <div class="mod-field">
-                            <label>Crit:</label>
-                            <input type="number" value="${escapeHtml(item.critical_mod || 0)}" data-field="critical_mod" min="-${modifierBound}" max="${modifierBound}">
-                        </div>
+                        ${modifierField('to_hit_mod')}
+                        ${modifierField('damage_mod')}
+                        ${modifierField('critical_mod')}
                     </div>
                 `;
         } else if (category === 'armor') {
             // Armor needs equipped checkbox - only one can be equipped
             modsHtml += `
                     <div class="item-equipped">
-                        <input type="checkbox" ${item.equipped ? 'checked' : ''} data-field="equipped">
+                        <input type="checkbox" ${item.equipped ? 'checked' : ''} data-field="equipped" ${named('Equipped')}>
                         <label>Equipped</label>
                     </div>
                     <div class="item-mods">
-                        <div class="mod-field">
-                            <label>Stops:</label>
-                            <input type="number" value="${escapeHtml(item.stops_mod || 0)}" data-field="stops_mod" min="-${modifierBound}" max="${modifierBound}">
-                        </div>
-                        <div class="mod-field">
-                            <label>DEX:</label>
-                            <input type="number" value="${escapeHtml(item.dex_mod || 0)}" data-field="dex_mod" min="-${modifierBound}" max="${modifierBound}">
-                        </div>
+                        ${modifierField('stops_mod')}
+                        ${modifierField('dex_mod')}
                     </div>
                 `;
         } else if (category === 'shield') {
             modsHtml += `
                     <div class="item-mods">
-                        <div class="mod-field">
-                            <label>Stops:</label>
-                            <input type="number" value="${escapeHtml(item.stops_mod || 0)}" data-field="stops_mod" min="-${modifierBound}" max="${modifierBound}">
-                        </div>
-                        <div class="mod-field">
-                            <label>DEX:</label>
-                            <input type="number" value="${escapeHtml(item.dex_mod || 0)}" data-field="dex_mod" min="-${modifierBound}" max="${modifierBound}">
-                        </div>
+                        ${modifierField('stops_mod')}
+                        ${modifierField('dex_mod')}
                     </div>
                 `;
         }
 
         return `
                 <div class="equipment-row ${packClass} ${droppedClass}" data-index="${index}" data-item-name="${escapeHtml(filterName)}">
-                    <input type="checkbox" class="row-select" aria-label="Select ${escapeHtml(name)} for bulk delete">
+                    <input type="checkbox" class="row-select" aria-label="Select ${escapeHtml(itemName)} for bulk delete">
                     <span class="item-name">${escapeHtml(name)}${isCustom ? ' <em>(custom)</em>' : ''}</span>
                     <span class="item-weight">${weight.toFixed(1)} lbs</span>
                     <div class="item-quantity">
                         <label>Qty:</label>
-                        <input type="number" value="${escapeHtml(item.quantity || 1)}" min="1" max="${quantityBound}" data-field="quantity">
+                        <input type="number" value="${escapeHtml(item.quantity || 1)}" min="1" max="${quantityBound}" data-field="quantity" ${named('Qty')}>
                     </div>
                     <div class="item-pack">
-                        <input type="checkbox" ${item.in_pack ? 'checked' : ''} data-field="in_pack">
+                        <input type="checkbox" ${item.in_pack ? 'checked' : ''} data-field="in_pack" ${named('Pack')}>
                         <label>Pack</label>
                     </div>
                     <div class="item-notes">
-                        <input type="text" value="${escapeHtml(item.notes || '')}" placeholder="Notes..." maxlength="${notesMaxLength}" data-field="notes">
+                        <input type="text" value="${escapeHtml(item.notes || '')}" placeholder="Notes..." maxlength="${notesMaxLength}" data-field="notes" ${named('Notes')}>
                     </div>
                     ${modsHtml}
-                    <button class="remove-btn" data-index="${index}">Remove</button>
+                    <button class="remove-btn" data-index="${index}" ${named('Remove')}>Remove</button>
                 </div>
             `;
     }).join('');
@@ -1685,9 +1708,10 @@ function weaponNote(index) {
  * hold is disabled, with the server's reason beside it; a Game Master's is not.
  *
  * @param {number} index - The weapon's equipment index.
+ * @param {string} itemName - The weapon, as spokenNames tells it apart.
  * @returns {string} HTML for the row.
  */
-function defaultWeaponControl(index) {
+function defaultWeaponControl(index, itemName) {
     const ticked = EQUIPMENT_CONFIG.defaultWeaponIndex === index;
     // Whoever may grant item modifiers is a Game Master (issue #752).
     const refusal = EQUIPMENT_CONFIG.canSetItemModifiers
@@ -1698,7 +1722,7 @@ function defaultWeaponControl(index) {
         : '';
     return `
                     <div class="item-held">
-                        <input type="checkbox" id="${id}" ${ticked ? 'checked' : ''} ${refusal ? `disabled aria-describedby="${id}-why"` : ''} data-field="equipped">
+                        <input type="checkbox" id="${id}" ${ticked ? 'checked' : ''} ${refusal ? `disabled aria-describedby="${id}-why"` : ''} data-field="equipped" ${namedFor(CHARACTER_EDIT_CONFIG.defaultWeaponLabel, itemName)}>
                         <label for="${id}">${escapeHtml(CHARACTER_EDIT_CONFIG.defaultWeaponLabel)}</label>
                         ${why}
                         ${weaponNote(index)}
@@ -1714,9 +1738,10 @@ function defaultWeaponControl(index) {
  *
  * @param {string} category - The item's category.
  * @param {number} index - Its equipment index.
+ * @param {string} itemName - The shield, as spokenNames tells it apart.
  * @returns {string} HTML for the row, or '' for any other category.
  */
-function shieldInUseControl(category, index) {
+function shieldInUseControl(category, index, itemName) {
     if (category !== 'shield') return '';
     const held = EQUIPMENT_CONFIG.shieldInUseIndex === index;
     // A shield that is not in use because the weapon in hand takes both
@@ -1726,7 +1751,7 @@ function shieldInUseControl(category, index) {
         : '';
     return `
                     <div class="item-held">
-                        <input type="radio" name="held-shield" ${held ? 'checked' : ''} data-field="equipped" aria-label="In use">
+                        <input type="radio" name="held-shield" ${held ? 'checked' : ''} data-field="equipped" ${namedFor('In use', itemName)}>
                         <label>In use</label>
                         ${idle}
                     </div>`;
@@ -1743,11 +1768,7 @@ function shieldInUseControl(category, index) {
  * @returns {string} HTML for the row.
  */
 function itemModifierSummary(item) {
-    const labels = {
-        to_hit_mod: 'Hit', damage_mod: 'Dmg', critical_mod: 'Crit',
-        stops_mod: 'Stops', dex_mod: 'DEX',
-    };
-    const parts = Object.entries(labels)
+    const parts = Object.entries(ITEM_MODIFIER_LABELS)
         .filter(([field]) => Number(item[field] || 0) !== 0)
         .map(([field, label]) => `${label} ${formatSigned(Number(item[field]))}`);
     if (parts.length === 0) return '';

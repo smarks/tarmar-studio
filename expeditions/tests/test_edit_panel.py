@@ -1,13 +1,15 @@
-"""The dashboard's edit panel (#427): a member's sheet, framed on the page.
+"""The dashboard's edit panel (#427): a character's sheet, framed on the page.
 
-A member's name opens the member's sheet in the panel; Sheet beside it shows
-the sheet to read, in the drawer. The dashboard may frame this site's own
+The name of a party member, or of a person among the monsters (#576), opens
+their sheet in the panel, and nothing on the page opens it any other way. The
+dashboard may frame this site's own
 pages and no other page may. After a save on the sheet the dashboard tells the
 member's sheet-changed address, which answers with the member's card and the
 combat panel, and marks a pairing holding dice with the member in it: it says
 its figures may have changed until its dice are resolved or started over.
 """
 
+import re
 from html import unescape
 from unittest import mock
 
@@ -18,7 +20,7 @@ from characters.models import Character
 from common.framing import FRAME_ANCESTORS, FRAME_SOURCES
 from common.test_helpers import create_character
 from common.tests.test_csp import ENFORCED_HEADER, directives
-from expeditions import combat
+from expeditions import combat, services
 from expeditions.combat import read_exchange
 from expeditions.dice import Owed
 from expeditions.models import Pairing
@@ -35,6 +37,7 @@ from .helpers import (
 from .test_stated import StatedTestCase
 
 SHEET_CHANGED = "member_sheet_changed"
+PERSON_SHEET_CHANGED = "figure_sheet_changed"
 SHEET_CHANGED_MARK = "data-sheet-changed"
 
 
@@ -70,13 +73,34 @@ class EditPanelPageTest(ExpeditionTestCase):
         )
         self.assertIn('data-expedition-edit-panel-name="Kael"', content)
 
-    def test_sheet_beside_the_name_still_shows_it_to_read(self):
-        content = self.dashboard()
-        self.assertIn(
-            f'data-expedition-sheet="{self.url("member_sheet", self.kael.pk)}"',
-            content,
+    def test_the_name_is_a_link_to_the_sheet_that_says_it_edits(self):
+        """With no script it leads to the same editor, and the word after the
+        name says what a press does (#576)."""
+        (name,) = re.findall(
+            rf'<a [^>]*data-focus-key="member-{self.kael.pk}"[^>]*>',
+            self.dashboard(),
         )
-        self.assertIn(words().edit_panel.sheet_button, content)
+        self.assertIn(f'href="{reverse("characters:edit", args=[self.kael.pk])}"', name)
+        self.assertIn(f'data-edit-cue="{words().edit_panel.name_cue}"', name)
+
+    def test_nothing_shows_the_sheet_only_to_read(self):
+        """Issue #576: no Sheet button and no drawer, on an ended expedition
+        either, whose members' names still open the editor."""
+        services.end_expedition(self.expedition.pk, self.game_master)
+        content = self.dashboard()
+        self.assertNotIn("data-expedition-sheet", content)
+        self.assertNotIn("drawer", content)
+        self.assertIn(embedded_sheet_address(self.kael.pk), content)
+
+    def test_a_monster_s_name_opens_nothing(self):
+        (wolf,) = self.stand()
+        content = self.dashboard()
+        card = content.split(f'data-expedition-card="figure-{wolf.pk}"')[1]
+        self.assertIn(
+            f'<strong class="expedition-figure-name">{wolf.display_name}</strong>',
+            card.split("</li>")[0],
+        )
+        self.assertNotIn(self.url(PERSON_SHEET_CHANGED, wolf.pk), content)
 
     def test_each_member_s_card_names_where_it_is_drawn_again_from(self):
         content = self.dashboard()

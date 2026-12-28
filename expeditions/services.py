@@ -31,7 +31,6 @@ from django.utils import timezone
 
 from battle.models import Battle
 from characters import services as character_services
-from characters.embedding import embedded_sheet_address
 from characters.models import Character, CurrentCondition, characters_visible_to
 from parties.models import Party, PartyMembership, live_parties, seat_character
 from parties.refusal_words import refusal_words as parties_refusal_words
@@ -239,11 +238,6 @@ class MemberRow:
     def has_pools(self) -> bool:
         """Whether the character's pools are known, so they can be set."""
         return self.shown and self.condition is not None
-
-    @property
-    def editor_address(self) -> str:
-        """The member's sheet as the dashboard's edit panel frames it (#427)."""
-        return embedded_sheet_address(self.character.pk)
 
 
 def weapon_in_hand_name(character: Character) -> str:

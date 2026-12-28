@@ -388,8 +388,7 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         // Another terrain set: the bar names it.
         const terrain = await page.locator(`${DAYS_TERRAIN} option:not([value="${started}"])`).first().getAttribute('value');
         const before = (await page.locator(FACT_TERRAIN).textContent()).trim();
-        await page.selectOption(DAYS_TERRAIN, terrain);
-        await untilPainted(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-terrain-set'));
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, terrain));
         await expect(page.locator(FACT_TERRAIN)).toHaveAttribute('data-terrain', terrain);
         await expect(page.locator(FACT_TERRAIN)).not.toHaveText(before);
         await expect(page.locator(FACT_DAY)).toHaveAttribute('data-day', '1');

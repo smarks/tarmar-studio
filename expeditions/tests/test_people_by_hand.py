@@ -2,10 +2,12 @@
 a count, each person a character the site's generator rolls."""
 
 import re
+from html import unescape
 from unittest import mock
 
 from battle.generation import ARCHETYPES
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
+from characters.embedding import embedded_sheet_address
 from characters.models import Character
 from common.rolling import pinned_dice
 from expeditions import encounters, services
@@ -278,7 +280,9 @@ class PeopleByHandPageTest(PanelTestCase):
         self.assertEqual(monsters.count("expedition-person"), 2)
         for figure in people:
             with self.subTest(figure=figure.display_name):
-                self.assertIn(self.url("figure_sheet", figure.pk), monsters)
+                self.assertIn(
+                    embedded_sheet_address(figure.character_id), unescape(monsters)
+                )
         # The box is drawn empty for the next, and no answer sends the
         # suggestions again.
         self.assertNotIn("city guards", answer["panels"][PANEL_ENCOUNTERS])

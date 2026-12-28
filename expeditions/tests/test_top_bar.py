@@ -382,12 +382,12 @@ class TopBarPageTest(ExpeditionTestCase):
         self.assertTrue(self.expedition.is_under_way)
         self.assertEqual(self.kinds(), kinds)
 
-    def test_the_page_loads_the_menu_s_script_after_the_dashboard_s(self):
-        """The menu's script asks the dashboard's for the sheet drawer's id."""
+    def test_the_page_loads_the_menu_s_script_after_those_it_reads(self):
+        """The menu's script reads the names autosave.js puts on the page."""
         content = self.content()
         scripts = [
-            content.index(f'<script src="{static(script)}"></script>')
-            for script in ("js/expedition.js", "js/expedition-menu.js")
+            content.index(f'src="{static(script)}"')
+            for script in ("js/autosave.js", "js/expedition-menu.js")
         ]
         self.assertEqual(scripts, sorted(scripts))
 
@@ -459,8 +459,8 @@ class TopBarPageTest(ExpeditionTestCase):
             panel_mark(PANEL_LOG),
             element_id("expedition-notes-heading"),
             element_id("expedition-notes"),
-            # After the parts: the drawer and the edit panel.
-            element_id("expedition-sheet-drawer"),
+            # After the parts: the edit panel.
+            element_id("expedition-edit-panel"),
         )
         places = [content.index(mark) for mark in marks]
         self.assertEqual(places, sorted(places))
