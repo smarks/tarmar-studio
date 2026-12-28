@@ -14,7 +14,7 @@
  */
 
 const {
-    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, scrollsSideways,
+    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, scrollsSideways, untilAborted,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce, runDjangoShell } = require('./django');
@@ -768,7 +768,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // It never reaches the site.
         await page.route(DAYS_ADDRESS, (route) => route.abort());
-        await page.selectOption(DAYS_TERRAIN, first);
+        await untilAborted(page, EXPEDITION_POSTS.days, () => page.selectOption(DAYS_TERRAIN, first));
         await expect(refusal).toBeVisible();
         await expect(page.locator(DAYS_TERRAIN)).toHaveValue(started);
         await page.unroute(DAYS_ADDRESS);

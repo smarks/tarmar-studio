@@ -11,7 +11,7 @@
  * The words are configuration, so nothing is found by what it says.
  */
 
-const { test, expect, loginAs, TEST_ADMIN, createNamedCharacter } = require('./fixtures');
+const { test, expect, loginAs, TEST_ADMIN, createNamedCharacter, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { expectOver } = require('./battle-turn');
 const {
@@ -135,7 +135,7 @@ test.describe('The adventure dashboard and the battles that hold a member', () =
         await other.locator('.agreement-battle-form button').click();
         await expect(other.locator('.agreement-battle-form input[name="agreed"]')).toHaveValue('');
         await other.close();
-        await page.locator('#advance-turn').click();
+        await advanceTurn(page);
         await expect(agreement.locator('.agreement-battle-form input[name="agreed"]')).toHaveValue('');
 
         await agreement.locator('.agreement-battle-form button').click();
