@@ -10,6 +10,7 @@ from django.utils.safestring import SafeString
 from battle.models import Battle
 from battle.return_links import battle_address
 from battle.wording import listed_markup
+from characters.embedding import embedded_sheet_address
 from characters.models import Character
 from common.wording import fill_with_markup, link_markup
 
@@ -34,6 +35,12 @@ def saves_waiting_at(context: Context, place: str) -> dict[str, object]:
     """The line that leads to the survival saves, at one place on the page
     (:func:`expeditions.saves_waiting.waiting_at`)."""
     return waiting_at(context, place)
+
+
+@register.filter
+def editor_address(character_id: int) -> str:
+    """A character's sheet as the dashboard's edit panel frames it (#427)."""
+    return embedded_sheet_address(character_id)
 
 
 @register.filter

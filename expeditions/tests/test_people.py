@@ -7,10 +7,12 @@ row's name so the encounter tables can roll it; no canon's rows are read.
 
 import tempfile
 from datetime import timedelta
+from html import unescape
 from pathlib import Path
 from unittest import mock
 
 from django.db import IntegrityError, connection, transaction
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -18,6 +20,7 @@ from battle.generation import generate_character
 from battle.models import Battle, BattleCombatant
 from characters import services as character_services
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
+from characters.embedding import embedded_sheet_address
 from characters.models import Character
 from characters.tests.test_locking import record_locked_fetches
 from characters.weapon_skill import weapon_skill_name
@@ -25,6 +28,7 @@ from common.rolling import Roller, pinned_dice, roll_payload
 from common.test_helpers import main_of, make_beast
 from encounters.generation import TERRAINS, generate_encounter
 from expeditions import encounters, groups, services
+from expeditions.combat import note_sheet_changed
 from expeditions.encounter_views import figure_card_name
 from expeditions.encounters import (
     PAYLOAD_CHARACTER_RETIRED,
@@ -40,13 +44,17 @@ from expeditions.models import (
     KIND_FIGURE_REMOVED,
     Encounter,
     ExpeditionFigure,
+    Pairing,
 )
+from expeditions.panels import drawn
+from expeditions.seating import figure_ref, member_ref
 from expeditions.services import TAKEN_AT, TAKEN_CHARACTER, ExpeditionRefusal
-from expeditions.views import CARD_CHANGE_PANELS
+from expeditions.views import CARD_CHANGE_PANELS, PANEL_COMBAT
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import ExpeditionTestCase
+from .helpers import ExpeditionTestCase, pair
+from .test_encounter_views import found
 from .test_encounters import seed_for
 
 #: The encounter row the page below splits, and one it does not.
@@ -315,21 +323,94 @@ class PersonFigureTest(PeopleTestCase):
         self.assertEqual(card.person.condition.fatigue, condition.fatigue)
         content = self.page()
         self.assertIn(f"{condition.fatigue}/{condition.fatigue_maximum}", content)
-        self.assertIn(self.url("figure_sheet", self.person.pk), content)
         self.assertNotIn(self.url("figure_vary", self.person.pk), content)
         self.assertIn(self.encounter.strength, content)
 
-    def test_their_whole_sheet_opens_in_the_drawer(self):
-        response = self.client.get(self.url("figure_sheet", self.person.pk))
+    def test_their_name_opens_their_sheet_in_the_edit_panel(self):
+        """As a member's name does (#576)."""
+        name = found(
+            rf'<a [^>]*data-focus-key="figure-sheet-{self.person.pk}"[^>]*>',
+            unescape(self.page()),
+        )
+        character_id = self.person.character_id
+        said = words().edit_panel
+        for written in (
+            f'href="{reverse("characters:edit", args=[character_id])}"',
+            f'data-expedition-edit-panel="{embedded_sheet_address(character_id)}"',
+            f'data-expedition-edit-panel-name="{self.person.display_name}"',
+            f'aria-label="{said.open_editor.format(name=self.person.display_name)}"',
+            f'data-edit-cue="{said.name_cue}"',
+        ):
+            with self.subTest(written=written):
+                self.assertIn(written, name)
+
+    def test_their_card_names_their_character_and_where_it_is_drawn_again_from(self):
+        """What the edit panel and the page's script read off the card."""
+        card = found(
+            rf'<li [^>]*data-expedition-card="figure-{self.person.pk}"[^>]*>',
+            self.page(),
+        )
+        self.assertIn(f'data-character-id="{self.person.character_id}"', card)
+        self.assertIn(
+            "data-expedition-repaint="
+            f'"{self.url("figure_sheet_changed", self.person.pk)}"',
+            card,
+        )
+
+    def sheet_changed(self, figure_id: int, **where):
+        """Say a figure's sheet was saved in the edit panel."""
+        return self.client.post(self.url("figure_sheet_changed", figure_id, **where))
+
+    def test_a_save_of_their_sheet_draws_their_card_and_the_combat_panel(self):
+        condition = self.character().condition
+        assert condition is not None
+        character_services.set_current_pools(
+            self.person.character_id, fatigue=condition.fatigue - 1, is_game_master=True
+        )
+        kinds = self.kinds()
+        response = self.sheet_changed(self.person.pk)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "gm-sheet")
+        answer = response.json()
+        self.assertEqual(list(answer["cards"]), [figure_card_name(self.person.pk)])
+        self.assertIn(
+            f"{condition.fatigue - 1}/{condition.fatigue_maximum}",
+            answer["cards"][figure_card_name(self.person.pk)],
+        )
+        self.assertEqual(list(answer["panels"]), list(drawn(PANEL_COMBAT)))
+        # No log line is written, and none is said.
+        self.assertNotIn("said", answer)
+        self.assertEqual(self.kinds(), kinds)
+
+    def test_a_save_of_their_sheet_marks_the_dice_held_with_them(self):
+        with mock.patch("expeditions.views.note_sheet_changed") as noted:
+            self.sheet_changed(self.person.pk)
+        noted.assert_called_once_with(self.expedition, self.person.character_id)
+        (wolf,) = self.stand()
+        ours, theirs = figure_ref(self.person.pk), figure_ref(wolf.pk)
+        held = [
+            pair(self.expedition.pk, ours, theirs),
+            pair(self.expedition.pk, theirs, ours),
+        ]
+        no_dice = pair(self.expedition.pk, member_ref(self.kael.pk), theirs)
+        Pairing.objects.filter(pk__in=[one.pk for one in held]).update(stated=[1])
+        assert self.person.character_id is not None
+        self.assertEqual(
+            note_sheet_changed(self.expedition, self.person.character_id), len(held)
+        )
+        for pairing in (*held, no_dice):
+            pairing.refresh_from_db()
+            with self.subTest(pairing=pairing.pk):
+                self.assertEqual(pairing.sheet_changed_while_held, pairing in held)
+
+    def test_a_player_may_not_say_their_sheet_was_saved(self):
+        self.switch_to(self.player)
+        self.assertEqual(self.sheet_changed(self.person.pk).status_code, 403)
+
+    def test_a_monster_has_no_sheet_to_be_saved(self):
         monster = next(f for f in self.encounter.figures.all() if f.is_monster)
-        self.assertEqual(
-            self.client.get(self.url("figure_sheet", monster.pk)).status_code, 404
-        )
-        self.assertEqual(
-            self.client.get(self.url("figure_sheet", 999_999)).status_code, 404
-        )
+        for figure_id in (monster.pk, 999_999):
+            with self.subTest(figure=figure_id):
+                self.assertEqual(self.sheet_changed(figure_id).status_code, 404)
 
     def test_their_pools_are_set_on_their_own_record(self):
         condition = self.character().condition
@@ -687,33 +768,28 @@ class PersonFigureTest(PeopleTestCase):
         (group,) = encounter_groups(self.expedition)
         return [card for card in group.cards if card.person is not None]
 
-    def test_a_sheet_is_a_404_for_a_figure_that_does_not_stand_here(self):
+    def test_a_sheet_saved_is_a_404_for_a_figure_that_does_not_stand_here(self):
         other = services.create_expedition(self.game_master, "Elsewhere", self.party)
         self.assertEqual(
-            self.client.get(
-                self.url("figure_sheet", self.person.pk, expedition=other)
-            ).status_code,
-            404,
+            self.sheet_changed(self.person.pk, expedition=other).status_code, 404
         )
-        self.assertEqual(
-            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 200
-        )
+        self.assertEqual(self.sheet_changed(self.person.pk).status_code, 200)
         # Cleared, with the character somebody has taken up still there: the
-        # figure no longer stands, so its address has no sheet.
+        # figure no longer stands, so it has no card to draw.
         Character.objects.filter(pk=self.person.character_id).update(is_played=True)
         encounters.clear_encounter(
             self.expedition.pk, self.game_master, self.encounter.pk
         )
         self.assertFalse(self.character().is_deleted)
-        self.assertEqual(
-            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 404
-        )
+        self.assertEqual(self.sheet_changed(self.person.pk).status_code, 404)
 
-    def test_a_sheet_is_a_404_for_a_person_whose_character_was_deleted(self):
+    def test_a_person_deleted_in_the_panel_is_drawn_as_the_dashboard_draws_them(self):
         Character.objects.filter(pk=self.person.character_id).update(is_deleted=True)
-        self.assertEqual(
-            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 404
-        )
+        response = self.sheet_changed(self.person.pk)
+        self.assertEqual(response.status_code, 200)
+        card = response.json()["cards"][figure_card_name(self.person.pk)]
+        self.assertIn("expedition-member-gone", card)
+        self.assertIn(card.strip(), self.page())
 
     def test_a_person_whose_character_was_deleted_is_a_name_and_a_remove(self):
         Character.objects.filter(pk=self.person.character_id).update(is_deleted=True)
@@ -723,12 +799,10 @@ class PersonFigureTest(PeopleTestCase):
         self.assertIsNone(card.person.condition)
         content = self.page()
         self.assertIn(escape(words().monsters_panel.person_gone), content)
-        self.assertNotIn(self.url("figure_sheet", self.person.pk), content)
+        self.assertNotIn(embedded_sheet_address(self.person.character_id), content)
+        self.assertNotIn(self.url("figure_sheet_changed", self.person.pk), content)
         self.assertNotIn(self.url("figure_pools", self.person.pk), content)
         self.assertIn(self.url("figure_remove", self.person.pk), content)
-        self.assertEqual(
-            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 404
-        )
         gone = self.post_json(self.url("figure_pools", self.person.pk), {"fatigue": 1})
         self.assertEqual(gone.status_code, 404)
         event = encounters.remove_figure(

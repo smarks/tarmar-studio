@@ -902,8 +902,9 @@ def attack_outcomes(
 
 
 def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
-    """Mark the pairings holding dice with a member in them, whose sheet was
-    just changed in the dashboard's edit panel (#427).
+    """Mark the pairings holding dice with a character in them (a member, or a
+    person among the monsters) whose sheet was just changed in the
+    dashboard's edit panel (#427, #576).
 
     The dice were thrown against the numbers the sheet gave then, so the
     combat panel says, until they are resolved or started over, that those
@@ -920,14 +921,17 @@ def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
 
     Args:
         expedition: The expedition.
-        character_id: The member whose sheet changed.
+        character_id: The character whose sheet changed.
 
     Returns:
         How many pairings were marked.
     """
+    seats = expedition.seats.filter(
+        Q(member_id=character_id) | Q(figure__character_id=character_id)
+    )
     return (
         expedition.pairings.exclude(stated=[])
-        .filter(Q(attacker__member_id=character_id) | Q(target__member_id=character_id))
+        .filter(Q(attacker__in=seats) | Q(target__in=seats))
         .update(sheet_changed_while_held=True)
     )
 

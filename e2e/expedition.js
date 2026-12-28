@@ -31,6 +31,8 @@ const EXPEDITION_POSTS = {
     peopleAdd: '/encounters/add-people/',
     encounterClear: /\/encounters\/\d+\/clear\/$/,
     figurePools: /\/figures\/\d+\/pools\/$/,
+    /** A person's sheet saved in the edit panel. */
+    figureSheetChanged: /\/figures\/\d+\/sheet\/changed\/$/,
     figureRename: /\/figures\/\d+\/rename\/$/,
     figureVary: /\/figures\/\d+\/vary\/$/,
     figureRefine: /\/figures\/\d+\/refine\/$/,
@@ -179,7 +181,7 @@ const PENDING_FORM = '[data-expedition-pending]';
  * form posted through submitAction has been painted, or its refusal shown.
  *
  * Only those forms carry the mark. A self-saving field's save (autosave.js)
- * and a card's repaint (repaintMember) post without it, so this does not wait
+ * and a card's repaint (repaintCharacter) post without it, so this does not wait
  * for them; nor for a pending form that a paint has since replaced, which is
  * no longer on the page to be found. Then until the next press counts, for the
  * presses a spec makes by hand, without untilAnswered.
@@ -1407,7 +1409,38 @@ Battle.objects.filter(name=${JSON.stringify(name)}).delete()
 `);
 }
 
+/** The dashboard's edit panel, and the sheet framed in it. */
+const EDIT_PANEL = '#expedition-edit-panel';
+const EDIT_PANEL_CLOSE = `${EDIT_PANEL} [data-edit-panel-close]`;
+/** The name on a card that opens the character's sheet in it. */
+const OPENS_EDITOR = '[data-expedition-edit-panel]';
+
+/**
+ * Open a character's sheet in the edit panel by the name on their card, a
+ * party member's or a person's, and come back once the editor is there.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {import('@playwright/test').Locator} card
+ * @param {(name: import('@playwright/test').Locator) => Promise<unknown>} [press]
+ *     how the name is pressed, a click unless told otherwise
+ * @returns {Promise<import('@playwright/test').FrameLocator>} the sheet
+ */
+async function openEditorOf(page, card, press = (name) => name.click()) {
+    const name = card.locator(OPENS_EDITOR);
+    const character = await card.getAttribute('data-character-id');
+    await press(name);
+    await expect(page.locator(EDIT_PANEL)).toBeVisible();
+    const frame = `${EDIT_PANEL} iframe`;
+    await expect(page.locator(frame)).toHaveAttribute('src', new RegExp(`/${character}/`));
+    const sheet = page.frameLocator(frame);
+    await expect(sheet.locator('#id_name')).toHaveValue(/\S/);
+    return sheet;
+}
+
 module.exports = {
+    EDIT_PANEL,
+    EDIT_PANEL_CLOSE,
+    OPENS_EDITOR,
+    openEditorOf,
     onALiveBoard,
     deleteBattlesNamed,
     untilNothingPending,

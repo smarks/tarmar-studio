@@ -2,9 +2,9 @@
 choice, and one that is off says why beside it (Spencer, 2026-12-24, #490).
 
 The page draws each control from :func:`expeditions.days.days_controls`;
-``expedition.js`` works the count's and the terrain's out again as they are
-typed or chosen (its Jest tests hold that). Here: what the server says of
-each, and that the panel draws it so.
+``expedition.js`` works the count's out again as it is typed (its Jest tests
+hold that). Here: what the server says of each, and that the panel draws it
+so; and that the terrain has no button, its list being the control (#578).
 """
 
 from __future__ import annotations
@@ -27,11 +27,10 @@ from .test_encounter_views import found
 #: is off.
 MORE = "expedition-days-more"
 SET = "expedition-days-set"
-TERRAIN_SET = "expedition-days-terrain-set"
+TERRAIN_LIST = "expedition-days-terrain"
 WHY = {
     MORE: "expedition-days-more-why",
     SET: "expedition-days-set-why",
-    TERRAIN_SET: "expedition-days-terrain-why",
 }
 
 
@@ -54,7 +53,7 @@ class DaysControlsTest(PanelReading):
         self.assertIn(f">{escape(words().days_panel.set_summary)}</summary>", fold)
         self.assertIn(f'id="{SET}"', fold)
         self.assertIn(f'id="{MORE}"', panel)
-        for stays in (MORE, TERRAIN_SET):
+        for stays in (MORE, TERRAIN_LIST):
             self.assertNotIn(f'id="{stays}"', fold)
 
     def test_a_new_expedition_may_add_a_day_and_has_nothing_to_set_yet(self):
@@ -64,11 +63,8 @@ class DaysControlsTest(PanelReading):
         self.assertEqual(controls.count_no_terrain, "")
         panel = self.drawn_page()
         self.assert_on(panel, MORE)
-        # The box holds the count and the list the terrain: nothing to set.
+        # The box holds the count: nothing to set.
         self.assert_off(panel, SET, said.set_same.format(days=0))
-        self.assert_off(
-            panel, TERRAIN_SET, said.terrain_same.format(terrain=STARTING_TERRAIN)
-        )
         # The form carries the reasons the page works out again as it is
         # typed in or chosen from.
         self.assertIn(
@@ -76,7 +72,6 @@ class DaysControlsTest(PanelReading):
             panel,
         )
         self.assertIn('data-why-no-terrain=""', panel)
-        self.assertIn(f'data-why-choose="{said.terrain_choose}"', panel)
         # No day added here is checked (the tests' canon has no page of
         # checks), so any count may be set at once.
         self.assertEqual(controls.count_too_many, "")
@@ -90,15 +85,26 @@ class DaysControlsTest(PanelReading):
         no_terrain = words().day_encounters.no_terrain
         panel = self.drawn_page()
         self.assert_off(panel, MORE, no_terrain)
-        self.assert_off(panel, TERRAIN_SET, words().days_panel.terrain_choose)
         # A count set higher says so too, as the box is typed in: the form
         # shows no terrain, which the page reads as none, and carries why.
         self.assertIn('<input type="hidden" name="seen_terrain" value="">', panel)
         self.assertIn(f'data-why-no-terrain="{no_terrain}"', panel)
-        self.assertIn('data-why-same=""', panel)
         # The line under the count would say what the reason beside the
         # button says, so it is left out.
         self.assertNotIn('id="expedition-days-check"', panel)
+
+    def test_the_terrain_s_list_is_its_control_and_it_has_no_button(self):
+        """Issue #578. The line under the list is drawn empty: it is for a
+        terrain the keyboard has come to and not yet set."""
+        said = words().days_panel
+        form = found(
+            r"<form[^>]*data-expedition-days-terrain.*?</form>", self.drawn_page()
+        )
+        self.assertIn(f'<option value="{STARTING_TERRAIN}" selected>', form)
+        self.assertIn(f'data-terrain-held="{escape(said.terrain_held)}"', form)
+        self.assertRegex(form, r'role="status" data-expedition-terrain-held></p>')
+        self.assertNotIn("<button", form)
+        self.assertNotIn("<noscript", form)
 
     def test_an_expedition_has_no_terrain_only_while_its_terrain_is_blank(self):
         self.assertFalse(day_count.has_no_terrain(self.expedition))
@@ -136,16 +142,14 @@ class DaysControlsTest(PanelReading):
         controls = day_count.days_controls(self.expedition)
         said = words().days_panel
         self.assertEqual(controls.count_same, said.set_same.format(days=4))
-        self.assertEqual(
-            controls.terrain, said.terrain_same.format(terrain=TERRAINS[1])
-        )
 
     def test_an_ended_expedition_draws_none_of_them(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(
             ended_at="2026-12-24T00:00:00Z"
         )
         panel = self.drawn_page()
-        for control in (MORE, SET, TERRAIN_SET):
+        self.assertNotIn(f'id="{TERRAIN_LIST}"', panel)
+        for control in (MORE, SET):
             self.assertNotIn(f'id="{control}"', panel)
             self.assertNotIn(f'id="{WHY[control]}"', panel)
 

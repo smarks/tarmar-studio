@@ -11,8 +11,7 @@
  * - Escape, wherever the focus is. The focus goes to the menu's button first
  *   if it was inside: leaving the name's box is what saves the name
  *   (autosave.js), so a name half typed is sent and not hidden in a shut
- *   menu. While the sheet drawer is open Escape is the drawer's
- *   (expedition.js) and the menu is left as it is.
+ *   menu.
  * - A press anywhere outside it, heard as the press begins (`pointerdown`)
  *   and not as a `click`: a tablet's browser sends no click to the document
  *   for a tap on words that nothing is bound to, and most of the page under
@@ -61,13 +60,6 @@ if (typeof module !== 'undefined' && module.exports) {
     return details.querySelector(AWAITED) !== null;
   }
 
-  /** Whether the sheet drawer is open: Escape is the drawer's while it is. */
-  function sheetIsOpen() {
-    const id = root.expedition && root.expedition.DRAWER_ID;
-    const drawer = id ? root.document.getElementById(id) : null;
-    return drawer !== null && !drawer.hidden;
-  }
-
   /**
    * Whether something is inside the menu.
    * @param {HTMLDetailsElement} details
@@ -103,7 +95,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function onKeydown(event) {
     if (event.key !== root.ESCAPE_KEY) return;
     const details = menu();
-    if (!details || !details.open || sheetIsOpen() || staysOpen(details)) return;
+    if (!details || !details.open || staysOpen(details)) return;
     const button = details.querySelector('summary');
     if (button && isInside(details, root.document.activeElement)) button.focus();
     details.open = false;
@@ -120,8 +112,8 @@ if (typeof module !== 'undefined' && module.exports) {
   function init() {
     const details = menu();
     if (!details) return;
-    // Heard before the document's other listeners (the capture phase), so
-    // the drawer is still open when its own Escape arrives here.
+    // Heard before any other listener (the capture phase), so a question
+    // that Escape answers is still asked when the key arrives here.
     root.document.addEventListener('keydown', onKeydown, true);
     // The beginning of a press, a finger's as a mouse's, and not the click
     // it may end in (see the top of this file).

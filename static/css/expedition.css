@@ -1,7 +1,6 @@
 /* The adventure dashboard (tarmar-studio #427): the expedition list, the form
    that starts one, and the dashboard's panels. The rows of "Add a character"
-   are the party page's (parties.css) and the sheet in the drawer is the
-   AI-DM panel's (.gm-sheet, chat.css); what is here is the dashboard's own.
+   are the party page's (parties.css); what is here is the dashboard's own.
    Every colour is one of base.css's. */
 
 .expedition-field-note {
@@ -149,7 +148,7 @@
 }
 
 /* Never wider than the screen leaves it: on the smallest phone the bar's
-   edge is 2.25rem in from each side. Under the sheet drawer, which is 20. */
+   edge is 2.25rem in from each side. */
 .expedition-menu-body {
     position: absolute;
     top: calc(100% + 0.25rem);
@@ -380,20 +379,26 @@
     gap: 0.5rem;
 }
 
-/* The name is a button: it opens the sheet in the edit panel (#427). Drawn
-   as the page's links are, so it reads as something to press. Sheet, beside
-   it, opens the sheet to read in the drawer. */
+/* The name of a character is a link: it opens the sheet in the edit panel
+   (#427), to be changed. */
 .expedition-member-name {
-    padding: 0;
-    border: none;
-    background: none;
     color: var(--colour-ink);
-    font: inherit;
     font-weight: 700;
-    /* A long name wraps; its lines start at the card's edge, as text does. */
-    text-align: left;
     text-decoration: underline;
-    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+/* The word after the name says a press edits (#576). It is part of the link and
+   not of its text: the link's accessible name says as much in full. An
+   inline block, so the name's underline, or a dead member's line through it,
+   does not run on into it. */
+.expedition-member-name::after {
+    content: attr(data-edit-cue);
+    display: inline-block;
+    margin-left: 0.4rem;
+    color: var(--colour-ink-secondary);
+    font-size: 0.85rem;
+    font-weight: 400;
 }
 
 .expedition-member-dead .expedition-member-name,
@@ -1224,31 +1229,7 @@
     overflow-wrap: anywhere;
 }
 
-/* The sheet drawer: over the right of the page, and it stays until closed. */
-.expedition-drawer {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 20;
-    width: min(28rem, 100%);
-    padding: 0.75rem 1rem 1.5rem;
-    box-sizing: border-box;
-    overflow-y: auto;
-    border-left: 1px solid var(--colour-border-soft);
-    background: var(--colour-surface);
-    box-shadow: -4px 0 12px var(--colour-shadow);
-}
-
-.expedition-drawer[hidden] {
-    display: none;
-}
-
-.expedition-drawer .gm-sheet {
-    border-top: none;
-}
-
-/* The edit panel (#427): a member's sheet, framed, down the right of the
+/* The edit panel (#427): a character's sheet, framed, down the right of the
    screen and the whole height of it. The frame takes what the bar leaves and
    the sheet scrolls inside it, so the panel itself never scrolls. A modal
    dialog: the dashboard behind it is out of reach until it is closed, and
@@ -1344,15 +1325,9 @@
     }
 
     .expedition-dashboard .button,
-    .expedition-member-name,
     .expedition-control > summary {
         min-height: 44px;
         box-sizing: border-box;
-    }
-
-    .expedition-member-name {
-        display: inline-flex;
-        align-items: center;
     }
 
     .expedition-stances .button {
@@ -1394,6 +1369,14 @@
         min-height: 44px;
     }
 
+    /* But a character's name, which has a word after it (data-edit-cue): in a
+       flex box the name's underline would run on into that word. */
+    .expedition-zone a.expedition-member-name {
+        display: inline-block;
+        padding: 0.7rem 0;
+        box-sizing: border-box;
+    }
+
     /* The workbench's options and responses: each line as tall as a thumb
        needs, and its radio's own box as tall as the line, the circle drawn
        a little larger in the middle of it, so the radio is a target too and
@@ -1413,8 +1396,7 @@
     }
 }
 
-/* A phone: the drawer takes the whole screen. (The stage's panels are one
-   column there, by the block below.) */
+/* A phone. (The stage's panels are one column there, by the block below.) */
 @media (max-width: 43.6875em) {
     /* The bar's buttons take its whole width: New expedition at one edge, the
        menu at the other, where what it holds has the screen's width to be
@@ -1431,11 +1413,6 @@
     .expedition-bar-actions > form {
         grid-column: 1 / -1;
         justify-self: end;
-    }
-
-    .expedition-drawer {
-        width: 100%;
-        border-left: none;
     }
 
     .expedition-edit-panel {

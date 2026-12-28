@@ -42,6 +42,7 @@ const {
     onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
     DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW,
     SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE, saveRow, savesOf, acceptEverySave,
+    openEditorOf,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -108,7 +109,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         expeditionName = '';
     });
 
-    test('the dashboard has no axe violations at any of the three widths, its sheet drawer open or shut', async ({ page }) => {
+    test('the dashboard has no axe violations at any of the three widths, its edit panel open or shut', async ({ page }) => {
         test.setTimeout(120000);
         const member = uniqueName('Axe Member');
         await loginAs(page, TEST_ADMIN);
@@ -190,8 +191,8 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
 
             await shutExpeditionMenu(page);
-            await memberRow(page, member).locator('.expedition-member-sheet').click();
-            await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
+            await openEditorOf(page, memberRow(page, member));
+            // The framed sheet too, a weapon among its equipment.
             const open = await violations(page);
             expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
         }

@@ -31,7 +31,7 @@ ids and focus keys of its parts begin with) and roll_words.
 {% endcomment %}
 <div class="expedition-roll" id="{{ roll_id }}" data-roll{% if roll.comes_to.grave %} data-roll-grave{% endif %} role="group" aria-labelledby="{{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict" tabindex="-1" data-focus-key="{{ roll_id }}" data-expedition-row="{{ roll_id }}" data-expedition-row-of="{{ roll.key }}" data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
     <label class="expedition-roll-label" id="{{ roll_id }}-label" for="{{ roll_id }}-total">{% if roll.name %}<span aria-hidden="true">{{ roll.row_label }}</span><span class="sr-only">{{ roll.label }}</span>{% else %}{{ roll.label }}{% endif %}</label>
-    <form method="post" action="{{ roll.urls.roll }}" class="expedition-control-form" data-expedition-action>
+    <form method="post" action="{{ roll.urls.roll }}" class="expedition-control-form" data-expedition-action data-expedition-repeatable>
         <input type="hidden" name="key" value="{{ roll.key }}">
         <input type="hidden" name="shown" value="{{ roll.mark }}">
         <button type="submit" class="button secondary" id="{{ roll_id }}-again" data-expedition-press-again data-focus-key="{{ roll_id }}-again" aria-labelledby="{{ roll_id }}-again {{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.roll_button }}</button>

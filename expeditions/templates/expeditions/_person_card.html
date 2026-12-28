@@ -3,8 +3,8 @@ One person's card among the monsters (issue #427): a head of a band the
 canon's group tables made. A person is a real generated character, so every
 figure here is the character's own record's (Character.condition), as a party
 member's is; the template computes none. The name opens the whole sheet in
-the drawer. A person whose character has been deleted is a name and a Remove
-button. One a live battle on the hex board holds says so, the battle linked
+the edit panel, as a member's does (_editor_name.html). A person
+whose character has been deleted is a name and a Remove button. One a live battle on the hex board holds says so, the battle linked
 (_in_battle.html, issue #522).
 
 Who they are is the loaded canon's to say: where it has a page of tables for
@@ -15,17 +15,16 @@ this file or in the wording.
 
 Takes card (expeditions.encounters.FigureCard with its person), expedition,
 can_change, person_tables_title (the canon's name for that page, or ""),
-monsters_words, party_words and words. A refusal is written on
+monsters_words, party_words, edit_panel_words and words. A refusal is written on
 this card (data-expedition-error-scope); each control names itself
 (data-focus-key) and each disclosure too (data-expedition-details).
 {% endcomment %}
 {% load expeditions wording %}
 {% with figure=card.figure person=card.person %}
-<li class="expedition-figure expedition-person{% if not person.shown %} expedition-member-gone{% endif %}" data-figure-id="{{ figure.pk }}" data-expedition-card="figure-{{ figure.pk }}" data-expedition-error-scope>
+<li class="expedition-figure expedition-person{% if not person.shown %} expedition-member-gone{% endif %}" data-figure-id="{{ figure.pk }}" data-expedition-card="figure-{{ figure.pk }}"{% if person.shown %} data-character-id="{{ person.character.pk }}" data-expedition-repaint="{% url 'expeditions:figure_sheet_changed' expedition.pk figure.pk %}"{% endif %} data-expedition-error-scope>
     <div class="expedition-member-head">
         {% if person.shown %}
-        {% filled party_words.open_sheet name=figure.display_name as open_sheet_label %}
-        <button type="button" class="expedition-member-name expedition-figure-name" data-expedition-sheet="{% url 'expeditions:figure_sheet' expedition.pk figure.pk %}" data-focus-key="figure-sheet-{{ figure.pk }}" aria-label="{{ open_sheet_label }}">{{ figure.display_name }}</button>
+        {% include "expeditions/_editor_name.html" with character_id=person.character.pk name=figure.display_name figure_name=True focus_name="figure-sheet" focus_id=figure.pk %}
         {% else %}
         <strong class="expedition-member-name-only expedition-figure-name">{{ figure.display_name }}</strong>
         {% endif %}

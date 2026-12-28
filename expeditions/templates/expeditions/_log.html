@@ -30,7 +30,7 @@ log_words.
 {% with would=undo %}
 {% if would.event %}
 {# A line that stood figures is asked about first: its figures go, and a person's character may. #}
-<form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-error-scope
+<form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-undo data-expedition-error-scope
       {% if would.question %}data-expedition-confirm="{{ would.question }}" data-expedition-confirm-label="{{ log_words.undo_button }}"{% endif %}>
     {% include "expeditions/_refusal.html" with message="" %}
     {# The line this page says Undo would take back; if the log has moved on, nothing is undone. #}

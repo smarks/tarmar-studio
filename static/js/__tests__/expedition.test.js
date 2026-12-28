@@ -7,13 +7,14 @@
  * makes; that the answer's markup is what ends up on the page, with what was
  * open still open, the focus given back and the change said aloud; that a
  * refusal lands on the card whose control was refused and stays until it is
- * put away; that the sheet drawer opens, holds the keyboard, closes and
- * hands the focus back; and that the boxes that save themselves (the name,
+ * put away; that a terrain chosen is set, the last chosen last; and that the boxes that save themselves (the name,
  * the notes) are handed to autosave.js, whose saved name is written wherever
  * the page shows it.
  */
 
-const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
+const { resolvedJsonResponse: jsonResponse, flush, NextTaskChannel } = require('./test-helpers');
+
+window.MessageChannel = NextTaskChannel;
 
 const REQUEST_FAILED = 'configured: the request did not get through';
 const SAID_WITH_SAVES = 'configured: {said} + {saves}';
@@ -23,7 +24,6 @@ const ADD_URL = '/tarmar/gm/expeditions/4/party/add/';
 const poolsUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/pools/`;
 const removeUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/remove/`;
 const markDeadUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/mark-dead/`;
-const sheetUrl = (id) => `/tarmar/gm/expeditions/4/sheet/${id}/`;
 const repaintUrl = (id) => `/tarmar/gm/expeditions/4/sheet/${id}/changed/`;
 const DAYS_URL = '/tarmar/gm/expeditions/4/days/';
 const UPDATE_URL = '/tarmar/gm/expeditions/4/update-field/';
@@ -64,7 +64,7 @@ function refusal() {
 function card(id, { fatigue = '44/44', dead = false } = {}) {
     return `
         <li data-character-id="${id}" data-expedition-card="member-${id}" data-expedition-repaint="${repaintUrl(id)}" data-expedition-error-scope>
-            <button type="button" data-expedition-sheet="${sheetUrl(id)}" data-focus-key="member-${id}">Member ${id}</button>
+            <a href="/tarmar/characters/${id}/" data-focus-key="member-${id}">Member ${id}</a>
             <span class="expedition-pool-figure">${fatigue}</span>
             ${refusal()}
             ${dead ? '' : `
@@ -229,18 +229,13 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
                     <div data-field="notes"><textarea id="expedition-notes" class="autosave" data-keeps-refused-text>as the page drew them</textarea></div>
                     <div data-field="name"><input type="text" id="expedition-name" class="autosave" value="Into the Hills"></div>
                 </div>
-                <aside id="expedition-sheet-drawer" hidden>
-                    <button type="button" data-expedition-drawer-close>Close the sheet</button>
-                    <div data-expedition-drawer-body tabindex="-1"></div>
-                </aside>
             </div>
         </main>
         <footer id="site-footer"><a href="/source/">Source code</a></footer>`;
 }
 
 let expedition;
-// init() listens on the document for the drawer's keys, and nothing removes
-// a listener, so each is recorded as it is added and removed after the test:
+// init() listens on the document, and nothing removes a listener, so each is recorded as it is added and removed after the test:
 // one test's page must not answer the next test's keys.
 let documentListeners = [];
 
@@ -1090,230 +1085,6 @@ describe('a form that is not the dashboard\'s', () => {
     });
 });
 
-describe('the sheet drawer', () => {
-    const SHEET = '<article class="gm-sheet"><a href="/tarmar/characters/7/" id="sheet-name">Member 7</a><a href="#last" id="sheet-last">Last</a></article>';
-
-    function sheetResponse(markup, ok = true) {
-        return Promise.resolve({ ok, statusText: ok ? 'OK' : 'Not Found', text: () => Promise.resolve(markup) });
-    }
-
-    const drawer = () => document.getElementById('expedition-sheet-drawer');
-    const drawerBody = () => drawer().querySelector('[data-expedition-drawer-body]');
-    const closeButton = () => drawer().querySelector('[data-expedition-drawer-close]');
-    const key = (name, options = {}) => new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options });
-
-    async function opened(id = 7) {
-        global.fetch.mockReturnValue(sheetResponse(SHEET));
-        await expedition.openSheet(byKey(`member-${id}`));
-    }
-
-    test('a name opens that member\'s sheet, fetched from the server', async () => {
-        loadPage();
-        global.fetch.mockReturnValue(sheetResponse(SHEET));
-
-        byKey('member-7').click();
-        await flush();
-
-        expect(global.fetch).toHaveBeenCalledWith(sheetUrl(7), { credentials: 'same-origin' });
-        expect(drawer().hidden).toBe(false);
-        expect(drawerBody().innerHTML).toContain('Member 7');
-        expect(document.activeElement).toBe(closeButton());
-    });
-
-    test('it stays open until closed, and closing hands the focus back to the name', async () => {
-        loadPage();
-        await opened(8);
-        await flush();
-        expect(drawer().hidden).toBe(false);
-
-        closeButton().click();
-
-        expect(drawer().hidden).toBe(true);
-        expect(drawerBody().innerHTML).toBe('');
-        expect(document.activeElement).toBe(byKey('member-8'));
-    });
-
-    test('Escape closes it from anywhere on the page, and does nothing when it is shut', async () => {
-        loadPage();
-        document.dispatchEvent(key('Escape'));
-        expect(drawer().hidden).toBe(true);
-
-        await opened();
-        // The focus has wandered out of the drawer and out of the dashboard.
-        document.querySelector('#site-footer a').focus();
-        document.querySelector('#site-footer a').dispatchEvent(key('Escape'));
-
-        expect(drawer().hidden).toBe(true);
-        expect(document.activeElement).toBe(byKey('member-7'));
-    });
-
-    /** Open the drawer as a phone draws it: over the whole screen. */
-    async function openedOverThePage(id = 7) {
-        Object.defineProperty(document.documentElement, 'clientWidth', { value: 390, configurable: true });
-        drawer().getBoundingClientRect = () => ({ width: 390 });
-        await opened(id);
-    }
-
-    /** Open the drawer as a desktop draws it: beside the page. */
-    async function openedBesideThePage(id = 7) {
-        Object.defineProperty(document.documentElement, 'clientWidth', { value: 1440, configurable: true });
-        drawer().getBoundingClientRect = () => ({ width: 448 });
-        await opened(id);
-    }
-
-    test('covering the screen, Tab stays inside it: past the last control to the first, and back', async () => {
-        loadPage();
-        await openedOverThePage();
-        const last = document.getElementById('sheet-last');
-
-        last.focus();
-        const forward = key('Tab');
-        last.dispatchEvent(forward);
-        expect(forward.defaultPrevented).toBe(true);
-        expect(document.activeElement).toBe(closeButton());
-
-        const backward = key('Tab', { shiftKey: true });
-        closeButton().dispatchEvent(backward);
-        expect(backward.defaultPrevented).toBe(true);
-        expect(document.activeElement).toBe(last);
-
-        // Between its controls Tab is the browser's own.
-        closeButton().focus();
-        const between = key('Tab');
-        closeButton().dispatchEvent(between);
-        expect(between.defaultPrevented).toBe(false);
-    });
-
-    test('a value a form carries is not a control: Tab turns at the last thing that can be pressed', async () => {
-        loadPage();
-        Object.defineProperty(document.documentElement, 'clientWidth', { value: 390, configurable: true });
-        drawer().getBoundingClientRect = () => ({ width: 390 });
-        global.fetch.mockReturnValue(sheetResponse(
-            `${SHEET}<form><input type="hidden" name="token" value="x" id="sheet-carried"></form>`,
-        ));
-        await expedition.openSheet(byKey('member-7'));
-        const last = document.getElementById('sheet-last');
-
-        last.focus();
-        const forward = key('Tab');
-        last.dispatchEvent(forward);
-        expect(forward.defaultPrevented).toBe(true);
-        expect(document.activeElement).toBe(closeButton());
-
-        const backward = key('Tab', { shiftKey: true });
-        closeButton().dispatchEvent(backward);
-        expect(document.activeElement).toBe(last);
-    });
-
-    test('beside the page, Tab is the browser\'s own: the page is still in reach', async () => {
-        loadPage();
-        await openedBesideThePage();
-        const last = document.getElementById('sheet-last');
-        const outside = document.querySelector('#site-header a');
-
-        for (const [from, options] of [
-            [last, {}],
-            [closeButton(), { shiftKey: true }],
-            [outside, {}],
-            [outside, { shiftKey: true }],
-        ]) {
-            from.focus();
-            const event = key('Tab', options);
-            from.dispatchEvent(event);
-            expect(event.defaultPrevented).toBe(false);
-            expect(document.activeElement).toBe(from);
-        }
-        // Escape still closes it, from anywhere.
-        outside.dispatchEvent(key('Escape'));
-        expect(drawer().hidden).toBe(true);
-    });
-
-    test('opened beside the page after covering it, it lets Tab go again', async () => {
-        loadPage();
-        await openedOverThePage();
-        expedition.closeSheet();
-        await openedBesideThePage();
-        const last = document.getElementById('sheet-last');
-        last.focus();
-
-        const event = key('Tab');
-        last.dispatchEvent(event);
-
-        expect(event.defaultPrevented).toBe(false);
-    });
-
-    test('covering the screen, a Tab from outside it comes into it', async () => {
-        loadPage();
-        await openedOverThePage();
-        const outside = document.querySelector('#site-header a');
-        outside.focus();
-
-        outside.dispatchEvent(key('Tab'));
-        expect(document.activeElement).toBe(closeButton());
-
-        outside.focus();
-        outside.dispatchEvent(key('Tab', { shiftKey: true }));
-        expect(document.activeElement).toBe(document.getElementById('sheet-last'));
-    });
-
-    test('shut, it leaves Tab alone', () => {
-        loadPage();
-        const event = key('Tab');
-        document.dispatchEvent(event);
-        expect(event.defaultPrevented).toBe(false);
-    });
-
-    test('covering the whole screen, it makes the page behind it inert until it is closed', async () => {
-        loadPage();
-        Object.defineProperty(document.documentElement, 'clientWidth', { value: 390, configurable: true });
-        drawer().getBoundingClientRect = () => ({ width: 390 });
-
-        await opened();
-
-        const behind = ['site-header', 'site-footer', 'trail', 'grid'].map((id) => document.getElementById(id));
-        behind.forEach((element) => expect(element.inert).toBe(true));
-        expect(drawer().inert).toBeFalsy();
-        expect(document.getElementById('expedition-dashboard').inert).toBeFalsy();
-
-        expedition.closeSheet();
-
-        behind.forEach((element) => expect(element.inert).toBe(false));
-    });
-
-    test('beside the page, on a wide screen, it leaves the page alone', async () => {
-        loadPage();
-        Object.defineProperty(document.documentElement, 'clientWidth', { value: 1440, configurable: true });
-        drawer().getBoundingClientRect = () => ({ width: 448 });
-
-        await opened();
-
-        expect(document.getElementById('grid').inert).toBeFalsy();
-        expect(document.getElementById('site-header').inert).toBeFalsy();
-    });
-
-    test('a sheet that cannot be fetched says so on that member\'s card and opens nothing', async () => {
-        loadPage();
-        global.fetch.mockReturnValue(sheetResponse('', false));
-
-        const shown = await expedition.openSheet(byKey('member-9'));
-
-        expect(shown).toBe(false);
-        expect(drawer().hidden).toBe(true);
-        expect(refusalIn(memberCard(9))).toBe(REQUEST_FAILED);
-        expect(refusalIn(panelElement())).toBeNull();
-    });
-
-    test('closing still finds the name when its card was drawn again meanwhile', async () => {
-        loadPage();
-        await opened();
-        expedition.paint({ panels: { party: partyPanel([card(7, { fatigue: '12/44' })]) } });
-
-        expedition.closeSheet();
-
-        expect(document.activeElement).toBe(byKey('member-7'));
-    });
-});
-
 describe('an answer draws only what the change touched', () => {
     const fatigueBox = (id) => byKey(`fatigue-${id}`);
 
@@ -1721,15 +1492,9 @@ describe('the boxes that save themselves', () => {
         expect(document.querySelector('h1 img')).toBeNull();
     });
 
-    test('a character\'s name in an open sheet is not the expedition\'s to repaint', async () => {
+    test('a character\'s name on the page is not the expedition\'s to repaint', () => {
         loadPage();
-        global.fetch.mockReturnValue(Promise.resolve({
-            ok: true,
-            status: 200,
-            text: () => Promise.resolve('<h3><span data-name-chrome>Kael</span> died</h3>'),
-        }));
-        await expedition.openSheet(byKey('member-7'));
-        expect(document.querySelector('[data-name-chrome]').textContent).toBe('Kael');
+        memberCard(7).insertAdjacentHTML('beforeend', '<h3><span data-name-chrome>Kael</span> died</h3>');
 
         expedition.onFieldSaved('name', 'Over the Pass', { success: true, value: 'Over the Pass' });
 
@@ -1825,6 +1590,35 @@ describe('a member\'s sheet saved in the edit panel (#427)', () => {
         expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([repaintUrl(7), repaintUrl(8)]);
     });
 
+    test('a character with two cards, a member\'s and a person\'s, has both drawn', async () => {
+        loadPage();
+        memberCard(8).dataset.characterId = '7';
+        global.fetch.mockImplementation((url) => repainted(url === repaintUrl(7) ? 7 : 8, '10/44'));
+
+        saved(7);
+        await flush();
+        await flush();
+
+        expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([repaintUrl(7), repaintUrl(8)]);
+        expect(document.querySelector('[data-expedition-card="member-7"] .expedition-pool-figure').textContent).toBe('10/44');
+        expect(document.querySelector('[data-expedition-card="member-8"] .expedition-pool-figure').textContent).toBe('10/44');
+    });
+
+    test('a card that cannot be drawn says so, and the character\'s other card is drawn still', async () => {
+        loadPage();
+        memberCard(8).dataset.characterId = '7';
+        global.fetch.mockImplementation((url) => (url === repaintUrl(7)
+            ? jsonResponse({ success: false, error: 'configured: gone' }, { ok: false, status: 404 })
+            : repainted(8, '10/44')));
+
+        saved(7);
+        await flush();
+        await flush();
+
+        expect(refusalIn(document.querySelector('[data-expedition-card="member-7"]'))).toBe('configured: gone');
+        expect(document.querySelector('[data-expedition-card="member-8"] .expedition-pool-figure').textContent).toBe('10/44');
+    });
+
     test('a member with no card on the page, or no id, is not sent', async () => {
         loadPage();
 
@@ -1872,17 +1666,333 @@ describe('a member\'s sheet saved in the edit panel (#427)', () => {
     });
 });
 
-describe('the days panel switches its Set buttons off unless pressing them is a valid choice (#490)', () => {
+/** What the days panel says under its list while a terrain is not set yet. */
+const HELD = 'configured: not set yet';
+
+/** The days panel's terrain form as the server draws it (#578). */
+function terrainForm(terrain) {
+    const option = (value) => `<option value="${value}"${terrain === value ? ' selected' : ''}>${value}</option>`;
+    return `
+        <form action="${DAYS_URL}" data-expedition-action data-expedition-days-terrain data-terrain-held="${HELD}">
+            <input type="hidden" name="seen_terrain" value="${terrain}">
+            <select name="terrain" data-focus-key="days-terrain">
+                ${terrain ? '' : '<option value="" selected></option>'}
+                ${['plains', 'forest', 'desert'].map(option).join('')}
+            </select>
+            <p role="status" data-expedition-terrain-held></p>
+        </form>`;
+}
+
+const terrainList = () => byKey('days-terrain');
+const heldLine = () => document.querySelector('[data-expedition-terrain-held]');
+
+/** Choose a terrain as the pointer does, out of the open list. */
+function chooseTerrain(value) {
+    terrainList().value = value;
+    terrainList().dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/** Press a key on the terrain list; whether the browser's own answer to it
+ *  was left to it. */
+function keyOnTerrain(key) {
+    return terrainList().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+}
+
+/** Step to a terrain with the list shut, as an arrow key does. */
+function stepToTerrain(value) {
+    keyOnTerrain('ArrowDown');
+    chooseTerrain(value);
+}
+
+describe('choosing a terrain sets it (#578)', () => {
+    const DAY_MORE = `
+        <form id="day-more" action="${DAYS_URL}" data-expedition-action>
+            <input type="hidden" name="step" value="1">
+            <input type="hidden" name="seen_terrain" value="{terrain}">
+            <button type="submit" data-focus-key="days-more">+1 day</button>
+        </form>`;
+    const UNDO_URL = '/tarmar/gm/expeditions/4/undo/';
+    const undoPanel = (sequence) => `
+        <form action="${UNDO_URL}" data-expedition-action data-expedition-undo>
+            <input type="hidden" name="sequence" value="${sequence}">
+            <button type="submit" data-focus-key="undo">Undo</button>
+        </form>`;
+    const terrainPanel = (terrain) => `${refusal()}${DAY_MORE.replace('{terrain}', terrain)}${terrainForm(terrain)}`;
+    const daysPanelElement = () => document.querySelector('[data-expedition-panel="days"]');
+    const sent = () => global.fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+
+    /** Every answer still to be given, in the order asked for. */
+    let answers;
+
+    async function settle() {
+        await flush();
+        await flush();
+    }
+
+    /** Answer the oldest post not yet answered: the terrain it set. */
+    async function answerSet(terrain) {
+        answers.shift()({
+            ok: true,
+            json: () => Promise.resolve({ success: true, said: `Terrain: ${terrain}`, panels: { days: terrainPanel(terrain) } }),
+        });
+        await settle();
+    }
+
+    beforeEach(() => {
+        loadPage();
+        daysPanelElement().innerHTML = terrainPanel('forest');
+        answers = [];
+        global.fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    });
+
+    test('at once, held to the terrain the page shows, and the panel is drawn again', async () => {
+        terrainList().focus();
+        chooseTerrain('plains');
+        await settle();
+
+        expect(sent()).toEqual([{ seen_terrain: 'forest', terrain: 'plains' }]);
+        await answerSet('plains');
+        expect(terrainList().value).toBe('plains');
+        expect(document.activeElement).toBe(terrainList());
+        expect(statusText()).toBe('Terrain: plains');
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('with none set before, the first is set the same way', async () => {
+        daysPanelElement().innerHTML = terrainPanel('');
+        chooseTerrain('desert');
+        await settle();
+        expect(sent()).toEqual([{ seen_terrain: '', terrain: 'desert' }]);
+    });
+
+    test('stepped through with the list shut, none is sent until it is left, and the page says so', async () => {
+        terrainList().focus();
+        stepToTerrain('plains');
+        stepToTerrain('desert');
+        await settle();
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(heldLine().textContent).toBe(HELD);
+
+        byKey('days-more').focus();
+        await settle();
+        expect(sent()).toEqual([{ seen_terrain: 'forest', terrain: 'desert' }]);
+        expect(heldLine().textContent).toBe('');
+    });
+
+    test('stepped to, Enter sets it and does nothing else; with nothing held Enter is the browser\'s', async () => {
+        terrainList().focus();
+        expect(keyOnTerrain('Enter')).toBe(true);
+        stepToTerrain('plains');
+        expect(keyOnTerrain('Enter')).toBe(false);
+        await settle();
+        expect(sent()).toEqual([{ seen_terrain: 'forest', terrain: 'plains' }]);
+        expect(heldLine().textContent).toBe('');
+    });
+
+    test('stepped back to the terrain that stands, there is nothing to set', async () => {
+        terrainList().focus();
+        stepToTerrain('plains');
+        stepToTerrain('forest');
+        expect(heldLine().textContent).toBe('');
+        byKey('days-more').focus();
+        await settle();
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('a choice made out of the list a key opened is set at once', async () => {
+        const clock = jest.spyOn(window.performance, 'now').mockReturnValue(1000);
+        try {
+            keyOnTerrain('ArrowDown');
+            clock.mockReturnValue(2000);
+            chooseTerrain('plains');
+            await settle();
+        } finally {
+            clock.mockRestore();
+        }
+        expect(sent()).toEqual([{ seen_terrain: 'forest', terrain: 'plains' }]);
+    });
+
+    test('a panel drawn again under the focus keeps what is held, and does not set it', async () => {
+        terrainList().focus();
+        stepToTerrain('plains');
+        expedition.paint({ panels: { days: terrainPanel('forest') } });
+        await settle();
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(terrainList().value).toBe('plains');
+        expect(document.activeElement).toBe(terrainList());
+        expect(heldLine().textContent).toBe(HELD);
+    });
+
+    test('chosen again while one is on its way, the last chosen is sent after it and stands', async () => {
+        chooseTerrain('plains');
+        await settle();
+        chooseTerrain('forest');
+        chooseTerrain('desert');
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        await answerSet('plains');
+        // The list never shows the one passed over.
+        expect(terrainList().value).toBe('desert');
+        expect(sent()[1]).toEqual({ seen_terrain: 'plains', terrain: 'desert' });
+        await answerSet('desert');
+        expect(terrainList().value).toBe('desert');
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+
+    test('chosen back while one is on its way, the terrain it started on is set again', async () => {
+        chooseTerrain('plains');
+        await settle();
+        chooseTerrain('forest');
+        await answerSet('plains');
+        expect(sent()[1]).toEqual({ seen_terrain: 'plains', terrain: 'forest' });
+        await answerSet('forest');
+        expect(terrainList().value).toBe('forest');
+    });
+
+    test('refused, the list goes back to the terrain that stands and the panel says why', async () => {
+        chooseTerrain('plains');
+        await settle();
+        chooseTerrain('desert');
+        answers.shift()({ ok: false, status: 400, json: () => Promise.resolve({ success: false, error: 'configured: refused' }) });
+        await settle();
+        expect(terrainList().value).toBe('forest');
+        expect(refusalIn(daysPanelElement())).toBe('configured: refused');
+        // What was chosen after it goes with it.
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        // And the next choice is sent.
+        chooseTerrain('desert');
+        await settle();
+        expect(sent()[1]).toEqual({ seen_terrain: 'forest', terrain: 'desert' });
+    });
+
+    test('refused as stale, the list shows the terrain the record has', async () => {
+        chooseTerrain('plains');
+        await settle();
+        answers.shift()({
+            ok: false,
+            status: 409,
+            json: () => Promise.resolve({ success: false, error: 'configured: moved on', panels: { days: terrainPanel('desert') } }),
+        });
+        await settle();
+        expect(terrainList().value).toBe('desert');
+        expect(refusalIn(daysPanelElement())).toBe('configured: moved on');
+    });
+
+    test('with no answer from the site, the list goes back and the panel says so', async () => {
+        global.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+        chooseTerrain('plains');
+        await settle();
+        expect(terrainList().value).toBe('forest');
+        expect(refusalIn(daysPanelElement())).toBe(REQUEST_FAILED);
+    });
+
+    function pressDayMore() {
+        document.getElementById('day-more').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        return settle();
+    }
+
+    test('a day more pressed straight after waits, and is checked in the new terrain', async () => {
+        chooseTerrain('plains');
+        await pressDayMore();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        await answerSet('plains');
+        expect(sent()[1]).toEqual({ step: '1', seen_terrain: 'plains' });
+    });
+
+    test('a day more pressed with a terrain held sets that first', async () => {
+        terrainList().focus();
+        stepToTerrain('plains');
+        byKey('days-more').focus();
+        await pressDayMore();
+        expect(sent()).toEqual([{ seen_terrain: 'forest', terrain: 'plains' }]);
+        await answerSet('plains');
+        expect(sent()[1]).toEqual({ step: '1', seen_terrain: 'plains' });
+    });
+
+    /** Draw the log with Undo offering a line, and press it. */
+    function drawUndo(sequence) {
+        document.querySelector('[data-expedition-panel="log"]').innerHTML = undoPanel(sequence);
+    }
+    const pressUndo = () => submit(UNDO_URL);
+
+    test('Undo pressed with a terrain on its way or held sets it and undoes nothing, the newer line offered instead', async () => {
+        drawUndo(4);
+        terrainList().focus();
+        stepToTerrain('plains');
+        await pressUndo();
+        expect(sent()).toEqual([{ seen_terrain: 'forest', terrain: 'plains' }]);
+        await pressUndo();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        answers.shift()({
+            ok: true,
+            json: () => Promise.resolve({
+                success: true, said: 'Terrain: plains', panels: { days: terrainPanel('plains'), log: undoPanel(5) },
+            }),
+        });
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(refusalIn(daysPanelElement())).toBeNull();
+
+        // Pressed again, it takes back the line it now names.
+        await pressUndo();
+        expect(sent()[1]).toEqual({ sequence: '5' });
+    });
+
+    test('Undo is sent at once with no terrain waiting', async () => {
+        drawUndo(4);
+        await pressUndo();
+        expect(sent()).toEqual([{ sequence: '4' }]);
+    });
+
+    test('Undo is sent after a terrain that left its line as it was', async () => {
+        drawUndo(4);
+        chooseTerrain('plains');
+        chooseTerrain('forest');
+        await pressUndo();
+        await settle();
+        expect(sent()).toEqual([{ sequence: '4' }]);
+    });
+
+    test('Undo waiting on a terrain that is refused is not sent', async () => {
+        drawUndo(4);
+        chooseTerrain('plains');
+        await pressUndo();
+        answers.shift()({ ok: false, status: 400, json: () => Promise.resolve({ success: false, error: 'configured: refused' }) });
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(refusalIn(daysPanelElement())).toBe('configured: refused');
+    });
+
+    test('a step is a step on a page so busy that the key was heard long after it went down', async () => {
+        const key = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true });
+        Object.defineProperty(key, 'timeStamp', { value: window.performance.now() - 5000 });
+        terrainList().dispatchEvent(key);
+        chooseTerrain('plains');
+        await settle();
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(heldLine().textContent).toBe(HELD);
+    });
+
+    test('a day more waiting on a terrain that is refused is not sent', async () => {
+        chooseTerrain('plains');
+        await pressDayMore();
+        answers.shift()({ ok: false, status: 400, json: () => Promise.resolve({ success: false, error: 'configured: refused' }) });
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('the days panel switches its Set button off unless pressing it is a valid choice (#490)', () => {
     const SAME = 'configured: the count is that already';
     const INVALID = 'configured: a whole number from 0 to 9999';
     const NO_TERRAIN = 'configured: no day until a terrain is set';
-    const TERRAIN_SAME = 'configured: in the forest already';
-    const CHOOSE = 'configured: choose a terrain';
     const TOO_MANY = 'configured: no more than 30 days at once while each is checked';
     const MOST_ADDED = 30;
 
-    /** The days panel's two Set forms as the server draws them: each button
-     *  off, its reason beside it, and the reasons on the form. */
+    /** The days panel's count form and its terrain as the server draws them:
+     *  Set off, its reason beside it, and the reasons on the form. */
     function switchedPanel({ count = 4, terrain = 'forest', checked = true } = {}) {
         const tooMany = terrain && checked ? ` data-most-added="${MOST_ADDED}" data-why-too-many="${TOO_MANY}"` : '';
         return `${refusal()}
@@ -1894,17 +2004,7 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
                 <button type="submit" data-focus-key="days-set" aria-describedby="days-set-why" disabled>Set</button>
                 <p id="days-set-why">${SAME}</p>
             </form>
-            <form action="${DAYS_URL}" data-expedition-action data-expedition-days-terrain
-                  data-why-same="${terrain ? TERRAIN_SAME : ''}" data-why-choose="${CHOOSE}">
-                <input type="hidden" name="seen_terrain" value="${terrain}">
-                <select name="terrain" data-focus-key="days-terrain">
-                    ${terrain ? '' : '<option value="" selected></option>'}
-                    <option value="plains">Plains</option>
-                    <option value="forest"${terrain === 'forest' ? ' selected' : ''}>Forest</option>
-                </select>
-                <button type="submit" data-focus-key="days-terrain-set" aria-describedby="days-terrain-why" disabled>Set terrain</button>
-                <p id="days-terrain-why">${terrain ? TERRAIN_SAME : CHOOSE}</p>
-            </form>`;
+            ${terrainForm(terrain)}`;
     }
 
     function loadSwitched(options) {
@@ -1920,11 +2020,6 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         byKey('days-count').dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    function chooseTerrain(value) {
-        byKey('days-terrain').value = value;
-        byKey('days-terrain').dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
     function expectOff(button, line, reason) {
         expect(button.disabled).toBe(true);
         expect(line.hidden).toBe(false);
@@ -1937,16 +2032,14 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expect(line.textContent).toBe('');
     }
 
-    test('as drawn, both are off and say why: the box holds the count and the list the terrain', () => {
+    test('as drawn, it is off and says why: the box holds the count', () => {
         loadSwitched();
         expectOff(byKey('days-set'), why('days-set-why'), SAME);
-        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
     });
 
     test('a form that carries no words for why a Set is off keeps it off, saying the page\'s own line', () => {
         loadSwitched();
         const countForm = byKey('days-set').closest('form');
-        const terrainForm = byKey('days-terrain-set').closest('form');
         delete countForm.dataset.whyInvalid;
         typeCount('x');
         expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
@@ -1956,16 +2049,6 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         delete countForm.dataset.whyTooMany;
         typeCount(String(4 + MOST_ADDED + 1));
         expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
-        delete terrainForm.dataset.whySame;
-        chooseTerrain('forest');
-        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
-    });
-
-    test('with no terrain chosen and no words for it, Set terrain stays off, saying the page\'s own line', () => {
-        loadSwitched({ terrain: '' });
-        delete byKey('days-terrain-set').closest('form').dataset.whyChoose;
-        chooseTerrain('');
-        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
     });
 
     test('with no words on the form or the page, a Set is still off', () => {
@@ -2021,9 +2104,6 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOff(byKey('days-set'), why('days-set-why'), NO_TERRAIN);
         typeCount('3');
         expectOn(byKey('days-set'), why('days-set-why'));
-        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), CHOOSE);
-        chooseTerrain('plains');
-        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
     });
 
     test('with no terrain and no words for it, a higher count is still off, saying the page\'s own line', () => {
@@ -2035,25 +2115,12 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOn(byKey('days-set'), why('days-set-why'));
     });
 
-    test('a days form missing the terrain it shows, or its list, is off, saying the page\'s own line', () => {
+    test('a count form missing the terrain it shows is off, saying the page\'s own line', () => {
         loadSwitched({ count: 4 });
         const countForm = byKey('days-set').closest('form');
         countForm.querySelector('input[name="seen_terrain"]').remove();
         typeCount('3');
         expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
-        const terrainForm = byKey('days-terrain-set').closest('form');
-        chooseTerrain('plains');
-        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
-        terrainForm.querySelector('input[name="seen_terrain"]').remove();
-        chooseTerrain('plains');
-        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
-    });
-
-    test('a terrain form missing its list is off, saying the page\'s own line, and does not throw', () => {
-        loadSwitched({ count: 4 });
-        byKey('days-terrain').remove();
-        expect(() => expedition.refreshDaysControls(document)).not.toThrow();
-        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), OFF_WITHOUT_REASON);
     });
 
     test('a days form carrying a count or a most that is not a whole number is off, saying the page\'s own line', () => {
@@ -2072,7 +2139,7 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         });
     });
 
-    test('a form the page cannot read is off and logged, and the others are still worked out', () => {
+    test('a form the page cannot read is off and logged, and the terrain\'s line is still worked out', () => {
         loadSwitched({ count: 4 });
         const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
         const countForm = byKey('days-set').closest('form');
@@ -2083,10 +2150,10 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
             if (selector.includes('button')) return ownQuery(selector);
             throw fault;
         };
-        chooseTerrain('plains');
+        heldLine().textContent = 'left over';
         expect(() => expedition.refreshDaysControls(document)).not.toThrow();
         expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
-        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
+        expect(heldLine().textContent).toBe('');
         expect(errors).toHaveBeenCalledWith(fault);
         errors.mockRestore();
     });
@@ -2104,14 +2171,6 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
     });
 
-    test('Set terrain comes on for another terrain, and goes off again for the one set', () => {
-        loadSwitched();
-        chooseTerrain('plains');
-        expectOn(byKey('days-terrain-set'), why('days-terrain-why'));
-        chooseTerrain('forest');
-        expectOff(byKey('days-terrain-set'), why('days-terrain-why'), TERRAIN_SAME);
-    });
-
     test('a Set pressed from the keyboard, switched off by its own answer, leaves the focus in its own form', async () => {
         loadSwitched();
         typeCount('7');
@@ -2124,27 +2183,14 @@ describe('the days panel switches its Set buttons off unless pressing them is a 
         await flush();
         expect(byKey('days-set').disabled).toBe(true);
         expect(document.activeElement).toBe(byKey('days-count'));
-
-        chooseTerrain('plains');
-        byKey('days-terrain-set').focus();
-        global.fetch.mockReturnValue(recorded({ days: switchedPanel({ count: 7, terrain: 'plains' }) }, 'Terrain: plains'));
-        document.querySelector('[data-expedition-days-terrain]').dispatchEvent(
-            new Event('submit', { bubbles: true, cancelable: true }),
-        );
-        await flush();
-        await flush();
-        expect(byKey('days-terrain-set').disabled).toBe(true);
-        expect(document.activeElement).toBe(byKey('days-terrain'));
     });
 
     test('a panel drawn again with a count typed and not sent puts it back, and Set follows it', async () => {
         loadSwitched();
         typeCount('9');
-        global.fetch.mockReturnValue(recorded({ days: switchedPanel() }, 'a change elsewhere'));
+        global.fetch.mockReturnValue(recorded({ days: switchedPanel({ terrain: 'plains' }) }, 'Terrain: plains'));
         // Another form's answer draws the days panel again.
-        document.querySelector('[data-expedition-days-terrain]').dispatchEvent(
-            new Event('submit', { bubbles: true, cancelable: true }),
-        );
+        chooseTerrain('plains');
         await flush();
         await flush();
         expect(byKey('days-count').value).toBe('9');
@@ -2526,13 +2572,388 @@ describe('the encounters panel switches each Add off unless it names something t
     });
 });
 
+describe('an answer that comes in the middle of a press is drawn once the press is over (#578)', () => {
+    /** The longest any answer waits, over every limit expedition.js sets. */
+    const LONGEST_WAIT_MS = 6000;
+    const shownDays = () => document.getElementById('expedition-days-count').textContent;
+    /** The posts to be answered by the test, by their address. */
+    let answers;
+
+    /** One of a press's events; jsdom has no PointerEvent of its own. */
+    function pointer(type, target, { buttons = 0, pointerType = 'mouse' } = {}) {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, buttons });
+        Object.defineProperty(event, 'pointerType', { value: pointerType });
+        target.dispatchEvent(event);
+    }
+
+    const key = (type, target, options = {}) => target.dispatchEvent(
+        new KeyboardEvent(type, { key: ' ', bubbles: true, cancelable: true, ...options }),
+    );
+
+    const pass = (milliseconds) => jest.advanceTimersByTimeAsync(milliseconds);
+
+    /** Post a member's pools; answerDays(count) answers with the days panel. */
+    function ask() {
+        form(poolsUrl(7)).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    }
+
+    async function answerDays(count, readAt) {
+        answers.shift()({
+            ok: true,
+            json: () => Promise.resolve({
+                success: true, said: `Days: ${count}`, panels: { days: daysPanel(count) }, read_at: readAt,
+            }),
+        });
+        await Promise.resolve();
+        for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    }
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        loadPage();
+        document.querySelector('[data-expedition-panel="days"]').innerHTML = daysPanel(0);
+        answers = [];
+        global.fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    test('the control pressed is there for the click, which posts what it showed, and then the answer is drawn', async () => {
+        ask();
+        const more = byKey('days-more');
+        pointer('pointerdown', more, { buttons: 1 });
+        await answerDays(4);
+        expect(more.isConnected).toBe(true);
+        expect(statusText()).toBe('');
+
+        pointer('pointerup', more);
+        more.click();
+        expect(more.isConnected).toBe(true);
+        expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toMatchObject({ step: '1', seen_days: '0' });
+
+        await pass(0);
+        expect(shownDays()).toBe('4');
+        await pass(1);
+        expect(statusText()).toBe('Days: 4');
+    });
+
+    test('answers are drawn in the order they came', async () => {
+        ask();
+        form(removeUrl(7)).removeAttribute('data-expedition-confirm');
+        form(removeUrl(7)).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        const drawn = [];
+        const watcher = new MutationObserver(() => drawn.push(statusText()));
+        watcher.observe(document.querySelector('[data-expedition-status]'), { childList: true });
+        const more = byKey('days-more');
+        pointer('pointerdown', more, { buttons: 1 });
+        await answerDays(4, 1);
+        await answerDays(5, 2);
+        expect(shownDays()).toBe('0');
+        pointer('pointerup', more);
+        pointer('click', more);
+        await pass(LONGEST_WAIT_MS);
+        watcher.disconnect();
+        expect(shownDays()).toBe('5');
+        expect(drawn[drawn.length - 1]).toBe('Days: 5');
+    });
+
+    test('a finger\'s click that comes a little after it is lifted is still waited for', async () => {
+        ask();
+        const more = byKey('days-more');
+        pointer('pointerdown', more, { buttons: 1, pointerType: 'touch' });
+        await answerDays(4);
+        pointer('pointerup', more, { pointerType: 'touch' });
+        await pass(100);
+        expect(more.isConnected).toBe(true);
+        pointer('click', more);
+        await pass(0);
+        expect(shownDays()).toBe('4');
+    });
+
+    test('a second press begun before the first is over holds the answer to its own end', async () => {
+        ask();
+        const more = byKey('days-more');
+        pointer('pointerdown', more, { buttons: 1 });
+        await answerDays(4);
+        pointer('click', more);
+        pointer('pointerdown', more, { buttons: 1 });
+        await pass(100);
+        expect(more.isConnected).toBe(true);
+        pointer('click', more);
+        await pass(0);
+        expect(shownDays()).toBe('4');
+    });
+
+    test('Space down on a button holds an answer as the mouse does', async () => {
+        ask();
+        const more = byKey('days-more');
+        key('keydown', more);
+        await answerDays(4);
+        expect(more.isConnected).toBe(true);
+        key('keyup', more);
+        pointer('click', more);
+        await pass(0);
+        expect(shownDays()).toBe('4');
+    });
+
+    test('Space held down does not hold an answer for ever', async () => {
+        ask();
+        const more = byKey('days-more');
+        key('keydown', more);
+        await answerDays(4);
+        for (let held = 0; held < LONGEST_WAIT_MS; held += 100) {
+            key('keydown', more, { repeat: true });
+            await pass(100);
+        }
+        expect(shownDays()).toBe('4');
+    });
+
+    test('a release that never comes does not hold an answer for ever', async () => {
+        ask();
+        pointer('pointerdown', byKey('days-more'), { buttons: 1 });
+        await answerDays(4);
+        expect(shownDays()).toBe('0');
+        await pass(LONGEST_WAIT_MS);
+        expect(shownDays()).toBe('4');
+    });
+
+    test.each([
+        ['a press that becomes a scroll', () => pointer('pointercancel', byKey('days-more'), { pointerType: 'touch' })],
+        ['a drag', () => pointer('dragstart', byKey('days-more'))],
+        ['a menu opened by it', () => pointer('contextmenu', byKey('days-more'))],
+        ['the window left', () => window.dispatchEvent(new Event('blur'))],
+        ['a mouse back with no button down', () => pointer('pointermove', document.body)],
+    ])('%s ends it at once', async (_, givenUp) => {
+        ask();
+        pointer('pointerdown', byKey('days-more'), { buttons: 1 });
+        await answerDays(4);
+        givenUp();
+        await pass(0);
+        expect(shownDays()).toBe('4');
+    });
+
+    test('what does not end it: the mouse moved with its button down, and a box left', async () => {
+        ask();
+        const more = byKey('days-more');
+        byKey('days-count').focus();
+        pointer('pointerdown', more, { buttons: 1 });
+        await answerDays(4);
+        byKey('days-count').blur();
+        pointer('pointermove', more, { buttons: 1 });
+        await pass(100);
+        expect(more.isConnected).toBe(true);
+    });
+
+    test('a refusal waits too, and a request that did not get through', async () => {
+        ask();
+        const more = byKey('days-more');
+        pointer('pointerdown', more, { buttons: 1 });
+        answers.shift()({ ok: false, status: 400, json: () => Promise.resolve({ error: 'No.' }) });
+        await pass(100);
+        expect(refusalIn(memberCard(7))).toBeNull();
+        pointer('click', more);
+        await pass(0);
+        expect(refusalIn(memberCard(7))).toBe('No.');
+    });
+
+    describe('a form drawn again while it is being sent', () => {
+        const NAME_URL = '/tarmar/gm/expeditions/4/encounters/add/';
+        const TURN_URL = '/tarmar/gm/expeditions/4/combat/next-turn/';
+        const days = () => document.querySelector('[data-expedition-panel="days"]');
+        const naming = (extra = '') => `${extra}
+            <form action="${NAME_URL}" data-expedition-action>
+                <input type="text" name="name" value="" data-focus-key="beast-name" required>
+                <button type="submit" data-focus-key="beast-add-now">Add</button>
+            </form>`;
+        const turning = (turn) => `
+            <form action="${TURN_URL}" data-expedition-action>
+                <input type="hidden" name="turn" value="${turn}">
+                <button type="submit" data-focus-key="next-turn">Next turn</button>
+            </form>`;
+        const rolling = (roll, mark) => `
+            <form action="${ROLL_URL}" data-expedition-action data-expedition-repeatable data-expedition-typed-for="${roll}">
+                <input type="hidden" name="key" value="${roll}">
+                <input type="hidden" name="shown" value="${mark}">
+                <button type="submit" data-focus-key="roll-again">Roll</button>
+            </form>`;
+        const bodies = (address) => global.fetch.mock.calls
+            .filter(([url]) => new URL(url, 'http://localhost').pathname === address)
+            .map(([, options]) => JSON.parse(options.body));
+
+        const answer = async (markup) => {
+            answers.shift()({ ok: true, json: () => Promise.resolve({ success: true, panels: { days: markup } }) });
+            await pass(1);
+        };
+        const press = (key) => byKey(key).click();
+
+        /** Press a control again across the answer to its first press. */
+        async function pressAcrossItsOwn(key, markup, meanwhile = () => {}) {
+            press(key);
+            await pass(1);
+            meanwhile();
+            pointer('pointerdown', byKey(key), { buttons: 1 });
+            await answer(markup);
+            press(key);
+            await pass(1);
+        }
+
+        test.each([['across a press', true], ['with no press', false]])(
+            'stays pending, and its own answer empties its box: another answer %s', async (_, held) => {
+                days().innerHTML = naming();
+                ask();
+                byKey('beast-name').value = 'Wolf';
+                if (held) {
+                    pointer('pointerdown', byKey('beast-add-now'), { buttons: 1 });
+                    await answer(naming('<p>Drawn</p>'));
+                    press('beast-add-now');
+                    await pass(1);
+                } else {
+                    press('beast-add-now');
+                    await answer(naming('<p>Drawn</p>'));
+                }
+                expect(days().textContent).toContain('Drawn');
+                expect(byKey('beast-name').value).toBe('Wolf');
+                press('beast-add-now');
+                await pass(1);
+                expect(bodies(NAME_URL)).toEqual([{ name: 'Wolf' }]);
+
+                await answer(naming());
+                expect(byKey('beast-name').value).toBe('');
+                expect(document.querySelector('[data-expedition-pending]')).toBeNull();
+            },
+        );
+
+        test('a roll pressed again across its answer is thrown again, from what it then shows', async () => {
+            days().innerHTML = rolling('save-7', 'a');
+            await pressAcrossItsOwn('roll-again', rolling('save-7', 'b'));
+            expect(bodies(ROLL_URL)).toEqual([{ key: 'save-7', shown: 'a' }, { key: 'save-7', shown: 'b' }]);
+        });
+
+        test('another roll come to stand there is not thrown', async () => {
+            days().innerHTML = rolling('save-7', 'a');
+            await pressAcrossItsOwn('roll-again', rolling('save-8', 'b'));
+            expect(bodies(ROLL_URL)).toHaveLength(1);
+        });
+
+        test('Next turn pressed again across its answer begins no turn not seen', async () => {
+            days().innerHTML = turning(1);
+            await pressAcrossItsOwn('next-turn', turning(2));
+            expect(bodies(TURN_URL)).toEqual([{ turn: '1' }]);
+        });
+
+        test('any other form pressed again across its answer sends nothing, and what was typed since stays', async () => {
+            days().innerHTML = naming();
+            byKey('beast-name').value = 'Wolf';
+            await pressAcrossItsOwn('beast-add-now', naming(), () => { byKey('beast-name').value = 'Bear'; });
+            expect(bodies(NAME_URL)).toEqual([{ name: 'Wolf' }]);
+            expect(byKey('beast-name').value).toBe('Bear');
+        });
+
+        test('an initiative total typed since stays with the fighter it was typed for', async () => {
+            const KAEL = 'member-7';
+            const WOLF = 'figure-21';
+            days().innerHTML = initiativeFold([[KAEL, 12], [WOLF, 7]]);
+            byKey('initiative-fighter').value = WOLF;
+            byKey('initiative-total').value = '30';
+            await pressAcrossItsOwn('set-initiative', initiativeFold([[KAEL, 12], [WOLF, 30]]), () => {
+                byKey('initiative-total').value = '31';
+            });
+            expect(bodies(INITIATIVE_URL)).toEqual([{ fighter: WOLF, total: '30' }]);
+            expect(byKey('initiative-fighter').value).toBe(WOLF);
+            expect(byKey('initiative-total').value).toBe('31');
+        });
+
+        test('one of another address come to stand there is not pending', async () => {
+            const over = (pairing) => `<form action="/pairings/${pairing}/start-over/" data-expedition-action>
+                <button type="submit" data-focus-key="start-over">Start over</button></form>`;
+            days().innerHTML = over(1);
+            ask();
+            press('start-over');
+            await answer(over(2));
+            press('start-over');
+            await pass(1);
+            expect(bodies('/pairings/1/start-over/')).toHaveLength(1);
+            expect(bodies('/pairings/2/start-over/')).toHaveLength(1);
+        });
+
+        test('a day more pressed again is not sent in a terrain not shown', async () => {
+            const more = (count, terrain) => `<form action="${DAYS_URL}" data-expedition-action data-expedition-repeatable>
+                <input type="hidden" name="seen_days" value="${count}">
+                <input type="hidden" name="seen_terrain" value="${terrain}">
+                <button type="submit" data-focus-key="a-day-more">+1 day</button></form>`;
+            days().innerHTML = more(0, 'forest');
+            await pressAcrossItsOwn('a-day-more', more(1, 'desert'));
+            expect(bodies(DAYS_URL)).toHaveLength(1);
+        });
+
+        test('Accept all pressed again across its answer takes no roll not seen', async () => {
+            const ACCEPT_ALL = '/tarmar/gm/expeditions/4/saves/accept-all/';
+            const set = (mark) => `<div>
+                <form data-expedition-action data-expedition-gathered action="/x/">
+                    <input type="hidden" name="shown" value="${mark}"></form>
+                <form action="${ACCEPT_ALL}" data-expedition-action data-expedition-gathers="rolls">
+                    <button type="submit" data-focus-key="accept-all">Accept all</button></form></div>`;
+            days().innerHTML = set('a');
+            await pressAcrossItsOwn('accept-all', set('b'));
+            expect(bodies(ACCEPT_ALL)).toEqual([{ rolls: [{ shown: 'a' }] }]);
+        });
+    });
+
+    describe('a control that asks first', () => {
+        const UNDO = '/tarmar/gm/expeditions/4/undo/';
+        const asking = (question, off = false) => `
+            <form action="${UNDO}" data-expedition-action${question ? ` data-expedition-confirm="${question}"` : ''}>
+                <button type="submit" data-focus-key="asks"${off ? ' disabled' : ''}>Do it</button>
+            </form>`;
+        const days = () => document.querySelector('[data-expedition-panel="days"]');
+
+        /** Press it across an answer that draws its panel with this markup. */
+        async function pressAcross(markup) {
+            days().innerHTML = asking('Do the old?');
+            window.confirmDialog = jest.fn(() => new Promise(() => {}));
+            ask();
+            pointer('pointerdown', byKey('asks'), { buttons: 1 });
+            answers.shift()({ ok: true, json: () => Promise.resolve({ success: true, panels: { days: markup } }) });
+            await pass(100);
+            byKey('asks').click();
+            await pass(LONGEST_WAIT_MS);
+            return window.confirmDialog.mock.calls;
+        }
+
+        test('asks beside the form drawn anew, what that asks', async () => {
+            const [[question, { anchor }], ...others] = await pressAcross(asking('Do the new?'));
+            expect(question).toBe('Do the new?');
+            expect(anchor).toBe(byKey('asks').form);
+            expect(others).toEqual([]);
+        });
+
+        test.each([
+            ['no longer asks', asking('')],
+            ['is off', asking('Do the new?', true)],
+            ['is gone', '<p>Nothing to do</p>'],
+        ])('asks and posts nothing where it %s', async (_, markup) => {
+            expect(await pressAcross(markup)).toEqual([]);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    test('the log a saved name draws waits as well', async () => {
+        pointer('pointerdown', byKey('days-more'), { buttons: 1 });
+        expedition.onFieldSaved('name', 'New', { value: 'New', panels: { days: daysPanel(4) } });
+        expect(shownDays()).toBe('0');
+        pointer('click', byKey('days-more'));
+        await pass(0);
+        expect(shownDays()).toBe('4');
+    });
+});
+
 describe('a page that is not the dashboard', () => {
-    test('loads without a fault and does nothing', () => {
+    test('loads without a fault and does nothing', async () => {
         document.body.innerHTML = '<main><form data-expedition-action action="/x/"></form></main>';
         jest.resetModules();
         const loaded = require('../expedition.js');
         loaded.paint({ panels: { party: '<p>x</p>' } });
-        loaded.closeSheet();
+        await loaded.repaintCharacter(7);
         expect(document.body.innerHTML).not.toContain('<p>x</p>');
     });
 });

@@ -29,7 +29,7 @@ from .encounter_views import (
     figure_refine,
     figure_remove,
     figure_rename,
-    figure_sheet,
+    figure_sheet_changed,
     figure_tables_roll,
     figure_vary,
     people_add,
@@ -49,7 +49,6 @@ from .views import (
     member_mark_dead,
     member_pools,
     member_revive,
-    member_sheet,
     member_sheet_changed,
     party_add,
     party_choose,
@@ -124,9 +123,9 @@ urlpatterns = [
         name="encounter_clear",
     ),
     path(
-        "<int:pk>/figures/<int:figure_id>/sheet/",
-        figure_sheet,
-        name="figure_sheet",
+        "<int:pk>/figures/<int:figure_id>/sheet/changed/",
+        figure_sheet_changed,
+        name="figure_sheet_changed",
     ),
     path(
         "<int:pk>/figures/<int:figure_id>/rename/",
@@ -200,11 +199,6 @@ urlpatterns = [
         "<int:pk>/combat/workbench/damage/",
         workbench_set_damage,
         name="workbench_set_damage",
-    ),
-    path(
-        "<int:pk>/sheet/<int:character_id>/",
-        member_sheet,
-        name="member_sheet",
     ),
     path(
         "<int:pk>/sheet/<int:character_id>/changed/",

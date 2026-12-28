@@ -6,9 +6,8 @@
 {% block title %}{{ expedition.name }}{% endblock %}
 
 {% block extra_head %}
-{# parties.css draws the Add a character rows as the party page does; chat.css holds the sheet's own rules (.gm-sheet), which the drawer shows. #}
+{# parties.css draws the Add a character rows as the party page does. #}
 <link rel="stylesheet" href="{% static 'css/parties.css' %}">
-<link rel="stylesheet" href="{% static 'css/chat.css' %}">
 <link rel="stylesheet" href="{% static 'css/expedition.css' %}">
 {% endblock %}
 
@@ -203,12 +202,6 @@
         </section>
     </div>
 
-    {# The sheet drawer: empty until a member's name is pressed, then it stays until closed. #}
-    <aside class="expedition-drawer" id="expedition-sheet-drawer" aria-label="{{ words.sheet_heading }}" hidden>
-        <button type="button" class="button secondary expedition-drawer-close" data-expedition-drawer-close data-focus-key="sheet-close">{{ words.sheet_close }}</button>
-        <div class="expedition-drawer-body" data-expedition-drawer-body tabindex="-1"></div>
-    </aside>
-
     {% include "expeditions/_edit_panel.html" %}
 </div>
 {% endblock %}
@@ -223,6 +216,6 @@
 <script src="{% static 'js/expedition-combat.js' %}"></script>
 {# What the number in a roll's box comes to, as it is typed (after expedition-combat.js, which fills an emptied box). #}
 <script src="{% static 'js/expedition-roll.js' %}"></script>
-{# The top bar's menu shuts on Escape and on a press elsewhere (after expedition.js, which names the sheet drawer). #}
+{# The top bar's menu shuts on Escape and on a press elsewhere. #}
 <script src="{% static 'js/expedition-menu.js' %}"></script>
 {% endblock %}
