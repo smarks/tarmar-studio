@@ -906,10 +906,10 @@ class UndoEndpointTest(CombatPanelTestCase):
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
         # The answer to a change draws the log again, the question with it:
-        # here a stance taken, a line Undo does not take back.
+        # here a fighter gone down, a line Undo does not take back.
         answer = self.post_json(
             self.url("stance"),
-            {"fighter": member_ref(self.kael.pk), "stance": DEFENDING, "taken": "1"},
+            {"fighter": member_ref(self.kael.pk), "stance": PRONE, "taken": "1"},
         ).json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
@@ -938,8 +938,9 @@ class UndoEndpointTest(CombatPanelTestCase):
 
     def test_the_undo_form_names_the_line_offered_and_not_the_newest(self):
         """The newest line is often one Undo does not take back (a member
-        added, a turn begun). The form's hidden number is the offered
-        line's: sent the newest line's instead, nothing is undone."""
+        added, a turn begun, a fighter gone down). The form's hidden number is
+        the offered line's: sent the newest line's instead, nothing is
+        undone."""
         offered = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
@@ -947,7 +948,7 @@ class UndoEndpointTest(CombatPanelTestCase):
             self.expedition.pk,
             self.game_master,
             member_ref(self.kael.pk),
-            DEFENDING,
+            PRONE,
             True,
         )
         assert newest is not None

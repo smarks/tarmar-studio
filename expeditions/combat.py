@@ -66,7 +66,6 @@ from .models import (
     ARC_REAR,
     ARC_SIDE,
     ARCS,
-    INITIATIVE_KINDS,
     KIND_COMBAT_ENDED,
     KIND_DICE_LET_GO,
     KIND_DICE_SET_ASIDE,
@@ -76,6 +75,7 @@ from .models import (
     KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
+    ONE_TURN_KINDS,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -86,6 +86,7 @@ from .models import (
 from .panels import ARRANGED_PANELS, TURN_PANELS
 from .payload_keys import SEATS
 from .seating import (
+    ACTION_STANCES,
     DEFENDING,
     DODGING,
     FIGURE_REF,
@@ -98,6 +99,7 @@ from .seating import (
     TURN_TABLE_STATES,
     Answer,
     NotSeated,
+    battles_holding,
     character_of,
     fall_of,
     keep_table_state,
@@ -105,6 +107,7 @@ from .seating import (
     seat_name,
     seat_ref,
     seated,
+    stance_in,
     weapon_held,
 )
 
@@ -112,6 +115,7 @@ from .seating import (
 from .seating import figure_ref as figure_ref
 from .seating import member_ref as member_ref
 from .services import (
+    PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
     ExpeditionRefusal,
     MovedOn,
@@ -548,6 +552,41 @@ def _facts(pairing: Pairing) -> list[Any]:
     return [pairing.arc, pairing.range_hexes, pairing.modifier]
 
 
+def held_with_a_stance(seat: Seat) -> list[tuple[Pairing, str, str]]:
+    """The pairings whose dice are held against a fighter with a response that
+    changed their stance (``SETUP_STANCE``), each with the stance it was given
+    over, which it hands back if the dice are let go, and the one it gave.
+    None for a seat never saved."""
+    if seat.pk is None:
+        return []
+    held = []
+    for pairing in seat.attacked_by.select_related(*PAIRING_FIGHTERS):
+        if pairing.stated and SETUP_STANCE in pairing.held_setup:
+            under, given = pairing.held_setup[SETUP_STANCE]
+            held.append((pairing, stance_in(under), stance_in(given)))
+    return held
+
+
+def stance_of_its_own(seat: Seat, stance: str) -> str:
+    """The stance under every one that dice held on the combat workbench gave
+    a fighter, as the response they are held for: that is provisional until
+    the blow is resolved, and nobody's action before.
+
+    Args:
+        seat: The fighter's seat.
+        stance: One it holds, or held, as a table state gives it
+            (:func:`expeditions.seating.stance_in`).
+
+    Returns:
+        ``stance`` itself when no dice held gave it: it is the table's own.
+    """
+    given_by = held_with_a_stance(seat)
+    while layer := next((one for one in given_by if one[2] == stance), None):
+        given_by.remove(layer)
+        stance = layer[1]
+    return stance
+
+
 def hand_back_setup(
     pairing_id: int,
     target_seat_id: int,
@@ -560,16 +599,16 @@ def hand_back_setup(
     the workbench left; called with the expedition's row locked, once the
     dice are let go or the blow they were for is undone.
 
-    The target's stance is put back only while what the workbench changed of
-    their table state (Defend, Dodge) is as it left it; the rest of the
-    table state is left as it stands. The pairing, while it holds no dice and the facts
-    the workbench left on it, is deleted if the workbench made it, and is
-    otherwise given back the facts it had; the pairing the other way round
-    gets its range back while it holds no dice and still stands at the
-    distance the workbench gave it. A seat the workbench saved for the
-    first time is deleted only when it holds nothing else: no pairing
-    either way, no table state, no fight begun through it and no weapon on
-    the ground.
+    The target's stance is put back only while it is as the workbench left
+    it: Defend and Dodge are one stance, so either taken since is the table's
+    newer word, whichever of the two the workbench changed. The rest of the
+    table state is left as it stands. The pairing, while it holds no dice and
+    the facts the workbench left on it, is deleted if the workbench made it,
+    and is otherwise given back the facts it had; the pairing the other way
+    round gets its range back while it holds no dice and still stands at the
+    distance the workbench gave it. A seat the workbench saved for the first
+    time is deleted only when it holds nothing else: no pairing either way,
+    no table state, no fight begun through it and no weapon on the ground.
 
     Args:
         pairing_id: The pairing the blow was for; it may be gone.
@@ -582,15 +621,20 @@ def hand_back_setup(
     stance_kept = False
     if SETUP_STANCE in setup:
         before, left = setup[SETUP_STANCE]
-        changed = {
-            field for field in {*before, *left} if before.get(field) != left.get(field)
+        answered = {
+            *ACTION_STANCES,
+            *(
+                field
+                for field in {*before, *left}
+                if before.get(field) != left.get(field)
+            ),
         }
         seat = Seat.objects.filter(pk=target_seat_id).first()
         if seat is not None and all(
-            seat.table_state.get(field) == left.get(field) for field in changed
+            seat.table_state.get(field) == left.get(field) for field in answered
         ):
             kept = dict(seat.table_state)
-            for field in changed:
+            for field in answered:
                 if field in before:
                     kept[field] = before[field]
                 else:
@@ -944,10 +988,17 @@ LET_GO_ROLLED = "rolled"
 
 #: A stance line's payload: whose seat, and what it keeps after the change;
 #: and the change itself, the stance and whether it was taken (lines written
-#: before 2026-12-24 hold the first two alone).
+#: before 2026-12-24 hold the first two alone). The line of one that took a
+#: fighter's action (:data:`expeditions.seating.ACTION_STANCES`) keeps for its
+#: undo, beside them: the character whose seat it is, if it is one's; what the
+#: seat kept before the change (``TABLE_STATE_BEFORE``), which no other stance
+#: line holds and by which the line is known for one that could be undone; the
+#: stance under it then that no dice held had given (:func:`stance_of_its_own`);
+#: and the seat's primary key under ``SETUP_SEATS`` when the press made it.
 STANCE_SEAT = "seat"
 STANCE_TABLE_STATE = "table_state"
 STANCE_CHANGED = "stance"
+STANCE_OF_ITS_OWN = "stance_of_its_own"
 STANCE_TAKEN = "taken"
 
 
@@ -972,6 +1023,11 @@ def set_stance(
     Defend and Dodge are each a figure's action for its turn, so taking one
     lets go of the other; the engine clears both when the next turn begins.
     Down stays until the figure stands.
+
+    The same button lets a stance go again, but the action a Defend or a
+    Dodge took is spent all the same. So the line of one of those, and of no
+    other stance, can be undone until the turn is over
+    (:mod:`expeditions.undo`).
 
     Asked for what already is (letting go of a stance not held, taking one
     held), nothing is changed and nothing is logged, as the day count and a
@@ -1019,17 +1075,29 @@ def set_stance(
                 # Nothing changed, so not even a seat is left behind.
                 hand_back_seats([seat.pk])
             return None
+        before = seat.table_state
         keep_table_state(seat, kept)
+        payload: dict[str, Any] = {
+            STANCE_SEAT: seat_ref(seat),
+            STANCE_TABLE_STATE: seat.table_state,
+            STANCE_CHANGED: stance,
+            STANCE_TAKEN: taken,
+        }
+        takes_the_action = taken and stance in ACTION_STANCES
+        if takes_the_action:
+            character = character_of(seat)
+            payload |= {
+                PAYLOAD_CHARACTER: None if character is None else character.pk,
+                TABLE_STATE_BEFORE: before,
+                STANCE_OF_ITS_OWN: stance_of_its_own(seat, stance_in(before)),
+                SETUP_SEATS: [seat.pk] if seat_made else [],
+            }
         return record_event(
             expedition,
             KIND_STANCE,
             actor=actor,
-            payload={
-                STANCE_SEAT: seat_ref(seat),
-                STANCE_TABLE_STATE: seat.table_state,
-                STANCE_CHANGED: stance,
-                STANCE_TAKEN: taken,
-            },
+            payload=payload,
+            final=not takes_the_action,
             name=name,
             stance=_stance_words(str(stance), taken),
         )
@@ -1297,6 +1365,17 @@ def set_initiative(
         )
 
 
+def close_the_turn_s_lines(expedition: Expedition) -> None:
+    """The turn is over, by the next begun or by End combat: Undo passes over
+    the lines that mattered only in it (:data:`expeditions.models
+    .ONE_TURN_KINDS`) from here, rather than offering one it would refuse or
+    one whose undo would change nothing. Its initiative was played on, and
+    the action a stance took in it is nobody's to have back."""
+    expedition.events.filter(
+        kind__in=ONE_TURN_KINDS, undoable=True, undone_at__isnull=True
+    ).update(undoable=False)
+
+
 def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
     """Begin the next turn of combat (:func:`_begin_the_next_turn`), once
     everybody who can act has acted (issue #583): Next turn.
@@ -1436,11 +1515,7 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     # A response is a turn's choice, as Defend and Dodge are let go at
     # the turn's start: the workbench's drafts let go of theirs.
     Workbench.objects.filter(expedition=expedition).update(response="")
-    # The turn ending had its initiative played on: Undo passes over its
-    # lines from here, rather than offering one it would refuse.
-    expedition.events.filter(
-        kind__in=INITIATIVE_KINDS, undoable=True, undone_at__isnull=True
-    ).update(undoable=False)
+    close_the_turn_s_lines(expedition)
     begun = record_event(
         expedition,
         KIND_TURN,
@@ -1519,6 +1594,7 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         expedition.turn = 0
         expedition.initiative = {}
         expedition.save(update_fields=["turn", "initiative", "updated_at"])
+        close_the_turn_s_lines(expedition)
         return record_event(
             expedition,
             KIND_COMBAT_ENDED,
@@ -1681,7 +1757,7 @@ def card_of(seat: Seat, fights: Mapping[int, tuple[Battle, ...]]) -> FighterCard
             and not figure.spare_weapons
             and not seat.ground_weapons
         ),
-        battles=() if character is None else fights.get(character.pk, ()),
+        battles=battles_holding(seat, fights),
     )
 
 
@@ -2473,7 +2549,7 @@ def combat_table(
     at_the_table = seats_at_the_table(expedition, members)
     return CombatTable(
         turn=expedition.turn,
-        initiative=initiative.reading(expedition, at_the_table),
+        initiative=initiative.reading(expedition, at_the_table, fights),
         party=tuple(card_of(seat, fights) for seat in at_the_table[: len(members)]),
         others=tuple(card_of(seat, fights) for seat in at_the_table[len(members) :]),
         end_why_not=(

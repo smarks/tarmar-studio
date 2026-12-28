@@ -25,7 +25,7 @@ from expeditions.seating import DEFENDING, DODGING, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import pair, resolve_pairing
+from .helpers import pair, resolve_pairing, waits_for_initiative
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
 from .test_encounter_views import found
@@ -253,7 +253,8 @@ class ActorsTest(WorkbenchTestCase):
         same order Select actor lists, not adjDEX; from the last it goes
         round to the first (issue #520)."""
         moving = self.initiative_against_adj_dex()
-        walked = [self.next_actor().actor]
+        # The first is chosen already (issue #579).
+        walked = [self.read().actor]
         for _ in moving[1:]:
             walked.append(self.next_actor().actor)
         self.assertEqual(walked, moving)
@@ -285,7 +286,10 @@ class ActorsTest(WorkbenchTestCase):
 class ChoicesTest(WorkbenchTestCase):
     def test_each_choice_waits_on_the_one_before_and_says_so(self):
         said = words().workbench
-        read = self.read()
+        # The rolls for initiative come first (issue #579); then nobody, by
+        # the Game Master's own choice.
+        self.assertEqual(self.read().target_why_not, waits_for_initiative())
+        read = self.choose(actor="")
         self.assertEqual(read.target_why_not, said.choose_actor_first)
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.choose(target=self.wolf_ref)
@@ -599,8 +603,7 @@ class ResponsesTest(WorkbenchTestCase):
         said = words().workbench
         Character.objects.filter(pk=self.kael.pk).update(dexterity=18)
         self.chose_the_attack()
-        offered_before = self.shown_undo()
-        combat.set_stance(
+        defended = combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
         self.assertEqual(
@@ -615,10 +618,9 @@ class ResponsesTest(WorkbenchTestCase):
             self.read().order_note,
             said.target_has_acted.format(name=self.wolf.display_name),
         )
-        # A stance line is not one Undo takes back: Undo offers what it
-        # offered before either was written, so the action stands until the
-        # turn ends.
-        self.assertEqual(self.shown_undo(), offered_before)
+        # The line that took it is the one Undo gives it back by.
+        assert defended is not None
+        self.assertEqual(self.shown_undo(), defended.sequence)
         self.next_turn()
         # The new turn's initiative orders the workbench (issue #517): pin
         # Kael ahead of the wolf, whatever the dice gave.
@@ -831,6 +833,7 @@ class WorkbenchPanelTestCase(CombatPanelTestCase):
 
 class WorkbenchPanelTest(WorkbenchPanelTestCase):
     def test_before_an_actor_each_control_says_why_it_waits(self):
+        self.post("workbench_choose", {**self.form(self.bench()), "actor": ""})
         bench = self.bench()
         said = words().workbench
         self.assertIn('id="expedition-workbench-actor"', bench)

@@ -479,6 +479,13 @@ class ControlsReading(ExpeditionTestCase):
         self.assertEqual(self.why(page, control), (False, why))
 
 
+def waits_for_initiative() -> str:
+    """What the workbench says while rolls for initiative wait to be accepted
+    and nobody has been chosen."""
+    said = words().workbench
+    return said.waits_for_initiative.format(next_actor=said.next_actor_button)
+
+
 def response_wanted(target: str, *stances: str) -> str:
     """What the workbench says while an attack waits for the target's
     response, every other choice made.

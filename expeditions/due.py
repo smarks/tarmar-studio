@@ -60,7 +60,13 @@ from .dice import HeldDie, LowestFaces, Owed, refuse_unless_shown, whole_total
 from .models import Expedition, ExpeditionEvent, RollDue, Seat
 from .panels import ARRANGED_PANELS, TURN_PANELS
 from .resolve import engine_lines, rolls_kept
-from .services import ExpeditionRefusal, MovedOn, locked, refuse_unless_seen
+from .services import (
+    ExpeditionRefusal,
+    MovedOn,
+    live_fights,
+    locked,
+    refuse_unless_seen,
+)
 from .wording import words
 
 #: What a key begins with: which of the dashboard's rolls it names.
@@ -305,6 +311,7 @@ def _dice_due(
     expedition: Expedition,
     game_master: Any,
     read: workbench.WorkbenchReading | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> tuple[DieDue, ...]:
     """The rolls due now on a Game Master's dashboard, read from the records:
     their workbench's first, then the table's, for initiative and for
@@ -314,13 +321,15 @@ def _dice_due(
         expedition: The expedition.
         game_master: Whose dashboard.
         read: The workbench, when the caller has read it already.
+        fights: The live battles holding those at the table, when the caller
+            has read them already.
     """
     if not expedition.is_under_way:
         return ()
     seats = seats_at_the_table(expedition)
     return (
         *_workbench_due(expedition, game_master, read),
-        *_initiative_due(expedition, seats),
+        *_initiative_due(expedition, seats, fights),
         *_saves_due(expedition, seats),
     )
 
@@ -331,7 +340,9 @@ def _initiative_key(turn: int, fighter: str) -> str:
 
 
 def _initiative_due(
-    expedition: Expedition, seats: Sequence[Seat] | None = None
+    expedition: Expedition,
+    seats: Sequence[Seat] | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> tuple[DieDue, ...]:
     """The rolls for initiative owed for the turn the table is in
     (:func:`expeditions.initiative.owing`); none on an expedition that has
@@ -343,11 +354,14 @@ def _initiative_due(
     Args:
         expedition: The expedition.
         seats: Every fighter at the table, when the caller has read them.
+        fights: The live battles holding them, when the caller has read them.
     """
     if not expedition.is_under_way:
         return ()
     if seats is None:
         seats = seats_at_the_table(expedition)
+    if fights is None:
+        fights = live_fights(expedition)
     return tuple(
         DieDue(
             key=_initiative_key(expedition.turn, one.ref),
@@ -356,7 +370,7 @@ def _initiative_due(
             fighter=one.ref,
             name=one.name,
         )
-        for one in initiative.owing(seats, initiative.of_turn(expedition) or ())
+        for one in initiative.owing(seats, initiative.of_turn(expedition) or (), fights)
     )
 
 
@@ -491,10 +505,13 @@ class _Standing:
 
 
 def _standing(
-    expedition: Expedition, game_master: Any, read: workbench.WorkbenchReading | None
+    expedition: Expedition,
+    game_master: Any,
+    read: workbench.WorkbenchReading | None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> _Standing:
     """What is due and what has been thrown, read and nothing written."""
-    due = _dice_due(expedition, game_master, read)
+    due = _dice_due(expedition, game_master, read, fights)
     thrown = {row.key: row for row in expedition.rolls_due.all()}
     stale = thrown.keys() - {die.key for die in due}
     if stale:
@@ -813,7 +830,7 @@ def bench_drawn(
     read = workbench.reading(expedition, game_master, fights=fights)
     if not (expedition.is_under_way and game_master.can_manage_users):
         return BenchDrawn(read, None)
-    standing = _standing(expedition, game_master, read)
+    standing = _standing(expedition, game_master, read, fights)
     if not standing.settled:
         with locked(expedition.pk, game_master, under_way=False) as held:
             # The caller read the battles before the lock, and one may have
@@ -1179,6 +1196,7 @@ def _write_initiative(
         expedition.turn,
         {die.fighter: held for die, held in taken},
         initiative.of_turn(expedition) or (),
+        live_fights(expedition),
     )
     return keep_initiative(
         expedition,
@@ -1192,7 +1210,7 @@ def _write_initiative(
 def _why_no_initiative(expedition: Expedition) -> str:
     """Why nobody owes a roll for the turn's initiative."""
     return initiative.why_not_roll(
-        seats_at_the_table(expedition)
+        seats_at_the_table(expedition), live_fights(expedition)
     ) or words().refusals.initiative_already_rolled.format(turn=expedition.turn)
 
 

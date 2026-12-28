@@ -116,9 +116,10 @@ class BesideEachFighterTest(TurnEndTestCase):
     def test_the_marks_follow_the_turn_and_undo_takes_them_back(self) -> None:
         said = words().workbench
         acting = (True, "", "")
+        # The first to move is on the workbench unasked (issue #579).
         self.assertEqual(
             self.marks(),
-            {self.kael_ref: NOTHING, self.mira_ref: NOTHING, self.wolf_ref: NOTHING},
+            {self.kael_ref: acting, self.mira_ref: NOTHING, self.wolf_ref: NOTHING},
         )
         self.choose(actor=self.kael_ref)
         before = self.marks()
@@ -179,12 +180,15 @@ class BesideEachFighterTest(TurnEndTestCase):
         self.strike(self.wolf_ref, self.kael_ref, DEFENDING)
         self.assertEqual(self.marks()[self.kael_ref][1], words().workbench.deed_dodged)
 
-    def test_undo_passes_over_a_stance_taken_by_hand(self) -> None:
+    def test_undo_takes_back_a_stance_taken_by_hand_and_then_the_blow(self) -> None:
         self.strike(self.kael_ref, self.wolf_ref)
+        struck = self.marks()[self.kael_ref][1]
         self.takes(self.mira_ref, DODGING)
         self.undo_last()
+        self.assertEqual(self.marks()[self.mira_ref][1], "")
+        self.assertEqual(self.marks()[self.kael_ref][1], struck)
+        self.undo_last()
         self.assertEqual(self.marks()[self.kael_ref][1], "")
-        self.assertEqual(self.marks()[self.mira_ref][1], words().workbench.deed_dodged)
 
     def test_before_any_roll_is_in_everybody_is_listed_and_marked(self) -> None:
         said = words()

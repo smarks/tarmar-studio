@@ -36,6 +36,7 @@ from expeditions.models import (
     KIND_FIGHT_CLOSED,
     KIND_INITIATIVE_ROLLED,
     KIND_PERSON_TABLES_ROLLED,
+    KIND_STANCE,
     KIND_STARTED,
     KIND_TURN,
     KIND_UNDONE,
@@ -390,15 +391,15 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         self.undo()
         self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
 
-        # Field by field: a stance taken since stays, and the fumble's
-        # penalty, which the line being undone gave, goes.
+        # Field by field: what the table put down since stays, and the
+        # fumble's penalty, which the line being undone gave, goes.
         self.act(A_FUMBLE_OFF_BALANCE)
         combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, combat.DEFENDING, True
+            self.expedition.pk, self.game_master, self.wolf_ref, combat.PRONE, True
         )
         line = self.undo()
         self.assertEqual(
-            Seat.objects.get(figure=self.wolf).table_state, {combat.DEFENDING: True}
+            Seat.objects.get(figure=self.wolf).table_state, {combat.PRONE: True}
         )
         self.assertEqual(line.lines, [])
 
@@ -416,6 +417,8 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, combat.DODGING, True
         )
+        # As one written before a stance could be undone, passed over.
+        ExpeditionEvent.objects.filter(kind=KIND_STANCE).update(undoable=False)
         line = self.undo()
         self.assertEqual(line.payload[PAYLOAD_UNDONE], defended.sequence)
         self.assertEqual(
@@ -847,6 +850,13 @@ class UndoEveryKindTest(FightTestCase):
             self.kael_made_ready(),
             self.roll_initiative_as_shown(),
             self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),
+            combat.set_stance(
+                self.expedition.pk,
+                self.game_master,
+                self.wolf_ref,
+                combat.DEFENDING,
+                True,
+            ),
             refine.refine_figure(
                 self.expedition.pk,
                 self.game_master,

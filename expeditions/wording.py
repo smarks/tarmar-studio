@@ -110,6 +110,7 @@ class RefusalWords:
     undo_changed_since: str = sentence()
     undo_nobody_named: str = sentence()
     undo_readied_turn_passed: str = sentence("name")
+    undo_stance_dice_held: str = sentence("attacker", "target")
     initiative_already_rolled: str = sentence("turn")
     initiative_no_party: str = sentence()
     initiative_no_foe: str = sentence()

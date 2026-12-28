@@ -679,6 +679,7 @@ class HeldDiceAnswerTest(HeldDiceTestCase):
 class HeldDicePanelTestCase(WorkbenchPanelTestCase):
     def chosen(self) -> str:
         """The wolf's attack on Kael chosen, no response; the bench drawn."""
+        self.expedition.refresh_from_db()
         seen = workbench.reading(self.expedition, self.game_master).mark
         workbench.choose(
             self.expedition.pk, self.game_master, seen, {"actor": self.wolf_ref}
@@ -771,6 +772,7 @@ class HeldDicePanelTest(HeldDicePanelTestCase):
     def test_before_the_choices_are_made_no_roll_is_asked_for_and_it_says_why(self):
         """The roll an attack begins with stands in its place, off, and says
         what to choose first; nothing is thrown for it (issue #581)."""
+        self.post("workbench_choose", {**self.form(self.bench()), "actor": ""})
         bench = self.bench()
         self.assert_the_roll_waits(bench, words().workbench.choose_actor_first)
         self.assertFalse(RollDue.objects.exists())

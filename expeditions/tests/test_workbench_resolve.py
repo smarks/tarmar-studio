@@ -136,7 +136,7 @@ class TheOutcomeBeforeResolveTest(ResolveTestCase):
         self.assertEqual(self.kinds(), kinds)
 
     def test_before_the_choices_resolve_waits_as_the_dice_do(self):
-        read = self.read()
+        read = self.choose(actor="")
         self.assertEqual(read.resolve_why_not, words().workbench.choose_actor_first)
         self.assertEqual(read.resolve_why_not, read.dice_why_not)
         self.choose(actor=self.wolf_ref)
@@ -1206,7 +1206,7 @@ class ResolvePanelTest(HeldDicePanelTestCase):
         said = words().workbench
         bench = self.bench()
         for given, why_not in (
-            ({}, said.choose_actor_first),
+            ({"actor": ""}, said.choose_actor_first),
             ({"actor": self.kael_ref}, said.choose_target_first),
             ({"target": self.wolf_ref}, said.choose_option_first),
             (
@@ -1219,8 +1219,7 @@ class ResolvePanelTest(HeldDicePanelTestCase):
                     read = workbench.reading(self.expedition, self.game_master)
                     assert read.exchange is not None
                     given = {"letter": read.exchange.priced_letter}
-                if given:
-                    bench = self.choose(bench, **given)
+                bench = self.choose(bench, **given)
                 self.assert_the_roll_waits(bench, why_not)
         # The last choice made, the same element is live in the same place.
         bench = self.choose(bench, response=workbench.RESPONSE_NONE)

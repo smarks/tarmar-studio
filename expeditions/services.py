@@ -1199,14 +1199,14 @@ class Unchanged:
 
 #: The lines that begin the turn the table is in: a turn begun, and combat
 #: ended, which takes the turn count back to none.
-_TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
+TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
 
 
 def turn_began(expedition: Expedition) -> int:
     """Where the turn the table is in began in the log: the sequence of the
     newest turn begun or combat ended, or 0 when there is neither."""
     return (
-        expedition.events.filter(kind__in=_TURN_BOUNDARIES)
+        expedition.events.filter(kind__in=TURN_BOUNDARIES)
         .order_by(f"-{EVENT_SEQUENCE}")
         .values_list(EVENT_SEQUENCE, flat=True)
         .first()

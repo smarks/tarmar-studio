@@ -1349,7 +1349,8 @@ class StanceAndTurnTest(TableTestCase):
         event = self.stance(kael, DEFENDING)
         self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
         self.assertEqual(event.kind, combat.KIND_STANCE)
-        self.assertFalse(event.undoable)
+        # It took their action, which Undo gives back.
+        self.assertTrue(event.undoable)
         said = words()
         self.assertEqual(
             event.message,
@@ -1366,6 +1367,8 @@ class StanceAndTurnTest(TableTestCase):
         let_go = self.stance(kael, DEFENDING, False)
         self.assertEqual(self.state_of(member=self.kael), {})
         self.assertIn(said.combat_panel.log_not_defending, let_go.message)
+        # The same button takes the stance again.
+        self.assertFalse(let_go.undoable)
 
     def test_defending_and_dodging_are_one_action_and_down_is_beside_them(self):
         wolf = figure_ref(self.wolf.pk)

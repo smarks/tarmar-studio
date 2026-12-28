@@ -126,6 +126,13 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expeditionNames.push(name);
         const { dashboard, bench } = await aTable(page, name);
 
+        // The rolls for initiative wait, and nobody is chosen until they are
+        // in (#579), but by the Game Master, who can let the choice go too.
+        const actorRef = await bench.locator(`${ACTOR} option:not([disabled])`).nth(1).getAttribute('value');
+        await expect(bench.locator(ACTOR)).toHaveValue('');
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(actorRef));
+        await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(''));
+
         // Before an actor: Select target, the options and the responses
         // wait, each saying why.
         await expect(bench.locator(TARGET)).toBeDisabled();
@@ -137,7 +144,6 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         }
 
         // The actor: the first fighter who can act in the turn's order.
-        const actorRef = await bench.locator(`${ACTOR} option:not([disabled])`).nth(1).getAttribute('value');
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(actorRef));
         await expect(bench.locator(ACTOR)).toHaveValue(actorRef);
         await expect(bench.locator('#expedition-workbench-actor-box .expedition-workbench-stats')).toBeVisible();

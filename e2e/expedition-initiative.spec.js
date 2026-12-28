@@ -68,8 +68,10 @@ from common.rolling import Roller
 from expeditions import combat, initiative
 from expeditions.dice import HeldDie
 from expeditions.models import Expedition
+from expeditions.services import live_fights
 
 expedition = Expedition.objects.get(pk=${id})
+fights = live_fights(expedition)
 kept = initiative.of_turn(expedition) or []
 seed = ${seed === null ? 'None' : seed}
 numbers = json.loads('${JSON.stringify(numbers)}')
@@ -78,12 +80,12 @@ if seed is not None:
     roller = Roller(seed)
     numbers = {
         one.ref: roller.roll(one.owed.dice, purpose=one.owed.purpose).total
-        for one in initiative.owing(seats, kept)
+        for one in initiative.owing(seats, kept, fights)
     }
 would = None
 if numbers:
     dice = {ref: HeldDie(number) for ref, number in numbers.items()}
-    rolled, _answers = initiative.accepted(seats, expedition.turn, dice, kept)
+    rolled, _answers = initiative.accepted(seats, expedition.turn, dice, kept, fights)
     would = rolled.kept[initiative.ORDER]
 print("INITIATIVE " + json.dumps({
     "turn": expedition.turn,

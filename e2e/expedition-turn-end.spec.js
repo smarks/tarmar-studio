@@ -4,7 +4,10 @@
  * acted and then Next turn; End turn asks before it leaves anybody out; the
  * list for initiative says how each fighter's turn stands; the first roll of a
  * blow keeps its place, off, until everything is chosen for it; and no quick
- * second press begins a turn, which nothing takes back.
+ * second press begins a turn, which nothing takes back. The first to move is
+ * chosen from the fight's first turn (#579); one a live battle holds is asked
+ * for no roll (#580); and Undo gives back the action a stance pressed by
+ * mistake took.
  */
 
 const {
@@ -15,6 +18,7 @@ const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed, armWithASword,
     partyCards, othersCards, fighterRef, inTheDatabase, COMBAT, WORKBENCH, WORKBENCH_LINE, WORKBENCH_ROLL,
     WORKBENCH_ROLL_WAITING, WORKBENCH_ROLL_THROWN, WORKBENCH_LAST_BLOW, DAMAGE_SET, NEXT_ACTOR, END_TURN, NEXT_TURN,
+    INITIATIVE_ROW, initiativeWaiting, WORKBENCH_WAITS, LOG_ENTRY, onALiveBoard, deleteBattlesNamed,
     TURN_OVER, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, acceptEveryInitiative, chooseAndPaint,
     chooseThePricedAttack, stateOnTheWorkbench, untilPainted, untilNothingPending, DOUBLE_PRESS_DAY, standAt,
 } = require('./expedition');
@@ -26,10 +30,14 @@ const RESOLVE = '#expedition-workbench-resolve';
 test.describe('The end of a turn on the adventure dashboard', () => {
     /** The expeditions each test starts, deleted when the test is over. */
     let expeditionNames = [];
+    /** The live battles each test puts somebody in. */
+    let battleNames = [];
 
     test.afterEach(() => {
         expeditionNames.forEach(deleteExpeditionsNamed);
         expeditionNames = [];
+        battleNames.forEach(deleteBattlesNamed);
+        battleNames = [];
     });
 
     /** An armed member and a beast, their rolls for initiative accepted. */
@@ -114,6 +122,94 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
         await expect(page.locator(TURN)).toBeFocused();
         await expect(over).toHaveCount(0);
+    });
+
+    test('the first to move is chosen from the first turn on, until the Game Master chooses another (#579)', async ({ page }) => {
+        test.setTimeout(150000);
+        const { bench, memberRef, beastRef } = await aTable(page, 'E2E Turn first');
+        const actor = bench.locator(ACTOR);
+        const first = page.locator(`${COMBAT} [data-initiative-total]`).first();
+        await expect(page.locator(TURN)).toHaveAttribute('data-turn', '0');
+        const chosen = await first.getAttribute('data-initiative-ref');
+        const other = chosen === memberRef ? beastRef : memberRef;
+        await expect(actor).toHaveValue(chosen);
+        await expect(markOf(page, chosen)).toHaveAttribute('data-turn-mark', 'acting');
+        await expect(bench.locator('#expedition-workbench-target')).toBeEnabled();
+
+        // The rolls taken back, nobody is; accepted again, the first is.
+        const undo = () => untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await undo();
+        await expect(actor).toHaveValue('');
+        await expect(bench.locator(WORKBENCH_WAITS)).toBeVisible();
+        await acceptEveryInitiative(page);
+        await expect(actor).toHaveValue(await first.getAttribute('data-initiative-ref'));
+
+        // One he chose himself stays, whatever becomes of the rolls.
+        await chooseAndPaint(page, () => actor.selectOption(other));
+        await undo();
+        await expect(actor).toHaveValue(other);
+        await acceptEveryInitiative(page);
+        await expect(actor).toHaveValue(other);
+    });
+
+    test('one a live battle holds is asked for no roll and keeps nobody waiting, and is asked once freed (#580)', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, bench, memberRef, beastRef } = await aTable(page, 'E2E Turn held');
+        const held = uniqueName('Boardbound');
+        const battle = uniqueName('E2E Ford');
+        await createNamedCharacter(page, held);
+        battleNames.push(battle);
+        onALiveBoard(held, battle);
+        await page.goto(dashboard);
+        await addMember(page, held);
+        const actor = bench.locator(ACTOR);
+        await expect(partyCards(page)).toHaveCount(2);
+        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(0);
+        await expect(actor).not.toHaveValue('');
+        expect([memberRef, beastRef]).toContain(await actor.inputValue());
+
+        // Freed, their roll is the one asked for, and it is waited for.
+        deleteBattlesNamed(battle);
+        await page.reload();
+        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(1);
+        const [asked] = Object.keys(await initiativeWaiting(page));
+        expect([memberRef, beastRef]).not.toContain(asked);
+        await expect(actor).toHaveValue('');
+        await expect(bench.locator(WORKBENCH_WAITS)).toBeVisible();
+        await acceptEveryInitiative(page);
+        await expect(actor).not.toHaveValue('');
+    });
+
+    test('Defend pressed by mistake on the last to act: Undo gives the action back, and the workbench', async ({ page }) => {
+        test.setTimeout(150000);
+        const table = await aTable(page, 'E2E Turn misclick');
+        const { bench, memberRef, beastRef } = table;
+        await strikeAndMiss(page, table, beastRef, memberRef);
+        await expect(bench.locator(ACTOR)).toHaveValue(memberRef);
+        const lines = await page.locator(LOG_ENTRY).count();
+        const defend = partyCards(page).first().locator(`[data-focus-key="defending-${memberRef}"]`);
+        const label = await defend.innerText();
+
+        await untilPainted(page, EXPEDITION_POSTS.stance, () => defend.click());
+        const over = bench.locator(TURN_OVER);
+        await expect(over).toBeVisible();
+        await expect(page.locator(NEXT_TURN)).toBeEnabled();
+        await expect(defend).not.toHaveText(label);
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(lines + 1);
+        const pressed = await page.locator(`${LOG_ENTRY}[data-event-kind="stance"] .expedition-log-line`).innerText();
+        await expect(page.locator('#expedition-undo-would')).toContainText(pressed);
+
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(over).toHaveCount(0);
+        await expect(page.locator(NEXT_TURN)).toHaveCount(0);
+        await expect(bench.locator(ACTOR)).toHaveValue(memberRef);
+        await expect(markOf(page, memberRef)).toHaveAttribute('data-turn-mark', 'acting');
+        await expect(defend).toHaveText(label);
+        // The blow before it stands.
+        await expect(markOf(page, beastRef)).toHaveAttribute('data-turn-mark', 'acted');
+
+        await strikeAndMiss(page, table, memberRef, beastRef);
+        await expect(over).toBeVisible();
     });
 
     test('End turn names whoever has not acted, No leaves the turn as it is, and Yes begins the next', async ({ page }) => {

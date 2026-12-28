@@ -515,12 +515,11 @@ class WhatToChooseFirstTest(WorkbenchPanelTestCase):
     def test_both_boxes_say_to_choose_an_actor_then_the_target(self):
         said = words().workbench
         for given, wanted in (
-            ({}, said.choose_actor_first),
+            ({"actor": ""}, said.choose_actor_first),
             ({"actor": self.kael_ref}, said.choose_target_first),
         ):
             with self.subTest(given=given):
-                if given:
-                    self.post("workbench_choose", {**self.form(self.bench()), **given})
+                self.post("workbench_choose", {**self.form(self.bench()), **given})
                 for box in self.boxes():
                     self.assertIn(escape(wanted), box)
                     self.assertRegex(box, r"^<fieldset[^>]* disabled")

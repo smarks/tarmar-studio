@@ -196,6 +196,11 @@ undo_nobody_named = "This cannot be undone: the log does not say whose record it
 # reloaded and gave back last shots by what stood then, which nothing can now
 # replay. {name}: the fighter.
 undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
+# Undo of a line that took a Defend or Dodge, by hand or in an action, while
+# dice held since against its fighter, with a response that changed their
+# stance, keep it to hand back. {attacker}, {target}: the two the dice are held
+# for, the target being the fighter.
+undo_stance_dice_held = "Dice are held on {attacker} → {target}, with a response that changed {target}'s stance. Start that attack over before undoing this."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
 # Initiative is rolled only once there is a fight to order: one of the party
@@ -1002,10 +1007,11 @@ undo_passes_over_several = "Undo passes over {count} lines that still stand, the
 # Said of the last line alone, which undo_last_stands has just named.
 undo_last_stands_why = "Why that line stands: {reason}"
 # Why it is passed over: it is a survival save that was failed; it set the
-# initiative of a turn that is over; or it was set aside, which the log keeps
-# without saying what stood in the way, so these words claim no more than that.
+# initiative of a turn that is over, or took a fighter's action in one; or it
+# was set aside, which the log keeps without saying what stood in the way, so
+# these words claim no more than that.
 undo_passed_failed_save = "A failed survival save is a death, and only Revive reverses one."
-undo_passed_turn_over = "The turn it set the initiative of is over."
+undo_passed_turn_over = "It counted only in its own turn, which is over."
 undo_passed_set_aside = "Undo was tried on it and could not take it back, or it was written before Undo could take back lines of its kind. Set by hand what should change."
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
 # the combat panel's closed_ words.
@@ -1216,8 +1222,9 @@ deed_own = "Own action: {option}"
 held_by_a_battle = "in a battle on the hex board"
 # The same, for one whose character cannot be played.
 not_playable = "character unfinished or gone"
-# In place of the choices after Next turn, while rolls for initiative wait to
-# be accepted and no actor is chosen. {next_actor}: next_actor_button.
+# In place of the choices while rolls for initiative wait to be accepted and
+# no actor has been chosen, as a fight is set up and after Next turn.
+# {next_actor}: next_actor_button.
 waits_for_initiative = "Who moves first is not known until every roll for initiative is accepted; the first to move is then chosen here. To go on without them, choose an actor or press {next_actor}."
 # Meanwhile, in the actor's options, the target's response and the dice, which
 # wait for the same.
