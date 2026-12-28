@@ -9,6 +9,7 @@ from django.test import Client
 from django.utils.html import escape
 
 from battle.models import Battle
+from battle.return_links import battle_address
 from characters.models import Character
 from common.test_helpers import create_character, mark_gate_passed
 from expeditions import combat, combat_views, encounters, workbench
@@ -653,7 +654,7 @@ class TheTurnIsOverTest(TurnEndTestCase):
             bench,
         )
         battle = Battle.objects.get()
-        self.assertIn(f'data-battle-id="{battle.pk}"', idle)
+        self.assertIn(battle_address(battle.pk, self.expedition.pk), idle)
         self.assertIn("Mira", idle)
         for gone in (
             "<select",

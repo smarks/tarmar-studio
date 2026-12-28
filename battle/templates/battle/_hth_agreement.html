@@ -25,7 +25,7 @@ keyboard focus back to the same control. The words are configuration
     {% if hth_agreement.can_rule %}
     <form method="post" action="{% url 'battle:hth-agreement' battle.pk %}" class="agreement-battle-form">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% include "battle/_back_here.html" %}
         <input type="hidden" name="scope" value="battle">
         {% if hth_agreement.whole_battle %}
         <input type="hidden" name="agreed" value="">
@@ -42,7 +42,7 @@ keyboard focus back to the same control. The words are configuration
             <span class="agreement-pair-names">{{ pair.names }}</span>
             <form method="post" action="{% url 'battle:hth-agreement' battle.pk %}" class="agreement-pair-form">
                 {% csrf_token %}
-                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                {% include "battle/_back_here.html" %}
                 <input type="hidden" name="scope" value="pair">
                 <input type="hidden" name="first" value="{{ pair.first }}">
                 <input type="hidden" name="second" value="{{ pair.second }}">
@@ -55,7 +55,7 @@ keyboard focus back to the same control. The words are configuration
     {% endif %}
     <form method="post" action="{% url 'battle:hth-agreement' battle.pk %}" class="agreement-add-form">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% include "battle/_back_here.html" %}
         <input type="hidden" name="scope" value="pair">
         <input type="hidden" name="agreed" value="true">
         <label>

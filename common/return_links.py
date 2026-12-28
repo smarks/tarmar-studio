@@ -77,6 +77,28 @@ def plain_return_link(url: str) -> ReturnLink:
     return ReturnLink(url=url, label=words.back, note=words.note)
 
 
+def registered_return_link(
+    url: str, user: Any, subject: Any = None
+) -> ReturnLink | None:
+    """The way back to one of this site's addresses, in its page's own words.
+
+    Args:
+        url: An address on this site.
+        user: Who is asking.
+        subject: The record the reader was sent to make or edit, if any.
+
+    Returns:
+        The way back, or ``None`` when the address is no page's, when its
+        page registered no words, or when the page answers with none.
+    """
+    try:
+        match = resolve(urlsplit(url).path)
+    except Resolver404:
+        return None
+    provider = _PROVIDERS.get(match.view_name)
+    return None if provider is None else provider(url, match, user, subject)
+
+
 def return_link(request: HttpRequest, subject: Any = None) -> ReturnLink | None:
     """The way back the request carries, in the words of the page it names.
 
@@ -92,11 +114,4 @@ def return_link(request: HttpRequest, subject: Any = None) -> ReturnLink | None:
     url = safe_next_url(request)
     if not url:
         return None
-    try:
-        match = resolve(urlsplit(url).path)
-    except Resolver404:
-        return plain_return_link(url)
-    provider = _PROVIDERS.get(match.view_name)
-    if provider is None:
-        return plain_return_link(url)
-    return provider(url, match, request.user, subject) or plain_return_link(url)
+    return registered_return_link(url, request.user, subject) or plain_return_link(url)

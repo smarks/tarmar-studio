@@ -9,7 +9,7 @@
  */
 
 const { untilTheNextPressCounts } = require('./answered');
-const { expect, searchPicker, untilAnswered } = require('./fixtures');
+const { expect, searchPicker, untilAnswered, TEST_ADMIN } = require('./fixtures');
 const { runDjangoShell, readDjangoJson, readDjangoJsonOnce } = require('./django');
 const { pinDice } = require('./dice');
 
@@ -1408,7 +1408,39 @@ print("${QUIET_DAYS_TAG} " + json.dumps(found(${terrain ? JSON.stringify(terrain
 `, QUIET_DAYS_TAG);
 }
 
+/**
+ * Put a character on the board of a live battle of the Game Master's.
+ * @param {string} characterName - the exact name the spec gave them
+ * @param {string} battleName
+ * @returns {string} the path of the battle's own page
+ */
+function onALiveBoard(characterName, battleName) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from battle.services import create_battle
+from characters.models import Character
+battle = create_battle(
+    get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)}),
+    name=${JSON.stringify(battleName)}, count=1, seed=3,
+    character_ids=(Character.objects.get(name=${JSON.stringify(characterName)}).pk,),
+)
+print("BATTLE " + json.dumps(reverse("battle:detail", args=[battle.pk])))
+`, 'BATTLE');
+}
+
+/** Delete the battles of a name, which lets go whoever they hold. */
+function deleteBattlesNamed(name) {
+    inTheDatabase(`
+from battle.models import Battle
+Battle.objects.filter(name=${JSON.stringify(name)}).delete()
+`);
+}
+
 module.exports = {
+    onALiveBoard,
+    deleteBattlesNamed,
     untilNothingPending,
     OUTCOME,
     expectOutcome,

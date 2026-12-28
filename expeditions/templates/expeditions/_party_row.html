@@ -57,7 +57,7 @@ was open and gives the keyboard focus back.
     {% else %}
     <p class="expedition-member-state expedition-member-incomplete">{% filled party_words.incomplete missing=character.missing_parts|join:", " %}</p>
     {% endif %}
-    {% if row.battle %}{% include "expeditions/_in_battle.html" with name=character.name battle=row.battle %}{% endif %}
+    {% if row.battles %}{% include "expeditions/_in_battle.html" with name=character.name battles=row.battles %}{% endif %}
     {% endif %}
 
     {% include "expeditions/_refusal.html" with message="" %}

@@ -34,8 +34,10 @@ from expeditions.models import (
     KIND_COMBAT_ENDED,
     KIND_DAYS,
     KIND_FIGHT_CLOSED,
+    KIND_INITIATIVE_ROLLED,
     KIND_PERSON_TABLES_ROLLED,
     KIND_STARTED,
+    KIND_TURN,
     KIND_UNDONE,
     UNDOABLE_KINDS,
     Encounter,
@@ -46,7 +48,7 @@ from expeditions.models import (
 )
 from expeditions.refine import WAS
 from expeditions.seating import LAST_SHOT_SPENT, OFF_BALANCE
-from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
+from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, locked
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
@@ -1059,6 +1061,91 @@ class UndoEveryKindTest(FightTestCase):
         self.assertIsNone(offered.event)
         self.assertEqual(
             offered.last_stands, said.undo_last_stands.format(last=newest.message)
+        )
+
+    def test_the_offer_counts_the_lines_it_passes_over_for_one_reason(self):
+        """The blows a fight closed has sealed, said once with the newest
+        named; and with nothing left to take back, said beside why."""
+        said = words().log
+        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+            kind=KIND_TURN, undoable=False
+        )
+        older = encounters.set_figure_pools(
+            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=3
+        )
+        self.act(A_BLOW)
+        newest = self.act(A_BLOW)
+        combat.end_combat(self.expedition.pk, self.game_master)
+        offered = undo.offer(self.expedition)
+        why = words().refusals.undo_sealed
+
+        def sealed(reason: str) -> str:
+            return said.undo_passes_over_several.format(
+                count=2, line=heading_of(newest), reason=reason
+            ).rstrip()
+
+        self.assertEqual((offered.event, offered.passed_over), (older, (sealed(why),)))
+        self.undo()
+        offered = undo.offer(self.expedition)
+        self.assertEqual(
+            (offered.event, offered.why_not, offered.passed_over),
+            # Why Undo is stopped is why they stand: said once.
+            (None, why, (sealed(""),)),
+        )
+
+    def test_a_line_set_aside_and_initiative_of_a_turn_over_say_why(self):
+        said = words().log
+        day = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        type(self.expedition).objects.filter(pk=self.expedition.pk).update(
+            days_in_wilderness=5
+        )
+        self.assert_changed_since()
+        with locked(self.expedition.pk, self.game_master) as expedition:
+            rolled = ExpeditionEvent.objects.create(
+                expedition=expedition,
+                sequence=day.sequence + 1,
+                kind=KIND_INITIATIVE_ROLLED,
+                message="Initiative",
+                undoable=True,
+            )
+        begin_next_turn(self.expedition.pk, self.game_master, 0)
+        self.expedition.refresh_from_db()
+        self.assertEqual(
+            undo.offer(self.expedition).passed_over,
+            tuple(
+                said.undo_passes_over.format(line=heading_of(line), reason=reason)
+                for line, reason in (
+                    (rolled, said.undo_passed_turn_over),
+                    (day, said.undo_passed_set_aside),
+                )
+            ),
+        )
+
+    def test_the_newest_line_set_aside_is_named_once_with_older_ones(self):
+        """Two lines set aside, each by a refused Undo: the newest, which the
+        page has just named, is not named again as one of several."""
+        said = words().log
+        lines = [
+            encounters.set_figure_pools(
+                self.expedition.pk, self.game_master, self.wolf.pk, fatigue=fatigue
+            )
+            for fatigue in (3, 2)
+        ]
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(fatigue_damage=0)
+        for _line in lines:
+            self.assert_changed_since()
+        older, newest = lines
+        offered = undo.offer(self.expedition)
+        self.assertIn(heading_of(newest), offered.last_stands)
+        aside = said.undo_passed_set_aside
+        self.assertEqual(
+            offered.passed_over,
+            (
+                said.undo_last_stands_why.format(reason=aside),
+                said.undo_passes_over.format(line=heading_of(older), reason=aside),
+            ),
         )
 
     def test_the_day_count_changed_since_is_left(self):

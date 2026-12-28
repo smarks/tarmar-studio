@@ -14,7 +14,7 @@ posts; the endpoint enforces who may (``decides_for``).
       data-confirm-danger="true"
       data-confirm-beside="true"{% if not seat.surrender %} hidden{% endif %}>
     {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% include "battle/_back_here.html" %}
     <button type="submit" class="battle-button battle-button-quiet"
             aria-label="{{ seat.surrender_button.label }}">{{ seat.surrender_button.button }}</button>
 </form>

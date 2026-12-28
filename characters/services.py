@@ -3585,8 +3585,8 @@ def release_survival_save(character: Character) -> None:
 
 def live_fights_of(
     characters: Collection[int] | QuerySet[Character],
-) -> dict[int, Battle]:
-    """The live record-writing fight that has each character on its board.
+) -> dict[int, tuple[Battle, ...]]:
+    """The live record-writing fights that have each character on their boards.
 
     A lobby has no board yet. A figure on the board is the one rule
     (tarmar-studio #414): a row is not one, so a character that surrendered
@@ -3599,8 +3599,8 @@ def live_fights_of(
             one query is made however many there are.
 
     Returns:
-        The battle by the character's primary key, for those a battle holds;
-        the oldest, for one that several hold.
+        Every battle that holds a character, the oldest first, by the
+        character's primary key. A character no battle holds has no key.
     """
     seats = (
         BattleCombatant.objects.filter(
@@ -3620,23 +3620,19 @@ def live_fights_of(
         .select_related("battle")
         .order_by("battle_id")
     )
-    fights: dict[int, Battle] = {}
+    fights: dict[int, tuple[Battle, ...]] = {}
     for seat in seats:
-        if seat.character_id not in fights and seat.is_on_the_board():
-            fights[seat.character_id] = seat.battle
+        held_by = fights.get(seat.character_id, ())
+        # The join to the sessions can bring one seat back more than once.
+        if seat.battle not in held_by and seat.is_on_the_board():
+            fights[seat.character_id] = (*held_by, seat.battle)
     return fights
-
-
-def live_fight_of(character: Character) -> Battle | None:
-    """The live record-writing fight that has this character on its board
-    (:func:`live_fights_of`), or ``None``."""
-    return live_fights_of([character.pk]).get(character.pk)
 
 
 def seated_in_a_live_fight(character: Character) -> bool:
     """Whether a live record-writing fight has this character on its board
-    (:func:`live_fight_of`)."""
-    return live_fight_of(character) is not None
+    (:func:`live_fights_of`)."""
+    return character.pk in live_fights_of([character.pk])
 
 
 @dataclass(frozen=True)

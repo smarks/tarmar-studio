@@ -36,7 +36,7 @@ config/battle-rulings.toml).
     {% if working_grants.figures %}
     <form method="post" action="{{ working_grants_url }}" class="working-grant-form">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% include "battle/_back_here.html" %}
         <input type="hidden" name="{{ working_grants.fields.granted }}" value="true">
         <label>
             <span class="sr-only">{{ working_grants.words.figure_label }}</span>

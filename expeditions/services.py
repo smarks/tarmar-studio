@@ -217,8 +217,9 @@ class MemberRow:
         weapon_in_hand: The name of the weapon in hand, or ``""`` for none.
         carries_no_weapon: Whether the character has no weapon at all
             (``Character.carries_no_weapon``); false when not shown.
-        battle: The live battle on the hex board that holds them
-            (:func:`live_fights`), when they are shown; else ``None``.
+        battles: The live battles on the hex board that hold them, the
+            oldest first (:func:`live_fights`), when they are shown; empty
+            for none.
     """
 
     membership: PartyMembership
@@ -227,7 +228,7 @@ class MemberRow:
     condition: CurrentCondition | None
     weapon_in_hand: str
     carries_no_weapon: bool
-    battle: Battle | None = None
+    battles: tuple[Battle, ...] = ()
 
     @property
     def ref(self) -> str:
@@ -254,10 +255,10 @@ def weapon_in_hand_name(character: Character) -> str:
     return character.equipment_rows[index].name
 
 
-def live_fights(expedition: Expedition) -> dict[int, Battle]:
-    """The live battle on the hex board that holds each character at the
-    expedition's table, the party's members and the people standing, by the
-    character's primary key
+def live_fights(expedition: Expedition) -> dict[int, tuple[Battle, ...]]:
+    """The live battles on the hex board that hold each character at the
+    expedition's table, the party's members and the people standing, the
+    oldest first, by the character's primary key
     (:func:`characters.services.live_fights_of`): one query for them all,
     which a page makes once and hands to each reader."""
     at_the_table = Q(
@@ -272,7 +273,9 @@ def live_fights(expedition: Expedition) -> dict[int, Battle]:
 
 
 def member_rows(
-    expedition: Expedition, viewer: Any, fights: Mapping[int, Battle] | None = None
+    expedition: Expedition,
+    viewer: Any,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> list[MemberRow]:
     """The party's members, in roster order, as ``viewer`` may see them.
 
@@ -311,7 +314,7 @@ def member_rows(
                 condition=condition,
                 weapon_in_hand=weapon_in_hand_name(character) if shown else "",
                 carries_no_weapon=shown and character.carries_no_weapon,
-                battle=fights.get(character.pk) if shown else None,
+                battles=fights.get(character.pk, ()) if shown else (),
             )
         )
     return rows

@@ -18,6 +18,8 @@ from django import template
 from django.template.defaultfilters import urlencode
 from django.urls import reverse
 
+from common.templatetags.page_address import page_address_in
+
 register = template.Library()
 
 #: The query parameter a chosen "Sign in" link carries, beside ``next``.
@@ -31,7 +33,8 @@ def sign_in_url(context: template.Context) -> str:
     """The login URL with ``next`` set to this page, and the chosen-sign-in mark.
 
     Args:
-        context: The template context; its ``request`` supplies the path.
+        context: The template context, which says which page this is
+            (:func:`common.templatetags.page_address.page_address_in`).
 
     Returns:
         ``/…/login/?next=<path>&chosen=1``, the path passed through the same
@@ -39,10 +42,10 @@ def sign_in_url(context: template.Context) -> str:
         Django escapes the result for the attribute it is written into.
     """
     login_url = reverse("login")
-    request = context.get("request")
-    if request is None:
+    here = page_address_in(context)
+    if not here:
         return login_url
     return (
-        f"{login_url}?next={urlencode(request.get_full_path())}"
+        f"{login_url}?next={urlencode(here)}"
         f"&{SIGN_IN_CHOSEN_PARAMETER}={SIGN_IN_CHOSEN_VALUE}"
     )

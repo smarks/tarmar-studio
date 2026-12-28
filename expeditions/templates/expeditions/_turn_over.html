@@ -18,7 +18,7 @@ Takes bench, expedition, combat_words, workbench_words and party_words.
     <div id="expedition-turn-over-idle">
         <p>{{ workbench_words.turn_over_idle }}</p>
         {% for reason in bench.standing.reasons %}<p class="expedition-turn-over-reason">{{ reason }}</p>{% endfor %}
-        {% for card in bench.standing.held_by_battles %}{% include "expeditions/_in_battle.html" with name=card.name battle=card.battle %}{% endfor %}
+        {% for card in bench.standing.held_by_battles %}{% include "expeditions/_in_battle.html" with name=card.name battles=card.battles %}{% endfor %}
     </div>
     {% endif %}
     {% if bench.last_blow %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.last_blow outcome_id="expedition-workbench-last-blow" %}{% endif %}

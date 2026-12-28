@@ -14,6 +14,7 @@ in the runner's panel and in a seated player's own; takes ``seat``, a
           action="{% url 'battle:combatant-control' battle.pk seat.combatant_id %}"
           class="control-combatant-form">
         {% csrf_token %}
+        {% include "battle/_back_here.html" %}
         <label class="control-combatant-label">
             <span class="sr-only">{% filled control_words.who_plays name=seat.display_name %}</span>
             <select name="control_mode">

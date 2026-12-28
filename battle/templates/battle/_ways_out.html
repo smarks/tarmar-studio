@@ -1,0 +1,9 @@
+{% comment %}
+The links that leave a battle's page: back to the adventure dashboard it was
+reached from, if it was (tarmar-studio #573; way_back, a
+common.return_links.ReturnLink, or nothing), and to the battle list. Drawn
+whatever the battle's status, so the way back is there when the battle ends or
+a figure surrenders.
+{% endcomment %}
+{% if way_back %}<a href="{{ way_back.url }}" class="battle-button battle-button-outline" id="battle-way-back">{{ way_back.label }}</a>
+{% endif %}<a href="{% url 'battle:list' %}" class="battle-button battle-button-quiet">All battles</a>

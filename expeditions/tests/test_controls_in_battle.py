@@ -12,7 +12,6 @@ from collections.abc import Iterator
 
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils.html import escape
 
 from battle.models import Battle
@@ -122,8 +121,7 @@ class TheSaveIsTheBattlesTest(ControlsInBattleTestCase):
             rf'<li class="expedition-figure expedition-person[^>]*data-figure-id="{self.person.pk}".*?</li>',
             self.content(),
         )
-        address = reverse("battle:detail", args=[battle.pk])
-        self.assertIn(f'<a href="{address}">{escape(battle.name)}</a>', card)
+        self.assertIn(self.link_to(battle), card)
 
 
 class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
@@ -264,7 +262,9 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
                     event, _why = undo.next_undo(expedition)
                     assert event is not None
                     undo._question(expedition, event)
-                    undo._last_stands(expedition, heading_of(event))
+                    undo._last_stands(
+                        undo._newest_standing(expedition), heading_of(event)
+                    )
                 with self.assertNumQueries(len(alone) + more):
                     undo.offer(expedition)
 

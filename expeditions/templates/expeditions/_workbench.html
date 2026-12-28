@@ -78,7 +78,7 @@ and words, and roll, roll_words for the dice.
             {% endif %}
         </div>
         {% if acted %}<p class="expedition-next-step" id="expedition-workbench-acted">{{ acted }}</p>{% endif %}
-        {% if bench.in_battle %}<div id="expedition-workbench-in-battle">{% for card in bench.in_battle %}{% include "expeditions/_in_battle.html" with name=card.name battle=card.battle %}{% endfor %}</div>{% endif %}
+        {% if bench.in_battle %}<div id="expedition-workbench-in-battle">{% for card in bench.in_battle %}{% include "expeditions/_in_battle.html" with name=card.name battles=card.battles %}{% endfor %}</div>{% endif %}
         {% if not acted %}
         <div class="expedition-workbench-boxes">
             <div class="expedition-workbench-box" id="expedition-workbench-actor-box">

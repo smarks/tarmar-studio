@@ -8,6 +8,7 @@ dice. A character's is the record's own, with the dice named.
 from unittest import mock
 
 from django.core.exceptions import PermissionDenied
+from django.utils.html import escape
 from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState, CombatantState
 
@@ -23,10 +24,12 @@ from expeditions import due, encounters, falls, services, undo, workbench
 from expeditions.combat import ATTACKER_ID, combat_table, read_exchange
 from expeditions.dice import HeldDice, HeldDie
 from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS, encounter_groups
+from expeditions.log_entries import heading_of
 from expeditions.models import (
     KIND_DEATH,
     KIND_REVIVE,
     KIND_SURVIVAL_SAVE,
+    KIND_TURN,
     ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
@@ -761,6 +764,105 @@ class UndoAndTheFallenTest(FallTestCase):
         )
         blow.refresh_from_db()
         self.assertIsNone(blow.undone_at)
+
+    def test_undo_says_which_line_the_save_taken_back_still_seals_and_why(self):
+        """Issue #575, as it was played: a pool set in a fight, the save made
+        and taken back. Undo then goes past the pool set, which stands, to an
+        older line, and says so though the log's newest line is its own."""
+        said = words().log
+        older = encounters.set_figure_pools(
+            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=3
+        )
+        self.act([*A_HIT, *DAMAGE])
+        ExpeditionEvent.objects.filter(
+            expedition=self.expedition, sequence__gt=older.sequence
+        ).update(undoable=False, kind=KIND_TURN)
+        pools = services.set_member_pools(
+            self.expedition.pk, self.game_master, self.kael.pk, fatigue=-self.fatigue
+        )
+        self.assertEqual(undo.offer(self.expedition).passed_over, ())
+        with survival_save_showing(1, 1, 1):
+            save = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
+        self.assertEqual(save.payload[PAYLOAD_CLOSED], [self.kael.pk])
+        self.assertEqual(undo.offer(self.expedition).passed_over, ())
+        self.undo()
+
+        offered = undo.offer(self.expedition)
+        self.assertEqual(offered.event, older)
+        self.assertEqual(
+            offered.passed_over,
+            (
+                said.undo_passes_over.format(
+                    line=heading_of(pools), reason=words().refusals.undo_sealed
+                ),
+            ),
+        )
+        self.login_as(self.game_master)
+        page = self.client.get(self.url("dashboard")).content.decode()
+        self.assertIn(escape(offered.passed_over[0]), page)
+        self.assertRegex(
+            page,
+            r'id="expedition-undo"[^>]*aria-describedby="[^"]*expedition-undo-passed-over',
+        )
+
+    def test_a_made_save_set_aside_stands_and_seals_what_came_before_it(self):
+        """A save made, and changed on the record since: Undo tried on it is
+        refused, and the note says so of the save, and of the pool set before
+        it that a save of its character stands."""
+        said = words().log
+        older = encounters.set_figure_pools(
+            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=3
+        )
+        pools = services.set_member_pools(
+            self.expedition.pk, self.game_master, self.kael.pk, fatigue=-self.fatigue
+        )
+        with survival_save_showing(1, 1, 1):
+            save = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.kael_ref
+            )
+        Character.objects.filter(pk=self.kael.pk).update(last_survival_save_pools="")
+        with self.assertRaises(undo.SetAside):
+            self.undo()
+        save.refresh_from_db()
+        self.assertTrue(save.is_final)
+        self.assertTrue(Character.objects.get(pk=self.kael.pk).is_alive)
+        offered = undo.offer(self.expedition)
+        self.assertEqual(offered.event, older)
+        self.assertIn(heading_of(save), offered.last_stands)
+        self.assertEqual(
+            offered.passed_over,
+            (
+                said.undo_last_stands_why.format(reason=said.undo_passed_set_aside),
+                said.undo_passes_over.format(
+                    line=heading_of(pools), reason=words().refusals.undo_sealed
+                ),
+            ),
+        )
+
+    def test_a_failed_save_passed_over_says_only_revive_reverses_it(self):
+        said = words().log
+        self.the_wolf_dying()
+        with survival_save_showing(6, 6, 6):
+            save = roll_fighter_save(
+                self.expedition.pk, self.game_master, self.wolf_ref
+            )
+        self.assertTrue(save.is_final)
+        # The log's last line, which the page has named already.
+        self.assertEqual(
+            undo.offer(self.expedition).passed_over,
+            (said.undo_last_stands_why.format(reason=said.undo_passed_failed_save),),
+        )
+        begin_next_turn(self.expedition.pk, self.game_master, 0)
+        self.assertEqual(
+            undo.offer(self.expedition).passed_over,
+            (
+                said.undo_passes_over.format(
+                    line=heading_of(save), reason=said.undo_passed_failed_save
+                ),
+            ),
+        )
 
     def test_a_save_taken_back_no_longer_seals_what_came_before_it(self):
         """With no fight open to close, a made save taken back leaves the

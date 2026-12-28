@@ -49,7 +49,6 @@
 const {
     test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter, searchPicker,
 } = require('./fixtures');
-const { readDjangoJson } = require('./django');
 const { pinDice } = require('./dice');
 const { uniqueName } = require('./unique-name');
 const {
@@ -58,7 +57,7 @@ const {
     untilPainted, chooseAndPaint, typeAHit, WORKBENCH_OUTCOME, WORKBENCH_LAST_BLOW,
     WORKBENCH_LINE, chooseThePricedAttack, setOnTheWorkbench, inTheDatabase, memberRow, LOG_ENTRY,
     CONFIRM_YES, DAMAGE_SET, openDamageSet, SEED_OF_A_NATURAL_20,
-    SAVE_ROW, saveRow,
+    SAVE_ROW, saveRow, onALiveBoard, deleteBattlesNamed,
     WORKBENCH_ROLL_WAITING, WORKBENCH_ROLL_THROWN, NEXT_ACTOR, NEXT_TURN, TURN_OVER,
     acceptEveryInitiative,
 } = require('./expedition');
@@ -108,36 +107,6 @@ async function outOnThePartyPage(page, context, member, dashboard, { andBackIn =
     }
     await partyPage.close();
     await page.goto(dashboard);
-}
-
-/**
- * Put a character on the board of a live battle of the Game Master's.
- * @param {string} characterName - the exact name the spec gave them
- * @param {string} battleName
- * @returns {string} the path of the battle's own page
- */
-function onALiveBoard(characterName, battleName) {
-    return readDjangoJson(`
-import json
-from django.contrib.auth import get_user_model
-from django.urls import reverse
-from battle.services import create_battle
-from characters.models import Character
-battle = create_battle(
-    get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)}),
-    name=${JSON.stringify(battleName)}, count=1, seed=3,
-    character_ids=(Character.objects.get(name=${JSON.stringify(characterName)}).pk,),
-)
-print("BATTLE " + json.dumps(reverse("battle:detail", args=[battle.pk])))
-`, 'BATTLE');
-}
-
-/** Delete the battles of a name, which lets go whoever they hold. */
-function deleteBattlesNamed(name) {
-    inTheDatabase(`
-from battle.models import Battle
-Battle.objects.filter(name=${JSON.stringify(name)}).delete()
-`);
 }
 
 test.describe('The adventure dashboard: the combat workbench', () => {
@@ -768,7 +737,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await createNamedCharacter(page, held);
         armWithASword(held);
         const battlePath = onALiveBoard(held, battleName);
-        const toTheBattle = `a[href="${battlePath}"]`;
+        const toTheBattle = `a[href^="${battlePath}?"]`;
 
         // On their row in Add a character, which adds them all the same.
         await page.goto(dashboard);
@@ -827,7 +796,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         // member can be chosen again, their save is shown and the line undone,
         // and nothing names it.
         await heldRow.locator(toTheBattle).click();
-        await expect(page).toHaveURL(new RegExp(`${battlePath}$`));
+        await expect(page).toHaveURL(new RegExp(`${battlePath}\\?expedition=\\d+$`));
         deleteBattlesNamed(battleName);
         await page.goto(dashboard);
         await expect(page.locator(`${saveRow(heldRef)}-accept`)).toBeEnabled();

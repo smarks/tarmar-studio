@@ -15,7 +15,8 @@ anything older.
 A line that touched a character sealed since is not undone, and is passed
 over too: a blow is not handed back across a death, and one player's fight
 closing does not take Undo from the rest of the table. The page says which
-line Undo would take back before it is pressed, and for a line that stood
+line Undo would take back before it is pressed, names the lines it passes over
+to get there and why (:func:`_passed_over`), and for a line that stood
 figures it asks first, since their going may delete a person's character
 (:func:`offer`). A day count's line whose checks met encounters
 (:mod:`expeditions.days`) is such a line: undoing the day takes back what it
@@ -49,6 +50,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum, auto
 from typing import Any
 
 from django.db import transaction
@@ -71,6 +73,7 @@ from .events import record_event
 from .log_entries import heading_of
 from .models import (
     EVENT_SEQUENCE,
+    INITIATIVE_KINDS,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
@@ -131,6 +134,7 @@ from .services import (
     PAYLOAD_CLOSED,
     PAYLOAD_FIGURE,
     PAYLOAD_LAST_SAVE_AFTER,
+    PAYLOAD_SAVED,
     PAYLOAD_SAVED_AT_AFTER,
     PAYLOAD_SAVED_AT_BEFORE,
     PAYLOAD_SAVED_TOGETHER,
@@ -180,8 +184,75 @@ def _touched(event: ExpeditionEvent) -> set[int]:
     return set()
 
 
+class PassedOver(Enum):
+    """Why Undo passes over a line that still stands, of a kind it takes back."""
+
+    SEALED = auto()
+    FAILED_SAVE = auto()
+    TURN_OVER = auto()
+    SET_ASIDE = auto()
+
+    @property
+    def reason(self) -> str:
+        """Why, in configured words: a seal's are those Undo is refused in."""
+        said = words().log
+        return {
+            PassedOver.SEALED: words().refusals.undo_sealed,
+            PassedOver.FAILED_SAVE: said.undo_passed_failed_save,
+            PassedOver.TURN_OVER: said.undo_passed_turn_over,
+            PassedOver.SET_ASIDE: said.undo_passed_set_aside,
+        }[self]
+
+
+@dataclass(frozen=True)
+class NextUndo:
+    """Where Undo's walk back through the log ends.
+
+    Attributes:
+        event: The line Undo would undo now, or ``None`` for none.
+        passed_over: The lines that still stand, of kinds Undo takes back,
+            that it passed over to get there, the newest first, by why.
+    """
+
+    event: ExpeditionEvent | None
+    passed_over: Mapping[PassedOver, Sequence[ExpeditionEvent]]
+
+
+def _why_final(event: ExpeditionEvent, *, turn_begun_since: bool) -> PassedOver:
+    """Why a line that is final (``ExpeditionEvent.is_final``) is so.
+
+    Args:
+        event: The line.
+        turn_begun_since: Whether a turn has begun after it.
+    """
+    if event.kind == KIND_SURVIVAL_SAVE and not event.payload.get(PAYLOAD_SAVED, True):
+        return PassedOver.FAILED_SAVE
+    if event.kind in INITIATIVE_KINDS and turn_begun_since:
+        return PassedOver.TURN_OVER
+    return PassedOver.SET_ASIDE
+
+
 def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
-    """The line Undo would undo now.
+    """The line Undo would undo now (:func:`_walk_back`).
+
+    Returns:
+        The line and ``""``; or ``None`` and why not, in words, when every
+        line left that could be undone touches a character sealed since; or
+        ``None`` and ``""`` when there is nothing to undo.
+    """
+    reached = _walk_back(expedition)
+    return reached.event, _why_stopped(reached)
+
+
+def _why_stopped(reached: NextUndo) -> str:
+    """Why Undo has no line to take back, when seals are why; else ``""``."""
+    if reached.event is None and PassedOver.SEALED in reached.passed_over:
+        return words().refusals.undo_sealed
+    return ""
+
+
+def _walk_back(expedition: Expedition) -> NextUndo:
+    """Walk back through the log to the line Undo would undo now.
 
     Reads only. A line counts as one Undo can take back only when it is
     marked undoable and its kind is one Undo still knows how to take back.
@@ -191,14 +262,10 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
     release still serving during a deploy (the migration runs before the
     switch) or by one rolled back to (a rollback reverses no migration).
     Undo passes over such a line rather than fail on it.
-
-    Returns:
-        The line and ``""``; or ``None`` and why not, in words, when every
-        line left that could be undone touches a character sealed since; or
-        ``None`` and ``""`` when there is nothing to undo.
     """
     sealed: set[int] = set()
-    passed_over_sealed = False
+    passed_over: dict[PassedOver, list[ExpeditionEvent]] = {}
+    turn_begun_since = False
     newest_first = expedition.events.order_by(f"-{EVENT_SEQUENCE}")
     for event in newest_first.iterator():
         # A fight closed wrote a history line that stands whatever becomes
@@ -208,12 +275,17 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
             continue
         if event.undoable and event.kind in UNDOABLE_KINDS:
             if _touched(event) & sealed:
-                passed_over_sealed = True
+                passed_over.setdefault(PassedOver.SEALED, []).append(event)
                 continue
-            return event, ""
+            return NextUndo(event, passed_over)
+        if event.is_final:
+            why = _why_final(event, turn_begun_since=turn_begun_since)
+            passed_over.setdefault(why, []).append(event)
+        if event.kind == KIND_TURN:
+            turn_begun_since = True
         if event.kind in SEALING_KINDS:
             sealed.add(event.payload.get(PAYLOAD_CHARACTER))
-    return None, words().refusals.undo_sealed if passed_over_sealed else ""
+    return NextUndo(None, passed_over)
 
 
 def _stood_with_the_day(
@@ -286,6 +358,9 @@ class Offer:
             Undo would take back in its place, if anything. Else ``""``.
         with_it: The lines the same press takes back beside it: the other
             survival saves accepted together. Empty for every other line.
+        passed_over: One sentence for each reason Undo passes over lines that
+            still stand to reach ``event``, naming the newest of them
+            (:func:`_passed_over`). Empty when it passes over none.
     """
 
     event: ExpeditionEvent | None
@@ -294,6 +369,7 @@ class Offer:
     last_stands: str = ""
     with_it: tuple[str, ...] = ()
     line: str = ""
+    passed_over: tuple[str, ...] = ()
 
 
 def offer(expedition: Expedition) -> Offer:
@@ -301,9 +377,18 @@ def offer(expedition: Expedition) -> Offer:
 
     Reads only.
     """
-    event, why_not = next_undo(expedition)
+    reached = _walk_back(expedition)
+    event = reached.event
+    newest = _newest_standing(expedition)
+    passed_over = _passed_over(reached, newest)
     if event is None:
-        return Offer(None, why_not, "", _last_stands(expedition, ""))
+        return Offer(
+            None,
+            _why_stopped(reached),
+            "",
+            _last_stands(newest, ""),
+            passed_over=passed_over,
+        )
     together = _accepted_together(expedition, event)
     named = [event]
     if together:
@@ -317,10 +402,48 @@ def offer(expedition: Expedition) -> Offer:
         event,
         _held_by_a_battle(event, together),
         _question(expedition, event),
-        _last_stands(expedition, line),
+        _last_stands(newest, line),
         tuple(with_it),
         line,
+        passed_over,
     )
+
+
+def _passed_over(reached: NextUndo, newest: ExpeditionEvent | None) -> tuple[str, ...]:
+    """What the page says of the lines Undo passes over that still stand:
+    which, and why (issue #575).
+
+    A long fight closed can seal dozens of lines at once, so each reason is
+    said once, with how many it holds for and the newest of them. The log's
+    newest line, which :func:`_last_stands` has named already when it is
+    final, is not named again: why it stands is said apart from the rest.
+    Seals that leave Undo nothing to take back are not given as a reason here,
+    since the page says them as why Undo is stopped (:func:`_why_stopped`).
+
+    Args:
+        reached: Where Undo's walk back ended.
+        newest: The log's newest line that stands.
+    """
+    said = words().log
+    sentences = []
+    for why, lines in reached.passed_over.items():
+        stopped_by_it = why is PassedOver.SEALED and reached.event is None
+        reason = "" if stopped_by_it else why.reason
+        if lines[0].is_final and lines[0] == newest:
+            sentences.append(said.undo_last_stands_why.format(reason=reason))
+            lines = lines[1:]
+        if not lines:
+            continue
+        line = heading_of(lines[0])
+        sentence = (
+            said.undo_passes_over.format(line=line, reason=reason)
+            if len(lines) == 1
+            else said.undo_passes_over_several.format(
+                count=len(lines), line=line, reason=reason
+            )
+        )
+        sentences.append(sentence.rstrip())
+    return tuple(sentences)
 
 
 def _held_by_a_battle(
@@ -376,7 +499,17 @@ def _question(expedition: Expedition, event: ExpeditionEvent) -> str:
     return question.format(line=heading_of(event), count=standing.count())
 
 
-def _last_stands(expedition: Expedition, offered: str) -> str:
+def _newest_standing(expedition: Expedition) -> ExpeditionEvent | None:
+    """The newest line that has not been undone and is not an undo's own."""
+    return (
+        expedition.events.filter(undone_at__isnull=True)
+        .exclude(kind=KIND_UNDONE)
+        .order_by(f"-{EVENT_SEQUENCE}")
+        .first()
+    )
+
+
+def _last_stands(newest: ExpeditionEvent | None, offered: str) -> str:
     """What the page says when the log's newest line is one Undo will not
     take back though its kind is one it does (``ExpeditionEvent.is_final``).
 
@@ -384,19 +517,10 @@ def _last_stands(expedition: Expedition, offered: str) -> str:
     and a failed save, the newest thing that happened, reads as if Undo had
     simply not got to it yet.
 
-    The newest line is the newest that has not been undone and is not an
-    undo's own line.
-
     Args:
-        expedition: The expedition.
+        newest: The log's newest line that stands (:func:`_newest_standing`).
         offered: What Undo would take back in its place (:attr:`Offer.line`).
     """
-    newest = (
-        expedition.events.filter(undone_at__isnull=True)
-        .exclude(kind=KIND_UNDONE)
-        .order_by(f"-{EVENT_SEQUENCE}")
-        .first()
-    )
     if newest is None or not newest.is_final:
         return ""
     said = words().log
@@ -458,7 +582,7 @@ def _writes_to(event: ExpeditionEvent) -> list[int]:
 
 
 def _living(
-    character_ids: Sequence[int], fights: Mapping[int, Battle] | None = None
+    character_ids: Sequence[int], fights: Mapping[int, tuple[Battle, ...]] | None = None
 ) -> dict[int, Character]:
     """The characters an undo is about to write to, by primary key, each
     asked in turn before any is written to.

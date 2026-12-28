@@ -788,7 +788,7 @@ def bench_drawn(
     expedition: Expedition,
     game_master: Any,
     *,
-    fights: Mapping[int, Battle] | None = None,
+    fights: Mapping[int, tuple[Battle, ...]] | None = None,
 ) -> BenchDrawn:
     """The combat workbench for a page or a panel being drawn, with the die
     it owes, and the rolls owed for initiative and the survival saves, thrown

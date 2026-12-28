@@ -180,8 +180,8 @@ not_on_the_menu = "{attacker} has no such option against {target} now"
 undo_nothing = "There is nothing to undo"
 # The newest line that could be undone touches a character sealed since: a
 # survival save, a death, a revive, or a fight closed with its line in their
-# history.
-undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history. Set their Fatigue and Body by hand."
+# history. Said too of each such line Undo passes over (undo_passes_over).
+undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history, which stands even if a save closed it and has been taken back. Set Fatigue and Body by hand where they are wrong, and remove from the party any character it created."
 # Mark dead for a monster dead already, and Revive for one that is not.
 already_dead = "{name} is dead already"
 not_dead = "{name} is not dead"
@@ -386,6 +386,9 @@ carries_no_weapon = "Carries no weapon"
 # who. {battle}: the battle's name, a link to its page, where it can be
 # finished or deleted, and a figure in it can surrender.
 in_battle = "{name} is in {battle} on the hex board: finish or delete that battle, or have {name} surrender there, to free them."
+# The same for a fighter several live battles hold (issue #574). {count}: how
+# many. {battles}: their names, the oldest first, each a link to its page.
+in_battles = "{name} is in {count} battles on the hex board, {battles}: finish or delete each one, or have {name} surrender there, to free them."
 # The accessible name of the button that opens a member's sheet.
 open_sheet = "Open {name}'s sheet"
 set_pools_summary = "Set Fatigue / Body"
@@ -988,6 +991,22 @@ final_mark = "cannot be undone"
 # {line}: the older line Undo would take back in its place.
 undo_last_stands = "The last line cannot be taken back: {last}"
 undo_last_stands_instead = "The last line cannot be taken back: {last}. Undo would take back an earlier one: {line}"
+# Under what Undo would take back, for the lines that still stand and that Undo
+# passes over to reach it, and why (issue #575). {line}: the line, as
+# the log names it. {reason}: one of the undo_passed_ words below, or
+# undo_sealed; left out where that is said as why Undo is stopped.
+undo_passes_over = "Undo passes over a line that still stands: {line}. {reason}"
+# The same when it passes over several for one reason. {count}: how many.
+# {line}: the newest of them.
+undo_passes_over_several = "Undo passes over {count} lines that still stand, the newest of them: {line}. {reason}"
+# Said of the last line alone, which undo_last_stands has just named.
+undo_last_stands_why = "Why that line stands: {reason}"
+# Why it is passed over: it is a survival save that was failed; it set the
+# initiative of a turn that is over; or it was set aside, which the log keeps
+# without saying what stood in the way, so these words claim no more than that.
+undo_passed_failed_save = "A failed survival save is a death, and only Revive reverses one."
+undo_passed_turn_over = "The turn it set the initiative of is over."
+undo_passed_set_aside = "Undo was tried on it and could not take it back, or it was written before Undo could take back lines of its kind. Set by hand what should change."
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
 # the combat panel's closed_ words.
 fight_closed = "{name}'s fight is closed: {reason}"
