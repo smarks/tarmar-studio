@@ -169,7 +169,7 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         // that form, and no one stands.
         await openByHand(page, BY_HAND.people);
         await page.locator('#expedition-person-calling').fill('guard dog');
-        await expect(page.locator('#expedition-person-add')).toBeDisabled();
+        await expect(page.locator('#expedition-person-add')).toBeHidden();
         await expect(page.locator('#expedition-person-add-why')).toHaveText(/guard dog/);
         await addPeople(page, 'guard dog', 1, { expectStatus: 400, sentAnyway: true });
         await expect(foldOf(page, BY_HAND.people).locator('[data-expedition-error]')).toBeVisible();

@@ -173,8 +173,8 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         for (const wrong of ['7', '0', '-1']) {
             await box(page, first).fill(wrong);
             await expect(page.locator(`${initiativeRow(first)}-verdict`)).toHaveText(why);
-            await expect(page.locator(`${initiativeRow(first)}-accept`)).toBeDisabled();
-            await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+            await expect(page.locator(`${initiativeRow(first)}-accept`)).toBeHidden();
+            await expect(page.locator(ACCEPT_ALL)).toBeHidden();
             await expect(page.locator(WHY_NOT)).toBeVisible();
             await expect(page.locator(ACCEPT_ALL)).toHaveAccessibleDescription(
                 `${title} ${await page.locator(WHY_NOT).textContent()}`,
@@ -184,7 +184,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await accept(page, memberRef);
         await expect(box(page, first)).toHaveValue('-1');
         expect(await thrownFor(page, initiativeRow(first))).toBe(thrown[first]);
-        await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+        await expect(page.locator(ACCEPT_ALL)).toBeHidden();
         await expect(page.locator(WHY_NOT)).toBeVisible();
         expect(Object.keys(kept(dashboard))).toEqual([memberRef]);
         // Put right, both are on again and the reason is gone.

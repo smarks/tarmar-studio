@@ -11,7 +11,6 @@ import re
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
 from battle.models import Battle, BattleCombatant
@@ -104,16 +103,18 @@ class InABattleTestCase(LiveBoard, ResolveTestCase):
 
 
 class AHeldFighterIsNotChosenTest(InABattleTestCase):
-    def test_they_are_listed_in_both_lists_with_why_and_cannot_be_chosen(self):
+    def test_they_are_in_neither_list_and_cannot_be_chosen(self):
+        """The battle that holds them is named beside the lists (#582)."""
         self.choose(actor=self.kael_ref)
         read = self.read()
-        for name, entries in (
-            ("actors", read.actors),
-            ("shown targets", read.shown_targets),
+        for name, entries, shown in (
+            ("actors", read.actors, read.shown_actors),
+            ("targets", read.targets, read.shown_targets),
         ):
             with self.subTest(entries=name):
                 mira = next(one for one in entries if one.ref == self.mira_ref)
                 self.assertEqual(mira.why_not, self.mira_held)
+                self.assertNotIn(mira, shown)
         for given in (
             {"actor": self.mira_ref},
             {"actor": self.kael_ref, "target": self.mira_ref},
@@ -140,7 +141,8 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
                 self.assertEqual(str(refused.exception), self.mira_held)
 
     def test_a_fallen_fighter_is_left_out_of_the_targets_though_held(self):
-        """Only the battle's hold keeps an entry that cannot be chosen."""
+        """And the battle's hold on them is not said: their death is what
+        keeps them from being chosen."""
         self.choose(actor=self.kael_ref)
         Character.objects.filter(pk=self.mira.pk).update(
             is_alive=False, death_cause="a fall"
@@ -170,6 +172,23 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
         self.assertEqual(
             read.resolve_why_not, said.actor_unchosen.format(reason=kael_held)
         )
+
+
+class SelectAfterActingTest(ResolveTestCase):
+    def test_a_pairing_whose_attacker_has_acted_has_no_select_until_next_turn(self):
+        """Chosen, the workbench could do nothing with it this turn (#582)."""
+        self.strike(self.wolf_ref, self.kael_ref)
+        (entry,) = self.read().pairings
+        self.assertEqual(
+            entry.select_why_not,
+            words().workbench.actor_has_acted.format(
+                name=self.wolf.display_name,
+                next_actor=words().workbench.next_actor_button,
+            ),
+        )
+        self.next_turn()
+        (entry,) = self.read().pairings
+        self.assertEqual(entry.select_why_not, "")
 
 
 class TheTurnPassesOverThemTest(InABattleTestCase):
@@ -314,8 +333,10 @@ class DiceAlreadyHeldTest(LiveBoard, ResolveTestCase):
         self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
         self.assertEqual(read.dice_why_not, held)
         self.assertEqual(read.resolve_why_not, held)
-        kael = next(one for one in read.shown_targets if one.chosen)
+        kael = next(one for one in read.targets if one.chosen)
         self.assertEqual(kael.why_not, held)
+        # Said with the name where the choice is shown in words.
+        self.assertEqual(kael.said, f"{kael.words} ({held})")
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_now()
         self.assertEqual(str(refused.exception), held)
@@ -347,20 +368,16 @@ class TheBattleOnThePageTest(LiveBoard, WorkbenchPanelTestCase):
         super().setUp()
         self.mira_ref = member_ref(self.mira.pk)
 
-    def test_the_lists_say_why_and_the_battle_is_linked_beside_them(self):
+    def test_the_lists_leave_them_out_and_the_battle_is_linked_beside_them(self):
         battle = self.on_a_live_board(self.mira)
         self.post(
             "workbench_choose", {**self.form(self.bench()), "actor": self.kael_ref}
         )
         bench = self.bench()
-        why = escape(self.refusal_of("Mira"))
         for name in ("actor", "target"):
             with self.subTest(select=name):
                 entries = found(rf'<select name="{name}".*?</select>', bench)
-                self.assertRegex(
-                    entries,
-                    rf'<option value="{self.mira_ref}" disabled>[^<]*{re.escape(why)}',
-                )
+                self.assertNotIn(f'value="{self.mira_ref}"', entries)
                 self.assertIn(
                     'aria-describedby="expedition-workbench-in-battle"', entries
                 )

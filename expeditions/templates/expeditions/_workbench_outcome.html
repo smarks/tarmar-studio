@@ -18,13 +18,14 @@ Takes outcome, outcome_id, expedition and workbench_words.
     {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
     {% with setting=outcome.setting %}
     {% if setting %}
-    {# The Game Master's override of the blow's damage, folded away. The fold and its boxes are named for the blow, so the next one's starts shut and holds nothing typed for this one. While the blow cannot be played again with its damage set the controls are off, and the reason stands under the fold, open or shut. #}
+    {# The Game Master's override of the blow's damage, folded away. The fold and its boxes are named for the blow, so the next one's starts shut and holds nothing typed for this one. While the blow cannot be played again with its damage set, the reason stands in its place. #}
+    {% if setting.why_not %}<p class="control-why" id="expedition-workbench-set-why-not">{{ setting.why_not }}</p>{% else %}
     <details class="expedition-control" id="expedition-workbench-set" data-expedition-details="workbench-set-{{ setting.action }}">
         <summary id="expedition-workbench-set-summary" data-focus-key="workbench-set-summary">{% filled workbench_words.set_summary target=setting.target %}</summary>
         <form method="post" action="{% url 'expeditions:workbench_set_damage' expedition.pk %}" class="expedition-control-form" id="expedition-workbench-set-form" data-expedition-action data-damage-set>
             <input type="hidden" name="sequence" value="{{ setting.action }}">
             <input type="hidden" name="seen" value="{{ setting.seen }}">
-            <fieldset class="expedition-control-row" id="expedition-workbench-set-fields" aria-labelledby="expedition-workbench-set-summary"{% if setting.why_not %} disabled aria-describedby="expedition-workbench-set-why-not"{% endif %}>
+            <fieldset class="expedition-control-row" id="expedition-workbench-set-fields" aria-labelledby="expedition-workbench-set-summary">
                 <label>{{ workbench_words.set_fatigue_label }}
                     <input type="number" name="fatigue" value="{{ setting.fatigue }}" min="0" inputmode="numeric" autocomplete="off" id="expedition-workbench-set-fatigue" data-focus-key="workbench-set-fatigue-{{ setting.action }}">
                 </label>
@@ -36,7 +37,7 @@ Takes outcome, outcome_id, expedition and workbench_words.
             </fieldset>
         </form>
     </details>
-    {% if setting.why_not %}<p class="control-why" id="expedition-workbench-set-why-not">{{ setting.why_not }}</p>{% endif %}
+    {% endif %}
     {% endif %}
     {% endwith %}
 </div>

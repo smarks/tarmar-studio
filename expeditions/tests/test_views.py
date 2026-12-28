@@ -1330,9 +1330,9 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
 
     def test_at_the_most_days_there_is_no_day_to_add(self):
         self.set_on_the_record(days_in_wilderness=MAX_DAYS_IN_WILDERNESS)
-        more = re.search(r"<button[^>]*expedition-days-more[^>]*>", self.content())
-        assert more is not None
-        self.assertIn(" disabled", more.group())
+        content = self.content()
+        self.assertNotIn('id="expedition-days-more"', content)
+        self.assertIn('id="expedition-days-more-why"', content)
 
     def test_the_notes_are_shown_in_their_box_as_text(self):
         notes = "The ford is out </textarea><script>alert(1)</script> & more"
@@ -1401,10 +1401,10 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         # A list chosen from is put back by a browser as a box is: the days
         # panel's terrain; the encounters panel's terrain, the kind and the
         # difficulty; on the Refine form the armour tier and each attack's
-        # weapon class; and the combat workbench's Select actor and Select
-        # target.
+        # weapon class; and the combat workbench's Select actor (Select
+        # target comes once there is an actor, #582).
         selects = re.findall(r"<select[^>]*>", self.content())
-        self.assertEqual(len(selects), 1 + 3 + 1 + attacks + 1 + 2)
+        self.assertEqual(len(selects), 1 + 3 + 1 + attacks + 1 + 1)
         for select in selects:
             with self.subTest(select=select):
                 self.assertIn('autocomplete="off"', select)

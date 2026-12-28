@@ -1,5 +1,5 @@
-"""The days panel's controls are on only while pressing them is a valid
-choice, and one that is off says why beside it (Spencer, 2026-12-24, #490).
+"""The days panel's controls are there only while using them would do
+something, and a line in their place says what is wanting (#490, #582).
 
 The page draws each control from :func:`expeditions.days.days_controls`;
 ``expedition.js`` works the count's out again as it is typed (its Jest tests
@@ -23,8 +23,8 @@ from .helpers import ControlsReading, with_fixed_wording
 from .test_day_encounters import TERRAIN, ChecksPage
 from .test_encounter_views import found
 
-#: Each control's id on the panel, and the id of the line that says why it
-#: is off.
+#: Each control's id on the panel, and the id of the line that says what is
+#: wanting where it is left out.
 MORE = "expedition-days-more"
 SET = "expedition-days-set"
 TERRAIN_LIST = "expedition-days-terrain"
@@ -62,7 +62,7 @@ class DaysControlsTest(PanelReading):
         self.assertEqual(controls.more, "")
         self.assertEqual(controls.count_no_terrain, "")
         panel = self.drawn_page()
-        self.assert_on(panel, MORE)
+        self.assert_there(panel, MORE)
         # The box holds the count: nothing to set.
         self.assert_off(panel, SET, said.set_same.format(days=0))
         # The form carries the reasons the page works out again as it is
@@ -84,7 +84,7 @@ class DaysControlsTest(PanelReading):
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain="")
         no_terrain = words().day_encounters.no_terrain
         panel = self.drawn_page()
-        self.assert_off(panel, MORE, no_terrain)
+        self.assert_left_out(panel, MORE, no_terrain)
         # A count set higher says so too, as the box is typed in: the form
         # shows no terrain, which the page reads as none, and carries why.
         self.assertIn('<input type="hidden" name="seen_terrain" value="">', panel)
@@ -92,6 +92,10 @@ class DaysControlsTest(PanelReading):
         # The line under the count would say what the reason beside the
         # button says, so it is left out.
         self.assertNotIn('id="expedition-days-check"', panel)
+
+    def test_the_count_s_box_is_described_by_what_set_wants(self):
+        box = found(r'<input[^>]*name="days"[^>]*>', self.drawn_page())
+        self.assertIn(f'aria-describedby="{WHY[SET]}"', box)
 
     def test_the_terrain_s_list_is_its_control_and_it_has_no_button(self):
         """Issue #578. The line under the list is drawn empty: it is for a
@@ -128,7 +132,7 @@ class DaysControlsTest(PanelReading):
         Expedition.objects.filter(pk=self.expedition.pk).update(
             days_in_wilderness=MAX_DAYS_IN_WILDERNESS
         )
-        self.assert_off(
+        self.assert_left_out(
             self.drawn_page(),
             MORE,
             words().days_panel.more_at_most.format(maximum=MAX_DAYS_IN_WILDERNESS),
@@ -158,7 +162,7 @@ class DaysControlsTest(PanelReading):
 class TooManyAtOnceTest(ChecksPage, PanelReading):
     """Where days added are checked, the server refuses more set at once than
     may each be checked (days.py, day_encounters.too_many), so the count's
-    form carries that most and why, for "Set" to switch off past it."""
+    form carries that most and why, for "Set" to go away past it."""
 
     def test_the_form_carries_the_most_added_at_once_and_why(self):
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAIN)

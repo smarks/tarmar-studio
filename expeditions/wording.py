@@ -381,6 +381,7 @@ class CombatPanelWords:
     arc_side: str = sentence()
     arc_rear: str = sentence()
     range_label: str = sentence()
+    range_none: str = sentence()
     modifier_label: str = sentence()
     unpair_button: str = sentence()
     line: str = sentence("weapon", "needs", "damage")
@@ -717,6 +718,7 @@ class WorkbenchWords:
     deed_own: str = sentence("option", required=("option",))
     waits_for_initiative: str = sentence("next_actor")
     waits_too: str = sentence()
+    nobody_to_act: str = sentence()
     choose_actor_first: str = sentence()
     choose_target_first: str = sentence()
     actor_unchosen: str = sentence("reason", required=("reason",))
@@ -735,11 +737,11 @@ class WorkbenchWords:
     response_dodging: str = sentence()
     responses_nobody: str = sentence()
     response_not_offered: str = sentence("name", "response")
+    response_changes_nothing: str = sentence("name", "response")
     target_has_acted: str = sentence("name", required=("name",))
     response_spends_action: str = sentence(
         "name", "responses", required=("name", "responses")
     )
-    choose_button: str = sentence()
     choose_response_first: str = sentence(
         "target", "responses", required=("target", "responses")
     )

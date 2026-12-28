@@ -199,9 +199,9 @@ def how_days_are_checked(
 
 @dataclass(frozen=True)
 class DaysControls:
-    """Why each of the days panel's controls is switched off, or ``""`` where
-    it is on (Spencer, 2026-12-24, #490: no control is enabled unless pressing
-    it is a valid choice, and one that is off says why where it stands).
+    """Why each of the days panel's controls is off, which here is left out of
+    the page with the reason in its place, or ``""`` where it is there (#582:
+    a control is on the dashboard only when using it would do something).
 
     The page draws each control from these, and ``expedition.js`` works the
     count's out again as it is typed, from the sentences below. The terrain

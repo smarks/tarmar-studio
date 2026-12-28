@@ -240,7 +240,7 @@ class ThePanelTest(CombatPanelTestCase):
             workbench.reading(self.expedition, self.game_master).mark,
         )
         self.assertIn(f'action="{self.url("unpair", pairing.pk)}"', entry)
-        # Both may be pressed: neither is disabled, and no reason is given.
+        # Both may be pressed, and no reason is given.
         self.assertNotIn("disabled", entry)
         self.assertNotIn("why-not", entry)
 
@@ -275,12 +275,10 @@ class ThePanelTest(CombatPanelTestCase):
         read = workbench.reading(self.expedition, self.game_master)
         self.assertEqual(bench.count("data-option="), len(read.shown_options))
         self.assertLess(len(read.shown_options), len(read.options))
-        # The pair chosen, its Select says so and cannot be pressed again.
+        # The pair chosen, that is said in place of its Select.
         entry = self.entry(pairing, self.panel())
         self.assertIn(escape(words().workbench.pairing_chosen), entry)
-        self.assertRegex(
-            entry, r'data-focus-key="select-\d+" disabled aria-describedby='
-        )
+        self.assertNotIn('data-focus-key="select-', entry)
 
     def test_with_no_number_the_workbench_prices_nothing_and_keeps_the_range(self):
         pairing = self.kael_at_the_wolf(range_hexes=6)
@@ -1737,12 +1735,17 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
             ).json()
         self.assertTrue(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
         card = self.card(self.wolf_ref, answer["panels"][PANEL_COMBAT])
-        # Dead: no save owed, and the workbench offers them as nobody's
-        # actor, saying why, while Kael can still be chosen.
+        # Dead: no save owed, and the workbench does not offer them as an
+        # actor, the turn's order saying why, while Kael can still be chosen.
         self.assertIn(escape(said.combat_panel.dead), card)
         bench = self.bench(answer["panels"][PANEL_COMBAT])
-        self.assertRegex(bench, rf'<option value="{self.wolf_ref}"[^>]* disabled>')
-        self.assertNotRegex(bench, rf'<option value="{self.kael_ref}"[^>]* disabled>')
+        self.assertNotIn(f'<option value="{self.wolf_ref}"', bench)
+        self.assertIn(f'<option value="{self.kael_ref}"', bench)
+        row = found(
+            rf'<li data-initiative-ref="{self.wolf_ref}".*?</li>',
+            answer["panels"][PANEL_COMBAT],
+        )
+        self.assertIn('data-turn-mark="cannot"', row)
         self.assertEqual(self.save_forms(answer["panels"][PANEL_SAVES]), [])
         monsters = self.monsters_card(answer["panels"]["monsters"])
         self.assertIn(escape(said.combat_panel.dead), monsters)

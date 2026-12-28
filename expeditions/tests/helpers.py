@@ -426,10 +426,10 @@ def nobody_standing(generate: str | None = None) -> str:
 
 class ControlsReading(ExpeditionTestCase):
     """Reads a panel's controls off the dashboard, as the Game Master: each
-    control's opening tag and the line beside it that says why it is off
-    (``control-why``, #490), by the ids in :attr:`WHY`."""
+    control's opening tag and the line that says what is wanting where it is
+    left out (``control-why``, #582), by the ids in :attr:`WHY`."""
 
-    #: Each control's id, and the id of the line that says why it is off.
+    #: Each control's id, and the id of the line that says what is wanting.
     WHY: ClassVar[dict[str, str]] = {}
 
     def setUp(self):
@@ -462,17 +462,34 @@ class ControlsReading(ExpeditionTestCase):
         assert found is not None, form_id
         return found.group(0)
 
+    def assert_there(self, page: str, control: str) -> None:
+        """The control is on the page to be pressed, and no line says why it
+        is not."""
+        self.assertNotRegex(self.button(page, control), " (disabled|hidden)")
+        if control in self.WHY:
+            self.assertNotIn(f'id="{self.WHY[control]}"', page)
+
+    def assert_left_out(self, page: str, control: str, why: str = "") -> None:
+        """The control is not on the page at all; ``why`` stands in its
+        place, where it has a line."""
+        self.assertNotIn(f'id="{control}"', page)
+        if control in self.WHY:
+            self.assertEqual(self.why(page, control), (False, why))
+
     def assert_on(self, page: str, control: str) -> None:
-        """The control may be pressed, and its reason is put away."""
-        self.assertNotIn(" disabled", self.button(page, control))
+        """The button beside a box may be pressed, and its reason is put
+        away."""
+        self.assertNotRegex(self.button(page, control), " (disabled|hidden)")
         self.assertIn(
             f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
         )
         self.assertEqual(self.why(page, control), (True, ""))
 
     def assert_off(self, page: str, control: str, why: str) -> None:
-        """The control is off, saying ``why`` beside it."""
-        self.assertIn(" disabled", self.button(page, control))
+        """The button beside a box is away, ``why`` under it: hidden, with
+        the room it takes kept, and disabled, so that Enter in the box sends
+        nothing."""
+        self.assertIn(" hidden disabled", self.button(page, control))
         self.assertIn(
             f'aria-describedby="{self.WHY[control]}"', self.button(page, control)
         )

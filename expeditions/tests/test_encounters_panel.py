@@ -34,7 +34,8 @@ from gm.foe_people import FOE_NAME_MAX_LENGTH
 from .helpers import ControlsReading, nobody_standing, with_fixed_wording
 from .test_encounter_views import found
 
-#: Each Add's id, and the id of the line beside it that says why it is off.
+#: Each Add's id, and the id of the line that says what is wanting while it is
+#: away.
 ADD_WHY = {
     "expedition-beast-add": "expedition-beast-add-why",
     "expedition-random-add": "expedition-random-add-why",
@@ -128,7 +129,7 @@ class EncountersPanelTest(ControlsReading):
                 self.assertIn(f'id="{form_id}"', fold)
                 self.assertNotIn("expedition-encounter-roll", fold)
 
-    def test_each_add_by_name_is_drawn_off_saying_why_and_carries_its_reasons(self):
+    def test_each_add_by_name_is_drawn_away_saying_why_and_carries_its_reasons(self):
         refusals = words().refusals
         why_count = refusals.count_out_of_range.format(maximum=MAX_ADDED_AT_ONCE)
         page = self.drawn_page()
@@ -161,6 +162,9 @@ class EncountersPanelTest(ControlsReading):
                 assert box is not None
                 self.assertIn(f'min="{MIN_ADDED_AT_ONCE}"', box.group(0))
                 self.assertIn(f'max="{MAX_ADDED_AT_ONCE}"', box.group(0))
+                # What is wanting is read with the box, the button being away.
+                for line in re.findall(r'<p class="control-why" id="([^"]+)"', form):
+                    self.assertIn(f'aria-describedby="{line}"', box.group(0))
         for count in (MIN_ADDED_AT_ONCE, MAX_ADDED_AT_ONCE):
             encounters._check_count(count)
         for count in (MIN_ADDED_AT_ONCE - 1, MAX_ADDED_AT_ONCE + 1):

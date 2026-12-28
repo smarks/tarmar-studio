@@ -305,27 +305,25 @@ test.describe('The adventure dashboard: combat, set and read', () => {
             .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
     });
 
-    test('End combat is off, saying why beside it, until there is a fight to end, and again once it is ended', async ({ page }) => {
+    test('End combat is not there until there is a fight to end, and is gone once it is ended, moving nothing', async ({ page }) => {
         await aTable(page, 'E2E Nothing To End');
         const end = page.locator('#expedition-end-combat');
-        const why = page.locator('#expedition-end-combat-why');
+        const row = page.locator('.expedition-combat-turn');
         // Figures stand and nobody is seated yet: nothing to end.
-        await expect(end).toBeDisabled();
-        await expect(why).toBeVisible();
-        await expect(why).not.toBeEmpty();
-        await expect(end).toHaveAttribute('aria-describedby', 'expedition-end-combat-why');
+        await expect(row).toBeVisible();
+        await expect(end).toHaveCount(0);
+        const { height } = await row.boundingBox();
 
-        // A stance taken seats its fighter, and the same answer turns it on.
+        // A stance taken seats its fighter, and the same answer brings it.
         await untilPainted(page, EXPEDITION_POSTS.stance, () => partyCards(page).first().locator('.expedition-stances button').first().click());
         await expect(end).toBeEnabled();
-        await expect(why).toBeHidden();
+        expect((await row.boundingBox()).height).toBeCloseTo(height, 0);
 
-        // Ended, it is off again with its reason, and the keyboard's focus,
-        // which it can no longer hold, is still in the combat panel.
+        // Ended, it is gone again, and the keyboard's focus, which it can no
+        // longer hold, is still in the combat panel.
         await end.click();
         await untilPainted(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));
-        await expect(end).toBeDisabled();
-        await expect(why).toBeVisible();
+        await expect(end).toHaveCount(0);
         await expect(page.locator(`${COMBAT} :focus`)).toHaveCount(1);
     });
 

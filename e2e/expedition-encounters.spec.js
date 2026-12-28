@@ -239,26 +239,26 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         await openByHand(page, BY_NAME, AT_RANDOM, PEOPLE);
 
         // Nothing written: a beast's Add and a person's are off, and say so.
-        await expect(page.locator(BEAST_ADD)).toBeDisabled();
+        await expect(page.locator(BEAST_ADD)).toBeHidden();
         await expect(page.locator(BEAST_WHY)).toHaveText(words.beast_name_required);
-        await expect(page.locator(PERSON_ADD)).toBeDisabled();
+        await expect(page.locator(PERSON_ADD)).toBeHidden();
         await expect(page.locator(PERSON_WHY)).toHaveText(words.person_required);
 
         // A name the bestiary lacks: still off, naming it.
         const lacking = 'No Such Beast Anywhere';
         await byName.locator('input[name="beast"]').fill(lacking);
-        await expect(page.locator(BEAST_ADD)).toBeDisabled();
+        await expect(page.locator(BEAST_ADD)).toBeHidden();
         await expect(page.locator(BEAST_WHY)).toHaveText(words.unknown_beast.replace('{name}', lacking));
         // One it has, written in any case: on, the reason put away.
         await byName.locator('input[name="beast"]').fill(beast.toLowerCase());
-        await expect(page.locator(BEAST_ADD)).toBeEnabled();
+        await expect(page.locator(BEAST_ADD)).toBeVisible();
         await expect(page.locator(BEAST_WHY)).toBeHidden();
         // A count the box does not take: off again, saying so.
         await byName.locator('input[name="count"]').fill(String(maxAdded + 1));
-        await expect(page.locator(BEAST_ADD)).toBeDisabled();
+        await expect(page.locator(BEAST_ADD)).toBeHidden();
         await expect(page.locator(BEAST_WHY)).toHaveText(words.count_out_of_range);
         await byName.locator('input[name="count"]').fill('2');
-        await expect(page.locator(BEAST_ADD)).toBeEnabled();
+        await expect(page.locator(BEAST_ADD)).toBeVisible();
 
         // Pressed from the keyboard: two stand beside the panel, the name box
         // is drawn empty for the next, so Add is off again and the focus is
@@ -267,47 +267,47 @@ test.describe('The adventure dashboard: the Encounters panel beside the days', (
         await untilAnswered(page, EXPEDITION_POSTS.beastsAdd, () => page.keyboard.press('Enter'));
         await expect(figureCards(page)).toHaveCount(2);
         await expect(byName.locator('input[name="beast"]')).toHaveValue('');
-        await expect(page.locator(BEAST_ADD)).toBeDisabled();
+        await expect(page.locator(BEAST_ADD)).toBeHidden();
         await expect(page.locator(BEAST_WHY)).toHaveText(words.beast_name_required);
         await expect(byName.locator('input[name="beast"]')).toBeFocused();
 
         // At random: on as drawn, off for a count the box does not take.
-        await expect(page.locator(RANDOM_ADD)).toBeEnabled();
+        await expect(page.locator(RANDOM_ADD)).toBeVisible();
         await expect(page.locator(RANDOM_WHY)).toBeHidden();
         await page.locator(AT_RANDOM).locator('input[name="count"]').fill('0');
-        await expect(page.locator(RANDOM_ADD)).toBeDisabled();
+        await expect(page.locator(RANDOM_ADD)).toBeHidden();
         await expect(page.locator(RANDOM_WHY)).toHaveText(words.count_out_of_range);
 
         await page.locator(AT_RANDOM).locator('input[name="count"]').fill('1');
-        await expect(page.locator(RANDOM_ADD)).toBeEnabled();
+        await expect(page.locator(RANDOM_ADD)).toBeVisible();
         // A kind and a difficulty no beast is both: off, in the server's words.
         await page.locator(AT_RANDOM).locator('select[name="category"]').selectOption(gap.kind);
         await page.locator(AT_RANDOM).locator('select[name="difficulty"]').selectOption(gap.difficulty);
-        await expect(page.locator(RANDOM_ADD)).toBeDisabled();
+        await expect(page.locator(RANDOM_ADD)).toBeHidden();
         await expect(page.locator(RANDOM_WHY)).toHaveText(words.no_beast_matches);
         await page.locator(AT_RANDOM).locator('select[name="category"]').selectOption('');
         await page.locator(AT_RANDOM).locator('select[name="difficulty"]').selectOption('');
-        await expect(page.locator(RANDOM_ADD)).toBeEnabled();
+        await expect(page.locator(RANDOM_ADD)).toBeVisible();
 
         // A person: the server is asked whether it can build who is written,
         // and Add follows its answer, in its words.
         const who = page.locator(PEOPLE).locator('input[name="person"]');
         await who.fill(nobody.written);
-        await expect(page.locator(PERSON_ADD)).toBeDisabled();
+        await expect(page.locator(PERSON_ADD)).toBeHidden();
         await expect(page.locator(PERSON_WHY)).toHaveText(nobody.refusal);
         await who.fill('guard');
-        await expect(page.locator(PERSON_ADD)).toBeEnabled();
+        await expect(page.locator(PERSON_ADD)).toBeVisible();
         await expect(page.locator(PERSON_WHY)).toBeHidden();
         // A check that gets no answer leaves Add off, saying so; the next
         // key asks again.
         const isCheck = (url) => url.pathname.endsWith(PERSON_CHECK);
         await page.route(isCheck, (route) => route.abort());
         await untilAborted(page, PERSON_CHECK, () => who.fill('bandit'), { method: 'GET' });
-        await expect(page.locator(PERSON_ADD)).toBeDisabled();
+        await expect(page.locator(PERSON_ADD)).toBeHidden();
         await expect(page.locator(PERSON_WHY)).toHaveText(words.request_failed);
         await page.unroute(isCheck);
         await who.fill('bandit ');
-        await expect(page.locator(PERSON_ADD)).toBeEnabled();
+        await expect(page.locator(PERSON_ADD)).toBeVisible();
 
         expect(onTheRecord(dashboard).kinds).toEqual(['started', 'beasts_added']);
     });

@@ -242,6 +242,22 @@ function chooseAndPaint(page, action) {
 }
 
 /**
+ * Every control on the dashboard that is there and disabled, which none may
+ * be (#582) but the dice of an attack being set up and a form on its way. A
+ * button that is hidden is not there; one in a shut fold is.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>} each one's opening tag
+ */
+async function disabledControls(page) {
+    await untilNothingPending(page);
+    return page.locator('#expedition-dashboard').evaluate((dashboard, waiting) => (
+        Array.from(dashboard.querySelectorAll(':disabled, [aria-disabled="true"]'))
+            .filter((control) => !control.closest(waiting) && getComputedStyle(control).visibility !== 'hidden')
+            .map((control) => control.cloneNode(false).outerHTML)
+    ), WORKBENCH_ROLL_WAITING);
+}
+
+/**
  * Choose on the combat workbench, each choice sent as it changes: the actor
  * and the target by their refs, the range when one is given, one of the
  * actor's options and, when the option asks for one, the target's response.
@@ -270,12 +286,12 @@ async function chooseOnTheWorkbench(page, {
     }
     if (letter === null) return bench;
     const options = '#expedition-workbench-options input[name="letter"]';
-    const option = bench.locator(letter ? `${options}[value="${letter}"]` : `${options}:not([disabled])`).first();
+    const option = bench.locator(letter ? `${options}[value="${letter}"]` : options).first();
     await expect(option).toBeEnabled();
     if (!await option.isChecked()) await chooseAndPaint(page, () => option.check());
     const responses = bench.locator('#expedition-workbench-responses');
     const chosen = responses.locator(`input[value="${response}"]`);
-    if (await responses.getAttribute('disabled') === null && !await chosen.isChecked()) {
+    if (await responses.locator('input').count() > 0 && !await chosen.isChecked()) {
         await chooseAndPaint(page, () => chosen.check());
     }
     return bench;
@@ -1468,6 +1484,7 @@ async function openEditorOf(page, card, press = (name) => name.click()) {
 }
 
 module.exports = {
+    disabledControls,
     EDIT_PANEL,
     EDIT_PANEL_CLOSE,
     OPENS_EDITOR,

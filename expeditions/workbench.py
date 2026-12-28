@@ -352,6 +352,12 @@ class Choice:
     chosen: bool = False
     in_battle: bool = False
 
+    @property
+    def said(self) -> str:
+        """The entry in words, where dice held keep it chosen: with why it
+        could not be chosen now, if it could not."""
+        return f"{self.words} ({self.why_not})" if self.why_not else self.words
+
 
 @dataclass(frozen=True)
 class Box:
@@ -412,7 +418,9 @@ class ResponseChoice:
         label: What it is called.
         needs: What the chosen attack needs on the d20 with it, in the
             panel's words; ``""`` when it cannot be taken.
-        why_not: Why the target cannot take it; ``""`` when it can.
+        why_not: Why it is not one to choose: the target cannot take it, or
+            it would change nothing about the attack chosen (issue #582);
+            ``""`` when it is.
         chosen: Whether it is the one chosen.
     """
 
@@ -460,10 +468,10 @@ class PairingChoice:
         pairing_id: The pairing, which Select and Part send.
         title: The two, in words.
         held: Said while dice are held for the pairing; else ``""``.
-        select_why_not: Why Select cannot be pressed, in words; ``""`` when
-            it can: it chooses the attacker as actor and the target as
-            target.
-        part_why_not: Why Part cannot be pressed; ``""`` when it can.
+        select_why_not: Why there is no Select, in words, shown in its place;
+            ``""`` when there is: it chooses the attacker as actor and the
+            target as target.
+        part_why_not: Why there is no Part; ``""`` when there is.
     """
 
     pairing_id: int
@@ -614,9 +622,9 @@ class WorkbenchReading:
         targets: Select target's entries: everyone else, then nobody. Like
             :attr:`options` and :attr:`responses`, each entry that cannot be
             chosen carries its reason, which the services refuse a post of
-            it with; the page draws only what can be chosen (issue #518:
-            :attr:`shown_targets`, :attr:`shown_options`,
-            :attr:`shown_responses`), but for a target a live battle holds.
+            it with; the page draws only what can be chosen (issues #518 and
+            #582: :attr:`shown_actors`, :attr:`shown_targets`,
+            :attr:`shown_options`, :attr:`shown_responses`).
         in_battle: The cards of those a live battle on the hex board is all
             that keeps from acting or being struck, whose battle is linked
             beside the two lists (issue #522).
@@ -725,17 +733,19 @@ class WorkbenchReading:
         return "" if self.held else self.actor_acted
 
     @property
+    def shown_actors(self) -> tuple[Choice, ...]:
+        """Select actor's entries as the page lists them: those that can be
+        chosen. Why another cannot act is beside their name in the turn's
+        order, and beside the list for one a live battle holds
+        (:attr:`in_battle`)."""
+        return tuple(choice for choice in self.actors if not choice.why_not)
+
+    @property
     def shown_targets(self) -> tuple[Choice, ...]:
         """Select target's entries as the page lists them: those that can be
-        chosen; the one chosen, which dice held keep chosen though the
-        fighter has fallen since; and those a live battle holds, so that the
-        Game Master sees why they are missing (issue #522). The fallen and
-        the dead are left out."""
-        return tuple(
-            choice
-            for choice in self.targets
-            if choice.chosen or choice.in_battle or not choice.why_not
-        )
+        chosen. Whoever a live battle holds is named beside the list
+        (:attr:`in_battle`)."""
+        return tuple(choice for choice in self.targets if not choice.why_not)
 
     @property
     def shown_options(self) -> tuple[OptionChoice, ...]:
@@ -1328,8 +1338,8 @@ def _read(
     actor unable to act, keeps its outcome and the control that sets its
     damage by hand once the workbench has moved on: that is the control's
     main reason. The control is the damage setting's own
-    (:func:`expeditions.damage_set.setting`): enabled while the felled
-    fighter is unconscious, disabled with its reason once either is dead.
+    (:func:`expeditions.damage_set.setting`): there while the felled
+    fighter is unconscious, and its reason in its place once either is dead.
 
     Args:
         expedition: The expedition.
@@ -1394,7 +1404,14 @@ def _read(
         arc=draft.arc,
         range_hexes=draft.range_hexes,
         modifier=draft.modifier,
-        pairings=_pairings(expedition, draft, by_ref, cards, held),
+        pairings=_pairings(
+            expedition,
+            draft,
+            by_ref,
+            cards,
+            held,
+            {ref: _acted_words(cards[ref].name, next_actor, standing) for ref in acted},
+        ),
         held=held,
         last_blow=_last_blow(expedition, cards),
         in_battle=tuple(cards[ref] for ref in acting if cards[ref].only_a_battle_holds),
@@ -1452,13 +1469,17 @@ def _pairings(
     by_ref: Mapping[str, Seat],
     cards: Mapping[str, FighterCard],
     held: str,
+    acted: Mapping[str, str],
 ) -> tuple[PairingChoice, ...]:
     """Who is set against whom, between fighters still at the table, each
-    with why Select and Part cannot be pressed now, if they cannot: Select
-    as :func:`choose` refuses a pairing, Part while the pairing holds dice
+    with why there is no Select or Part now, if there is none: Select as
+    :func:`choose` refuses a pairing, or once its attacker has acted this
+    turn and could do nothing with it; Part while the pairing holds dice
     (:func:`expeditions.combat.unpair`).
 
     Args:
+        acted: Those who have acted this turn, each with the words that say
+            so (:func:`_acted_words`).
         held: The words that say dice are held for the draft's pair, which
             lock every choice (:func:`_held_words`); else ``""``.
     """
@@ -1476,7 +1497,11 @@ def _pairings(
                     attacker=cards[attacker].name, target=cards[target].name
                 ),
                 held=said.pairing_held if pairing.stated else "",
-                select_why_not=held or _why_not_select(draft, cards, attacker, target),
+                select_why_not=(
+                    held
+                    or _why_not_select(draft, cards, attacker, target)
+                    or acted.get(attacker, "")
+                ),
                 part_why_not=(
                     words().refusals.parted_while_held if pairing.stated else ""
                 ),
@@ -1631,7 +1656,21 @@ def _read_pair(
     }
     # The stance the target holds already is theirs to keep, though the menu
     # of a fighter holding it does not offer to take it again (issue #539).
-    offered = read_with[RESPONSE_NONE].target_offers
+    unanswered = read_with[RESPONSE_NONE]
+
+    def response_why_not(value: str, read: Exchange) -> str:
+        """Why a response is not one to choose: the target's menu does not
+        offer it, or the engine reads the same blow with it as without."""
+        if value in (RESPONSE_NONE, holding):
+            return ""
+        if RESPONSE_OPTIONS[value] not in unanswered.target_offers:
+            sentence = said.response_not_offered
+        elif read.blow == unanswered.blow:
+            sentence = said.response_changes_nothing
+        else:
+            return ""
+        return sentence.format(name=cards[target].name, response=names[value])
+
     responses = tuple(
         ResponseChoice(
             value=value,
@@ -1641,14 +1680,7 @@ def _read_pair(
                 if read.target_number is not None and read.bonus is not None
                 else ""
             ),
-            why_not=(
-                ""
-                if value in (RESPONSE_NONE, holding)
-                or RESPONSE_OPTIONS[value] in offered
-                else said.response_not_offered.format(
-                    name=cards[target].name, response=names[value]
-                )
-            ),
+            why_not=response_why_not(value, read),
             chosen=value == response,
         )
         for value, read in read_with.items()

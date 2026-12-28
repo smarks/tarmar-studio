@@ -16,13 +16,14 @@ day_step, day_check, days_controls, days_no_terrain, days_words, terrains,
 bench_drawn and roll_words (for the survival saves a day makes due) and words (the dashboard's, for the refusal's
 button).
 
-No control is on unless pressing it is a valid choice (#490), and one that is
-off says why beside it, in the line its aria-describedby names: "+1 day" at
-the most days or with no terrain (then the line under the count is left out,
-since the reason beside the button says it); "Set" while its box holds the
-count or no count it takes, or a higher count with no terrain. Its form
-carries the reasons for expedition.js to work it out again as the box is
-typed in (days_controls, expeditions/days.py).
+A control is there only while using it would do something (#582), and a line in
+its place says what is wanting: "+1 day" at the most days or with no terrain
+(then the line under the count is left out, since the line in place of the
+button says it); "Set" while its box holds the count or no count it takes, or a
+higher count with no terrain. The room "Set" takes is kept while it is away,
+and the box is described by what is wanting. Its form carries the lines for
+expedition.js to work it out again as the box is typed in (days_controls,
+expeditions/days.py).
 
 The terrain has no button (#578): the list shows the terrain the party is in,
 and choosing another sets it (expedition.js). Gone through by the keyboard
@@ -36,13 +37,14 @@ line under it, written from data-terrain-held, says so meanwhile.
 {% with controls=days_controls %}
 {% if not days_no_terrain %}<p class="expedition-days-check" id="expedition-days-check">{{ day_check }}</p>{% endif %}
 <div class="expedition-days-steps">
+    {% if controls.more %}<p class="control-why" id="expedition-days-more-why">{{ controls.more }}</p>{% else %}
     <form method="post" action="{% url 'expeditions:days' expedition.pk %}" data-expedition-action data-expedition-repeatable>
         <input type="hidden" name="step" value="{{ day_step }}">
         <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
         <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
-        <button type="submit" class="button" id="expedition-days-more" data-focus-key="days-more" aria-describedby="expedition-days-more-why"{% if controls.more %} disabled{% endif %}>{{ days_words.more_button }}</button>
+        <button type="submit" class="button" id="expedition-days-more" data-focus-key="days-more">{{ days_words.more_button }}</button>
     </form>
-    <p class="control-why" id="expedition-days-more-why"{% if not controls.more %} hidden{% endif %}>{{ controls.more }}</p>
+    {% endif %}
 </div>
 {% saves_waiting_at "days" %}
 <details class="expedition-control" id="expedition-days-by-hand" data-expedition-details="days-set">
@@ -51,9 +53,9 @@ line under it, written from data-terrain-held, says so meanwhile.
         <input type="hidden" name="seen_days" value="{{ expedition.days_in_wilderness }}">
         <input type="hidden" name="seen_terrain" value="{{ expedition.terrain }}">
         <label>{{ days_words.set_label }}
-            <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count">
+            <input type="number" name="days" id="expedition-days-set-count" value="{{ expedition.days_in_wilderness }}" min="0" max="{{ max_days }}" required inputmode="numeric" autocomplete="off" data-focus-key="days-count" aria-describedby="expedition-days-set-why">
         </label>
-        <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set" aria-describedby="expedition-days-set-why" disabled>{{ days_words.set_button }}</button>
+        <button type="submit" class="button secondary" id="expedition-days-set" data-focus-key="days-set" aria-describedby="expedition-days-set-why" hidden disabled>{{ days_words.set_button }}</button>
         <p class="control-why" id="expedition-days-set-why">{{ controls.count_same }}</p>
     </form>
 </details>

@@ -133,8 +133,8 @@ test.describe('A roll the combat workbench asks for', () => {
         for (const wrong of ['0', '21', '-1']) {
             await total.fill(wrong);
             await expect(bench.locator(VERDICT)).toHaveText(why);
-            await expect(bench.locator(ACCEPT)).toBeDisabled();
-            await expect(bench.locator(ACCEPT_ALL)).toBeDisabled();
+            await expect(bench.locator(ACCEPT)).toBeHidden();
+            await expect(bench.locator(ACCEPT_ALL)).toBeHidden();
         }
         // Rolling is still there, and so is typing a number it can show.
         await expect(bench.locator(AGAIN)).toBeEnabled();

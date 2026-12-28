@@ -195,7 +195,7 @@ class ActorsTest(WorkbenchTestCase):
             [choice.ref for choice in self.read().actors], self.movement_order()
         )
 
-    def test_who_cannot_act_is_listed_disabled_and_cannot_be_chosen(self):
+    def test_who_cannot_act_is_not_listed_and_cannot_be_chosen(self):
         Character.objects.filter(pk=self.mira.pk).update(
             is_alive=False, death_cause="a fall"
         )
@@ -203,6 +203,7 @@ class ActorsTest(WorkbenchTestCase):
             choice for choice in self.read().actors if choice.ref == self.mira_ref
         )
         self.assertEqual(mira.why_not, words().combat_panel.is_dead.format(name="Mira"))
+        self.assertNotIn(mira, self.read().shown_actors)
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.choose(actor=self.mira_ref)
         self.assertEqual(str(refused.exception), mira.why_not)
@@ -765,10 +766,10 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
         wolf = next(choice for choice in read.targets if choice.ref == self.wolf_ref)
         self.assertTrue(wolf.why_not)
         self.assertIn(workbench.NOBODY, [choice.ref for choice in read.shown_targets])
-        # The fallen stay in Select actor, disabled, their place in the
-        # order and why beside them.
-        actor = next(choice for choice in read.actors if choice.ref == self.wolf_ref)
-        self.assertTrue(actor.why_not)
+        # Nor as an actor (#582): the turn's order says why.
+        self.assertNotIn(self.wolf_ref, [choice.ref for choice in read.shown_actors])
+        row = next(row for row in read.order if row.ref == self.wolf_ref)
+        self.assertTrue(row.cannot)
 
 
 class TurnAndFightTest(WorkbenchTestCase):
@@ -832,16 +833,29 @@ class WorkbenchPanelTestCase(CombatPanelTestCase):
 
 
 class WorkbenchPanelTest(WorkbenchPanelTestCase):
-    def test_before_an_actor_each_control_says_why_it_waits(self):
+    def test_before_an_actor_there_is_that_choice_alone_and_a_line_says_so(self):
         self.post("workbench_choose", {**self.form(self.bench()), "actor": ""})
         bench = self.bench()
         said = words().workbench
         self.assertIn('id="expedition-workbench-actor"', bench)
-        self.assertRegex(bench, r'<select name="target"[^>]* disabled')
-        self.assertIn(escape(said.choose_actor_first), bench)
-        self.assertRegex(
-            bench, r'<fieldset[^>]*id="expedition-workbench-options"[^>]* disabled'
+        self.assertNotIn('<select name="target"', bench)
+        self.assertIn(
+            'id="expedition-workbench-target-why-not">'
+            f"{escape(said.choose_actor_first)}</p>",
+            bench,
         )
+        self.assertNotRegex(bench, 'name="(letter|response)"')
+
+    def test_with_nobody_at_the_table_one_line_says_what_to_do(self):
+        self.expedition.figures.all().delete()
+        self.party.memberships.all().delete()
+        bench = self.bench()
+        self.assertIn(
+            f'id="expedition-workbench-nobody">'
+            f"{escape(words().workbench.nobody_to_act)}</p>",
+            bench,
+        )
+        self.assertNotRegex(bench, "<(select|input|form)")
 
     def test_a_choice_posted_draws_the_panel_again_with_the_boxes(self):
         bench = self.bench()
@@ -911,9 +925,6 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
             )
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertNotIn('name="letter"', bench)
-        self.assertRegex(
-            bench, r'<fieldset[^>]*id="expedition-workbench-options"[^>]* disabled'
-        )
         self.assertIn(
             f'id="expedition-workbench-options-why-not">{escape(said.options_none)}<',
             bench,
@@ -930,7 +941,7 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.assertNotIn(f'value="{self.wolf_ref}"', targets)
         self.assertNotIn(" disabled>", targets)
         actors = found(r'<select name="actor".*?</select>', bench)
-        self.assertRegex(actors, rf'<option value="{self.wolf_ref}"[^>]* disabled>')
+        self.assertNotIn(f'value="{self.wolf_ref}"', actors)
 
     def test_a_stale_choice_is_refused_and_the_panel_drawn_again(self):
         fields = self.form(self.bench())

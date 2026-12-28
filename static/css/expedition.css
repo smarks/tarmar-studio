@@ -495,9 +495,17 @@
     color: var(--colour-ink-secondary);
 }
 
+/* A button that comes and goes as a box beside it is typed in (#582), and a
+   choice not taken while dice held lock the rest: not there to be seen,
+   heard or pressed, and its room kept, so nothing beside it moves. */
+.expedition-dashboard .button[hidden],
+.expedition-room-kept {
+    visibility: hidden;
+}
+
 /* The controls of a form that sets a value by hand, in one row, each box
-   beside its own name; a narrow screen wraps it. A fieldset, so one word
-   switches them all off, with no frame of its own. */
+   beside its own name; a narrow screen wraps it. A fieldset, which names
+   them together, with no frame of its own. */
 .expedition-control-row {
     display: flex;
     flex-direction: row;
@@ -713,6 +721,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
+    /* As tall as End combat, with it and without. */
+    min-height: 46px;
     font-size: 1.1rem;
 }
 
@@ -857,7 +867,8 @@
 }
 
 .expedition-workbench-selects label,
-.expedition-workbench-facts label {
+.expedition-workbench-facts label,
+.expedition-chosen {
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
@@ -900,12 +911,33 @@
     overflow-wrap: break-word;
 }
 
-/* The choices, one group so held dice can lock them all; no frame of its own. */
-.expedition-workbench-choices {
+/* A choice locked while dice are held, in words where its control was and as
+   tall, so the dice under it do not move. */
+.expedition-workbench .expedition-chosen {
     margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
+}
+
+.expedition-chosen-label,
+.expedition-option-held {
+    font-size: 0.875rem;
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-chosen-value {
+    display: flex;
+    align-items: center;
+    overflow-wrap: anywhere;
+}
+
+/* A list's is as tall as the list; a number's box is no taller than words. */
+:where(.expedition-workbench-selects) .expedition-chosen-value,
+:where(.expedition-workbench-facts > .expedition-chosen:first-child) .expedition-chosen-value {
+    min-height: 37px;
+}
+
+/* The words start where they do beside a radio, so they wrap as they did. */
+.expedition-option-held {
+    padding-left: 1.7rem;
 }
 
 .expedition-workbench-dice {
@@ -1257,11 +1289,14 @@
     overflow-wrap: anywhere;
 }
 
+/* As tall with the line that stands in place of "+1 day" as with the button. */
 .expedition-days-steps {
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
     gap: 0.25rem;
+    align-items: center;
+    min-height: 46px;
     margin-bottom: 0.5rem;
 }
 
@@ -1273,9 +1308,9 @@
     width: 6rem;
 }
 
-/* Why a control beside it is switched off (#490; the look is base.css's
-   .control-why): on the dashboard, a line of its own under the control,
-   there for as long as the control is off. */
+/* What is wanting where a control is left out (#582; the look is base.css's
+   .control-why): on the dashboard, a line of its own, there for as long as
+   the control is not. */
 .expedition-panel .control-why {
     flex-basis: 100%;
     margin: 0;
@@ -1418,7 +1453,8 @@
     }
 
     .expedition-workbench-option,
-    .expedition-workbench-response {
+    .expedition-workbench-response,
+    .expedition-workbench .expedition-chosen-value {
         min-height: 44px;
         box-sizing: border-box;
     }
@@ -1475,6 +1511,11 @@
         min-height: 44px;
         margin: 0;
         box-sizing: border-box;
+    }
+
+    /* As tall as with its radio, though it has none while dice are held. */
+    .expedition-option-held {
+        min-height: calc(44px + 0.4rem);
     }
 }
 

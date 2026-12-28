@@ -114,7 +114,7 @@ test.describe('The adventure dashboard: weapons on the combat workbench', () => 
 
         // Chosen: nothing to respond to, no die, and Resolve offered.
         await chooseAndPaint(page, () => change.check());
-        await expect(bench.locator('#expedition-workbench-responses')).toHaveAttribute('disabled', '');
+        await expect(bench.locator('#expedition-workbench-responses input')).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-roll')).toHaveCount(0);
         const resolve = bench.locator('#expedition-workbench-resolve');
         await expect(resolve).toBeEnabled();

@@ -1,5 +1,6 @@
 """The response shown is the response kept (tarmar-studio #539), and the
-boxes under the two lists say what to choose first (#542).
+boxes under the two lists say what to choose first (#542). A response that
+would change nothing about the attack is not offered (#582).
 
 A target already defending or dodging is shown with that stance as their
 response before anything is chosen. These tests hold a Resolve and a die to
@@ -16,6 +17,7 @@ from contextlib import contextmanager
 
 from django.utils.html import escape
 
+from characters.models import Character
 from expeditions import combat, workbench
 from expeditions.models import ARC_REAR, Pairing, Seat
 from expeditions.resolve import PAYLOAD_SETUP
@@ -499,6 +501,71 @@ class TheFormSendsWhatItShowsTest(WorkbenchPanelTestCase):
         self.assertNotIn("response", self.form(bench))
 
 
+class AResponseThatChangesNothingTest(AStanceAlreadyHeldTestCase):
+    """A response is offered when the rules engine reads another blow with it
+    than without, and not when it reads the same (#582)."""
+
+    def attacks(
+        self, target: str, *, weapon: str = "broadsword", hexes_away: str = ""
+    ) -> workbench.WorkbenchReading:
+        """Kael, that weapon in hand, about to attack that far away."""
+        Character.objects.filter(pk=self.kael.pk).update(
+            equipment=[{"item_id": weapon, "quantity": 1}]
+        )
+        self.choose(actor="")
+        self.choose(actor=self.kael_ref)
+        self.choose(actor=self.kael_ref, target=target)
+        read = self.choose(actor=self.kael_ref, target=target, range=hexes_away)
+        return self.choose(
+            actor=self.kael_ref, target=target, letter=self.the_attack(read).letter
+        )
+
+    def shown(self, read: workbench.WorkbenchReading) -> list[str]:
+        return [one.value for one in read.shown_responses]
+
+    def test_against_a_shot_there_is_dodge_and_no_defend(self):
+        mira_ref = combat.member_ref(self.mira.pk)
+        read = self.attacks(mira_ref, weapon="longbow", hexes_away="5")
+        self.assertEqual(self.shown(read), [workbench.RESPONSE_NONE, DODGING])
+        needs = {one.value: one.needs for one in read.responses}
+        self.assertEqual(needs[DEFENDING], needs[workbench.RESPONSE_NONE])
+        self.assertNotEqual(needs[DODGING], needs[workbench.RESPONSE_NONE])
+
+    def test_one_on_the_target_s_menu_that_changes_nothing_is_not_offered(self):
+        """Beside the archer the engine lets the target Defend, which a shot
+        does not heed; and against a spear Dodge, which a blow does not. One
+        posted all the same is refused in words."""
+        said = words().workbench
+        for weapon, hexes_away, stance, name in (
+            ("longbow", "1", DEFENDING, said.response_defending),
+            ("spear", "", DODGING, said.response_dodging),
+        ):
+            with self.subTest(weapon=weapon):
+                read = self.attacks(self.wolf_ref, weapon=weapon, hexes_away=hexes_away)
+                self.assertEqual(self.shown(read), [workbench.RESPONSE_NONE])
+                held = next(one for one in read.responses if one.value == stance)
+                self.assertEqual(
+                    held.why_not,
+                    said.response_changes_nothing.format(
+                        name=self.wolf.display_name, response=name
+                    ),
+                )
+                with self.assertRaises(ExpeditionRefusal) as refused:
+                    self.choose(
+                        actor=self.kael_ref,
+                        target=self.wolf_ref,
+                        letter=read.letter,
+                        response=stance,
+                    )
+                self.assertEqual(str(refused.exception), held.why_not)
+
+    def test_against_a_blow_there_is_defend_and_no_dodge_for_man_or_beast(self):
+        for target in (self.wolf_ref, combat.member_ref(self.mira.pk)):
+            with self.subTest(target=target):
+                read = self.attacks(target)
+                self.assertEqual(self.shown(read), [workbench.RESPONSE_NONE, DEFENDING])
+
+
 class WhatToChooseFirstTest(WorkbenchPanelTestCase):
     def boxes(self) -> tuple[str, str]:
         """The options box and the response box, as the page draws them."""
@@ -522,4 +589,4 @@ class WhatToChooseFirstTest(WorkbenchPanelTestCase):
                 self.post("workbench_choose", {**self.form(self.bench()), **given})
                 for box in self.boxes():
                     self.assertIn(escape(wanted), box)
-                    self.assertRegex(box, r"^<fieldset[^>]* disabled")
+                    self.assertNotIn("<input", box)

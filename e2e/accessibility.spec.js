@@ -221,7 +221,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             const waiting = await violations(page);
             expect(waiting, `${viewport.name}, waiting:\n${describe(waiting)}`).toEqual([]);
             await rows.nth(1).locator('input[name="total"]').fill('9');
-            await expect(page.locator(`${INITIATIVE_ROLLS}-accept-all`)).toBeDisabled();
+            await expect(page.locator(`${INITIATIVE_ROLLS}-accept-all`)).toBeHidden();
             const off = await violations(page);
             expect(off, `${viewport.name}, one that cannot be:\n${describe(off)}`).toEqual([]);
         }
@@ -270,13 +270,13 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await pinDice(page, '**/days/', daysThatMeetNothing().seed);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
         await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
-        // A count past the most the server holds: Set is off for it, with
-        // its reason beside it, and the form sent anyway (as a stale or
+        // A count past the most the server holds: Set is away for it, with
+        // its reason under it, and the form sent anyway (as a stale or
         // scripted page would) is refused, in words, on the panel.
         await openByHand(page, BY_HAND.daysCount);
         await page.locator('#expedition-days-set-count').evaluate((box) => box.removeAttribute('max'));
         await page.fill('#expedition-days-set-count', '10000');
-        await expect(page.locator('#expedition-days-set')).toBeDisabled();
+        await expect(page.locator('#expedition-days-set')).toBeHidden();
         await expect(page.locator('#expedition-days-set-why')).toBeVisible();
         await untilAnswered(page, EXPEDITION_POSTS.days, () => (
             page.locator('#expedition-days-set-count').evaluate((box) => box.form.requestSubmit())
@@ -358,7 +358,7 @@ character.save(update_fields=["fatigue_damage"])
             const found = await violations(page);
             expect(found, `${viewport.name}:\n${describe(found)}`).toEqual([]);
             await total(memberRef).fill('2');
-            await expect(page.locator(`${saveRow(memberRef)}-accept`)).toBeDisabled();
+            await expect(page.locator(`${saveRow(memberRef)}-accept`)).toBeHidden();
             const impossible = await violations(page);
             expect(impossible, `${viewport.name}, impossible:\n${describe(impossible)}`).toEqual([]);
         }

@@ -10,7 +10,6 @@ words shown beside the control, and Undo to putting back what the blow, or
 the setting before, left.
 """
 
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -1150,8 +1149,8 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
                 self.assert_refused(answer, reason)
         self.assertNotIn(KIND_DAMAGE_SET, self.kinds())
 
-    def test_the_control_is_disabled_with_its_reason_beside_it(self):
-        self.resolved()
+    def test_the_control_is_left_out_with_its_reason_in_its_place(self):
+        form = self.set_form(self.resolved())
         combat.set_stance(
             self.expedition.pk,
             self.game_master,
@@ -1160,20 +1159,15 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
             True,
         )
         bench = self.bench()
-        form = found(r'<details[^>]*id="expedition-workbench-set".*?</details>', bench)
-        self.assertRegex(
-            form,
-            r'<fieldset[^>]* disabled aria-describedby="expedition-workbench-set-why-not"',
-        )
+        self.assertNotIn('id="expedition-workbench-set"', bench)
+        self.assertNotIn(self.url("workbench_set_damage"), bench)
         reason = words().refusals.damage_set_later.format(
             attacker=self.wolf.display_name, target="Kael"
         )
-        # Under the fold and not in it, so it is read while the fold is shut.
-        self.assertNotIn(escape(reason), form)
-        self.assertRegex(
+        self.assertIn(
+            '<p class="control-why" id="expedition-workbench-set-why-not">'
+            f"{escape(reason)}</p>",
             bench,
-            r'</details>\s*<p class="control-why"'
-            rf' id="expedition-workbench-set-why-not">{re.escape(escape(reason))}</p>',
         )
         answer = self.post(
             "workbench_set_damage", {**form_fields(form), "fatigue": "2", "body": "0"}

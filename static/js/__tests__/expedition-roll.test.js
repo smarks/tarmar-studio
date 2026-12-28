@@ -47,6 +47,11 @@ const roll = (value, bands = BANDS, thrown = '1-14', of = 'k') => `
 
 const verdict = () => document.querySelector('[data-roll-verdict]').textContent;
 const accepts = () => [...document.querySelectorAll('[data-roll-accept]')].map((button) => !button.disabled);
+/** Whether a button is away: hidden, and disabled so that Enter sends nothing. */
+const isAway = (button) => {
+    expect(button.hidden).toBe(button.disabled);
+    return button.hidden;
+};
 
 function type(value) {
     const box = document.querySelector('input[name="total"]');
@@ -97,10 +102,10 @@ describe('a roll waiting to be accepted', () => {
     test.each(['0', '21', '-3', '', '4.5'])('%p cannot be accepted, and why is said', (typed) => {
         type(typed);
         expect(verdict()).toBe(CANNOT);
-        expect(accepts()).toEqual([false, false]);
+        expect([...document.querySelectorAll('[data-roll-accept]')].map(isAway)).toEqual([true, true]);
         type('12');
         expect(verdict()).toBe('Hit');
-        expect(accepts()).toEqual([true, true]);
+        expect([...document.querySelectorAll('[data-roll-accept]')].map(isAway)).toEqual([false, false]);
     });
 
     test('the line is written only when its words change', () => {
@@ -639,23 +644,23 @@ describe('several rolls waiting to be accepted together', () => {
         require('../expedition.js').init();
     });
 
-    test('Accept all is off, and why is shown, while any one number cannot be shown', () => {
-        // What describes the button is empty while it is on: hidden words
+    test('Accept all is away, and why is shown, while any one number cannot be shown', () => {
+        // What describes the button is empty while it is there: hidden words
         // would still be read out as its description.
         const described = () => document.getElementById(all().getAttribute('aria-describedby')).textContent;
-        expect([all().disabled, why().hidden, described()]).toEqual([false, true, '']);
+        expect([isAway(all()), why().hidden, described()]).toEqual([false, true, '']);
         typeFor('b', '9');
         typeFor('c', '');
-        expect([all().disabled, why().hidden, described()]).toEqual([true, false, WHY_NOT]);
+        expect([isAway(all()), why().hidden, described()]).toEqual([true, false, WHY_NOT]);
         // The rows at fault say so; the other can still be accepted.
         expect(verdicts()).toEqual(['Comes to more', CANNOT, CANNOT]);
-        expect(['a', 'b', 'c'].map((who) => byKey(`set-${who}-accept`).disabled)).toEqual([false, true, true]);
+        expect(['a', 'b', 'c'].map((who) => isAway(byKey(`set-${who}-accept`)))).toEqual([false, true, true]);
         expect(['a', 'b', 'c'].map((who) => byKey(`set-${who}-total`).getAttribute('aria-invalid')))
             .toEqual(['false', 'true', 'true']);
         typeFor('b', '1');
-        expect([all().disabled, why().hidden]).toEqual([true, false]);
+        expect([isAway(all()), why().hidden]).toEqual([true, false]);
         typeFor('c', '6');
-        expect([all().disabled, why().hidden, described()]).toEqual([false, true, '']);
+        expect([isAway(all()), why().hidden, described()]).toEqual([false, true, '']);
     });
 
     test('Accept all sends every row with the number in its box', async () => {
@@ -675,11 +680,11 @@ describe('several rolls waiting to be accepted together', () => {
     test('a number typed in one row outlasts another\'s Accept and Roll, and not its own Roll', async () => {
         typeFor('b', '9');
         expect(await press('set-a-accept', row('b'), row('c'))).toEqual({ key: 'a', shown: '1-4', total: '4' });
-        expect([byKey('set-b-total').value, all().disabled, why().hidden]).toEqual(['9', true, false]);
+        expect([byKey('set-b-total').value, isAway(all()), why().hidden]).toEqual(['9', true, false]);
         await press('set-c-again', row('b'), row('c', '2-1'));
         expect([byKey('set-b-total').value, byKey('set-c-total').value]).toEqual(['9', '1']);
         await press('set-b-again', row('b', '2-6'), row('c', '2-1'));
-        expect([byKey('set-b-total').value, all().disabled]).toEqual(['6', false]);
+        expect([byKey('set-b-total').value, isAway(all())]).toEqual(['6', false]);
         expect(document.activeElement).toBe(byKey('set-b-again'));
     });
 

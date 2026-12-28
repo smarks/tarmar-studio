@@ -309,21 +309,21 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'undone');
 
         // At the most the count holds (the set box's own limit), a day more
-        // is switched off, looks it, and the focus goes on to the next
-        // control, not lost. The count is put one short of it in the
+        // is gone, a line in its place and nothing under it moved, and the
+        // focus goes on to the next control, not lost. The count is put one short of it in the
         // database: set there from the page, it would add more days at once
         // than may each be checked.
         const mostDays = Number(await page.locator(SET_COUNT).getAttribute('max'));
         writeStraightToTheRecord(dashboard, { days: mostDays - 1 });
         await page.reload();
+        const steps = page.locator('.expedition-days-steps');
+        const { height } = await steps.boundingBox();
         await page.locator(MORE).focus();
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.keyboard.press('Enter'));
         await expect(daysCount(page)).toHaveText(String(mostDays));
-        await expect(page.locator(MORE)).toBeDisabled();
+        await expect(page.locator(MORE)).toHaveCount(0);
+        expect((await steps.boundingBox()).height).toBeCloseTo(height, 0);
         await expect(page.locator(MORE_WHY)).toHaveText(panelWords().more_at_most);
-        await expect(page.locator(MORE)).toHaveCSS('cursor', 'not-allowed');
-        expect(Number(await page.locator(MORE).evaluate((button) => getComputedStyle(button).opacity)))
-            .toBeLessThan(0.6);
         const setFold = foldOf(page, BY_HAND.daysCount);
         await expect(setFold.locator('summary')).toBeFocused();
 
@@ -502,7 +502,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // Set to what it already is would be no change, so Set is off and
         // says why beside it (#490); the server answers such a press with no
         // change all the same, for a page gone stale (expeditions unit tests).
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(fill(panelWords().set_same, 'days', 3));
         const refusal = page.locator(`${DAYS_PANEL} [data-expedition-error]`);
         await expect(refusal).toBeHidden();
@@ -511,7 +511,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // off, saying so.
         const { most_added: mostAdded } = panelWords();
         await page.fill(SET_COUNT, String(3 + mostAdded + 1));
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(panelWords().too_many);
         // A count past the most the server holds, sent anyway (the box's own
         // limit taken off, the form sent past its switched-off button, as a
@@ -520,7 +520,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         // server refuses it in words.
         await page.locator(SET_COUNT).evaluate((box) => box.removeAttribute('max'));
         await page.fill(SET_COUNT, '10000');
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(panelWords().off_without_reason);
         await untilAnswered(page, EXPEDITION_POSTS.days, () => (
             page.locator(SET_COUNT).evaluate((box) => box.form.requestSubmit())
@@ -542,36 +542,47 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         expect(onTheRecord(dashboard).days).toBe(3);
     });
 
-    test('no control on the days panel is on unless pressing it is a valid choice, and one that is off says why beside it', async ({ page }) => {
+    test('no control on the days panel is there unless using it would do something, what is wanting is said, and nothing moves as one comes and goes', async ({ page }) => {
         const said = panelWords();
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E Days Switched'));
 
-        // The box holds the count: Set is off, and says so beside it. Another
-        // count turns it on; the count again turns it off.
+        // The box holds the count: Set is away, and that is said under it.
+        // Another count brings it; the count again takes it away.
         await openByHand(page, BY_HAND.daysCount);
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(fill(said.set_same, 'days', 0));
+        await expect(page.locator(SET_COUNT)).toHaveAccessibleDescription(fill(said.set_same, 'days', 0));
+        // Enter in the box sends nothing while there is nothing to set.
+        const sent = [];
+        page.on('request', (request) => {
+            if (request.method() === 'POST' && request.url().includes(EXPEDITION_POSTS.days.replaceAll('*', ''))) sent.push(request.url());
+        });
+        await page.locator(SET_COUNT).press('Enter');
+        const box = await page.locator(SET_COUNT).boundingBox();
         await page.fill(SET_COUNT, '2');
+        await expect(page.locator(SET)).toBeVisible();
         await expect(page.locator(SET)).toBeEnabled();
         await expect(page.locator(SET_WHY)).toBeHidden();
+        // The box typed in has not moved, and the button came to its own room.
+        expect(await page.locator(SET_COUNT).boundingBox()).toEqual(box);
+        expect(sent).toEqual([]);
         // The plains' days are checked, so no more may be set at once past
         // the count than may each be checked: one more than that is off, and
         // says why.
         await page.fill(SET_COUNT, String(said.most_added + 1));
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(said.too_many);
         await page.fill(SET_COUNT, String(said.most_added));
         await expect(page.locator(SET)).toBeEnabled();
         await page.fill(SET_COUNT, '0');
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toBeVisible();
 
-        // An outlined secondary button that may be pressed looks nothing
-        // like one switched off: whole, with the pointer, words that read on
-        // its own fill, and a ring that stands out from the panel behind it
-        // (3:1, as for any part of a control); where the one switched off is
-        // dimmed. Pointed at, it is still all of those.
+        // An outlined secondary button that may be pressed looks it: whole,
+        // with the pointer, words that read on its own fill, and a ring that
+        // stands out from the panel behind it (3:1, as for any part of a
+        // control). Pointed at, it is still all of those.
         const looks = (selector) => page.locator(selector).evaluate((button) => {
             const style = getComputedStyle(button);
             const channels = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
@@ -601,7 +612,6 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
                 ring: style.boxShadow === 'none' ? 0 : contrast(style.boxShadow, ground),
             };
         });
-        const off = await looks(SET);
         await page.fill(SET_COUNT, '2');
         await expect(page.locator(SET)).toBeEnabled();
         const live = await looks(SET);
@@ -609,8 +619,6 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         expect(live.cursor).toBe('pointer');
         expect(live.words).toBeGreaterThanOrEqual(4.5);
         expect(live.ring).toBeGreaterThanOrEqual(3);
-        expect(off.opacity).toBeLessThan(0.6);
-        expect(off.cursor).toBe('not-allowed');
         await page.hover(SET);
         const pointedAt = await looks(SET);
         expect(pointedAt.fill).not.toBe(live.fill);
@@ -790,15 +798,15 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
         writeStraightToTheRecord(dashboard, { days: 5, terrain: '' });
         await page.reload();
 
-        // "+1 day" is off, and says why beside it; the line under the count
+        // "+1 day" is not there, and a line says why in its place; the line under the count
         // that would say the same is left out.
-        await expect(page.locator(MORE)).toBeDisabled();
+        await expect(page.locator(MORE)).toHaveCount(0);
         await expect(page.locator(MORE_WHY)).toHaveText(said.no_terrain);
         await expect(page.locator(DAY_CHECK)).toHaveCount(0);
         // So is a count set higher; a count set lower may still be set.
         await openByHand(page, BY_HAND.daysCount);
         await page.fill(SET_COUNT, '6');
-        await expect(page.locator(SET)).toBeDisabled();
+        await expect(page.locator(SET)).toBeHidden();
         await expect(page.locator(SET_WHY)).toHaveText(said.no_terrain);
         await page.fill(SET_COUNT, '4');
         await expect(page.locator(SET)).toBeEnabled();
@@ -812,7 +820,7 @@ test.describe('The adventure dashboard: days, notes and the name', () => {
 
         // A terrain set, a day may be added again.
         await expect(page.locator(MORE)).toBeEnabled();
-        await expect(page.locator(MORE_WHY)).toBeHidden();
+        await expect(page.locator(MORE_WHY)).toHaveCount(0);
         await expect(page.locator(DAY_CHECK)).toBeVisible();
         await pinQuietDays(page, { terrain });
         await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click(MORE));

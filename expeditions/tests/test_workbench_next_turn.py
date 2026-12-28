@@ -490,13 +490,13 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         bench = self.bench(panels["combat"])
         self.assertEqual(self.form(bench)["actor"], "")
         # What everything after the actor waits for is written in full once,
-        # under Select target; the two boxes, still drawn, and the roll that
+        # where Select target will be; the two boxes, still drawn, and the roll that
         # waits each say it in a few words.
         said = words().workbench
         waits = said.waits_for_initiative.format(next_actor=said.next_actor_button)
         self.assertEqual(panels["combat"].count(escape(waits)), 1)
         self.assertIn(f'id="{WAITS_FOR}">{escape(waits)}</p>', bench)
-        self.assertEqual(bench.count(f'disabled aria-describedby="{WAITS_FOR}"'), 1)
+        self.assertNotIn('<select name="target"', bench)
         self.assert_the_roll_waits(bench, said.waits_too)
         self.assertEqual(bench.count(f">{escape(said.waits_too)}</p>"), 3)
         for box in ("actor", "target"):

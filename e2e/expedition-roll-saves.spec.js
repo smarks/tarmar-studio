@@ -239,14 +239,14 @@ test.describe('The survival saves waiting to be accepted', () => {
             await type(page, memberRef, wrong);
             await expect(part(page, memberRef, 'verdict')).toHaveText(why);
             await expect(page.locator(saveRow(memberRef))).not.toHaveAttribute(GRAVE);
-            await expect(part(page, memberRef, 'accept')).toBeDisabled();
-            await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+            await expect(part(page, memberRef, 'accept')).toBeHidden();
+            await expect(page.locator(ACCEPT_ALL)).toBeHidden();
             await expect(page.locator(WHY_NOT)).toBeVisible();
         }
         // The other row goes on, and the reason stands beside this one.
         await type(page, beastRef, (await savesOf(page, beastRef)).lives.total);
         await acceptSave(page, beastRef);
-        await expect(page.locator(ACCEPT_ALL)).toBeDisabled();
+        await expect(page.locator(ACCEPT_ALL)).toBeHidden();
         await expect(page.locator(WHY_NOT)).toBeVisible();
         expect(await thrownFor(page, saveRow(memberRef))).toBe(thrown[memberRef]);
         // Put right, both are on again and the reason is gone.

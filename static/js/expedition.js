@@ -181,12 +181,13 @@ if (typeof module !== 'undefined' && module.exports) {
     return root.document.getElementById(DASHBOARD_ID);
   }
 
-  /* The days panel's controls (#490). No control is on unless pressing it is
-   * a valid choice, and one that is off says why in the line its
-   * aria-describedby names. The server draws each control so; these work the
-   * count's "Set" out again as the box is typed in, from the reasons the
-   * form carries (expeditions/days.py days_controls). Kept to themselves so a change elsewhere in this file
-   * does not meet them. */
+  /* The days panel's controls. A control is there only while using it would do
+   * something (#582); one that is off is hidden, the room it takes kept
+   * (expedition.css), and the line its aria-describedby names, which describes
+   * the form's boxes too, says what is wanting. The server draws each control
+   * so; these work the count's "Set" out again as the box is typed in, from
+   * the reasons the form carries (expeditions/days.py days_controls). Kept to
+   * themselves so a change elsewhere in this file does not meet them. */
   const DAYS_COUNT_FORM = 'form[data-expedition-days-count]';
   /** A count as the box must hold it to be set: digits and nothing else. */
   const WHOLE_COUNT = /^[0-9]+$/;
@@ -264,15 +265,17 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * Switch a form's button off with its reason beside it, or on with the
-   * reason put away. The days panel's forms and the encounters panel's adds
-   * both use it.
+   * Take a form's button away with its reason under it, or bring it back with
+   * the reason put away. Away it is disabled as well as hidden, so that Enter
+   * in one of the form's boxes sends nothing. The days panel's forms and the
+   * encounters panel's adds both use it.
    * @param {HTMLFormElement} form
    * @param {string} why
    */
   function switchControl(form, why) {
     const button = form.querySelector('button[type="submit"]');
     if (!button) return;
+    button.hidden = Boolean(why);
     button.disabled = Boolean(why);
     const line = root.document.getElementById(button.getAttribute('aria-describedby'));
     if (!line) return;
@@ -1129,11 +1132,12 @@ if (typeof module !== 'undefined' && module.exports) {
    * press of the same key would work; or, the last row gone, what its
    * rows name; or the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
-   * added from; or, with none of those left, that panel itself. A control that came back switched off (a day more, at
-   * the most the count holds) cannot hold the focus, so the first control of
-   * its own form takes it (an Add, its name box emptied for the next), and
-   * where that is the control itself, the first control of its panel. A focus that was nowhere in a panel that was drawn again is still
-   * where it was, and is left alone.
+   * added from; or, with none of those left, that panel itself. A control that
+   * is gone, or came back hidden, cannot hold the focus, so the first control
+   * of its own form takes it (an Add, its name box emptied for the next), and
+   * where that is the control itself (a day more, at the most the count
+   * holds), the first control of its panel. A focus that was nowhere in a
+   * panel that was drawn again is still where it was, and is left alone.
    * @param {HTMLElement} page
    * @param {ReturnType<typeof focusBeforePaint>} before
    */

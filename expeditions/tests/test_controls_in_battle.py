@@ -1,10 +1,10 @@
-"""The controls a live battle on the hex board would refuse are off, with the
-refusal beside them (tarmar-studio #522).
+"""The controls a live battle on the hex board would refuse are left out, the
+refusal in their place (tarmar-studio #522, #582).
 
 A held character's survival save is the battle's to roll and their wounds the
 battle's to write, so the dashboard refuses a save for them, and an Undo of a
-line that would write to them. These tests hold each such button to being
-disabled with the refusal's own words, and sweep the page for one that is not.
+line that would write to them. These tests hold each such button to being off
+the page with the refusal's own words, and sweep it for one that is not.
 """
 
 import re
@@ -177,8 +177,8 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         return str(refused.exception)
 
     def assert_waits_for_the_battle(self, line: ExpeditionEvent) -> None:
-        """Undo of the newest line, which wrote to Kael, is off with its
-        refusal beside it while a battle holds him, and on again after."""
+        """Undo of the newest line, which wrote to Kael, is gone, its refusal
+        in its place, while a battle holds him, and back after."""
         self.assertEqual((self.offered().event, self.offered().why_not), (line, ""))
         self.on_a_live_board(self.kael)
         offered = self.offered()
@@ -186,10 +186,7 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         self.assertEqual(offered.why_not, self.refusal_of("Kael"))
         self.assertEqual(offered.why_not, self.refused_with(offered))
         content = self.content()
-        self.assertIn(
-            'aria-describedby="expedition-undo-would expedition-undo-stopped" disabled',
-            self.undo_button(content),
-        )
+        self.assertNotIn('id="expedition-undo"', content)
         self.assert_page_says(offered.why_not, content)
         Battle.objects.update(status=Battle.STATUS_FINISHED)
         self.assertEqual((self.offered().event, self.offered().why_not), (line, ""))
@@ -270,7 +267,7 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
 
 
 class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):
-    """The class of #522, swept: a button that is on is not one the live
+    """The class of #522, swept: a button on the page is not one the live
     battle refuses."""
 
     def enabled_posts(self, content: str) -> Iterator[tuple[str, bool, dict[str, str]]]:
@@ -279,10 +276,7 @@ class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):
         empty is typed in, and a pool set one lower, so that no post stops at
         an earlier refusal."""
         for form in re.findall(r"<form.*?</form>", content, re.S):
-            live = re.sub(
-                r"<fieldset[^>]* disabled.*?</fieldset>", "", form, flags=re.S
-            )
-            buttons = re.findall(r'<button type="submit"[^>]*>', live)
+            buttons = re.findall(r'<button type="submit"[^>]*>', form)
             if all(" disabled" in button for button in buttons):
                 continue
             action = found(r'(?<=action=")[^"]*', form)

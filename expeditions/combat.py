@@ -1548,9 +1548,9 @@ def fight_to_end(expedition: Expedition, seats: Iterable[Seat]) -> bool:
     before any turn is counted.
 
     The one test of it: :func:`end_combat` does nothing without it, and the
-    combat panel's button is off without it (:attr:`CombatTable.end_why_not`),
-    so the button is never on for a press that would change nothing (issue
-    #544). It makes no query of its own.
+    combat panel has no button without it (:attr:`CombatTable.can_end`), so
+    the button is never there for a press that would change nothing (issues
+    #544 and #582). It makes no query of its own.
 
     Args:
         expedition: The expedition.
@@ -1803,6 +1803,9 @@ class Exchange:
         target_number: The Target Number, or ``None`` with no attack.
         bonus: The whole bonus to the d20, or ``None``.
         face: The lowest face of the d20 that hits, or ``None``.
+        blow: All that decides what the attack comes to, by the engine: that
+            face, the damage it rolls and the armour stops that come off it;
+            ``None`` with no attack.
         why_not: Why there is no number, in words; ``""`` when there is one.
         arc_moot: Said in place of the choice of arc when the target is
             down, which makes the choice change nothing; else ``""``.
@@ -1852,6 +1855,7 @@ class Exchange:
     target_number: int | None = None
     bonus: int | None = None
     face: int | None = None
+    blow: tuple[int, str, int] | None = None
     why_not: str = ""
     arc_note: str = ""
     left_off_note: str = ""
@@ -2379,7 +2383,7 @@ def read_exchange(
         attack = chosen
     position = position_of(attacker, target)
     line = attack_option = why_not = breakdown = ""
-    target_number = bonus = face = None
+    target_number = bonus = face = blow = None
     forecast = getattr(attack, "forecast", None)
     if attack is None or forecast is None:
         why_not = (said.no_shot if from_range else said.no_blow).format(**names)
@@ -2391,6 +2395,7 @@ def read_exchange(
         target_number = forecast.target_number
         bonus = forecast.bonus + pairing.modifier
         face, needs = _needs(target_number, bonus)
+        blow = (face, forecast.damage_expression, forecast.armour_stops)
         parts = {
             "weapon": _named(attack.name, attacker.weapon.name, came_from(position)),
             "needs": needs,
@@ -2453,6 +2458,7 @@ def read_exchange(
         target_number=target_number,
         bonus=bonus,
         face=face,
+        blow=blow,
         why_not=why_not,
         arc_note="" if laid.arc_placed else said.arc_not_placed,
         distance_note=_distance_note(pairing, attacker_name, target_name),
@@ -2490,15 +2496,15 @@ class CombatTable:
         initiative: The initiative rolled for that turn, if it has been.
         party: The party's cards, in the roster's order.
         others: Everyone else's, in the order they stood.
-        end_why_not: Why End combat cannot be pressed now, or ``""`` when it
-            can (:func:`fight_to_end`).
+        can_end: Whether there is a fight for End combat to end
+            (:func:`fight_to_end`).
     """
 
     turn: int
     initiative: initiative.InitiativeReading
     party: tuple[FighterCard, ...]
     others: tuple[FighterCard, ...]
-    end_why_not: str
+    can_end: bool
 
 
 def seats_at_the_table(
@@ -2556,9 +2562,5 @@ def combat_table(
         initiative=initiative.reading(expedition, at_the_table, fights),
         party=tuple(card_of(seat, fights) for seat in at_the_table[: len(members)]),
         others=tuple(card_of(seat, fights) for seat in at_the_table[len(members) :]),
-        end_why_not=(
-            ""
-            if fight_to_end(expedition, at_the_table)
-            else words().combat_panel.no_combat_to_end
-        ),
+        can_end=fight_to_end(expedition, at_the_table),
     )

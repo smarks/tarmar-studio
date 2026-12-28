@@ -209,7 +209,7 @@ test.describe('The adventure dashboard: a press an answer comes in the middle of
         await expect(page.locator(CONFIRM_YES)).toBeFocused();
         expect(await fatigueOf(row)).toEqual({ current: maximum - 5, maximum });
         await untilPainted(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));
-        await expect(page.locator(END_COMBAT)).toBeDisabled();
+        await expect(page.locator(END_COMBAT)).toHaveCount(0);
     });
 
     test('an Add pressed as another answer draws its panel is sent once, pending until answered, its box then empty', async ({ page }) => {

@@ -39,12 +39,12 @@ const SHOWN_TERRAIN = 'forest';
 function daysPanel(count) {
     return `${refusal()}
         <p id="expedition-days-count">${count}</p>
-        <form action="${DAYS_URL}" data-expedition-action>
+        ${count >= MOST_DAYS ? '<p>That is the most days there are</p>' : `<form action="${DAYS_URL}" data-expedition-action>
             <input type="hidden" name="step" value="1">
             <input type="hidden" name="seen_days" value="${count}">
             <input type="hidden" name="seen_terrain" value="${SHOWN_TERRAIN}">
-            <button type="submit" data-focus-key="days-more"${count >= MOST_DAYS ? ' disabled' : ''}>+1 day</button>
-        </form>
+            <button type="submit" data-focus-key="days-more">+1 day</button>
+        </form>`}
         <form action="${DAYS_URL}" data-expedition-action id="days-set-form">
             <input type="hidden" name="seen_days" value="${count}">
             <input type="hidden" name="seen_terrain" value="${SHOWN_TERRAIN}">
@@ -705,7 +705,7 @@ describe('after a change, the keyboard is where the reader left it', () => {
         expect(document.activeElement).toBe(document.querySelector('[data-picker-search]'));
     });
 
-    test('a control that came back switched off: the first control of its panel has the focus', async () => {
+    test('a control that is gone once pressed: the first control of its panel has the focus', async () => {
         loadPage(undefined, { days: MOST_DAYS - 1 });
         const days = () => document.querySelector('[data-expedition-panel="days"]');
         global.fetch.mockReturnValue(recorded(
@@ -721,7 +721,7 @@ describe('after a change, the keyboard is where the reader left it', () => {
             .toEqual({ step: '1', seen_days: String(MOST_DAYS - 1), seen_terrain: SHOWN_TERRAIN });
         expect(global.fetch.mock.calls[0][0]).toContain(DAYS_URL);
         expect(days().querySelector('#expedition-days-count').textContent).toBe(String(MOST_DAYS));
-        expect(byKey('days-more').disabled).toBe(true);
+        expect(byKey('days-more')).toBeNull();
         // Not lost to the body: on the next control that can be pressed.
         expect(document.activeElement).toBe(byKey('days-count'));
     });
@@ -2002,7 +2002,7 @@ describe('choosing a terrain sets it (#578)', () => {
     });
 });
 
-describe('the days panel switches its Set button off unless pressing it is a valid choice (#490)', () => {
+describe('the days panel has its Set button only while pressing it would do something (#490, #582)', () => {
     const SAME = 'configured: the count is that already';
     const INVALID = 'configured: a whole number from 0 to 9999';
     const NO_TERRAIN = 'configured: no day until a terrain is set';
@@ -2010,7 +2010,7 @@ describe('the days panel switches its Set button off unless pressing it is a val
     const MOST_ADDED = 30;
 
     /** The days panel's count form and its terrain as the server draws them:
-     *  Set off, its reason beside it, and the reasons on the form. */
+     *  Set away, its reason under it, and the reasons on the form. */
     function switchedPanel({ count = 4, terrain = 'forest', checked = true } = {}) {
         const tooMany = terrain && checked ? ` data-most-added="${MOST_ADDED}" data-why-too-many="${TOO_MANY}"` : '';
         return `${refusal()}
@@ -2019,7 +2019,7 @@ describe('the days panel switches its Set button off unless pressing it is a val
                 <input type="hidden" name="seen_days" value="${count}">
                 <input type="hidden" name="seen_terrain" value="${terrain}">
                 <input type="number" name="days" value="${count}" max="${MOST_DAYS}" data-focus-key="days-count">
-                <button type="submit" data-focus-key="days-set" aria-describedby="days-set-why" disabled>Set</button>
+                <button type="submit" data-focus-key="days-set" aria-describedby="days-set-why" hidden disabled>Set</button>
                 <p id="days-set-why">${SAME}</p>
             </form>
             ${terrainForm(terrain)}`;
@@ -2039,13 +2039,13 @@ describe('the days panel switches its Set button off unless pressing it is a val
     }
 
     function expectOff(button, line, reason) {
-        expect(button.disabled).toBe(true);
+        expect([button.hidden, button.disabled]).toEqual([true, true]);
         expect(line.hidden).toBe(false);
         expect(line.textContent).toBe(reason);
     }
 
     function expectOn(button, line) {
-        expect(button.disabled).toBe(false);
+        expect([button.hidden, button.disabled]).toEqual([false, false]);
         expect(line.hidden).toBe(true);
         expect(line.textContent).toBe('');
     }
@@ -2189,7 +2189,7 @@ describe('the days panel switches its Set button off unless pressing it is a val
         expectOff(byKey('days-set'), why('days-set-why'), OFF_WITHOUT_REASON);
     });
 
-    test('a Set pressed from the keyboard, switched off by its own answer, leaves the focus in its own form', async () => {
+    test('a Set pressed from the keyboard, taken away by its own answer, leaves the focus in its own form', async () => {
         loadSwitched();
         typeCount('7');
         byKey('days-set').focus();
@@ -2199,7 +2199,7 @@ describe('the days panel switches its Set button off unless pressing it is a val
         );
         await flush();
         await flush();
-        expect(byKey('days-set').disabled).toBe(true);
+        expect([byKey('days-set').hidden, byKey('days-set').disabled]).toEqual([true, true]);
         expect(document.activeElement).toBe(byKey('days-count'));
     });
 
@@ -2246,7 +2246,7 @@ describe('the encounters panel switches each Add off unless it names something t
                   data-list-only data-why-empty="${EMPTY}" data-why-unknown="${UNKNOWN}" data-why-count="${COUNT}">
                 <input type="text" name="beast" list="beast-names" data-focus-key="beast-name" data-expedition-add-name>
                 <input type="number" name="count" value="1" min="1" max="30" data-focus-key="beast-count">
-                <button type="submit" data-focus-key="beast-add" aria-describedby="beast-add-why" disabled>Add</button>
+                <button type="submit" data-focus-key="beast-add" aria-describedby="beast-add-why" hidden disabled>Add</button>
                 <p id="beast-add-why">${EMPTY}</p>
             </form>
             <form action="${ADD_URL_RANDOM}" data-expedition-action data-expedition-add data-why-count="${COUNT}"
@@ -2267,7 +2267,7 @@ describe('the encounters panel switches each Add off unless it names something t
                   data-person-check="${CHECK_URL}" data-why-checking="${CHECKING}">
                 <input type="text" name="person" data-focus-key="person-calling" data-expedition-add-name>
                 <input type="number" name="count" value="1" min="1" max="30" data-focus-key="person-count">
-                <button type="submit" data-focus-key="person-add" aria-describedby="person-add-why" disabled>Add</button>
+                <button type="submit" data-focus-key="person-add" aria-describedby="person-add-why" hidden disabled>Add</button>
                 <p id="person-add-why">${NO_ONE}</p>
             </form>`;
     }
@@ -2309,7 +2309,7 @@ describe('the encounters panel switches each Add off unless it names something t
 
     function expectAdd(button, reason) {
         const line = document.getElementById(byKey(button).getAttribute('aria-describedby'));
-        expect(byKey(button).disabled).toBe(Boolean(reason));
+        expect([byKey(button).hidden, byKey(button).disabled]).toEqual([Boolean(reason), Boolean(reason)]);
         expect(line.hidden).toBe(!reason);
         expect(line.textContent).toBe(reason);
     }

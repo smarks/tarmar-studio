@@ -35,9 +35,8 @@
  * can act and has not acted, which a Defend given as the response takes;
  * the tests hold the page to what the server reads.
  *
- * A group of choices is disabled by its fieldset, and an entry of a list
- * by its option, neither of which Playwright's toBeDisabled reads, so the
- * attribute is held to instead.
+ * A control that cannot be used is not on the page, and what is wanting is
+ * said in its place (#582).
  *
  * No number is this file's. What the page shows is held to what the server
  * reads for the same choices, asked through a Django shell
@@ -59,7 +58,7 @@ const {
     CONFIRM_YES, DAMAGE_SET, openDamageSet, SEED_OF_A_NATURAL_20,
     SAVE_ROW, saveRow, onALiveBoard, deleteBattlesNamed,
     WORKBENCH_ROLL_WAITING, WORKBENCH_ROLL_THROWN, NEXT_ACTOR, NEXT_TURN, TURN_OVER,
-    acceptEveryInitiative,
+    acceptEveryInitiative, partyCards, fighterRef, disabledControls,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -133,13 +132,13 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(actorRef));
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(''));
 
-        // Before an actor: Select target, the options and the responses
-        // wait, each saying why.
-        await expect(bench.locator(TARGET)).toBeDisabled();
+        // Before an actor there is no target, option or response to choose,
+        // and what to do first is said in the place of each.
+        await expect(bench.locator(TARGET)).toHaveCount(0);
         await expect(bench.locator('#expedition-workbench-target-why-not')).toBeVisible();
         const first = await bench.locator('#expedition-workbench-target-why-not').innerText();
         for (const box of ['#expedition-workbench-options', '#expedition-workbench-responses']) {
-            await expect(bench.locator(box)).toHaveAttribute('disabled', '');
+            await expect(bench.locator(`${box} input`)).toHaveCount(0);
             await expect(bench.locator(`${box}-why-not`)).toHaveText(first);
         }
 
@@ -157,7 +156,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const targetRef = await bench.locator(`${TARGET} option:not([disabled])`).nth(1).getAttribute('value');
         await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(targetRef));
         await expect(bench.locator('#expedition-workbench-target-box .expedition-workbench-stats')).toBeVisible();
-        await expect(bench.locator('#expedition-workbench-responses')).toHaveAttribute('disabled', '');
+        await expect(bench.locator('#expedition-workbench-responses input')).toHaveCount(0);
         // Only what can be chosen is listed (issue #518): no option drawn
         // disabled, and the attack the line prices marked as the attack.
         await expect(bench.locator('#expedition-workbench-options input[name="letter"][disabled]')).toHaveCount(0);
@@ -168,7 +167,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const aimed = bench.locator('#expedition-workbench-options input[name="letter"]:not([disabled])').first();
         const letter = await aimed.getAttribute('value');
         await chooseAndPaint(page, () => aimed.check());
-        await expect(bench.locator('#expedition-workbench-responses')).not.toHaveAttribute('disabled');
+        await expect(bench.locator('#expedition-workbench-responses input').first()).toBeVisible();
         let record = onTheRecord(dashboard);
         expect(record).toMatchObject({ actor: actorRef, target: targetRef, letter });
         await expect(bench.locator('#expedition-workbench-line')).toHaveText(record.bench.line);
@@ -208,9 +207,21 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // A die thrown at the table: the face the line says hits.
         const face = await bench.locator('#expedition-workbench-line').getAttribute('data-face');
+        const form = bench.locator('#expedition-workbench-form');
+        const choices = form.locator('select, input:not([type="hidden"])');
+        const howTall = async () => (await form.locator('.expedition-workbench-boxes').boundingBox()).height;
+        const whileOpen = await howTall();
+        const names = await bench.locator('select').evaluateAll((lists) => lists.map((list) => list.selectedOptions[0].text));
         await stateOnTheWorkbench(page, face);
         await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
-        await expect(bench.locator('.expedition-workbench-choices')).toHaveAttribute('disabled', '');
+        // Each choice is read in words where its control was, and none is a
+        // control now; the boxes stay as tall, so the dice do not move.
+        await expect(choices).toHaveCount(0);
+        for (const [index, chosen] of names.entries()) {
+            await expect(form.locator('.expedition-chosen-value').nth(index)).toHaveText(chosen);
+        }
+        await expect(form.locator('[data-response-held="none"]')).toBeVisible();
+        expect(Math.abs(await howTall() - whileOpen)).toBeLessThanOrEqual(2);
         // Next actor would be refused while the dice are held: it is not
         // there (#583), and why the choices are locked is said above them.
         await expect(bench.locator(NEXT_ACTOR)).toHaveCount(0);
@@ -222,7 +233,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(bench.locator('#expedition-workbench-held')).toHaveCount(0);
         // The button is gone: the keyboard is on the workbench, not on End combat.
         await expect(bench.locator('#expedition-workbench-heading')).toBeFocused();
-        await expect(bench.locator('.expedition-workbench-choices')).not.toHaveAttribute('disabled');
+        await expect(choices.first()).toBeVisible();
         await expect(bench.locator(NEXT_ACTOR)).toBeEnabled();
         record = onTheRecord(dashboard);
         expect(record).toMatchObject({ seats: 0, pairings: 0, held: [], setAside: 0 });
@@ -369,7 +380,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const defend = bench.locator(`#expedition-workbench-options input[name="letter"][value="${record.defendLetter}"]`);
         await expect(defend).toBeEnabled();
         await chooseAndPaint(page, () => defend.check());
-        await expect(bench.locator('#expedition-workbench-responses')).toHaveAttribute('disabled', '');
+        await expect(bench.locator('#expedition-workbench-responses input')).toHaveCount(0);
         await expect(bench.locator(WORKBENCH_ROLL)).toHaveCount(0);
         const resolve = bench.locator('#expedition-workbench-resolve');
         await expect(resolve).toBeEnabled();
@@ -486,7 +497,6 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(control.locator('summary')).toHaveText(`Set the damage to ${member} by hand`);
         await expect(fatigue).toBeHidden();
         await openDamageSet(page);
-        await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
         await expect(fatigue).toHaveValue(String(rules.fatigue));
         await expect(body).toHaveValue(String(rules.body));
         await expect(setButton).toBeEnabled();
@@ -659,23 +669,18 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         });
         await typeAHit(page);
         const control = await openDamageSet(page);
-        const fields = control.locator('fieldset');
-        await expect(fields).not.toHaveAttribute('disabled', '');
 
-        // The blow is still shown, with its target named, and the control is
-        // off with the reason a press would be refused in.
+        // The blow is still shown, with its target named, and in the place
+        // of the control is the reason a press would be refused in.
         await outOnThePartyPage(page, context, member, dashboard, { andBackIn: true });
-        await expect(fields).toHaveAttribute('disabled', '');
-        await expect(control.locator('summary')).toContainText(member);
+        await expect(bench.locator(WORKBENCH_LAST_BLOW)).toContainText(member);
+        await expect(control).toHaveCount(0);
         const { whyNot } = onTheRecord(dashboard).setting;
         expect(whyNot).not.toBe('');
-        // Read with the fold shut, as the page drawn anew has it, and open.
         const reason = bench.locator('#expedition-workbench-set-why-not');
-        await expect(control).not.toHaveAttribute('open', '');
         await expect(reason).toBeVisible();
         await expect(reason).toHaveText(whyNot);
-        await openDamageSet(page);
-        await expect(reason).toBeVisible();
+        expect(await disabledControls(page)).toEqual([]);
     });
 
     test('a blow that fells its target keeps its outcome and the control, and the damage set lower stands the target up chosen', async ({ page }) => {
@@ -710,7 +715,6 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         expect(rules.whyNot).toBe('');
         expect(rules.fatigue).toBeGreaterThan(0);
         const control = await openDamageSet(page);
-        await expect(control.locator('fieldset')).not.toHaveAttribute('disabled', '');
         await expect(control.locator('input[name="fatigue"]')).toHaveValue(String(rules.fatigue));
 
         // Set to nothing: the member keeps their last Fatigue, stands, and
@@ -730,7 +734,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(control.locator('input[name="fatigue"]')).toHaveValue('0');
     });
 
-    test('a member on the board of a live battle is listed and cannot be chosen, the battle linked, and a whole turn ends at Next turn without them', async ({ page }) => {
+    test('a member on the board of a live battle is in neither list, the battle linked beside them, and a whole turn ends at Next turn without them', async ({ page }) => {
         test.setTimeout(180000);
         const name = uniqueName('E2E Workbench in battle');
         expeditionNames.push(name);
@@ -750,19 +754,17 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(page.locator('.party-addable-row', { hasText: held }).locator(toTheBattle)).toHaveText(battleName);
         await addMember(page, held);
 
-        // On both their cards, and disabled in both lists with the battle
-        // linked beside them.
+        // On both their cards, and in neither list, the battle linked beside
+        // the lists.
         await expect(memberRow(page, held).locator(toTheBattle)).toHaveText(battleName);
         await expect(page.locator(COMBAT).locator('li.expedition-fighter', { hasText: held }).locator(toTheBattle)).toHaveText(battleName);
         await expect(memberRow(page, member).locator(toTheBattle)).toHaveCount(0);
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(beastRef));
         for (const list of [ACTOR, TARGET]) {
-            const entry = bench.locator(`${list} option`, { hasText: held });
-            await expect(entry).toHaveCount(1);
-            await expect(entry).toHaveAttribute('disabled', '');
+            await expect(bench.locator(`${list} option`, { hasText: held })).toHaveCount(0);
             await expect(bench.locator(list)).toHaveAttribute('aria-describedby', 'expedition-workbench-in-battle');
         }
-        const heldRef = await bench.locator(`${ACTOR} option`, { hasText: held }).getAttribute('value');
+        const heldRef = await fighterRef(partyCards(page).filter({ hasText: held }));
         await expect(bench.locator('#expedition-workbench-in-battle').locator(toTheBattle)).toHaveText(battleName);
 
         // A whole turn, each blow typed one short of what hits, so nobody
@@ -787,14 +789,14 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // Brought down far enough to owe a survival save, which is the
         // battle's to roll: none is shown here, and the Undo that would
-        // write to their record is off, saying why.
+        // write to their record is gone, saying why.
         const heldRow = memberRow(page, held);
         const most = await heldRow.locator('input[name="fatigue"]').getAttribute('max');
         await setFatigue(page, held, -Number(most));
         const undo = page.locator('#expedition-undo');
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
-        await expect(undo).toBeDisabled();
-        for (const id of (await undo.getAttribute('aria-describedby')).split(' ')) {
+        await expect(undo).toHaveCount(0);
+        for (const id of ['expedition-undo-would', 'expedition-undo-stopped']) {
             await expect(page.locator(`#${id}`)).toBeVisible();
         }
 
@@ -809,7 +811,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         await expect(undo).toBeEnabled();
         await untilPainted(page, EXPEDITION_POSTS.undo, () => undo.click());
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
-        await expect(page.locator(`${BENCH} ${ACTOR} option[value="${heldRef}"]`)).not.toHaveAttribute('disabled');
+        await expect(page.locator(`${BENCH} ${ACTOR} option[value="${heldRef}"]`)).toHaveCount(1);
         await expect(page.locator(toTheBattle)).toHaveCount(0);
     });
 

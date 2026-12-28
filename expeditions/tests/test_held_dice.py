@@ -9,6 +9,7 @@ commit made.
 
 import re
 from dataclasses import asdict
+from html import unescape
 from typing import Any
 
 from django.utils.html import escape
@@ -17,6 +18,7 @@ from characters.models import Character
 from expeditions import combat, due, workbench
 from expeditions.dice import DieOwed, HeldDice, HeldDie, Owed, StatedDice, held_dice
 from expeditions.models import (
+    ARC_FRONT,
     KIND_DICE_LET_GO,
     KIND_DICE_SET_ASIDE,
     KIND_TURN,
@@ -720,10 +722,33 @@ class HeldDicePanelTest(HeldDicePanelTestCase):
         self.assertEqual(answer.status_code, 200)
         bench = self.bench(answer.json()["panels"]["combat"])
         self.assertIn('id="expedition-workbench-held"', bench)
-        self.assertRegex(
+        # Every choice the dice were thrown for is in words, none of them a
+        # control that would be refused (#582); the one not taken leaves its
+        # room and nothing to read.
+        choices = found(
+            r'<form[^>]*id="expedition-workbench-form".*?</form>',
             bench,
-            r'<fieldset class="expedition-workbench-choices" disabled '
-            r'aria-describedby="expedition-workbench-held"',
+        )
+        self.assertNotRegex(choices, r'<(select|button|input (?!type="hidden"))')
+        chosen = re.findall(
+            r'<strong class="expedition-chosen-value">(.*?)</strong>', choices
+        )
+        arcs = dict(combat.arc_choices())
+        self.assertEqual(
+            [unescape(value) for value in chosen],
+            [
+                unescape(chosen[0]),
+                "Kael",
+                arcs[ARC_FRONT],
+                words().combat_panel.range_none,
+                "0",
+            ],
+        )
+        self.assertIn(self.wolf.display_name, unescape(chosen[0]))
+        self.assertEqual(choices.count("data-option-held="), 1)
+        self.assertEqual(
+            re.findall(r'data-response-held="([^"]*)"', choices),
+            [workbench.RESPONSE_NONE],
         )
         # Next actor would be refused while the dice are held: it is not
         # drawn, and why the choices are locked is said over them.

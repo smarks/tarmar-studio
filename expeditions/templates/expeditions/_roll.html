@@ -6,7 +6,8 @@ what a player's dice showed may be typed; and Accept. A roll that others
 follow has another beside it, which takes the number and rolls every die
 that follows; one of a set has none, the set's Accept all standing once for them all
 (_roll_set.html). Beneath: the number needed, what is added, and what the
-number now in the box comes to, in words, or why it cannot be accepted.
+number now in the box comes to, in words, or why it cannot be accepted, when
+Accept is away and the room it takes is kept.
 
 Every word and number is the server's: static/js/expedition-roll.js looks the
 number in the box up in data-bands and switches Accept, and knows no rule. One
@@ -26,8 +27,8 @@ from there, and Tab goes on to its Roll.
 One that waits (roll.waits, issue #581) is the first roll of an attack on the
 workbench with something still to be chosen. It is the same element in the same
 place, so nothing moves when it comes alive, but nothing is thrown: its box is
-empty and every control is off (the one exception to the rule that a control
-which cannot be pressed is not drawn), and the line beneath says what to choose,
+empty and every control is gray (the one exception to the rule that a control
+which cannot be used is not on the dashboard, #582), and the line beneath says what to choose,
 which describes each of them. It takes no place of the keyboard's.
 
 What holds it names itself with an id and data-expedition-focus-after: a set

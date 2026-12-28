@@ -286,7 +286,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
         const deadWhyNot = record.target_why_not[beastRef];
         expect(deadWhyNot).not.toBe(downWhyNot);
-        await expect(listed('actor')).toHaveAttribute('disabled', '');
+        await expect(listed('actor')).toHaveCount(0);
         await notATarget(deadWhyNot);
         await expect(monsterCard(page).locator('form[action$="/combat/mark-dead/"]')).toHaveCount(0);
         // The log marks the line as one that cannot be undone, and Undo's
@@ -400,7 +400,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.members[0].is_alive).toBe(false);
         expect(record.newest_undoable).toBe(false);
         await expect(memberRow(page, member)).toHaveClass(/expedition-member-dead/);
-        await expect(combat.locator(`#expedition-workbench-actor option[value="${memberRef}"]`)).toHaveAttribute('disabled', '');
+        await expect(combat.locator(`#expedition-workbench-actor option[value="${memberRef}"]`)).toHaveCount(0);
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
         await expect(combat.locator(WORKBENCH_LINE)).toHaveCount(0);
     });
