@@ -551,9 +551,25 @@ class WithoutScriptsTest(TurnEndTestCase):
         fields = self.fields("end_turn")
         del fields[combat_views.CONFIRMED]
         response = self.browser.post(self.url("end_turn"), fields)
-        self.assertEqual(response.status_code, HTTPStatus.CONFLICT)
-        self.assertEqual(response.content.decode(), words().refusals.nothing_seen)
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(response.json()["error"], words().refusals.nothing_seen)
         self.assertEqual(self.turn(), 0)
+
+    def test_a_page_fallen_behind_begins_nothing_and_shows_the_dashboard(self) -> None:
+        end_turn = self.fields("end_turn")
+        self.everybody_acts()
+        next_turn = self.fields("next_turn")
+        for name, fields, turn in (
+            ("end_turn", end_turn, 0),
+            ("next_turn", next_turn, 1),
+            ("next_turn", next_turn, 1),
+        ):
+            with self.subTest(name=name, turn=turn):
+                response = self.browser.post(self.url(name), fields)
+                self.assertRedirects(
+                    response, self.url("dashboard"), fetch_redirect_response=False
+                )
+                self.assertEqual(self.turn(), turn)
 
     def test_next_turn_begins_it_and_a_forged_press_does_not(self) -> None:
         self.everybody_acts()

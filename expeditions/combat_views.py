@@ -10,10 +10,10 @@ shoot again and a turn begun do, and arranging the table does not.
 from __future__ import annotations
 
 from collections.abc import Callable
-from http import HTTPStatus
+from contextlib import suppress
 from typing import Any
 
-from django.http import HttpRequest, HttpResponse, HttpResponseBase
+from django.http import HttpRequest, HttpResponseBase
 from django.shortcuts import redirect
 
 from common.helpers import _parse_json_body
@@ -30,7 +30,7 @@ from .panels import (
     TURN_PANELS,
     UNDO_PANELS,
 )
-from .services import ExpeditionRefusal
+from .services import ExpeditionRefusal, MovedOn
 from .views import (
     game_master_endpoint,
     panels_answer,
@@ -158,7 +158,8 @@ def _turn_answer(
     request: HttpRequest, pk: int, begin: Callable[[dict[str, Any]], ExpeditionEvent]
 ) -> HttpResponseBase:
     """The answer to a press that begins a turn: the panels drawn again; or,
-    for an ordinary form, the dashboard again, or a refusal in its words.
+    for an ordinary form, the dashboard as it now stands, whether the turn
+    was begun or the page had fallen behind.
 
     Args:
         request: The press.
@@ -166,14 +167,10 @@ def _turn_answer(
         begin: Begins the turn, given what the press sent.
     """
     if _is_a_form(request):
-        try:
+        # From a page fallen behind, the dashboard as it now stands is the
+        # answer, as the panels drawn again are to a page's script.
+        with suppress(MovedOn):
             begin(request.POST.dict())
-        except ExpeditionRefusal as refusal:
-            return HttpResponse(
-                str(refusal),
-                status=HTTPStatus.CONFLICT,
-                content_type="text/plain; charset=utf-8",
-            )
         return redirect(Expedition.objects.get(pk=pk))
     data, error = _parse_json_body(request)
     if error:
