@@ -290,8 +290,15 @@ class GrappleDriftGuard(SimpleTestCase):
             {"None": 13, "Light": 16, "Medium": 19, "Heavy": 22},
         )
 
-    def test_escape_roll_matches_the_page(self):
-        self.assertIn("**roll 4d6 ≤ effective DEX**", self.markdown)
+    def test_grapple_wording_matches_the_page(self):
+        for wording in (
+            "**roll 4d6 ≤ effective DEX**",  # the escape roll
+            "Not available against — or to — a grappled figure",  # forced retreat
+            # The movement lock.
+            "Neither combatant moves — both are locked in place, side by side",
+        ):
+            with self.subTest(wording):
+                self.assertIn(wording, self.markdown)
 
     def test_grappled_options_match_the_page(self):
         for option in ("Struggle Free", "Strike Back", "Hold still"):
@@ -307,17 +314,6 @@ class GrappleDriftGuard(SimpleTestCase):
         self.assertEqual(
             set(actions.GRAPPLER_ACTIONS.values()),
             {"MAINTAIN", "SQUEEZE", "RELEASE"},
-        )
-
-    def test_forced_retreat_exemption_matches_the_page(self):
-        self.assertIn(
-            "Not available against — or to — a grappled figure", self.markdown
-        )
-
-    def test_movement_lock_matches_the_page(self):
-        self.assertIn(
-            "Neither combatant moves — both are locked in place, side by side",
-            self.markdown,
         )
 
     def test_implemented_grapple_letters_are_documented(self):
