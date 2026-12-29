@@ -751,6 +751,7 @@ test.describe('The adventure dashboard: the combat workbench', () => {
 
         // On their row in Add a character, which adds them all the same.
         await page.goto(dashboard);
+        await searchPicker(page, '#expedition-character-filter', held);
         await expect(page.locator('.party-addable-row', { hasText: held }).locator(toTheBattle)).toHaveText(battleName);
         await addMember(page, held);
 
