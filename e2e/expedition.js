@@ -395,9 +395,8 @@ async function typeOnTheAction(page, total, box = actionBox(ATTACK_ROLL), option
     await untilNothingPending(page);
     const number = page.locator(box);
     if (await number.inputValue() === String(total)) return;
-    await untilPainted(page, EXPEDITION_POSTS.actionChange, () => (
-        number.fill(String(total)).then(() => number.blur())
-    ), options);
+    const { actionChange } = EXPEDITION_POSTS;
+    await untilPainted(page, actionChange, () => number.fill(String(total)).then(() => number.blur()), options);
 }
 
 /**
