@@ -342,8 +342,8 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
             self.assertEqual(why_not, "")
 
     def an_archer_held_by_mira(self) -> list[str]:
-        """Kael, a bow in hand, set against the wolf six hexes off and hand
-        to hand with Mira, who is armed, so engages him.
+        """Kael, a bow in hand, set against the wolf six hexes off and in
+        melee with Mira, who is armed, so engages him.
 
         Returns:
             The options the page offers him, by letter.

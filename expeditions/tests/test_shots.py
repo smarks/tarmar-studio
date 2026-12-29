@@ -607,9 +607,9 @@ class OneLastShotTest(ShotsTestCase):
         self.archer_ref = figure_ref(self.archer.pk)
         self.at_kael = pair(self.expedition.pk, self.archer_ref, self.kael_ref)
         row = read_exchange(self.at_kael)
-        assert ONE_LAST_SHOT in row.line or ONE_LAST_SHOT in self.offered(
-            self.at_kael
-        ), "the engine offers the archer, engaged, a last shot"
+        assert ONE_LAST_SHOT in (row.priced_attack, *self.offered(self.at_kael)), (
+            "the engine offers the archer, engaged, a last shot"
+        )
 
     def archer_seat(self) -> Seat:
         return Seat.objects.get(figure=self.archer)
@@ -636,7 +636,7 @@ class OneLastShotTest(ShotsTestCase):
         self.assertIn(ONE_LAST_SHOT, self.offered(self.at_kael))
 
     def test_it_is_the_engine_that_says_who_engages(self):
-        """Hand to hand with Kael, but at his back: Kael's front does not
+        """In melee with Kael, but at his back: Kael's front does not
         reach the archer, so the engine reads the archer's turn as begun
         disengaged."""
         self.last_shot()
@@ -778,7 +778,7 @@ class OneLastShotTest(ShotsTestCase):
 
 
 class ThePricedAttackTest(ShotsTestCase):
-    """Kael with a bow, hand to hand with the wolf: the row prices a blow in
+    """Kael with a bow, in melee with the wolf: the row prices a blow in
     close until another attack is chosen, and names whichever it prices as
     the engine does, beside its letter."""
 
@@ -855,7 +855,7 @@ class ALastShotStatedTest(StatedTestCase):
 
 class HeldWhileShootingScene:
     """An archer set to shoot the wolf four hexes off, while a second wolf
-    is set hand to hand with the archer from its front."""
+    is set in melee with the archer from its front."""
 
     def set_the_scene(self, archer: ExpeditionFigure) -> None:
         case: ShotsTestCase | StatedTestCase = self  # type: ignore[assignment]
@@ -1005,7 +1005,7 @@ class HeldWhileShootingStatedTest(HeldWhileShootingScene, StatedTestCase):
 
 class TwoToHoldTheLargeTest(HeldWhileShootingScene, ShotsTestCase):
     """A beast of three hexes takes two foes to engage (the engine's
-    engagement table): every pairing it has hand to hand stands on its
+    engagement table): every pairing it has in melee stands on its
     table, so two wolves at it, each in a pairing of its own, hold it where
     one does not."""
 
@@ -1059,7 +1059,7 @@ class RingedTest(ShotsTestCase):
         self,
     ):
         """Six one-hex foes fill every hex beside a one-hex figure; a
-        seventh set against it hand to hand is not put on its table."""
+        seventh set against it in melee is not put on its table."""
         archer = self.a_person("archer")
         wolves = self.stand(7)
         for wolf in wolves:
@@ -1069,7 +1069,7 @@ class RingedTest(ShotsTestCase):
                 figure_ref(archer.pk),
             )
         seat = Seat.objects.get(figure=archer)
-        beside = combat.hand_to_hand_with(seat)
+        beside = combat.in_melee_with(seat)
         self.assertEqual(len(beside), len(wolves))
         state = table.lay_alone(seated(seat, ATTACKER_ID), beside)
         self.assertEqual(len(state.combatants), 1 + len(hexes.neighbors((0, 0))))
@@ -1224,7 +1224,7 @@ class BesideStandsAsItsPairingSaysTest(SimpleTestCase):
 
 
 class OneDistanceForTwoFiguresTest(ShotsTestCase):
-    """Two figures stand hand to hand or so many hexes apart, never both:
+    """Two figures stand in melee or so many hexes apart, never both:
     the pairings of the same two either way round share one range. Kael is
     set against the wolf and the wolf against Kael."""
 
@@ -1300,14 +1300,14 @@ class OneDistanceForTwoFiguresTest(ShotsTestCase):
                     back = pair(self.expedition.pk, wolf_ref, archer_ref)
                 self.assertEqual(self.fresh(back).range_hexes, 4)
                 seat = Seat.objects.get(figure=archer)
-                self.assertEqual(combat.hand_to_hand_with(seat), [])
+                self.assertEqual(combat.in_melee_with(seat), [])
                 self.assertIn(MISSILE_ATTACK, self.offered(shooting))
                 row = read_exchange(self.fresh(shooting))
                 self.assertEqual(row.distance_note, "")
 
     def test_facts_left_contradictory_are_said_and_the_next_change_evens_them(self):
         """A table set before the two rows were kept in step may hold the
-        wolf three hexes off Kael and Kael hand to hand with it. Both rows
+        wolf three hexes off Kael and Kael in melee with it. Both rows
         say so, and the next facts stated on either set both."""
         Pairing.objects.filter(pk=self.wolf_at_kael.pk).update(range_hexes=3)
         said = words().combat_panel

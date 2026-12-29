@@ -8,7 +8,7 @@ before anything happens, and reads it.
 
 **What is chosen writes nothing at the table.** Making a pairing marks two
 fighters engaged, which moves other figures' numbers
-(:func:`expeditions.combat.hand_to_hand_with`), so the choices are kept on a
+(:func:`expeditions.combat.in_melee_with`), so the choices are kept on a
 row of their own, :class:`expeditions.models.Workbench`, one for each
 expedition and Game Master, and never on a pairing or a seat. Choosing writes
 no log line. The row survives a redraw, a reload and a second device.
@@ -82,12 +82,13 @@ from .combat import (
     kept_with_response,
     lay_own,
     may_act,
-    needs_words,
+    option_words,
     own_menu,
     parse_modifier,
     parse_range,
     play_held,
     read_exchange,
+    response_needs_words,
     reverse_of,
     reverse_refusal,
     seats_at_the_table,
@@ -385,20 +386,21 @@ class OptionChoice:
 
     Attributes:
         letter: The engine's letter, which a choice sends.
-        line: The engine's sentence for it, or for the attack priced the
-            panel's own line.
+        name: What the page calls it (``combat.OptionReading.name``).
+        details: What is said of it under its name, chosen or not, or ``""``.
         cost: What it costs, in words, or ``""``.
         aimed: Whether it is aimed at the target; else at nobody.
         why_not: Why it cannot be chosen here (played at the table); ``""``
             when it can. The page leaves out an option it cannot choose;
             the reason is what the services refuse a post of it with.
         chosen: Whether it is the one chosen.
-        attack: Whether it is the attack priced, whose :attr:`line` reads
-            as an attack (``Exchange.attack_option``) and is shown whole.
+        attack: Whether it is the attack the exchange prices
+            (``Exchange.priced_letter``).
     """
 
     letter: str
-    line: str
+    name: str
+    details: str
     cost: str
     aimed: bool
     why_not: str = ""
@@ -413,8 +415,8 @@ class ResponseChoice:
     Attributes:
         value: What a choice sends (:data:`RESPONSES`).
         label: What it is called.
-        needs: What the chosen attack needs on the d20 with it, in the
-            panel's words; ``""`` when it cannot be taken.
+        needs: What the chosen attack needs on the d20 with it, in words;
+            ``""`` when it cannot be taken.
         why_not: Why it is not one to choose: the target cannot take it, or
             it would change nothing about the attack chosen (issue #582);
             ``""`` when it is.
@@ -640,7 +642,7 @@ class WorkbenchReading:
             would spend the action they have still to take, in words; ``""``
             otherwise.
         arc: The arc chosen for the pair.
-        range_hexes: The range chosen, or ``None`` hand to hand.
+        range_hexes: The range chosen, or ``None`` in melee.
         modifier: The Game Master's modifier chosen.
         facts_shown: Whether arc, range and modifier apply: a fighter is
             the target.
@@ -923,15 +925,21 @@ def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
     figure = card.figure
     assert figure is not None
     at_the_table = words().workbench.played_at_the_table
+    state = lay_own(actor, figure)
+    named = [
+        (option, *option_words(state, figure, option))
+        for option in own_menu(state, figure)
+    ]
     return tuple(
         OptionChoice(
             letter=option.letter,
-            line=option.plain,
+            name=name,
+            details=details,
             cost=option.cost,
             aimed=False,
             why_not="" if may_act(option) else at_the_table,
         )
-        for option in own_menu(lay_own(actor, figure), figure)
+        for option, name, details in named
     )
 
 
@@ -1582,9 +1590,8 @@ def _chosen(options: tuple[OptionChoice, ...], letter: str) -> tuple[OptionChoic
 
 
 def _is_attack(option: OptionReading, exchange: Exchange) -> bool:
-    """Whether an option is the attack the pair's line prices, which the
-    workbench lists as an attack (``Exchange.attack_option``)."""
-    return bool(exchange.attack_option) and option.letter == exchange.priced_letter
+    """Whether an option is the attack the pair's line prices."""
+    return bool(exchange.line) and option.letter == exchange.priced_letter
 
 
 def _read_pair(
@@ -1649,9 +1656,8 @@ def _read_pair(
         tuple(
             OptionChoice(
                 letter=option.letter,
-                line=(
-                    as_is.attack_option if _is_attack(option, as_is) else option.line
-                ),
+                name=option.name,
+                details=option.details,
                 attack=_is_attack(option, as_is),
                 cost=option.cost,
                 aimed=option.aimed,
@@ -1708,7 +1714,7 @@ def _read_pair(
             value=value,
             label=names[value],
             needs=(
-                needs_words(read.target_number, read.bonus)
+                response_needs_words(read.target_number, read.bonus)
                 if read.target_number is not None and read.bonus is not None
                 else ""
             ),
@@ -1724,12 +1730,13 @@ def _read_pair(
     # Held dice read the table as it stands, the response taken as the
     # target's stance when the first was held.
     exchange = read_with[picked] if picked and stored is None else as_is
+    answered = {option.letter: option.details for option in exchange.options}
     return replace(
         base,
-        # The attack is listed with the number its line gives, the response
-        # chosen in both (issue #522).
+        # Every attack is listed with what it needs against the response
+        # chosen (issue #522).
         options=tuple(
-            replace(option, line=exchange.attack_option) if option.attack else option
+            replace(option, details=answered.get(option.letter, option.details))
             for option in options
         ),
         responses=responses,

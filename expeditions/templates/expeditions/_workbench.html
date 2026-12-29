@@ -129,19 +129,23 @@ and words, and roll, roll_words for the dice.
                     {% for option in bench.shown_options %}
                     {% if bench.held %}<div class="expedition-workbench-option expedition-option-held{% if not option.chosen %} expedition-room-kept{% endif %}"{% if option.chosen %} data-option-held="{{ option.letter }}"{% endif %}>{% else %}
                     <label class="expedition-workbench-option" data-option="{{ option.letter }}"{% if option.attack %} data-option-attack{% endif %}>
-                        <input type="radio" name="letter" value="{{ option.letter }}" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}>
+                        <input type="radio" name="letter" value="{{ option.letter }}" aria-labelledby="expedition-option-{{ option.letter }}-name" aria-describedby="expedition-option-{{ option.letter }}-details" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}>
                     {% endif %}
-                        {% if option.attack %}{{ option.line }}{% else %}{% filled combat_words.option letter=option.letter line=option.line %}{% endif %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %}
+                        {# Its name, and under it in small text its details, the same whether or not it is chosen; the attack chosen has where its bonus comes from there too (issue #595). #}
+                        <span class="expedition-choice-words">
+                            <span id="expedition-option-{{ option.letter }}-name">{{ option.name }}</span>
+                            <span class="party-member-detail" id="expedition-option-{{ option.letter }}-details">
+                                {% if option.chosen and option.attack %}{% with exchange=bench.exchange %}<span id="expedition-workbench-line" data-face="{{ exchange.face }}" data-target-number="{{ exchange.target_number }}" data-bonus="{{ exchange.bonus }}">{{ option.details }}</span>{% endwith %}{% elif option.details %}<span>{{ option.details }}</span>{% endif %}
+                                {% if option.cost %}<span>{% filled combat_words.option_cost cost=option.cost %}</span>{% endif %}
+                                {% if option.chosen and option.attack %}{% with exchange=bench.exchange %}<span class="expedition-choice-breakdown" id="expedition-workbench-breakdown" data-position-bonus="{{ exchange.position_bonus }}" data-priced-arc="{{ exchange.priced_arc }}">{{ exchange.breakdown }}</span>{% endwith %}{% endif %}
+                            </span>
+                        </span>
                     {% if bench.held %}</div>{% else %}</label>{% endif %}
                     {% empty %}
                     {% if bench.options_note %}<p class="expedition-saves-note" id="expedition-workbench-options-why-not">{{ bench.options_note }}</p>{% endif %}
                     {% endfor %}
                 </fieldset>
                 {% with exchange=bench.exchange %}
-                {% if bench.priced and exchange.line %}
-                <p class="expedition-exchange-line" id="expedition-workbench-line" data-face="{{ exchange.face }}" data-target-number="{{ exchange.target_number }}" data-bonus="{{ exchange.bonus }}">{{ exchange.line }}</p>
-                {% if exchange.breakdown %}<p class="expedition-saves-note" id="expedition-workbench-breakdown" data-position-bonus="{{ exchange.position_bonus }}" data-priced-arc="{{ exchange.priced_arc }}">{{ exchange.breakdown }}</p>{% endif %}
-                {% endif %}
                 {% if exchange %}
                 {% if exchange.arc_note %}<p class="expedition-saves-note">{{ exchange.arc_note }}</p>{% endif %}
                 {% if exchange.distance_note %}<p class="expedition-saves-note">{{ exchange.distance_note }}</p>{% endif %}
@@ -161,9 +165,12 @@ and words, and roll, roll_words for the dice.
                     {% for response in bench.shown_responses %}
                     {% if bench.held %}<div class="expedition-workbench-response expedition-option-held{% if not response.chosen %} expedition-room-kept{% endif %}"{% if response.chosen %} data-response-held="{{ response.value }}"{% endif %}>{% else %}
                     <label class="expedition-workbench-response" data-response="{{ response.value }}">
-                        <input type="radio" name="response" value="{{ response.value }}" data-focus-key="workbench-response-{{ response.value }}"{% if response.chosen %} checked{% endif %}>
+                        <input type="radio" name="response" value="{{ response.value }}" aria-labelledby="expedition-response-{{ response.value }}-name"{% if response.needs %} aria-describedby="expedition-response-{{ response.value }}-details"{% endif %} data-focus-key="workbench-response-{{ response.value }}"{% if response.chosen %} checked{% endif %}>
                     {% endif %}
-                        {{ response.label }}{% if response.needs %} <span class="party-member-detail">{{ response.needs }}</span>{% endif %}
+                        <span class="expedition-choice-words">
+                            <span id="expedition-response-{{ response.value }}-name">{{ response.label }}</span>
+                            {% if response.needs %}<span class="party-member-detail" id="expedition-response-{{ response.value }}-details">{{ response.needs }}</span>{% endif %}
+                        </span>
                     {% if bench.held %}</div>{% else %}</label>{% endif %}
                     {% empty %}
                     {% if bench.responses_why_not %}<p class="expedition-saves-note" id="expedition-workbench-responses-why-not">{{ bench.responses_why_not }}</p>{% endif %}

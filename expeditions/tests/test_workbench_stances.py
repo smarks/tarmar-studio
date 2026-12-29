@@ -75,7 +75,8 @@ class AStanceAlreadyHeldTestCase(ResolveTestCase):
         )
         assert priced.target_number is not None and priced.bonus is not None
         self.assertEqual(
-            choice.needs, combat.needs_words(priced.target_number, priced.bonus)
+            choice.needs,
+            combat.response_needs_words(priced.target_number, priced.bonus),
         )
         return priced.target_number
 
@@ -96,7 +97,7 @@ class TheStanceShownIsKeptTest(AStanceAlreadyHeldTestCase):
                 )
 
     def test_a_stance_neither_held_nor_on_the_menu_is_still_not_offered(self):
-        """The engine offers a wolf hand to hand no Dodge."""
+        """The engine offers a wolf in melee no Dodge."""
         read = self.attack_chosen()
         self.assertNotIn(DODGING, [one.value for one in read.shown_responses])
 

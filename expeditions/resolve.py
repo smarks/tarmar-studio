@@ -557,7 +557,7 @@ def resolve_own_action(
     Stand up, Pick up a weapon), and write what became of it.
 
     Called with the expedition's row locked. The fighter is laid on a table
-    of its own, with whoever it is set hand to hand with beside it and the
+    of its own, with whoever it is set in melee with beside it and the
     weapons at its feet (:func:`expeditions.combat.lay_own`), and only its
     own seat is written: those beside it are there for the engine to read
     its engagement from. No die is thrown here: an option that asks for one

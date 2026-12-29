@@ -579,7 +579,7 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
 
     def kael_strikes_the_wolf(self, response: str):
         """Kael's blow at the wolf, who answers as given; for Dodge, which
-        the wolf may take only out of hand-to-hand, a longbow shot from six
+        the wolf may take only out of melee, a longbow shot from six
         hexes."""
         facts: dict[str, str] = {}
         if response == DODGING:
@@ -951,7 +951,7 @@ class OwnActionTest(ResolveTestCase):
     def test_each_own_option_is_taken_with_no_die_and_no_pairing(self):
         """Every option the workbench offers Kael with Nobody the target is
         resolved on his own table and written as one part, his: those
-        beside him (the wolf set hand to hand with him) are read, never
+        beside him (the wolf set in melee with him) are read, never
         written. Each undone, his seat is as it was."""
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         wolf_before = list(Seat.objects.filter(figure=self.wolf).values())

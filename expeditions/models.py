@@ -695,7 +695,7 @@ class Pairing(models.Model):
         Seat, on_delete=models.CASCADE, related_name="attacked_by"
     )
     arc = models.CharField(max_length=5, default=ARC_FRONT)
-    # Null for a blow hand to hand; else how many hexes a shot or throw flies.
+    # Null for a blow in melee; else how many hexes a shot or throw flies.
     range_hexes = models.PositiveSmallIntegerField(null=True, blank=True)
     # The Game Master's own modifier to the attacker's roll.
     modifier = models.SmallIntegerField(default=0)
@@ -821,7 +821,7 @@ class Workbench(models.Model):
             (:func:`expeditions.seating.keep_table_state`): the stance they
             hold is then their response.
         arc: The arc of the target the actor is in.
-        range_hexes: Null for a blow hand to hand; else how many hexes.
+        range_hexes: Null for a blow in melee; else how many hexes.
         modifier: The Game Master's own modifier to the actor's roll.
     """
 

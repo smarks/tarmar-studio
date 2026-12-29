@@ -356,14 +356,16 @@ class OneNumberTest(ResolveTestCase):
         attack = next(one for one in read.options if one.letter == letter)
         assert read.exchange is not None
         self.assertTrue(attack.attack)
-        self.assertEqual(attack.line, read.exchange.attack_option)
+        said = words().combat_panel
+        face = read.exchange.face
+        self.assertIn(said.needs.format(face=face), attack.details)
+        self.assertIn(attack.details, read.exchange.line)
         defend = next(one for one in read.responses if one.chosen)
-        self.assertIn(defend.needs, attack.line)
-        self.assertIn(defend.needs, read.exchange.line)
+        self.assertEqual(defend.needs, said.response_needs.format(face=face))
         none = next(
             one for one in read.responses if one.value == workbench.RESPONSE_NONE
         )
-        self.assertNotIn(none.needs, attack.line)
+        self.assertNotEqual(none.needs, defend.needs)
 
 
 class TheBattleOnThePageTest(LiveBoard, WorkbenchPanelTestCase):

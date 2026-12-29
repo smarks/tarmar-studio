@@ -14,7 +14,7 @@ some large figures have no hex at a given distance; the pair is then placed
 front-on at that distance and the placement says so, and the Game Master's
 modifier is the way to price what the table could not lay out.
 
-A figure set hand to hand with someone in another pairing stands beside
+A figure set in melee with someone in another pairing stands beside
 them on this table too (:class:`Beside`), so the engine reads the acting
 figure engaged where the dashboard has it engaged: an archer with a wolf at
 its throat is offered no free shot at a figure across the room. Each is
@@ -47,7 +47,7 @@ TARGET_SIDE = "target"
 #: How much farther than the pair the table reaches, so the engine's menu has
 #: room to offer a step away, and how far out a place is looked for.
 TABLE_MARGIN = 4
-#: The distance of a blow hand to hand.
+#: The distance of a blow in melee.
 HAND_TO_HAND = 1
 #: The id the first figure beside the acting one has on its table; the
 #: others follow it.
@@ -73,7 +73,7 @@ class Table:
         state: The engine's state holding the two, the attacker first.
         arc_placed: Whether the attacker stands in the arc asked for; False
             when no hex gave it at that distance and the pair is front-on.
-        left_off: The names of those set hand to hand with the attacker in
+        left_off: The names of those set in melee with the attacker in
             pairings of their own for whom no room was left beside it, so
             the table does not hold them (:class:`Beside`).
     """
@@ -85,7 +85,7 @@ class Table:
 
 @dataclass(frozen=True)
 class Beside:
-    """A figure set hand to hand with another in a pairing of its own, to
+    """A figure set in melee with another in a pairing of its own, to
     stand beside that other on a table laid for something else.
 
     Attributes:
@@ -128,7 +128,7 @@ def _nearest_first(centre: tuple[int, int], reach: int) -> list[tuple[int, int]]
 def _set_beside(
     beside: Beside, other: CombatantState, taken: set[tuple[int, int]]
 ) -> bool:
-    """Put a figure hand to hand with another, as its pairing says, on hexes
+    """Put a figure in melee with another, as its pairing says, on hexes
     nobody covers; say whether there was room.
 
     The nearest place where the figure sees the other in the arc it should
@@ -205,7 +205,7 @@ def lay_alone(
     beside: Sequence[Beside],
     at_feet: Sequence[WeaponState] = (),
 ) -> BattleState:
-    """A figure on a table of its own, with whoever it is set hand to hand
+    """A figure on a table of its own, with whoever it is set in melee
     with in its pairings beside it: what the engine reads its engagement
     from when its turn begins, and what an action of its own aimed at
     nobody is taken on.
@@ -216,7 +216,7 @@ def lay_alone(
 
     Args:
         figure: The figure, seated.
-        beside: Whoever it is set hand to hand with (:class:`Beside`).
+        beside: Whoever it is set in melee with (:class:`Beside`).
         at_feet: The weapons lying where it stands, which the engine's PICK
             UP WEAPON finds there.
     """
@@ -252,7 +252,7 @@ def _place(
     facing the target; say whether there was one.
 
     Facing the target is enough for the target to be before it: in a hex it
-    strikes into when they are hand to hand, whatever the size of either
+    strikes into when they are in melee, whatever the size of either
     (the tests hold this for each footprint the engine has).
     """
     for radius in range(1, distance + TABLE_MARGIN + 1):
@@ -282,12 +282,12 @@ def lay_out(
         attacker: The attacker, seated.
         target: The target, seated.
         arc: The arc of the target the attacker is in.
-        distance: How many hexes lie between their footprints: 1 hand to
-            hand, more for a shot or a throw.
+        distance: How many hexes lie between their footprints: 1 in
+            melee, more for a shot or a throw.
         at_attacker_s_feet: The weapons lying where the attacker stands,
             which the engine's PICK UP WEAPON finds there.
         at_target_s_feet: And where the target does.
-        beside_attacker: Whoever the attacker is set hand to hand with in
+        beside_attacker: Whoever the attacker is set in melee with in
             pairings of its own, to stand beside it (:class:`Beside`).
 
     Returns:

@@ -541,7 +541,7 @@ class HeldDiceReadTest(HeldDiceTestCase):
 class ReverseAndStaleTest(HeldDiceTestCase):
     def test_no_die_is_taken_while_the_range_would_move_under_reverse_dice(self):
         """Kael's shot at the wolf from six hexes holds a die; the wolf's
-        blow hand to hand would give that pairing another distance. The
+        blow in melee would give that pairing another distance. The
         range says why it is off, and a range sent is refused with the same
         words, committing nothing."""
         Character.objects.filter(pk=self.kael.pk).update(
@@ -619,7 +619,7 @@ class ReverseAndStaleTest(HeldDiceTestCase):
         )
         self.choose(actor=self.wolf_ref)
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref)
-        # The pair took the reverse's range; hand to hand is chosen instead.
+        # The pair took the reverse's range; in melee is chosen instead.
         self.assertEqual(read.range_hexes, 3)
         read = self.choose(actor=self.wolf_ref, target=self.kael_ref, range="")
         letter = self.the_attack(read).letter

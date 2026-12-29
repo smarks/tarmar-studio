@@ -844,12 +844,6 @@
     flex-basis: 100%;
 }
 
-/* The line the workbench prices. */
-.expedition-exchange-line {
-    margin: 0.2rem 0;
-    font-weight: 700;
-}
-
 /* The combat workbench (#427): the two lists side by side over the Actor
    and Target boxes, which stand side by side too until a phone stacks
    them. */
@@ -905,10 +899,17 @@
     overflow-wrap: anywhere;
 }
 
-/* A response is one short word beside what it needs: the word is never the
-   part that gives way for want of width. */
-.expedition-workbench-response {
-    overflow-wrap: break-word;
+/* A choice's name, with its details in small text on the lines beneath it
+   (issue #595), and where an attack's bonus comes from on a line of its own. */
+.expedition-choice-words {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.expedition-choice-breakdown {
+    display: block;
 }
 
 /* A choice locked while dice are held, in words where its control was and as

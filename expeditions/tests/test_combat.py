@@ -20,7 +20,7 @@ from battle.turn_menu import player_menu
 from bestiary.generation import catalog_queryset
 from characters.magic import battle_loadout
 from characters.models import Character
-from common.rolling import pinned_dice
+from common.rolling import dice_total_range, pinned_dice
 from common.signed_numbers import signed
 from common.test_helpers import create_character
 from expeditions import combat, encounters, seating, services, table, workbench
@@ -81,6 +81,15 @@ class TableTestCase(ExpeditionTestCase):
         Character.objects.filter(pk=self.kael.pk).update(equipment=A_SWORD)
         self.kael.refresh_from_db()
         (self.wolf,) = self.stand()
+
+    def the_priced(self, exchange: combat.Exchange) -> combat.OptionReading:
+        """The option of an exchange's menu that its line prices."""
+        (priced,) = [
+            option
+            for option in exchange.options
+            if option.letter == exchange.priced_letter
+        ]
+        return priced
 
     def seat(self, member=None, figure=None, **table_state) -> Seat:
         if figure is not None:
@@ -308,7 +317,7 @@ class LayOutTest(TableTestCase):
                                 self.assertFalse(a.front_hexes.isdisjoint(d.footprint))
 
     def test_facing_its_target_a_figure_of_any_size_has_it_where_it_strikes(self):
-        """Hand to hand the attacker is turned to face the target and no
+        """In melee the attacker is turned to face the target and no
         more, so that has to be enough: for each footprint the engine has
         (one hex, three, seven), on either side of the pairing and in every
         arc, the target is in a hex the attacker strikes into, and the
@@ -493,7 +502,7 @@ class ExchangeTest(TableTestCase):
         assert exchange.bonus is not None and steady.bonus is not None
         self.assertEqual(steady.bonus - exchange.bonus, combat_math.OFF_BALANCE_PENALTY)
 
-    def test_a_target_defending_is_harder_to_hit_hand_to_hand(self):
+    def test_a_target_defending_is_harder_to_hit_in_melee(self):
         plain = read_exchange(self.kael_at_the_wolf())
         Pairing.objects.all().delete()
         self.seat(figure=self.wolf, **{DEFENDING: True})
@@ -555,11 +564,7 @@ class ExchangeTest(TableTestCase):
         exchange = read_exchange(self.kael_at_the_wolf())
         assert exchange.bonus is not None
         self.assertIn(
-            said.needs.format(
-                face=exchange.face,
-                target_number=exchange.target_number,
-                bonus=signed(exchange.bonus),
-            ),
+            said.needs.format(face=exchange.face),
             exchange.line,
         )
         Pairing.objects.all().delete()
@@ -567,11 +572,7 @@ class ExchangeTest(TableTestCase):
         self.assertEqual(hopeless.face, tarmar_rules.DIE_FACES)
         assert hopeless.bonus is not None
         self.assertIn(
-            said.needs_natural.format(
-                face=hopeless.face,
-                target_number=hopeless.target_number,
-                bonus=signed(hopeless.bonus),
-            ),
+            said.needs_natural.format(face=hopeless.face),
             hopeless.line,
         )
 
@@ -597,6 +598,30 @@ class ExchangeTest(TableTestCase):
             ),
             read_exchange(Pairing.objects.get(pk=pairing.pk)).line,
         )
+
+    @with_fixed_wording
+    def test_armour_that_stops_the_highest_roll_is_said_to_stop_the_hit(self):
+        """At the most the dice can roll, an ordinary hit does nothing; one
+        stop fewer lets that one roll through."""
+        said = words().combat_panel
+        pairing = self.kael_at_the_wolf()
+        dice = self.engine_s_forecast(pairing, WEAPON_BLOWS).damage_expression
+        _least, most = dice_total_range(dice)
+        for stops, sentence in (
+            (most - 1, said.damage_less_armour),
+            (most, said.damage_stopped),
+            (most + 1, said.damage_stopped),
+        ):
+            self.wolf.stats = {**self.wolf.stats, STOPS: stops}
+            self.wolf.save()
+            with self.subTest(stops=stops):
+                forecast = self.engine_s_forecast(pairing, WEAPON_BLOWS)
+                self.assertEqual(forecast.armour_stops, stops)
+                exchange = read_exchange(Pairing.objects.get(pk=pairing.pk))
+                self.assertIn(
+                    sentence.format(dice=dice, stops=stops),
+                    self.the_priced(exchange).details,
+                )
 
     def test_the_menu_is_never_asked_of_a_figure_that_cannot_act(self):
         said = words().combat_panel
@@ -655,7 +680,7 @@ class ExchangeTest(TableTestCase):
 
     def priced_as(self, pairing: Pairing, name: str):
         """Assert the row prices the engine's option of that name, at the
-        engine's numbers and under the engine's name, and return the row."""
+        engine's numbers, and return the row."""
         exchange = read_exchange(pairing)
         forecast = self.engine_s_forecast(pairing, (name,))
         self.assertEqual(
@@ -665,7 +690,7 @@ class ExchangeTest(TableTestCase):
         self.assertEqual(
             tarmar_rules.DIE_FACES - forecast.winning_faces + 1, exchange.face
         )
-        self.assertIn(name, exchange.line)
+        self.assertEqual(exchange.priced_attack, name)
         self.assertIn(forecast.damage_expression, exchange.line)
         self.assertEqual(exchange.why_not, "")
         return exchange
@@ -675,9 +700,12 @@ class ExchangeTest(TableTestCase):
         does offer HTH ATTACK: that is the blow, so that is the row."""
         unarmed = self.pairing(self.seat(member=self.mira), self.seat(figure=self.wolf))
         exchange = self.priced_as(unarmed, "HTH ATTACK")
+        said = words().combat_panel
         self.assertEqual(
-            exchange.line.split(":")[0],
-            words().combat_panel.attack_named.format(option="HTH ATTACK", where=""),
+            self.the_priced(exchange).name,
+            said.attack_name_how.format(
+                weapon=words().party_panel.bare_hands, how=said.attack_hand_to_hand
+            ),
         )
 
     def kael_holds(self, item_id: str) -> None:
@@ -686,14 +714,42 @@ class ExchangeTest(TableTestCase):
         )
         self.kael.refresh_from_db()
 
-    def test_a_bow_held_hand_to_hand_is_priced_as_the_strike_in_close_too(self):
+    def test_a_bow_held_in_melee_is_priced_as_the_strike_in_close_too(self):
         self.kael_holds("longbow")
         pairing = self.kael_at_the_wolf()
         exchange = self.priced_as(pairing, "HTH ATTACK")
-        # Made with bare hands, whatever is in the hand: no weapon is named.
+        # Made with bare hands, whatever is in the hand: the bow is not named.
         bow = seated(pairing.attacker, ATTACKER_ID).weapon
         self.assertEqual(bow.item_id, "longbow")
         self.assertNotIn(bow.name, exchange.line)
+
+    def test_a_last_shot_listed_beside_the_strike_in_close_reads_as_an_attack(self):
+        """Issue #595: the attack not chosen is named and priced as the other
+        is, with the Game Master's modifier in what it needs, and reads the
+        same once it is chosen."""
+        said = words().combat_panel
+        self.kael_holds("longbow")
+        pairing = self.kael_at_the_wolf(modifier=-2)
+        exchange = read_exchange(pairing)
+        self.assertEqual(exchange.priced_attack, "HTH ATTACK")
+        forecast = self.engine_s_forecast(pairing, ("ONE LAST SHOT",))
+        assert forecast.target_number is not None and forecast.bonus is not None
+        face = lowest_winning_face(forecast.target_number, forecast.bonus - 2)
+        weapon = seated(pairing.attacker, ATTACKER_ID).weapon.name
+        listed = next(option for option in exchange.options if option.letter == "l")
+        self.assertEqual(
+            (listed.name, listed.details),
+            (
+                said.attack_name_how.format(weapon=weapon, how=said.attack_last_shot),
+                said.attack_details.format(
+                    needs=said.needs.format(face=face),
+                    damage=said.damage.format(dice=forecast.damage_expression),
+                ),
+            ),
+        )
+        chosen = read_exchange(pairing, letter="l")
+        self.assertEqual(chosen.priced_attack, "ONE LAST SHOT")
+        self.assertEqual(self.the_priced(chosen), listed)
 
     def test_a_last_shot_is_priced_where_it_is_all_the_engine_offers(self):
         """An archer beside a foe the engine will not let them strike in
@@ -704,10 +760,7 @@ class ExchangeTest(TableTestCase):
         exchange = self.priced_as(pairing, "ONE LAST SHOT")
         self.assertIn(seated(archer, ATTACKER_ID).weapon.name, exchange.line)
         # Resolved here, like any shot, with nothing said of the table.
-        (paired,) = [
-            option for option in exchange.options if option.line == exchange.line
-        ]
-        self.assertTrue(paired.on_dashboard)
+        self.assertTrue(self.the_priced(exchange).on_dashboard)
         self.assertEqual(exchange.table_note, "")
 
     def test_a_weapon_in_hand_is_preferred_to_the_strike_in_close(self):
@@ -716,19 +769,17 @@ class ExchangeTest(TableTestCase):
         pairing = self.kael_at_the_wolf()
         self.engine_s_forecast(pairing, ("HTH ATTACK",))
         exchange = self.assert_line_is_the_engine_s(pairing, ("ATTACK",))
-        self.assertNotIn("ATTACK", exchange.line)
+        self.assertNotIn(words().combat_panel.attack_hand_to_hand, exchange.line)
 
     def test_a_blow_from_a_range_is_priced_as_the_engine_s_charge(self):
         """A sword set at a range has no shot, and the engine offers the
-        charge: priced, named as the engine names it, with the weapon."""
+        charge: priced, and named by the weapon."""
         pairing = self.kael_at_the_wolf(range_hexes=2)
         exchange = self.priced_as(pairing, "CHARGE ATTACK")
         weapon = seated(pairing.attacker, ATTACKER_ID).weapon.name
         self.assertEqual(
-            exchange.line.split(":")[0],
-            words().combat_panel.attack_named_with.format(
-                option="CHARGE ATTACK", where="", weapon=weapon
-            ),
+            self.the_priced(exchange).name,
+            words().combat_panel.attack_name.format(weapon=weapon),
         )
         # With empty hands, the charge into a strike in close.
         unarmed = self.pairing(
@@ -742,7 +793,7 @@ class ExchangeTest(TableTestCase):
         self.engine_s_forecast(pairing, ("CHARGE ATTACK",))
         self.assert_line_is_the_engine_s(pairing, ("MISSILE ATTACK",))
 
-    def test_a_blow_from_the_side_or_the_rear_is_named_as_the_engine_names_it(self):
+    def test_a_blow_from_the_side_or_the_rear_is_the_engine_s_charge_attack(self):
         for arc in (ARC_SIDE, ARC_REAR):
             Pairing.objects.all().delete()
             with self.subTest(arc=arc):
@@ -752,19 +803,11 @@ class ExchangeTest(TableTestCase):
                 self.assertIn("Broadsword", exchange.line)
                 # The paired blow is the dashboard's to resolve under that
                 # name too, and the list of options says so.
-                (paired,) = [
-                    option
-                    for option in exchange.options
-                    if option.line == exchange.line
-                ]
-                self.assertTrue(paired.on_dashboard)
+                self.assertTrue(self.the_priced(exchange).on_dashboard)
 
     def test_a_charge_from_a_range_is_marked_as_played_at_the_table(self):
         exchange = read_exchange(self.kael_at_the_wolf(range_hexes=3))
-        (paired,) = [
-            option for option in exchange.options if option.line == exchange.line
-        ]
-        self.assertFalse(paired.on_dashboard)
+        self.assertFalse(self.the_priced(exchange).on_dashboard)
 
     def test_the_modifier_is_added_to_whichever_attack_is_priced(self):
         unarmed = self.pairing(self.seat(member=self.mira), self.seat(figure=self.wolf))
@@ -814,7 +857,7 @@ class ExchangeTest(TableTestCase):
         self.assertTrue(out_of_reach.options)
 
     def test_the_engine_s_doubles_for_a_yielded_move_are_left_out(self):
-        """Hand to hand and front on, the engine lists none, so the scene
+        """In melee and front on, the engine lists none, so the scene
         above cannot tell whether they are left out. At the side, the rear
         and at a range it lists one for every option that moves."""
         for facts in ({"arc": ARC_SIDE}, {"arc": ARC_REAR}, {"range_hexes": 4}):
@@ -858,13 +901,14 @@ class ExchangeTest(TableTestCase):
         self.assertTrue(by_name["ATTACK"].on_dashboard)
         self.assertTrue(by_name["DEFEND"].on_dashboard)
         self.assertFalse(by_name["DISENGAGE"].on_dashboard)
-        # The paired attack reads as the row does, which knows the modifier;
-        # every other option is the engine's own sentence.
-        self.assertEqual(by_name["ATTACK"].line, exchange.line)
+        # The paired attack reads as the row does; what is played at the
+        # table keeps the engine's own sentence.
+        self.assertIn(by_name["ATTACK"].name, exchange.line)
+        self.assertIn(by_name["ATTACK"].details, exchange.line)
         for option, reading in zip(menu, exchange.options, strict=True):
-            if option.name != "ATTACK":
-                self.assertEqual(reading.line, option.plain)
-                self.assertEqual(reading.cost, option.cost)
+            self.assertEqual(reading.cost, option.cost)
+            if not reading.on_dashboard:
+                self.assertEqual((reading.name, reading.details), (option.plain, ""))
 
     def test_a_fighter_who_cannot_be_seated_is_said_to_be_so(self):
         person = self.a_person("guard")
@@ -950,7 +994,7 @@ class PositionTest(TableTestCase):
             self.seat(member=self.mira), self.seat(figure=self.wolf), arc=ARC_REAR
         )
         exchange = read_exchange(unarmed)
-        self.assertIn("HTH ATTACK", exchange.line)
+        self.assertEqual(exchange.priced_attack, "HTH ATTACK")
         self.assertEqual(exchange.position_bonus, self.engine_s(ARC_REAR))
         self.assertIn(words().combat_panel.from_rear, exchange.line)
 
@@ -992,6 +1036,12 @@ class PositionTest(TableTestCase):
                     ),
                 )
                 self.assertIn(said.from_down, exchange.breakdown)
+                # So the attack's name gives no side of it either (#595).
+                weapon = seated(self.seat(member=self.kael), ATTACKER_ID).weapon.name
+                self.assertEqual(
+                    self.the_priced(exchange).name,
+                    said.attack_name.format(weapon=weapon),
+                )
         self.assertEqual(len(bonuses), 1)
         assert standing.bonus is not None
         self.assertEqual(bonuses, {standing.bonus + rear})
@@ -1019,18 +1069,16 @@ class PositionTest(TableTestCase):
         said = words().combat_panel
         from_words = {ARC_SIDE: said.from_side, ARC_REAR: said.from_rear}
         front = read_exchange(self.kael_at_the_wolf())
-        self.assertEqual(front.line.split(":")[0], "Broadsword")
+        self.assertEqual(
+            self.the_priced(front).name, said.attack_name.format(weapon="Broadsword")
+        )
         for arc, where in from_words.items():
             Pairing.objects.all().delete()
             exchange = read_exchange(self.kael_at_the_wolf(arc=arc))
             with self.subTest(arc=arc):
                 self.assertEqual(
-                    exchange.line.split(":")[0],
-                    said.attack_named_with.format(
-                        option="CHARGE ATTACK",
-                        where=said.attack_where.format(where=where),
-                        weapon="Broadsword",
-                    ),
+                    self.the_priced(exchange).name,
+                    said.attack_name_how.format(weapon="Broadsword", how=where),
                 )
 
 

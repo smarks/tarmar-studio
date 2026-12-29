@@ -248,11 +248,12 @@ class ThePanelTest(CombatPanelTestCase):
         pairing = self.kael_at_the_wolf(arc=ARC_REAR, modifier=2)
         bench = self.priced(pairing)
         exchange = read_exchange(self.fresh(pairing))
-        line = found(r'<p class="expedition-exchange-line"[^>]*>.*?</p>', bench)
+        line = found(r'<span id="expedition-workbench-line"[^>]*>.*?</span>', bench)
         self.assertIn(f'data-face="{exchange.face}"', line)
         self.assertIn(f'data-target-number="{exchange.target_number}"', line)
         self.assertIn(f'data-bonus="{exchange.bonus}"', line)
-        self.assertIn(escape(exchange.line), line)
+        priced = self.the_priced(exchange)
+        self.assertIn(f">{escape(priced.details)}<", line)
         fields = self.form(bench)
         self.assertEqual(
             (fields["actor"], fields["target"]), (self.kael_ref, self.wolf_ref)
@@ -287,7 +288,7 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertTrue(read_exchange(self.fresh(pairing)).why_not)
         self.assertEqual(self.select(pairing).status_code, 200)
         bench = self.bench()
-        self.assertNotIn("expedition-exchange-line", bench)
+        self.assertNotIn("expedition-workbench-line", bench)
         self.assertEqual(self.form(bench)["range"], "6")
 
     def test_each_choice_of_arc_says_what_the_rules_add_from_there(self):
@@ -303,14 +304,14 @@ class ThePanelTest(CombatPanelTestCase):
                 )
                 self.assertIn(signed(hexes.arc_to_hit_bonus(arc)), label)
 
-    def test_the_workbench_breaks_the_bonus_out_under_its_line(self):
+    def test_the_workbench_breaks_the_bonus_out_under_the_attack_chosen(self):
         pairing = self.kael_at_the_wolf(arc="side", modifier=2)
         bench = self.priced(pairing)
         exchange = read_exchange(self.fresh(pairing))
         side = hexes.arc_to_hit_bonus("side")
         self.assertIn(
             f'data-position-bonus="{side}" data-priced-arc="side">'
-            f"{escape(exchange.breakdown)}</p>",
+            f"{escape(exchange.breakdown)}</span>",
             bench,
         )
         said = words().combat_panel
@@ -696,7 +697,7 @@ class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
         after = read_exchange(self.fresh(pairing))
         self.assertNotEqual(after.bonus, before.bonus)
         line = found(
-            r'<p[^>]*id="expedition-workbench-line"[^>]*>',
+            r'<span[^>]*id="expedition-workbench-line"[^>]*>',
             self.bench(answer["panels"][PANEL_COMBAT]),
         )
         self.assertIn(f'data-bonus="{after.bonus}"', line)

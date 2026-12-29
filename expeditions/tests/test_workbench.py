@@ -25,7 +25,7 @@ from expeditions.seating import DEFENDING, DODGING, PRONE, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import pair, resolve_pairing, waits_for_initiative
+from .helpers import pair, resolve_pairing, waits_for_initiative, with_fixed_wording
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
 from .test_encounter_views import found
@@ -63,10 +63,8 @@ class WorkbenchTestCase(TableTestCase):
         """The option the panel's row would price: the paired attack."""
         exchange = read.exchange
         assert exchange is not None
-        priced = next(
-            option for option in exchange.options if option.line == exchange.line
-        )
-        return next(option for option in read.options if option.letter == priced.letter)
+        letter = self.the_priced(exchange).letter
+        return next(option for option in read.options if option.letter == letter)
 
 
 class ReadingWritesNothingTest(WorkbenchTestCase):
@@ -108,7 +106,7 @@ class ReadingWritesNothingTest(WorkbenchTestCase):
 
     def test_the_reverse_and_the_engaged_of_an_unsaved_seat_are_none(self):
         unsaved = Seat(expedition=self.expedition, member=self.kael)
-        self.assertEqual(combat.hand_to_hand_with(unsaved), [])
+        self.assertEqual(combat.in_melee_with(unsaved), [])
         self.assertIsNone(
             combat.reverse_of(
                 Pairing(attacker=unsaved, target=self.seat(figure=self.wolf))
@@ -462,7 +460,8 @@ class ResponsesTest(WorkbenchTestCase):
                 )
                 assert row.target_number is not None and row.bonus is not None
                 self.assertEqual(
-                    response.needs, combat.needs_words(row.target_number, row.bonus)
+                    response.needs,
+                    combat.response_needs_words(row.target_number, row.bonus),
                 )
         # Nothing chosen yet: a target with no stance has none to begin with.
         self.assertEqual(read.response, "")
@@ -485,7 +484,10 @@ class ResponsesTest(WorkbenchTestCase):
         self.assertEqual(read.response, DEFENDING)
         defend = next(one for one in read.responses if one.value == DEFENDING)
         assert read.exchange is not None
-        self.assertIn(defend.needs, read.exchange.line)
+        said = words().combat_panel
+        face = read.exchange.face
+        self.assertEqual(defend.needs, said.response_needs.format(face=face))
+        self.assertIn(said.needs.format(face=face), read.exchange.line)
         # A new option lets the response go, whatever the form still holds.
         # Kael has one option aimed at the wolf, so the draft is left
         # holding another, as a page drawn before would have it.
@@ -501,7 +503,7 @@ class ResponsesTest(WorkbenchTestCase):
 
     def test_a_response_the_target_cannot_take_is_refused_with_why(self):
         read = self.chose_the_attack()
-        # The engine offers a wolf hand to hand no Dodge.
+        # The engine offers a wolf in melee no Dodge.
         dodge = next(one for one in read.responses if one.value == DODGING)
         self.assertEqual(
             dodge.why_not,
@@ -558,7 +560,7 @@ class ResponsesTest(WorkbenchTestCase):
                 self.assertEqual(read.resolve_why_not, "")
         defend = next(option for option in alone if option.letter == "k")
         # With Nobody the target it is chosen too, and has no response: on
-        # Kael's own table, with the wolf he is set hand to hand with beside
+        # Kael's own table, with the wolf he is set in melee with beside
         # him, as the engine offers a Defend only to one engaged.
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
@@ -643,42 +645,54 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
     """Issue #518: the page lists only what can be chosen, and the attack
     reads as an attack; the services still refuse the rest with why."""
 
-    def parts_of(self, line: str) -> dict[str, str]:
-        """The weapon, what it needs and what a hit does, read back out of
-        the panel's line by its configured sentence."""
-        pattern = re.escape(words().combat_panel.line)
-        for name in ("weapon", "needs", "damage"):
-            pattern = pattern.replace(re.escape(f"{{{name}}}"), f"(?P<{name}>.+?)", 1)
-        matched = re.fullmatch(pattern, line)
-        assert matched is not None, line
-        return matched.groupdict()
-
     def the_listed_attack(
         self, read: workbench.WorkbenchReading
-    ) -> tuple[workbench.OptionChoice, dict[str, str]]:
+    ) -> workbench.OptionChoice:
+        """The one option listed as the attack the exchange prices."""
         exchange = read.exchange
         assert exchange is not None and exchange.line
-        attacks = [option for option in read.shown_options if option.attack]
-        self.assertEqual(len(attacks), 1)
-        self.assertEqual(attacks[0].letter, exchange.priced_letter)
-        return attacks[0], self.parts_of(exchange.line)
+        (attack,) = [option for option in read.shown_options if option.attack]
+        self.assertEqual(attack.letter, exchange.priced_letter)
+        return attack
 
-    def test_the_attack_reads_as_an_attack_with_its_numbers(self):
-        attack, parts = self.the_listed_attack(self.kael_at_the_wolf())
-        self.assertEqual(parts["weapon"], "Broadsword")
+    @with_fixed_wording
+    def test_the_attack_has_a_short_name_and_plain_details(self):
+        """Issue #595: what it is made with, what it needs and what a hit
+        does."""
+        said = words().combat_panel
+        read = self.kael_at_the_wolf()
+        attack = self.the_listed_attack(read)
+        assert read.exchange is not None and read.exchange.blow is not None
+        face, damage, _stops = read.exchange.blow
+        self.assertEqual(attack.name, said.attack_name.format(weapon="Broadsword"))
         self.assertEqual(
-            attack.line, words().combat_panel.attack_option.format(**parts)
+            attack.details,
+            said.attack_details.format(
+                needs=said.needs.format(face=face),
+                damage=said.damage.format(dice=damage),
+            ),
         )
 
-    def test_an_attack_the_rules_name_reads_as_an_attack_by_that_name(self):
-        """From the rear, the engine's blow is its CHARGE ATTACK."""
+    @with_fixed_wording
+    def test_an_attack_from_the_rear_says_so_in_its_name(self):
+        """The engine's own name for it is CHARGE ATTACK."""
         self.kael_at_the_wolf()
         read = self.choose(actor=self.kael_ref, target=self.wolf_ref, arc="rear")
-        attack, parts = self.the_listed_attack(read)
-        self.assertNotEqual(parts["weapon"], "Broadsword")
         self.assertEqual(
-            attack.line, words().combat_panel.attack_option_named.format(**parts)
+            self.the_listed_attack(read).name,
+            words().combat_panel.attack_name_how.format(
+                weapon="Broadsword", how=words().combat_panel.from_rear
+            ),
         )
+
+    def test_the_details_are_the_same_whether_or_not_it_is_chosen(self):
+        attack = self.the_listed_attack(self.kael_at_the_wolf())
+        read = self.choose(
+            actor=self.kael_ref, target=self.wolf_ref, letter=attack.letter
+        )
+        chosen = self.the_listed_attack(read)
+        self.assertTrue(chosen.chosen)
+        self.assertEqual((chosen.name, chosen.details), (attack.name, attack.details))
 
     def test_with_a_fighter_the_target_what_the_dashboard_takes_is_listed(self):
         """The attack, and the actor's own options the dashboard takes
@@ -725,7 +739,7 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
 
         def option(why_not: str) -> workbench.OptionChoice:
             return workbench.OptionChoice(
-                letter="a", line="", cost="", aimed=False, why_not=why_not
+                letter="a", name="", details="", cost="", aimed=False, why_not=why_not
             )
 
         cases = {
@@ -755,7 +769,7 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
         read = self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter)
         listed = [response.value for response in read.shown_responses]
         self.assertIn(workbench.RESPONSE_NONE, listed)
-        # The engine offers a wolf hand to hand no Dodge.
+        # The engine offers a wolf in melee no Dodge.
         self.assertNotIn(DODGING, listed)
         self.assertIn(DODGING, [response.value for response in read.responses])
 
@@ -998,6 +1012,34 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.assertNotRegex(bench, r'name="letter"[^>]* disabled')
         self.assertNotIn(escape(said.played_at_the_table), bench)
 
+    def assert_reads_as_issue_595_asks(self, bench: str) -> None:
+        """With the attack chosen: its details are in the option itself, once,
+        with where its bonus comes from under them there and nowhere else;
+        the response says what the attack needs; and "TN" is nowhere."""
+        self.expedition.refresh_from_db()
+        read = workbench.reading(self.expedition, self.game_master)
+        assert read.exchange is not None
+        attack = next(option for option in read.shown_options if option.attack)
+        chosen = found(rf'<label[^>]*data-option="{attack.letter}".*?</label>', bench)
+        for said, times in (
+            (attack.name, 1),
+            (attack.details, 1),
+            (read.exchange.breakdown, 1),
+        ):
+            with self.subTest(said=said):
+                self.assertEqual(chosen.count(escape(said)), times)
+                self.assertEqual(bench.count(escape(said)), times)
+        self.assertIn(
+            f'aria-labelledby="expedition-option-{attack.letter}-name"', chosen
+        )
+        self.assertNotIn("<strong", chosen)
+        for response in read.shown_responses:
+            entry = found(
+                rf'<label[^>]*data-response="{response.value}".*?</label>', bench
+            )
+            self.assertIn(escape(response.needs), entry)
+        self.assertNotRegex(bench, r"\bTN\b")
+
     def test_the_page_draws_only_what_can_be_chosen(self):
         """Issue #518 on the page: the attack reads as an attack, no option
         or response is drawn disabled, and with nothing the workbench can
@@ -1013,13 +1055,14 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         )
         bench = self.bench(answer.json()["panels"]["combat"])
         attack = found(r"<label[^>]*data-option-attack>.*?</label>", bench)
-        self.assertIn(escape(words().combat_panel.attack_option.split("{")[0]), attack)
+        self.assertIn(escape(words().combat_panel.attack_name.split("{")[0]), attack)
         letter = re.search(r'name="letter" value="([^"]+)"', attack)
         assert letter is not None
         answer = self.post(
             "workbench_choose", {**self.form(bench), "letter": letter.group(1)}
         )
         bench = self.bench(answer.json()["panels"]["combat"])
+        self.assert_reads_as_issue_595_asks(bench)
         self.assertIn('data-response="none"', bench)
         self.assertNotIn(f'data-response="{DODGING}"', bench)
         self.assertNotRegex(bench, r'name="(letter|response)"[^>]* disabled')
@@ -1036,6 +1079,45 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
             f'id="expedition-workbench-options-why-not">{escape(said.options_none)}<',
             bench,
         )
+
+    @with_fixed_wording
+    def test_the_breakdown_is_under_the_attack_chosen_and_each_cost_is_said(self):
+        """A bow in melee has two attacks listed, the last shot and the
+        strike hand to hand, which drops the bow (#595)."""
+        Character.objects.filter(pk=self.kael.pk).update(
+            equipment=[{"item_id": "longbow", "quantity": 1}]
+        )
+        for chosen in ({"actor": self.kael_ref}, {"target": self.wolf_ref}):
+            self.post("workbench_choose", {**self.form(self.bench()), **chosen})
+        marked = 'id="expedition-workbench-breakdown"'
+        self.assertNotIn(marked, self.bench())
+        read = workbench.reading(self.expedition, self.game_master)
+        attacks = [option for option in read.shown_options if option.aimed]
+        self.assertEqual(len(attacks), 2)
+        for attack in attacks:
+            self.post(
+                "workbench_choose",
+                {**self.form(self.bench()), "letter": attack.letter},
+            )
+            bench = self.bench()
+            read = workbench.reading(self.expedition, self.game_master)
+            assert read.exchange is not None and read.exchange.breakdown
+            costs = []
+            for option in read.shown_options:
+                label = found(
+                    rf'<label[^>]*data-option="{option.letter}".*?</label>', bench
+                )
+                with self.subTest(chosen=attack.letter, option=option.letter):
+                    is_chosen = option.letter == attack.letter
+                    self.assertEqual(marked in label, is_chosen)
+                    self.assertEqual(
+                        escape(read.exchange.breakdown) in label, is_chosen
+                    )
+                    if option.cost:
+                        costs.append(option.letter)
+                        said = words().combat_panel.option_cost
+                        self.assertIn(escape(said.format(cost=option.cost)), label)
+            self.assertTrue(costs)
 
     def test_a_fallen_fighter_is_not_drawn_in_select_target(self):
         self.post(

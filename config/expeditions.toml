@@ -99,7 +99,7 @@ unknown_fighter = "Nobody of that name is at this table"
 paired_with_themself = "Nobody is set against themself"
 unknown_arc = "Choose front, side or rear"
 # {maximum}: the farthest a shot may be set.
-range_out_of_range = "A range is a whole number of hexes from 1 to {maximum}; leave it empty for a blow hand to hand"
+range_out_of_range = "A range is a whole number of hexes from 1 to {maximum}; leave it empty for melee"
 # {lowest}, {highest}: the band the Game Master's modifier is held to, each
 # end written with its sign by the site's signed-number writer.
 modifier_out_of_range = "Your modifier is a whole number from {lowest} to {highest}"
@@ -595,47 +595,76 @@ arc_option = "{arc} ({bonus})"
 # In place of the choice when the target is down. {name}: the target.
 # {bonus}: what the rules add, signed.
 arc_moot = "{name} is down. The rules count every hex of a figure that is down as its rear ({bonus}), so where the attacker stands changes nothing."
-# Where a bonus comes from, in the breakdown under the workbench's line, and after
+# Where a bonus comes from, in the breakdown under the option chosen, and after
 # the name of an attack that is not from the front.
 from_front = "from the front"
 from_side = "from the side"
 from_rear = "from the back or rear"
 from_down = "because the target is down"
-# Under the workbench's line: the roll's bonus by where it comes from. {bonus}: the
+# Under the attack chosen: the roll's bonus by where it comes from. {bonus}: the
 # whole bonus. {position}: what the attacker's position adds. {where}: one
 # of the four above. {modifier}: your own. {rest}: everything else the rules
 # count (skill, DEX, the weapon, wounds, a strike in close, the range).
-breakdown = "Of the {bonus}: {position} {where}, {modifier} your modifier, {rest} everything else the rules count."
-range_label = "Range in hexes (empty: hand to hand)"
+breakdown = "{bonus} to the roll: {position} {where}, {modifier} your modifier, {rest} from the other rules."
+range_label = "Range in hexes (empty: melee)"
 # Under that label in place of an empty box, while dice held fix the range.
-range_none = "Hand to hand"
+range_none = "Melee"
 modifier_label = "Your modifier"
 unpair_button = "Part them"
-# The line of one pairing. {weapon}: the weapon in hand, or one of the two
-# names below. {needs}: one of the two sentences after them. {damage}: one
-# of the two after those.
-line = "{weapon}: {needs}; {damage}"
-# The same attack as the workbench lists it among the actor's options, so it
-# reads as an attack (issue #518): the first for the plain blow or shot,
-# named by the weapon; the second for an attack the rules name, whose
-# {weapon} is that name (attack_named, attack_named_with below).
-attack_option = "Attack with the {weapon}: {needs}; {damage}"
-attack_option_named = "Attack ({weapon}): {needs}; {damage}"
-# An attack that is not the plain blow or shot, by the rules' own name for
-# it ({option}: CHARGE ATTACK, ONE LAST SHOT, HTH ATTACK). The first when the
-# weapon in hand strikes; the second for a strike in close, which is made
-# with bare hands or a dagger whatever is in the hand.
-# {where}: nothing, or the words below when it is not from the front.
-attack_named_with = "{option}{where}, {weapon}"
-attack_named = "{option}{where}"
-attack_where = " {where}"
-# {face}: the lowest face that hits. {target_number}, {bonus}: the Target
-# Number and the whole bonus to the roll, your modifier in it.
-needs = "needs {face} or higher on the d20 (TN {target_number}, {bonus})"
-needs_natural = "only a natural {face} hits (TN {target_number}, {bonus})"
+# What a choice of the workbench is called and, in small text under it, its
+# details (issue #595). First an attack: {weapon} is the weapon that strikes, or
+# party_panel's bare_hands. The second is for one that is not a plain blow
+# or shot from the front: {how} is what sets it apart, each of the words below
+# or from_side or from_rear above (neither at a target that is down), joined by attack_how_joiner.
+# attack_hand_to_hand is for the rules' hand-to-hand, in the target's own hex, and
+# nothing else: any blow with no range is "melee" on this page.
+attack_name = "Attack, {weapon}"
+attack_name_how = "Attack, {weapon} ({how})"
+attack_last_shot = "one last shot"
+attack_hand_to_hand = "hand to hand"
+attack_how_joiner = ", "
+# Its details. {needs}: one of the two sentences after it. {damage}: one of the
+# three after those.
+attack_details = "{needs} {damage}"
+# {face}: the lowest face of the d20 that hits, your modifier in it.
+needs = "Needs {face} or higher."
+needs_natural = "Only a {face} hits."
 # {dice}: what a hit rolls. {stops}: what the target's armour takes off.
-damage = "a hit does {dice}"
-damage_less_armour = "a hit does {dice}, less {stops} for armour"
+damage = "{dice} damage."
+damage_less_armour = "{dice} damage, less {stops} for armour."
+# When armour takes off at least the most those dice can roll. A critical hit rolls
+# more dice, and may still get through.
+damage_stopped = "An ordinary hit does nothing: armour stops {stops}, and {dice} cannot beat it."
+# The details of a response, in the target's box: what the attack chosen needs
+# with it. Where only the highest face hits, needs_natural says so.
+response_needs = "The attack needs {face} or higher."
+# The fighter's own options, which the rules name DEFEND, DODGE, STAND UP, READY
+# WEAPON, CHANGE WEAPON, PICK UP WEAPON, DRAW DAGGER and SHEATHE WEAPON.
+# {bonus}: what the stance adds to the number an attack needs. {weapon}: the
+# weapon the option takes in hand, or for SHEATHE WEAPON the one it puts away.
+defend_name = "Defend"
+defend_details = "{bonus} harder to hit in melee until the next turn."
+# After it, for a fighter whose Weapon Parry counts for nothing once an enemy is hand
+# to hand with them, the weapon being too long. {bonus}: what is left of it then.
+defend_hand_to_hand = "Only {bonus} once an enemy is hand to hand with you."
+dodge_name = "Dodge"
+dodge_details = "{bonus} harder to hit with shots, throws and aimed spells until the next turn."
+stand_up_name = "Stand up"
+ready_name = "Ready {weapon}"
+change_name = "Change to {weapon}"
+pick_up_name = "Pick up {weapon}"
+sheathe_name = "Sheathe {weapon}"
+# Ends the details of every option of the fighter's own. It is all there is to say of
+# stand up, ready, change, pick up and sheathe.
+takes_the_action = "Takes this turn's action."
+draw_dagger_name = "Draw dagger"
+draw_dagger_details = "Needs dexterity or lower on 3d6."
+# What an attack is said to be in the page's live status once it is chosen, for
+# a screen reader. {name}, {details}: as above.
+attack_said = "{name}. {details}"
+# In the log, after the rules' name for an attack that is not from the front.
+# {where}: from_side or from_rear above.
+attack_where = " {where}"
 # No number: the engine's menu offers no such attack. It lists only what it
 # offers, never why, so these name no cause: the position, either figure's
 # state or the weapon may be it, among others. {attacker}, {target}: the two.
@@ -649,7 +678,7 @@ target_is_down = "{name} is unconscious: nothing is rolled against the fallen he
 # Said when no hex gives the arc asked for at that distance, for figures of
 # their size.
 arc_not_placed = "That arc could not be laid out for figures of their size, so this is priced front-on. Your modifier is the way to add the difference."
-# Said when the attacker is set hand to hand with more figures, in pairings of
+# Said when the attacker is set in melee with more figures, in pairings of
 # their own, than there is room for beside it. Those who hold it in their
 # front are placed first. {attacker}: the attacker. {names}: those left off,
 # joined by left_off_joiner.
@@ -659,10 +688,8 @@ left_off_joiner = ", "
 # different distance, as a table set before the two pairings were kept in
 # step can be. {attacker}, {target}: the two on the workbench.
 distance_note = "{target} → {attacker} is set at a different distance. The first die held or blow resolved on the workbench between them, either way round, sets both to the range chosen there."
-# One option. {letter}: the engine's letter. {line}: its sentence.
-option = "{letter}: {line}"
-# After it, what it costs. {cost}: in the engine's words.
-option_cost = "costs {cost}"
+# After an option's details, what it costs. {cost}: in the engine's words.
+option_cost = "Costs {cost}."
 end_combat_button = "End combat"
 end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
 # Said when a page drawn before the fight ended asks to end it: nobody is

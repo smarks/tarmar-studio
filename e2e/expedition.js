@@ -1235,7 +1235,7 @@ print("COMBAT_RECORD " + json.dumps({
         "arc": bench.arc,
         "range": bench.range_hexes,
         "modifier": bench.modifier,
-        "line": bench.exchange.line,
+        "line": next((option.details for option in bench.options if option.chosen), ""),
         # The engine's name for the attack the line prices, before anything
         # is thrown: a throw can change it (a fumble that drops the weapon).
         "attack": bench.exchange.priced_attack if bench.exchange.line else None,

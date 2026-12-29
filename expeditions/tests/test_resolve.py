@@ -506,7 +506,7 @@ class APersonAndTheirWeaponTest(ResolveTestCase):
         )
         self.act(A_FUMBLE_DROPPING, at_wolf)
         row = read_exchange(self.fresh(at_wolf))
-        self.assertIn("HTH ATTACK", row.line)
+        self.assertEqual(row.priced_attack, "HTH ATTACK")
         dice = [*A_HIT, *DAMAGE]
         _attacker, target, engine_events = self.engine_alone(dice, at_wolf)
 

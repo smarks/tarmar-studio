@@ -248,7 +248,7 @@ class BesideEachFighterTest(TurnEndTestCase):
         for option in read.options:
             if option.why_not:
                 continue
-            with self.subTest(option=option.line):
+            with self.subTest(option=option.name):
                 self.choose(actor=self.kael_ref)
                 self.choose(actor=self.kael_ref, target=workbench.NOBODY)
                 self.choose(

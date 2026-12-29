@@ -44,10 +44,11 @@ from typing import Any, TypeGuard
 
 import tarmar_rules
 from django.db.models import Q
-from tarmar_engine import combat_math, hexes
+from tarmar_engine import combat_math, hexes, weapons
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import BattleState, CombatantState
 
+from battle import mounted_only
 from battle.models import Battle, BattleEvent
 from battle.persistence import TARMAR_PROFILE
 from battle.roll_lines import OUTCOME_KEY, PURPOSE_KEY
@@ -55,6 +56,7 @@ from battle.roll_outcomes import ATTACK_PURPOSE
 from battle.turn_menu import player_menu
 from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
+from common.rolling import dice_total_range
 from common.signed_numbers import signed
 
 from . import initiative
@@ -168,29 +170,37 @@ BLOWS: tuple[str, ...] = (
     "HTH ATTACK",
     "CHARGE ATTACK (HTH)",
 )
-SHOTS: tuple[str, ...] = (MISSILE_ATTACK, "ONE LAST SHOT")
-#: The attacks a pairing's line names by the weapon alone: the plain blow and the plain
-#: shot. Any other is named as the engine names it.
-NAMED_BY_WEAPON: frozenset[str] = frozenset({ATTACK, MISSILE_ATTACK})
-#: The strikes made in close, with bare hands or a dagger whatever is in the
-#: hand, so the line names no weapon for them.
+ONE_LAST_SHOT = "ONE LAST SHOT"
+SHOTS: tuple[str, ...] = (MISSILE_ATTACK, ONE_LAST_SHOT)
+#: The strikes made in close, with bare hands or a short weapon whatever is in
+#: the hand (:func:`_strikes_with`).
 IN_CLOSE: frozenset[str] = frozenset({"HTH ATTACK", "CHARGE ATTACK (HTH)"})
+#: The engine's names for a figure's own options, aimed at nobody.
+DEFEND = "DEFEND"
+DODGE = "DODGE"
+STAND_UP = "STAND UP"
+READY_WEAPON = "READY WEAPON"
+CHANGE_WEAPON = "CHANGE WEAPON"
+PICK_UP_WEAPON = "PICK UP WEAPON"
+DRAW_DAGGER = "DRAW DAGGER"
+SHEATHE_WEAPON = "SHEATHE WEAPON"
 #: The options the dashboard resolves: the attacks above, shots and throws
 #: among them, the two stances, standing up, and the weapon handling a figure
 #: needs once a fumble has taken its weapon. Everything else the engine lists
 #: is played at the table: moves, charges into hand to hand, grapples, casts.
+#: The workbench has a short name for each (:func:`option_words`).
 ON_THE_DASHBOARD: frozenset[str] = frozenset(
     {
         ATTACK,
         *SHOTS,
-        "DEFEND",
-        "DODGE",
-        "STAND UP",
-        "READY WEAPON",
-        "CHANGE WEAPON",
-        "PICK UP WEAPON",
-        "DRAW DAGGER",
-        "SHEATHE WEAPON",
+        DEFEND,
+        DODGE,
+        STAND_UP,
+        READY_WEAPON,
+        CHANGE_WEAPON,
+        PICK_UP_WEAPON,
+        DRAW_DAGGER,
+        SHEATHE_WEAPON,
     }
 )
 #: The stances a seat's controls set, by the engine's field names.
@@ -301,7 +311,7 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
 
 def reverse_of(pairing: Pairing) -> Pairing | None:
     """The pairing of the same two figures the other way round, if the table
-    has one. The two share a distance: two figures stand hand to hand or so
+    has one. The two share a distance: two figures stand in melee or so
     many hexes apart, never both, so the range is written to both together
     (:func:`even_the_reverse`).
 
@@ -333,7 +343,7 @@ def unpair(expedition_id: int, actor: Any, pairing_id: int) -> None:
 
 
 def parse_range(given: object) -> int | None:
-    """A pairing's range off the form: nothing for a blow hand to hand, or
+    """A pairing's range off the form: nothing for a blow in melee, or
     how many hexes a shot flies.
 
     Raises:
@@ -1198,8 +1208,8 @@ def _turn_begun(expedition: Expedition, seat: Seat) -> dict[str, Any]:
     """What a seat keeps once the next turn has begun for its fighter.
 
     The turn begins the engine's way (:func:`expeditions.table.begin_turn`),
-    on a table of the fighter's own with whoever it is set hand to hand
-    with beside it (:func:`hand_to_hand_with`), so the engine reads whether
+    on a table of the fighter's own with whoever it is set in melee
+    with beside it (:func:`in_melee_with`), so the engine reads whether
     it starts the turn engaged: stances are let go, a crossbow in hand comes
     a turn closer to loaded, and One Last Shot comes back to a figure that
     starts the turn disengaged. The seat then keeps what it keeps after any
@@ -1222,7 +1232,7 @@ def _turn_begun(expedition: Expedition, seat: Seat) -> dict[str, Any]:
             for name, value in seat.table_state.items()
             if name not in TABLE_STATE_FLAGS or getattr(flags, name)
         }
-    begin_turn(lay_alone(figure, hand_to_hand_with(seat)))
+    begin_turn(lay_alone(figure, in_melee_with(seat)))
     return kept_after(figure, fresh)
 
 
@@ -1771,8 +1781,11 @@ class OptionReading:
 
     Attributes:
         letter: The engine's letter for it.
-        line: The engine's plain sentence, or for the paired attack the
-            pairing's own line, which knows the Game Master's modifier.
+        name: What the workbench calls it, in a few words; for one played at
+            the table, which no page lists, the engine's own sentence.
+        details: What is said of it under its name: for an attack, what it
+            needs, the Game Master's modifier in it, and what a hit does;
+            ``""`` for one played at the table.
         cost: What it costs in words, or ``""``.
         on_dashboard: Whether the dashboard resolves it; otherwise it is
             played at the table.
@@ -1780,7 +1793,8 @@ class OptionReading:
     """
 
     letter: str
-    line: str
+    name: str
+    details: str
     cost: str
     on_dashboard: bool
     aimed: bool = False
@@ -1796,10 +1810,9 @@ class Exchange:
         target: The target's name.
         attacker_ref: How the page names the attacker.
         target_ref: And the target.
-        line: What the attacker needs and what a hit does, in words; ``""``
-            when there is no attack to price.
-        attack_option: The same attack as the workbench lists it among the
-            attacker's options, reading as an attack; ``""`` with no line.
+        line: The attack priced in one piece, for the page's live status: its
+            name, what the attacker needs and what a hit does; ``""`` when
+            there is no attack to price.
         target_number: The Target Number, or ``None`` with no attack.
         bonus: The whole bonus to the d20, or ``None``.
         face: The lowest face of the d20 that hits, or ``None``.
@@ -1820,8 +1833,8 @@ class Exchange:
         distance_note: Said when the pairing of the same two figures the
             other way round states another distance, which a table set
             before the two were kept in step can hold; ``""`` otherwise.
-        left_off_note: Said when some of those the attacker is set hand to
-            hand with in pairings of their own found no room beside it on
+        left_off_note: Said when some of those the attacker is set in
+            melee with in pairings of their own found no room beside it on
             this pairing's table, naming them; ``""`` otherwise.
         options: The engine's menu for the attacker against this target.
         table_note: Why a priced attack has no Resolve, in words: a charge
@@ -1851,7 +1864,6 @@ class Exchange:
     attacker_ref: str
     target_ref: str
     line: str = ""
-    attack_option: str = ""
     target_number: int | None = None
     bonus: int | None = None
     face: int | None = None
@@ -1896,20 +1908,25 @@ def lowest_winning_face(target_number: int, bonus: int) -> int:
     return faces - winning + 1
 
 
-def _needs(target_number: int, bonus: int) -> tuple[int, str]:
-    """The face needed and the sentence that says so."""
-    said = words().combat_panel
+def _needs_words(target_number: int, bonus: int, needs: str) -> str:
+    """What a roll with these numbers needs on the d20.
+
+    Args:
+        target_number: The Target Number.
+        bonus: The whole bonus to the roll.
+        needs: The sentence that says so, unless only the highest face hits,
+            which has a sentence of its own.
+    """
     face = lowest_winning_face(target_number, bonus)
-    sentence = said.needs_natural if face == tarmar_rules.DIE_FACES else said.needs
-    return face, sentence.format(
-        face=face, target_number=target_number, bonus=signed(bonus)
-    )
+    if face == tarmar_rules.DIE_FACES:
+        needs = words().combat_panel.needs_natural
+    return needs.format(face=face)
 
 
-def needs_words(target_number: int, bonus: int) -> str:
-    """What a roll with these numbers needs on the d20, in the panel's
-    words (:func:`_needs`)."""
-    return _needs(target_number, bonus)[1]
+def response_needs_words(target_number: int, bonus: int) -> str:
+    """What the attack chosen needs with a response, as the target's box says
+    it."""
+    return _needs_words(target_number, bonus, words().combat_panel.response_needs)
 
 
 def stale_words() -> str:
@@ -2046,7 +2063,7 @@ def position_of(attacker: CombatantState, target: CombatantState) -> Position:
 
 
 def came_from(position: Position) -> str:
-    """What is added to an attack's name to say it came from the side or
+    """What the log adds to an attack's name to say it came from the side or
     the rear, as the engine reads the table: nothing for one from the front.
     The engine calls such a blow CHARGE ATTACK, which does not say."""
     if position.arc == ARC_FRONT:
@@ -2084,17 +2101,99 @@ def arc_choices() -> list[tuple[str, str]]:
     ]
 
 
-def _named(option: str, weapon: str, where: str) -> str:
-    """How a pairing's line names the attack it prices: by the weapon alone for the
-    plain blow and the plain shot, and by the engine's own name for any
-    other, with where it came from when that is not the front, and the
-    weapon when it is the weapon in hand that strikes."""
-    if option in NAMED_BY_WEAPON:
-        return weapon
+def _strikes_with(option: str, attacker: CombatantState) -> str:
+    """What an attack is made with, by name: the weapon in hand, or for a
+    strike in close, which another weapon in hand has no part in, a short one
+    or bare hands."""
+    if option in IN_CLOSE and not weapons.has_short_weapon(attacker):
+        return words().party_panel.bare_hands
+    return attacker.weapon.name
+
+
+def _attack_name(option: str, attacker: CombatantState, position: Position) -> str:
+    """What the workbench calls an attack: by what it is made with, and what
+    sets it apart from a plain blow or shot from the front.
+
+    A charge from a range is played at the table and never listed, so its
+    name does not say it is one. Nor does a name give a side of a target that
+    is down: the bonus is for its being down, whichever side it is struck
+    from."""
     said = words().combat_panel
-    if option in IN_CLOSE:
-        return said.attack_named.format(option=option, where=where)
-    return said.attack_named_with.format(option=option, where=where, weapon=weapon)
+    from_an_arc = position.arc != ARC_FRONT and not position.down
+    how = [
+        *([said.attack_last_shot] if option == ONE_LAST_SHOT else []),
+        *([said.attack_hand_to_hand] if option in IN_CLOSE else []),
+        *([_from_words()[position.arc]] if from_an_arc else []),
+    ]
+    weapon = _strikes_with(option, attacker)
+    if not how:
+        return said.attack_name.format(weapon=weapon)
+    return said.attack_name_how.format(
+        weapon=weapon, how=said.attack_how_joiner.join(how)
+    )
+
+
+def _attack_details(forecast: Any, modifier: int) -> str:
+    """What an attack needs, with the Game Master's modifier, and what a hit
+    does, from the engine's forecast of it."""
+    said = words().combat_panel
+    return said.attack_details.format(
+        needs=_needs_words(
+            forecast.target_number, forecast.bonus + modifier, said.needs
+        ),
+        damage=_damage(forecast.damage_expression, forecast.armour_stops),
+    )
+
+
+def option_words(
+    state: BattleState, figure: CombatantState, option: Any
+) -> tuple[str, str]:
+    """A figure's own option as the workbench lists it: its name and its
+    details. One the dashboard does not resolve is never listed, and keeps
+    the engine's sentence for its name.
+
+    Args:
+        state: The table the option was offered on.
+        figure: The figure it was offered to.
+        option: The option, off the engine's menu.
+    """
+    said = words().combat_panel
+    if option.name == DEFEND:
+        name, effects = said.defend_name, _defend_effects(figure)
+    elif option.name == DODGE:
+        bonus = hexes.DEFEND_DODGE_TN_BONUS
+        name, effects = said.dodge_name, [said.dodge_details.format(bonus=bonus)]
+    elif option.name == STAND_UP:
+        name, effects = said.stand_up_name, []
+    elif option.name == DRAW_DAGGER:
+        name, effects = said.draw_dagger_name, [said.draw_dagger_details]
+    elif option.name == SHEATHE_WEAPON:
+        name, effects = said.sheathe_name.format(weapon=figure.weapon.name), []
+    elif option.name in (READY_WEAPON, CHANGE_WEAPON, PICK_UP_WEAPON):
+        taken = mounted_only.taken_up(state, figure, option.letter)
+        assert taken is not None, "a rearming is offered only with a weapon to take"
+        takes_in_hand = {
+            READY_WEAPON: said.ready_name,
+            CHANGE_WEAPON: said.change_name,
+            PICK_UP_WEAPON: said.pick_up_name,
+        }[option.name]
+        name, effects = takes_in_hand.format(weapon=taken.name), []
+    else:
+        return option.plain, ""
+    return name, " ".join([*effects, said.takes_the_action])
+
+
+def _defend_effects(figure: CombatantState) -> list[str]:
+    """What a figure's Defend does: the engine's bonus, Weapon Parry in it,
+    and what is left of that hand to hand, where a long weapon parries
+    nothing."""
+    said = words().combat_panel
+    bonus = combat_math.defend_bonus(figure)
+    hand_to_hand = combat_math.defend_bonus(figure, close=True)
+    effects = [said.defend_details.format(bonus=bonus)]
+    if hand_to_hand < bonus:
+        effects.append(said.defend_hand_to_hand.format(bonus=hand_to_hand))
+    return effects
 
 
 def _damage(expression: str, stops: int) -> str:
@@ -2102,11 +2201,14 @@ def _damage(expression: str, stops: int) -> str:
     said = words().combat_panel
     if not stops:
         return said.damage.format(dice=expression)
+    _least, most = dice_total_range(expression)
+    if most <= stops:
+        return said.damage_stopped.format(dice=expression, stops=stops)
     return said.damage_less_armour.format(dice=expression, stops=stops)
 
 
-def hand_to_hand_with(seat: Seat, *, apart_from: Seat | None = None) -> list[Beside]:
-    """Everyone a seat's fighter is set hand to hand with (no range stated)
+def in_melee_with(seat: Seat, *, apart_from: Seat | None = None) -> list[Beside]:
+    """Everyone a seat's fighter is set in melee with (no range stated)
     in a pairing of its own, seated, each with how it stands to the fighter
     as that pairing says: to stand beside the fighter on a table laid for
     it, so the engine, and not the dashboard, reads whether it is engaged.
@@ -2165,7 +2267,7 @@ def lay_pairing(
 ) -> Table:
     """Lay a pairing's two seated figures on its table, as its facts say,
     with the weapons lying at each one's feet, and whoever the attacker is
-    set hand to hand with in pairings of its own beside it."""
+    set in melee with in pairings of its own beside it."""
     return lay_out(
         attacker,
         target,
@@ -2175,17 +2277,17 @@ def lay_pairing(
             weapon_held(kept) for kept in pairing.attacker.ground_weapons
         ],
         at_target_s_feet=[weapon_held(kept) for kept in pairing.target.ground_weapons],
-        beside_attacker=hand_to_hand_with(pairing.attacker, apart_from=pairing.target),
+        beside_attacker=in_melee_with(pairing.attacker, apart_from=pairing.target),
     )
 
 
 def lay_own(seat: Seat, figure: CombatantState) -> BattleState:
     """Lay a fighter's seated figure on a table of its own, for an action
-    aimed at nobody: whoever it is set hand to hand with beside it, so the
+    aimed at nobody: whoever it is set in melee with beside it, so the
     engine reads its engagement, and the weapons lying at its feet."""
     return lay_alone(
         figure,
-        hand_to_hand_with(seat),
+        in_melee_with(seat),
         at_feet=[weapon_held(kept) for kept in seat.ground_weapons],
     )
 
@@ -2219,7 +2321,7 @@ def paired_attack(pairing: Pairing, menu: list[Any]) -> Any | None:
 
     With a range stated, a shot if the engine offers one, else whatever blow
     it offers from there (a charge). With none, a blow, else the last shot
-    the engine gives an archer caught hand to hand. Each in the order
+    the engine gives an archer caught in melee. Each in the order
     :data:`SHOTS` and :data:`BLOWS` give. ``None`` only when the engine
     offers no attack at the target at all.
     """
@@ -2382,7 +2484,7 @@ def read_exchange(
     if chosen is not None and chosen.target_id == TARGET_ID:
         attack = chosen
     position = position_of(attacker, target)
-    line = attack_option = why_not = breakdown = ""
+    line = why_not = breakdown = ""
     target_number = bonus = face = blow = None
     forecast = getattr(attack, "forecast", None)
     if attack is None or forecast is None:
@@ -2394,19 +2496,12 @@ def read_exchange(
         # Game Master's modifier added, as the resolving adds it.
         target_number = forecast.target_number
         bonus = forecast.bonus + pairing.modifier
-        face, needs = _needs(target_number, bonus)
+        face = lowest_winning_face(target_number, bonus)
         blow = (face, forecast.damage_expression, forecast.armour_stops)
-        parts = {
-            "weapon": _named(attack.name, attacker.weapon.name, came_from(position)),
-            "needs": needs,
-            "damage": _damage(forecast.damage_expression, forecast.armour_stops),
-        }
-        line = said.line.format(**parts)
-        attack_option = (
-            said.attack_option
-            if attack.name in NAMED_BY_WEAPON
-            else said.attack_option_named
-        ).format(**parts)
+        line = said.attack_said.format(
+            name=_attack_name(attack.name, attacker, position),
+            details=_attack_details(forecast, pairing.modifier),
+        )
         # The bonus by where it comes from: the attacker's position, the
         # Game Master's modifier, and the rest as the engine counts it.
         breakdown = said.breakdown.format(
@@ -2420,12 +2515,28 @@ def read_exchange(
     # table; a shot from there is resolved here.
     is_charge = attack is not None and not resolved_here(pairing, menu, attack)
     table_note = said.charge_note if line and is_charge else ""
+
+    def words_of(option: Any) -> tuple[str, str]:
+        """An option's name and details. Every attack resolved here is priced,
+        the one chosen and any other alike, with the Game Master's modifier,
+        which the engine's own sentence does not know."""
+        if (
+            option.target_id == TARGET_ID
+            and option.forecast is not None
+            and (option is attack or resolved_here(pairing, menu, option))
+        ):
+            return (
+                _attack_name(option.name, attacker, position),
+                _attack_details(option.forecast, pairing.modifier),
+            )
+        return option_words(laid.state, attacker, option)
+
+    named = [(option, *words_of(option)) for option in menu]
     options = tuple(
         OptionReading(
             letter=option.letter,
-            # The engine's sentence for the paired attack gives odds that do
-            # not know the Game Master's modifier; the pairing's own line does.
-            line=line if option is attack else option.plain,
+            name=name,
+            details=details,
             cost=option.cost,
             # The paired attack is resolved here whatever the engine calls it
             # (a blow from the rear is its CHARGE ATTACK), unless it is a
@@ -2434,7 +2545,7 @@ def read_exchange(
             on_dashboard=resolved_here(pairing, menu, option),
             aimed=option.target_id == TARGET_ID,
         )
-        for option in menu
+        for option, name, details in named
     )
     # Read before anything is played on the scratch figures.
     mark = table_mark(laid, attack)
@@ -2454,7 +2565,6 @@ def read_exchange(
         stated_note=stale,
         table_mark=mark,
         line=line,
-        attack_option=attack_option,
         target_number=target_number,
         bonus=bonus,
         face=face,
