@@ -71,27 +71,20 @@ class BaseStylesheetTest(BaseTestCase):
 class ReferenceStylesheetTest(BaseTestCase):
     """The reference pages share one sheet and add one of their own."""
 
-    def test_reference_index_links_shared_then_page_sheet(self):
-        response = self.client.get("/tarmar/reference/")
-        self.assertEqual(
-            stylesheet_hrefs(response),
-            [
-                "/static/css/base.css",
-                "/static/css/reference-shared.css",
-                "/static/css/reference.css",
-            ],
-        )
-
-    def test_reference_search_links_shared_then_page_sheet(self):
-        response = self.client.get("/tarmar/reference/search/?q=sword")
-        self.assertEqual(
-            stylesheet_hrefs(response),
-            [
-                "/static/css/base.css",
-                "/static/css/reference-shared.css",
-                "/static/css/reference-search.css",
-            ],
-        )
+    def test_reference_index_and_search_link_shared_then_page_sheet(self):
+        for name, url, page_sheet in (
+            ("index", "/tarmar/reference/", "reference.css"),
+            ("search", "/tarmar/reference/search/?q=sword", "reference-search.css"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    stylesheet_hrefs(self.client.get(url)),
+                    [
+                        "/static/css/base.css",
+                        "/static/css/reference-shared.css",
+                        f"/static/css/{page_sheet}",
+                    ],
+                )
 
     def test_reference_pages_main_is_laid_out_in_one_sheet(self):
         """The reference pages' columns are set in one place, which nothing fights.
@@ -189,23 +182,17 @@ class AccountStylesheetTest(BaseTestCase):
             ["/static/css/base.css", "/static/css/home.css"],
         )
 
-    def test_journal_links_its_sheet(self):
-        user = self.create_player(username="journalplayer")
-        self.login_as(user)
-        response = self.client.get("/tarmar/journal/")
-        self.assertEqual(
-            stylesheet_hrefs(response),
-            ["/static/css/base.css", "/static/css/journal.css"],
-        )
-
-    def test_profile_links_its_sheet(self):
-        user = self.create_player(username="profileplayer")
-        self.login_as(user)
-        response = self.client.get("/tarmar/accounts/profile/")
-        self.assertEqual(
-            stylesheet_hrefs(response),
-            ["/static/css/base.css", "/static/css/profile.css"],
-        )
+    def test_journal_and_profile_link_their_sheets(self):
+        self.login_as(self.create_player(username="sheetreader"))
+        for name, url, sheet in (
+            ("journal", "/tarmar/journal/", "journal.css"),
+            ("profile", "/tarmar/accounts/profile/", "profile.css"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    stylesheet_hrefs(self.client.get(url)),
+                    ["/static/css/base.css", f"/static/css/{sheet}"],
+                )
 
 
 class StylesheetFilesExistTest(TestCase):

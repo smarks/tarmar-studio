@@ -19,48 +19,35 @@ class ReferenceViewTest(BaseTestCase):
         self.admin = self.create_admin()
         self.player = self.create_player()
 
-    def test_reference_index_accessible(self):
-        """Reference index page is accessible."""
+    def test_reference_index_page(self):
+        """The index page is accessible and carries its navigation."""
         response = self.client.get("/tarmar/reference/")
         self.assertEqual(response.status_code, 200)
+        for name, text in (
+            ("sidebar navigation", 'class="sidebar"'),
+            ("nav item Overview", "Overview"),
+            ("nav item World", "The World of Tarmar"),
+            ("nav item Public Rules", "Public Rules"),
+            ("hamburger menu", 'id="menuToggle"'),
+            ("search form in sidebar", 'action="/tarmar/reference/search/"'),
+            ("search field in sidebar", 'name="q"'),
+        ):
+            with self.subTest(name):
+                self.assertContains(response, text)
 
-    def test_reference_has_sidebar(self):
-        """Reference page has sidebar navigation."""
-        response = self.client.get("/tarmar/reference/")
-        self.assertContains(response, 'class="sidebar"')
-
-    def test_reference_has_nav_items(self):
-        """Reference page has navigation items."""
-        response = self.client.get("/tarmar/reference/")
-        self.assertContains(response, "Overview")
-        self.assertContains(response, "The World of Tarmar")
-        self.assertContains(response, "Public Rules")
-
-    def test_reference_subpage_accessible(self):
-        """Reference subpage is accessible and loads markdown content."""
-        response = self.client.get("/tarmar/reference/the-world-of-tarmar/")
-        self.assertEqual(response.status_code, 200)
-        # Check for content only in the markdown file, not navigation
-        self.assertContains(response, "God King Emperor")
-        self.assertNotContains(response, "Content not found")
-
-    def test_reference_nested_page_accessible(self):
-        """Reference nested page is accessible and loads markdown content."""
-        response = self.client.get("/tarmar/reference/public-rules/combat/")
-        self.assertEqual(response.status_code, 200)
-        # Check for content only in the markdown file, not navigation
-        self.assertContains(response, "five seconds")
-        self.assertNotContains(response, "Content not found")
-
-    def test_reference_deep_nested_page_accessible(self):
-        """Reference deeply nested page is accessible and loads markdown content."""
-        response = self.client.get(
-            "/tarmar/reference/public-rules/combat/turn-sequence/"
-        )
-        self.assertEqual(response.status_code, 200)
-        # Check for content only in the markdown file, not navigation
-        self.assertContains(response, "Initiative")
-        self.assertNotContains(response, "Content not found")
+    def test_reference_pages_load_their_markdown(self):
+        """Pages are accessible and load markdown content."""
+        # Each text is content only in the markdown file, not navigation.
+        for name, path, text in (
+            ("subpage", "the-world-of-tarmar/", "God King Emperor"),
+            ("nested page", "public-rules/combat/", "five seconds"),
+            ("deep nested", "public-rules/combat/turn-sequence/", "Initiative"),
+        ):
+            with self.subTest(name):
+                response = self.client.get(f"/tarmar/reference/{path}")
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, text)
+                self.assertNotContains(response, "Content not found")
 
     def test_reference_skill_tracks_table_renders(self):
         """Skill tracks page renders tables correctly."""
@@ -93,11 +80,6 @@ class ReferenceViewTest(BaseTestCase):
         self.assertContains(response, "Aging")
         self.assertContains(response, "Survivability")
         self.assertContains(response, "Skill Tracks")
-
-    def test_reference_has_hamburger_menu(self):
-        """Reference page has hamburger menu."""
-        response = self.client.get("/tarmar/reference/")
-        self.assertContains(response, 'id="menuToggle"')
 
     def test_reference_not_found_shows_message(self):
         """Reference page shows message for non-existent content."""
@@ -183,51 +165,22 @@ class ReferenceViewTest(BaseTestCase):
             captured.output,
         )
 
-    def test_search_page_accessible(self):
-        """Search page is accessible."""
-        response = self.client.get("/tarmar/reference/search/")
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Search Results")
-
-    def test_search_form_in_sidebar(self):
-        """Reference pages have search form in sidebar."""
-        response = self.client.get("/tarmar/reference/")
-        self.assertContains(response, 'action="/tarmar/reference/search/"')
-        self.assertContains(response, 'name="q"')
-
-    def test_search_returns_results(self):
-        """Search returns matching results."""
-        response = self.client.get("/tarmar/reference/search/?q=attack")
-        self.assertEqual(response.status_code, 200)
-        # Should find results in combat-related pages
-        self.assertContains(response, "result")
-
-    def test_search_short_query_shows_message(self):
-        """Search with short query shows message."""
-        response = self.client.get("/tarmar/reference/search/?q=a")
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "at least 2 characters")
-
-    def test_search_empty_query(self):
-        """Search with empty query shows prompt."""
-        response = self.client.get("/tarmar/reference/search/?q=")
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Enter a search term")
-
-    def test_search_no_results(self):
-        """Search with no matches shows message."""
-        response = self.client.get("/tarmar/reference/search/?q=xyznonexistent123")
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "No pages found")
-
-    def test_search_results_link_to_pages(self):
-        """Search results contain links to matching pages."""
-        response = self.client.get("/tarmar/reference/search/?q=movement")
-        self.assertEqual(response.status_code, 200)
-        # Should have a link to the movement page
-        self.assertContains(
-            response, "/tarmar/reference/public-rules/combat/action-options/movement/"
-        )
+    def test_search_page(self):
+        """What the search page shows for each query."""
+        movement = "/tarmar/reference/public-rules/combat/action-options/movement/"
+        for name, query, text in (
+            ("page accessible", "", "Search Results"),
+            # Should find results in combat-related pages
+            ("returns results", "?q=attack", "result"),
+            ("short query message", "?q=a", "at least 2 characters"),
+            ("empty query prompt", "?q=", "Enter a search term"),
+            ("no results", "?q=xyznonexistent123", "No pages found"),
+            ("results link to pages", "?q=movement", movement),
+        ):
+            with self.subTest(name):
+                response = self.client.get(f"/tarmar/reference/search/{query}")
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, text)
 
     def test_search_dm_content_hidden_from_player(self):
         """DM-only content not in search results for players."""

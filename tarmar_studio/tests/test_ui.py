@@ -10,61 +10,53 @@ from common.test_helpers import BaseTestCase
 class UITest(BaseTestCase):
     """UI tests for templates and page elements."""
 
-    def test_home_page_has_hamburger_menu(self):
-        """Home page should have hamburger menu button."""
+    def test_home_page_markup(self):
         response = self.client.get("/tarmar/")
-        self.assertContains(response, 'id="menuToggle"')
-        self.assertContains(response, 'id="menu"')
+        for name, text in (
+            ("hamburger menu button", 'id="menuToggle"'),
+            ("hamburger menu", 'id="menu"'),
+            ("logo", "Tarmar Studio"),
+            ("favicon link", "favicon.svg"),
+        ):
+            with self.subTest(name):
+                self.assertContains(response, text)
 
-    def test_home_page_has_logo(self):
-        """Home page should have logo."""
-        response = self.client.get("/tarmar/")
-        self.assertContains(response, "Tarmar Studio")
-
-    def test_home_page_has_favicon(self):
-        """Home page should have favicon link."""
-        response = self.client.get("/tarmar/")
-        self.assertContains(response, "favicon.svg")
-
-    def test_login_page_has_form(self):
-        """Login page should have username and password fields."""
+    def test_login_page_markup(self):
         response = self.client.get("/tarmar/accounts/login/")
-        self.assertContains(response, 'name="username"')
-        self.assertContains(response, 'name="password"')
-        self.assertContains(response, 'type="submit"')
+        for name, text in (
+            ("username field", 'name="username"'),
+            ("password field", 'name="password"'),
+            ("submit button", 'type="submit"'),
+            ("link to register", "/tarmar/accounts/register/"),
+        ):
+            with self.subTest(name):
+                self.assertContains(response, text)
 
-    def test_register_page_has_all_fields(self):
-        """Register page should have all registration fields."""
+    def test_register_page_markup(self):
         response = self.client.get("/tarmar/accounts/register/")
-        self.assertContains(response, 'name="username"')
-        self.assertContains(response, 'name="password1"')
-        self.assertContains(response, 'name="password2"')
-        self.assertContains(response, 'name="real_name"')
-        self.assertContains(response, 'name="email"')
-        self.assertContains(response, 'name="phone"')
-        self.assertContains(response, 'name="discord"')
-        self.assertContains(response, 'name="preferred_contact"')
+        account = ("username", "password1", "password2")
+        contact = ("real_name", "email", "phone", "discord", "preferred_contact")
+        for field in account + contact:
+            with self.subTest("registration field", field=field):
+                self.assertContains(response, f'name="{field}"')
+        for name, text in (
+            ("preferred contact dropdown id", 'id="id_preferred_contact"'),
+            ("preferred contact dropdown", "<select"),
+            ("link to login", "/tarmar/accounts/login/"),
+        ):
+            with self.subTest(name):
+                self.assertContains(response, text)
 
-    def test_register_page_has_preferred_contact_dropdown(self):
-        """Register page should have preferred contact dropdown."""
-        response = self.client.get("/tarmar/accounts/register/")
-        self.assertContains(response, 'id="id_preferred_contact"')
-        self.assertContains(response, "<select")
-
-    def test_profile_page_has_hamburger_menu(self):
-        """Profile page should have hamburger menu."""
-        user = self.create_user(username="uiuser")
-        self.login_as(user)
+    def test_profile_page_markup(self):
+        self.login_as(self.create_user(username="displayuser"))
         response = self.client.get("/tarmar/accounts/profile/")
-        self.assertContains(response, 'id="menuToggle"')
-        self.assertContains(response, 'id="menu"')
-
-    def test_profile_displays_username(self):
-        """Profile page should display the username."""
-        user = self.create_user(username="displayuser")
-        self.login_as(user)
-        response = self.client.get("/tarmar/accounts/profile/")
-        self.assertContains(response, "displayuser")
+        for name, text in (
+            ("hamburger menu button", 'id="menuToggle"'),
+            ("hamburger menu", 'id="menu"'),
+            ("displays username", "displayuser"),
+        ):
+            with self.subTest(name):
+                self.assertContains(response, text)
 
     def test_profile_displays_optional_fields_when_set(self):
         """Profile page should display optional fields when they have values."""
@@ -81,13 +73,3 @@ class UITest(BaseTestCase):
         self.assertContains(response, "full@example.com")
         self.assertContains(response, "1234567890")
         self.assertContains(response, "fulluser_disc")
-
-    def test_login_page_has_register_link(self):
-        """Login page should have link to register."""
-        response = self.client.get("/tarmar/accounts/login/")
-        self.assertContains(response, "/tarmar/accounts/register/")
-
-    def test_register_page_has_login_link(self):
-        """Register page should have link to login."""
-        response = self.client.get("/tarmar/accounts/register/")
-        self.assertContains(response, "/tarmar/accounts/login/")
