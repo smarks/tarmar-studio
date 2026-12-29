@@ -132,6 +132,7 @@ from .seating import (
 from .services import (
     ExpeditionRefusal,
     MovedOn,
+    lines_of_this_turn,
     live_fights,
     locked,
     refuse_unless_seen,
@@ -1812,9 +1813,8 @@ def _last_blow(
     entry alone. A line naming a fighter no longer at the table is not
     shown."""
     line = (
-        expedition.events.filter(
-            kind=KIND_ACTION, **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)}
-        )
+        lines_of_this_turn(expedition)
+        .filter(kind=KIND_ACTION)
         .order_by(f"-{EVENT_SEQUENCE}")
         .first()
     )

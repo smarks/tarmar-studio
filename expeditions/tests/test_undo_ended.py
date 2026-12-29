@@ -2,12 +2,14 @@
 expedition ended (tarmar-studio #592): the fight goes on where it was left, and
 the blows struck in it can be taken back again."""
 
+from collections.abc import Callable
 from typing import Any
 from unittest import mock
 
 from characters import services as character_services
 from characters.models import Character
 from expeditions import combat, services, undo
+from expeditions.log_entries import heading_of
 from expeditions.models import (
     KIND_COMBAT_ENDED,
     KIND_ENDED,
@@ -64,19 +66,30 @@ class EndedTestCase(RosterUndoTestCase):
     def started(self) -> Any:
         return Seat.objects.get(member=self.kael).started_pools
 
-    def assert_waits_for_dice(self, line: ExpeditionEvent, pairing: Pairing) -> None:
-        """Said before the press, and refused by it, with the line still the
-        one Undo would take back; and taken back once the dice are let go."""
-        said = words().refusals.undo_table_dice_held.format(
-            attacker=combat.seat_name(pairing.attacker),
-            target=combat.seat_name(pairing.target),
-        )
+    def assert_waits_for(self, line: ExpeditionEvent, said: str) -> None:
+        """Refused as the page says it will be, with nothing changed and the
+        line still the one Undo would take back."""
+        self.expedition.refresh_from_db()
+        before = as_they_stand(self.the_table())
         offered = undo.offer(self.expedition)
         self.assertEqual((offered.event, offered.why_not), (line, said))
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.undo()
+        self.assertNotIsInstance(refused.exception, undo.SetAside)
         self.assertEqual(str(refused.exception), said)
         self.assertEqual(undo.offer(self.expedition).event, line)
+        self.assertEqual(as_they_stand(self.the_table()), before)
+
+    def assert_waits_for_dice(self, line: ExpeditionEvent, pairing: Pairing) -> None:
+        """Said before the press, and refused by it, with the line still the
+        one Undo would take back; and taken back once the dice are let go."""
+        self.assert_waits_for(
+            line,
+            words().refusals.undo_table_dice_held.format(
+                attacker=combat.seat_name(pairing.attacker),
+                target=combat.seat_name(pairing.target),
+            ),
+        )
         Pairing.objects.filter(pk=pairing.pk).update(stated=[], held_faces=[])
         self.assert_undoes(line)
 
@@ -143,30 +156,117 @@ class CombatEndedTest(EndedTestCase):
         self.act(A_BLOW)
         before = as_they_stand(self.the_table())
         line = self.end_combat()
-        pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         Workbench.objects.create(
             expedition=self.expedition, game_master=self.game_master
         )
+        # A workbench where nothing is chosen is nothing to lose.
+        self.assertEqual(self.assert_undoes(line).lines, [])
+        self.assertEqual(as_they_stand(self.the_table()), before)
+
+    def test_a_blow_since_that_was_taken_back_is_not_in_the_way(self):
+        self.act(A_BLOW)
+        before = as_they_stand(self.the_table())
+        line = self.end_combat()
+        since = self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
+        self.assertIsNotNone(self.started())
+        self.assert_undoes(since)
+        self.assertEqual(undo.offer(self.expedition).why_not, "")
         self.assert_undoes(line)
         self.assertEqual(as_they_stand(self.the_table()), before)
 
-    def test_another_fight_on_since_stands(self):
-        def goes_down() -> None:
+    def test_what_was_chosen_since_is_let_go_and_said(self):
+        said = words().log
+        self.act(A_BLOW)
+        before = as_they_stand(self.the_table())
+        line = self.end_combat()
+        pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+        Workbench.objects.create(
+            expedition=self.expedition,
+            game_master=self.game_master,
+            actor=self.kael_ref,
+        )
+        self.assertEqual(
+            self.assert_undoes(line).lines,
+            [said.undo_attacks_let_go, said.undo_choices_let_go],
+        )
+        self.assertEqual(as_they_stand(self.the_table()), before)
+
+    def test_it_waits_for_what_was_done_at_the_table_since(self):
+        """Said before the press; out of the way, the fight comes back."""
+        refusals = words().refusals
+
+        def goes_down() -> tuple[str, Callable[[], object]]:
             self.goes_down(self.wolf_ref)
+            return (
+                refusals.undo_seat_in_the_way.format(name=self.wolf.display_name),
+                lambda: combat.set_stance(
+                    self.expedition.pk, self.game_master, self.wolf_ref, PRONE, False
+                ),
+            )
 
-        def rolls() -> None:
+        def seat_holds(
+            held: dict[str, Any], let_go: dict[str, Any]
+        ) -> tuple[str, Callable[[], object]]:
             pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
-            rolled = self.roll_initiative_as_shown()
-            ExpeditionEvent.objects.filter(pk=rolled.pk).update(undoable=False)
+            seat = Seat.objects.filter(member=self.kael)
+            seat.update(**held)
+            return (
+                refusals.undo_seat_in_the_way.format(name=self.kael.name),
+                lambda: seat.update(**let_go),
+            )
 
-        for since in (goes_down, rolls):
+        def drops_a_weapon() -> tuple[str, Callable[[], object]]:
+            return seat_holds(
+                {"ground_weapons": [{"name": A_BLADE}]}, {"ground_weapons": []}
+            )
+
+        def has_a_fight_open() -> tuple[str, Callable[[], object]]:
+            return seat_holds({"started_pools": {}}, {"started_pools": None})
+
+        def a_line_that_stands(
+            line: ExpeditionEvent,
+        ) -> tuple[str, Callable[[], object]]:
+            """Passed over, as one of a fighter dead since would be."""
+            lines = ExpeditionEvent.objects.filter(pk=line.pk)
+            lines.update(undoable=False)
+            return (
+                refusals.undo_line_in_the_way.format(line=heading_of(line)),
+                lambda: lines.update(undoable=True) and self.undo(),
+            )
+
+        def rolls() -> tuple[str, Callable[[], object]]:
+            pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+            return a_line_that_stands(self.roll_initiative_as_shown())
+
+        def acts() -> tuple[str, Callable[[], object]]:
+            return a_line_that_stands(
+                self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
+            )
+
+        def defends() -> tuple[str, Callable[[], object]]:
+            line = combat.set_stance(
+                self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True
+            )
+            assert line is not None
+            return a_line_that_stands(line)
+
+        self.act(A_BLOW)
+        for since in (
+            goes_down,
+            drops_a_weapon,
+            has_a_fight_open,
+            rolls,
+            acts,
+            defends,
+        ):
             with self.subTest(since=since.__name__):
+                table = as_they_stand(self.the_table())
                 line = self.end_combat()
-                since()
-                self.expedition.refresh_from_db()
-                before = as_they_stand(self.the_table())
-                self.assert_set_aside(line)
-                self.assertEqual(as_they_stand(self.the_table()), before)
+                said, out_of_the_way = since()
+                self.assert_waits_for(line, said)
+                out_of_the_way()
+                self.assert_undoes(line)
+                self.assertEqual(as_they_stand(self.the_table()), table)
 
     def test_it_waits_for_dice_held_at_a_table_set_since(self):
         self.act(A_BLOW)
@@ -179,7 +279,8 @@ class CombatEndedTest(EndedTestCase):
         blow = self.act(A_BLOW)
         line = self.end_combat()
         pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
-        begin_next_turn(self.expedition.pk, self.game_master, 0)
+        # As one from before Undo took it back, which stands.
+        keeping_nothing(begin_next_turn(self.expedition.pk, self.game_master, 0))
         reached = undo._walk_back(self.expedition)
         self.assertEqual(
             reached.passed_over,
@@ -188,6 +289,13 @@ class CombatEndedTest(EndedTestCase):
                 undo.PassedOver.SEALED: [blow],
             },
         )
+
+    def test_it_is_reached_again_once_the_turn_begun_since_is_taken_back(self):
+        blow = self.act(A_BLOW)
+        line = self.end_combat()
+        turn = begin_next_turn(self.expedition.pk, self.game_master, 0)
+        for older in (turn, line, blow):
+            self.assert_undoes(older)
 
     def test_one_who_left_since_has_their_place_until_the_next_change(self):
         """So the blows struck at them can still be taken back."""
@@ -313,20 +421,46 @@ class AFightClosedTest(EndedTestCase):
         self.leaves(self.kael)
         line = self.closed_by_the_next_change()
         self.assertNotEqual(self.back_with_a_seat().attacker_id, seat.pk)
-        self.assert_undoes(line)
+        self.assertEqual(
+            self.assert_undoes(line).lines, [words().log.undo_attacks_let_go]
+        )
         self.assertEqual(Seat.objects.get(member=self.kael).pk, seat.pk)
         # The wolf's own seat is left as it is.
         self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {PRONE: True})
 
-    def test_one_that_has_been_used_stands(self):
+    def test_it_waits_while_their_new_place_is_used(self):
         self.act(A_BLOW)
         self.leaves(self.kael)
         line = self.closed_by_the_next_change()
         self.back_with_a_seat()
         self.goes_down(self.kael_ref)
-        before = as_they_stand(self.the_table())
-        self.assert_set_aside(line)
-        self.assertEqual(as_they_stand(self.the_table()), before)
+        self.assert_waits_for(
+            line, words().refusals.undo_seat_in_the_way.format(name=self.kael.name)
+        )
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.kael_ref, PRONE, False
+        )
+        self.assert_undoes(line)
+
+    def test_it_waits_for_their_own_blow_since_and_nobody_else_s(self):
+        self.act(A_BLOW)
+        self.leaves(self.kael)
+        line = self.closed_by_the_next_change()
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, PRONE, False
+        )
+        others = self.act(
+            A_BLOW, pair(self.expedition.pk, self.wolf_ref, member_ref(self.mira.pk))
+        )
+        theirs = self.act(A_BLOW, self.back_with_a_seat())
+        passed_over = ExpeditionEvent.objects.filter(pk__in=(others.pk, theirs.pk))
+        passed_over.update(undoable=False)
+        self.assert_waits_for(
+            line, words().refusals.undo_line_in_the_way.format(line=heading_of(theirs))
+        )
+        ExpeditionEvent.objects.filter(pk=theirs.pk).update(undoable=True)
+        self.assert_undoes(theirs)
+        self.assert_undoes(line)
 
     def test_it_waits_for_dice_held_for_them_since(self):
         self.act(A_BLOW)

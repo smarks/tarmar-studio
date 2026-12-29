@@ -61,7 +61,7 @@ from . import initiative
 from .dice import DieOwed, HeldDice, HeldDie, LowestFaces, Owed, held_dice
 from .encounters import standing_figure
 from .events import record_event
-from .kept import keep, table_rows, workbench_rows
+from .kept import attack_rows, keep, table_rows, workbench_rows
 from .models import (
     ARC_FRONT,
     ARC_REAR,
@@ -76,7 +76,6 @@ from .models import (
     KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
-    ONE_TURN_KINDS,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -1372,31 +1371,12 @@ def set_initiative(
 
 
 #: What End combat's line keeps beside the rows of the table: the turn it
-#: ended in (a turn's line keeps which it began under the same key) and that turn's
-#: initiative, and the lines that were over with it.
+#: ended in (a turn's line keeps which it began under the same key) and that
+#: turn's initiative.
 PAYLOAD_TURN = "turn"
 PAYLOAD_INITIATIVE_LEFT = "initiative"
-PAYLOAD_LINES_OVER = "lines_over"
-
-
-def close_the_turn_s_lines(expedition: Expedition) -> list[int]:
-    """The turn is over, by the next begun or by End combat: Undo passes over
-    the lines that mattered only in it (:data:`expeditions.models
-    .ONE_TURN_KINDS`) from here, rather than offering one it would refuse or
-    one whose undo would change nothing. Its initiative was played on, the
-    action a stance took in it is nobody's to have back, and the table an
-    earlier End combat cleared, or somebody left, is not this one.
-
-    Returns:
-        The lines' primary keys, for the undo of End combat, which puts the
-        turn back.
-    """
-    over = expedition.events.filter(
-        kind__in=ONE_TURN_KINDS, undoable=True, undone_at__isnull=True
-    )
-    keys = list(over.order_by("pk").values_list("pk", flat=True))
-    over.update(undoable=False)
-    return keys
+#: Who had a seat as a turn ended, by primary key: Undo takes away the others.
+PAYLOAD_SEATED = "seated"
 
 
 def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
@@ -1502,8 +1482,9 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     while those rolls are owed, then on the first fighter who can act
     (:func:`expeditions.workbench.begin_turn`).
 
-    A turn begun stands: Undo passes over its line, and reaches the lines
-    before it.
+    Undo can take the turn back, and asks first (:mod:`expeditions.undo`). So
+    the line keeps the attacks and the workbenches as the turn before left
+    them, read once the dice held are let go: those do not come back.
 
     Returns:
         The turn's log line, naming the turn begun.
@@ -1518,6 +1499,8 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
         for pairing in expedition.pairings.select_related(*PAIRING_FIGHTERS)
         if pairing.stated
     ]
+    seated = list(expedition.seats.order_by("pk").values_list("pk", flat=True))
+    table = [*attack_rows(expedition.pairings.all()), *workbench_rows(expedition)]
     # A seat that keeps nothing has nothing for a turn to change: no
     # stance, no crossbow being loaded, no last shot spent. What the
     # turn changed is kept on its line, so an undo of an earlier action
@@ -1538,12 +1521,16 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     # A response is a turn's choice, as Defend and Dodge are let go at
     # the turn's start: the workbench's drafts let go of theirs.
     Workbench.objects.filter(expedition=expedition).update(response="")
-    close_the_turn_s_lines(expedition)
     begun = record_event(
         expedition,
         KIND_TURN,
         actor=actor,
-        payload={PAYLOAD_TURN: expedition.turn, TURN_TABLE_STATES: changed},
+        payload={
+            PAYLOAD_TURN: expedition.turn,
+            TURN_TABLE_STATES: changed,
+            PAYLOAD_SEATED: seated,
+            KEPT: keep(table=table),
+        },
         lines=[
             line
             for held in let_go
@@ -1592,9 +1579,8 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     their wounds stay as they are. The initiative rolled is let go, and so
     is every choice on the combat workbench.
 
-    The line keeps all of it, for Undo to put back
-    (:mod:`expeditions.kept`) until the next turn begins. A history line is
-    never erased: one after it says the fight is open again.
+    The line keeps all of it, for Undo to put back (:mod:`expeditions.kept`). A
+    history line is never erased: one after it says the fight is open again.
 
     With nothing at the table to end (:func:`fight_to_end`), nothing is
     changed: a press from a page drawn before the fight ended leaves the
@@ -1618,7 +1604,6 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         expedition.turn = 0
         expedition.initiative = {}
         expedition.save(update_fields=["turn", "initiative", "updated_at"])
-        over = close_the_turn_s_lines(expedition)
         return record_event(
             expedition,
             KIND_COMBAT_ENDED,
@@ -1627,7 +1612,6 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
                 PAYLOAD_CLOSED: characters_of(closed),
                 PAYLOAD_TURN: turn,
                 PAYLOAD_INITIATIVE_LEFT: order,
-                PAYLOAD_LINES_OVER: over,
                 KEPT: keep(table=table, closed=closed),
             },
             turn=turn,

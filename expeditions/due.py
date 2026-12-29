@@ -66,7 +66,6 @@ from .combat import (
 )
 from .dice import HeldDie, LowestFaces, Owed, refuse_unless_shown, whole_total
 from .models import (
-    EVENT_SEQUENCE,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
     Expedition,
@@ -79,10 +78,10 @@ from .resolve import engine_lines, rolls_kept
 from .services import (
     ExpeditionRefusal,
     MovedOn,
+    lines_of_this_turn,
     live_fights,
     locked,
     refuse_unless_seen,
-    turn_began,
 )
 from .wording import words
 
@@ -1433,11 +1432,14 @@ def take_the_others_initiative(
 def _initiative_was_undone(expedition: Expedition) -> bool:
     """Whether a line of the initiative of the turn the table is in has been
     undone."""
-    return expedition.events.filter(
-        kind__in=(KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET),
-        undone_at__isnull=False,
-        **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
-    ).exists()
+    return (
+        lines_of_this_turn(expedition)
+        .filter(
+            kind__in=(KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET),
+            undone_at__isnull=False,
+        )
+        .exists()
+    )
 
 
 def accept_all_initiative(

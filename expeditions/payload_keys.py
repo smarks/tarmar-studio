@@ -25,6 +25,8 @@ TABLE_STATE_AFTER = "table_state_after"
 #: What a line keeps of whatever it took off the dashboard, for Undo to put
 #: back (:mod:`expeditions.kept`).
 KEPT = "kept"
+#: On an undo's own line: the number of the line it took back.
+PAYLOAD_UNDONE = "undone_sequence"
 #: On a member added: the key of their place in the party
 #: (``parties.models.PartyMembership``), so that Undo takes off that place and
 #: not a later one of the same character's.

@@ -29,12 +29,14 @@ log_words.
 {% include "expeditions/_refusal.html" with message="" %}
 {% with would=undo %}
 {% if would.event %}
-{# A line that stood figures is asked about first: its figures go, and a person's character may. #}
+{# A line that stood figures is asked about first: its figures go, and a person's character may. So is a turn begun: the whole table goes back. #}
 <form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-undo data-expedition-error-scope
       {% if would.question %}data-expedition-confirm="{{ would.question }}" data-expedition-confirm-label="{{ log_words.undo_button }}"{% endif %}>
     {% include "expeditions/_refusal.html" with message="" %}
     {# The line this page says Undo would take back; if the log has moved on, nothing is undone. #}
     <input type="hidden" name="sequence" value="{{ would.event.sequence }}">
+    {# For a turn begun, the turn the question says the table goes back into: the server takes back no turn without it. #}
+    {% if would.into is not None %}<input type="hidden" name="into" value="{{ would.into }}">{% endif %}
     {% if not would.why_not %}<button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo" aria-describedby="expedition-undo-would{% if would.with_it %} expedition-undo-with-it{% endif %}{% if would.passed_over %} expedition-undo-passed-over{% endif %}">{{ log_words.undo_button }}</button>{% endif %}
     {# The newest line is one Undo will not take back: said, so the older line named is not read as the last thing that happened. #}
     <span class="expedition-saves-note" id="expedition-undo-would">{% if would.last_stands %}{{ would.last_stands }}{% else %}{% filled log_words.undo_would line=would.line %}{% endif %}</span>

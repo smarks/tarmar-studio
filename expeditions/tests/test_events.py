@@ -47,6 +47,7 @@ from expeditions.models import (
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
     KIND_TERRAIN_SET,
+    KIND_TURN,
     RETIRED_KINDS,
     UNDOABLE_KINDS,
     ExpeditionEvent,
@@ -206,6 +207,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # keeps the places at the table it took away.
                 KIND_COMBAT_ENDED,
                 KIND_FIGHT_CLOSED,
+                # A turn begun, which keeps the table as the turn before left
+                # it (issue #592).
+                KIND_TURN,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.

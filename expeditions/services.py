@@ -54,6 +54,7 @@ from .models import (
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
     KIND_TURN,
+    KIND_UNDONE,
     MAX_DAYS_IN_WILDERNESS,
     Expedition,
     ExpeditionEvent,
@@ -61,7 +62,7 @@ from .models import (
     Pairing,
     Seat,
 )
-from .payload_keys import KEPT, PARTY, PLACE, UNDO_KNOWS_IT
+from .payload_keys import KEPT, PARTY, PAYLOAD_UNDONE, PLACE, UNDO_KNOWS_IT
 from .seating import let_go_of_responses, member_ref, seat_ref
 from .wording import words
 
@@ -489,7 +490,8 @@ def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     (:func:`expeditions.initiative.fight_is_on`). The line keeps the fights
     closed, for :func:`reopen_expedition` to open again.
     """
-    # kept.py reads this module as it loads, so it is read here.
+    # kept.py reads this module as it loads, so it is read here, and wherever
+    # else below needs it.
     from .kept import keep
 
     with locked(expedition_id, actor) as expedition:
@@ -520,7 +522,6 @@ def reopen_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     Raises:
         ExpeditionRefusal: The expedition is under way already.
     """
-    # kept.py reads this module as it loads, so it is read here.
     from .kept import characters_kept, restore_kept
 
     with locked(expedition_id, actor, under_way=False) as expedition:
@@ -729,7 +730,6 @@ def close_fights(
     Returns:
         The fights closed, in the seats' order.
     """
-    # kept.py reads this module as it loads, so it is read here.
     from .kept import keep, table_rows
 
     closed: list[ClosedFight] = []
@@ -911,7 +911,6 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
     Raises:
         NotAMember: The character is not on the party's roster.
     """
-    # kept.py reads this module as it loads, so it is read here.
     from .kept import keep, place_rows, table_rows
 
     with locked(expedition_id, actor) as expedition:
@@ -1313,6 +1312,35 @@ def turn_began(expedition: Expedition) -> int:
         .values_list(EVENT_SEQUENCE, flat=True)
         .first()
     ) or 0
+
+
+def lines_of_this_turn(expedition: Expedition) -> QuerySet[ExpeditionEvent]:
+    """The lines written in the turn the table is in, undone ones too.
+
+    Once Undo has gone back into a turn, what was written in the one it took
+    back stands after :func:`turn_began` and is not of this turn: all of it
+    lies between that turn's line and the undo's.
+    """
+    lines = expedition.events.filter(
+        **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)}
+    )
+    taken_back = lines.filter(kind__in=TURN_BOUNDARIES, undone_at__isnull=False)
+    for boundary in taken_back.values_list(EVENT_SEQUENCE, flat=True):
+        undone_by = (
+            expedition.events.filter(
+                kind=KIND_UNDONE, **{f"payload__{PAYLOAD_UNDONE}": boundary}
+            )
+            .values_list(EVENT_SEQUENCE, flat=True)
+            .first()
+        )
+        if undone_by is not None:
+            lines = lines.exclude(
+                **{
+                    f"{EVENT_SEQUENCE}__gte": boundary,
+                    f"{EVENT_SEQUENCE}__lte": undone_by,
+                }
+            )
+    return lines
 
 
 @dataclass(frozen=True)

@@ -61,6 +61,7 @@ from .helpers import (
     keeping_nothing,
     line_of_a_vary,
     pair,
+    press_undo,
     roll_member_save,
     survival_save_showing,
 )
@@ -105,12 +106,7 @@ class FightTestCase(ResolveTestCase):
     def undo(self):
         """Undo, as a page just drawn would ask for it: naming the line
         it says Undo would take back."""
-        offered, _why = next_undo(self.expedition)
-        return undo.undo(
-            self.expedition.pk,
-            self.game_master,
-            offered.sequence if offered is not None else None,
-        )
+        return press_undo(self.expedition.pk, self.game_master)
 
 
 class ClosingTest(FightTestCase):
@@ -966,15 +962,19 @@ class UndoEveryKindTest(FightTestCase):
         # the canon's tables roll for a person needs a canon that has them.)
         # A character made for the party asks first too, with a question of
         # its own (expeditions/tests/test_create_character.py holds it to
-        # its words); it is checked below to be the only other.
-        one_press = set(undo._UNDO) - undo.STOOD_FIGURES - {KIND_CHARACTER_CREATED}
+        # its words); it is checked below to be the only other. So does a turn
+        # begun (expeditions/tests/test_undo_turn.py).
+        one_press = (
+            set(undo._UNDO) - undo.STOOD_FIGURES - {KIND_CHARACTER_CREATED, KIND_TURN}
+        )
         self.assertLessEqual(set(lines), one_press)
         self.assertLessEqual(one_press - set(lines), {KIND_PERSON_TABLES_ROLLED})
         for kind in one_press & set(lines):
+            # Every other taken back already, those since it included.
             ExpeditionEvent.objects.filter(expedition=self.expedition).update(
-                undoable=False
+                undone_at=timezone.now()
             )
-            ExpeditionEvent.objects.filter(pk=lines[kind].pk).update(undoable=True)
+            ExpeditionEvent.objects.filter(pk=lines[kind].pk).update(undone_at=None)
             with self.subTest(kind=kind):
                 offered = undo.offer(self.expedition)
                 assert offered.event is not None
@@ -1192,7 +1192,8 @@ class UndoEveryKindTest(FightTestCase):
                 message="Initiative",
                 undoable=True,
             )
-        begin_next_turn(self.expedition.pk, self.game_master, 0)
+        # A turn from before Undo took one back, which stands.
+        keeping_nothing(begin_next_turn(self.expedition.pk, self.game_master, 0))
         self.expedition.refresh_from_db()
         self.assertEqual(
             undo.offer(self.expedition).passed_over,

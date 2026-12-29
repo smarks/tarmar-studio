@@ -55,6 +55,7 @@ from .helpers import (
     begin_next_turn,
     keeping_nothing,
     pair,
+    press_undo,
     roll_fighter_save,
     survival_save_showing,
 )
@@ -114,12 +115,7 @@ class FallTestCase(ResolveTestCase):
         )
 
     def undo(self):
-        offered, _why = next_undo(self.expedition)
-        return undo.undo(
-            self.expedition.pk,
-            self.game_master,
-            offered.sequence if offered is not None else None,
-        )
+        return press_undo(self.expedition.pk, self.game_master)
 
 
 class AMonsterFallsTest(FallTestCase):
@@ -708,7 +704,7 @@ class UndoAndTheFallenTest(FallTestCase):
             first = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.kael_ref
             )
-            begin_next_turn(self.expedition.pk, self.game_master, 0)
+            turn = begin_next_turn(self.expedition.pk, self.game_master, 0)
             second = roll_fighter_save(
                 self.expedition.pk, self.game_master, self.kael_ref
             )
@@ -722,6 +718,7 @@ class UndoAndTheFallenTest(FallTestCase):
         self.assertEqual(
             Character.objects.get(pk=self.kael.pk).last_survival_save_pools, left
         )
+        self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], turn.sequence)
         self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], first.sequence)
         self.assertEqual(
             Character.objects.get(pk=self.kael.pk).last_survival_save_pools, ""
@@ -855,7 +852,8 @@ class UndoAndTheFallenTest(FallTestCase):
             undo.offer(self.expedition).passed_over,
             (said.undo_last_stands_why.format(reason=said.undo_passed_failed_save),),
         )
-        begin_next_turn(self.expedition.pk, self.game_master, 0)
+        # Behind a turn from before Undo took one back.
+        keeping_nothing(begin_next_turn(self.expedition.pk, self.game_master, 0))
         self.assertEqual(
             undo.offer(self.expedition).passed_over,
             (

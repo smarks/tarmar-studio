@@ -75,14 +75,16 @@ KIND_INITIATIVE_ROLLED = "initiative_rolled"
 KIND_INITIATIVE_SET = "initiative_set"
 #: The lines that matter only in the turn they were written in: its initiative,
 #: the stances that took a fighter's action for it, and what took a whole
-#: table, or one fighter's place, away as it stood in it. Undoable only until
-#: that turn is over (expeditions.combat.close_the_turn_s_lines).
+#: table, or one fighter's place, away as it stood in it; and the turn's own
+#: beginning. Undo reaches them by taking back every turn begun since, and
+#: passes over them behind one written before it could (expeditions.undo).
 ONE_TURN_KINDS = (
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
     KIND_STANCE,
     KIND_COMBAT_ENDED,
     KIND_FIGHT_CLOSED,
+    KIND_TURN,
 )
 #: Dice the site rolled for a blow on the combat workbench, set aside unused
 #: by Start over: said, so that no roll is thrown away unseen.
@@ -163,13 +165,12 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: roll stands, and only an explicit revive reverses a death (Spencer's
 #: ruling on #854). An expedition ended is reopened, which marks its line undone
 #: and opens again the fights it closed, and one started is deleted.
-#: A turn begun stands: the count is a tally of what the table has played.
 #:
 #: A stance has its own way back, the same button on the fighter's card, and
 #: is not undone here but in one case: a Defend or a Dodge taken there is the
 #: fighter's action for the turn, which the button does not give back. So the
-#: line of one holds what the table knew of the fighter before it and after,
-#: until the turn is over. A stance let go, a fighter gone down and one stood
+#: line of one holds what the table knew of the fighter before it and after.
+#: A stance let go, a fighter gone down and one stood
 #: up took no action, and their lines hold nothing to put back; nor do lines
 #: written before a stance could be undone. A Defend or Dodge given as the
 #: response to a blow is part of the blow, and has no line of its own: it goes
@@ -181,6 +182,10 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: shoot again holds what the table knew of it before and after. The damage
 #: of such an action set by hand holds the same for each figure, from what
 #: the blow had left to what the setting leaves.
+#:
+#: A turn begun holds what its own steps changed of each seat, before and after,
+#: and the attacks and workbenches as the turn before left them. Undo asks
+#: before it goes back into that turn.
 #: Initiative rolled, and initiative set by hand, hold the turn's initiative
 #: before and after.
 #:
@@ -225,6 +230,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_FIGURE_RENAMED,
         KIND_COMBAT_ENDED,
         KIND_FIGHT_CLOSED,
+        KIND_TURN,
     }
 )
 
@@ -242,6 +248,7 @@ HELD_FOR_UNDO: dict[str, str] = {
     KIND_FIGURE_RENAMED: UNDO_KNOWS_IT,
     KIND_COMBAT_ENDED: KEPT,
     KIND_FIGHT_CLOSED: KEPT,
+    KIND_TURN: KEPT,
 }
 
 #: The most days the count holds. No rule reads the count (it is the Game

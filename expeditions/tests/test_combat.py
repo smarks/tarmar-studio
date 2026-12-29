@@ -1467,7 +1467,7 @@ class StanceAndTurnTest(TableTestCase):
         self.assertEqual(self.state_of(figure=self.wolf), {PRONE: True})
         self.assertEqual(self.state_of(member=self.mira), {})
         self.assertEqual(event.kind, combat.KIND_TURN)
-        self.assertFalse(event.undoable)
+        self.assertTrue(event.undoable)
         self.assertEqual(event.message, words().log.turn.format(turn=1))
         self.next_turn()
         self.expedition.refresh_from_db()

@@ -126,7 +126,7 @@ if (typeof module !== 'undefined' && module.exports) {
   const FINGER_PX = 44;
   /** Marks a control meant to be pressed again quickly. */
   const PRESS_AGAIN = 'data-expedition-press-again';
-  /** Marks a control whose press cannot be undone (one that begins a turn),
+  /** Marks a control whose press moves the whole table on (one that begins a turn),
    *  and which an answer may draw where another was pressed: for it a second
    *  press is counted from when the page last drew an answer, too. */
   const NO_UNDO = 'data-expedition-no-undo';
@@ -938,7 +938,7 @@ if (typeof module !== 'undefined' && module.exports) {
    * through after itself or its like, and not after any other.
    * @param {MouseEvent} event - A click by the keyboard has no `detail`.
    * @param {boolean} again - Whether what it came to may be pressed again.
-   * @param {boolean} noUndo - Whether what it came to cannot be undone.
+   * @param {boolean} noUndo - Whether what it came to begins a turn.
    */
   function isSecondHalf(event, again, noUndo) {
     if (!pressedLately(event.timeStamp, noUndo) || (again && lastPress.again)) return false;

@@ -93,8 +93,11 @@ class AMemberRemovedTest(RosterUndoTestCase):
         self.assertEqual(self.damage(), (0, 0))
 
     def test_once_the_turn_is_over_only_their_place_in_the_party_comes_back(self):
+        """Behind a turn from before Undo took one back."""
         line = self.remove_kael()
-        begin_next_turn(self.expedition.pk, self.game_master, self.expedition.turn)
+        keeping_nothing(
+            begin_next_turn(self.expedition.pk, self.game_master, self.expedition.turn)
+        )
         self.assertEqual(
             self.assert_undoes(line).lines, [words().log.undo_places_not_put_back]
         )

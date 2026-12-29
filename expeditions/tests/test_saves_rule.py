@@ -82,7 +82,9 @@ RULE: tuple[tuple[str, tuple[str | int, ...], bool], ...] = (
     ("healing undone", ("save", "heal", "undo"), False),
     ("a wound undone", ("save", "wound", "undo"), False),
     ("two changes undone", ("save", "heal", "wound", "undo", "undo"), False),
-    ("healing undone and a turn", ("save", "heal", "turn", "undo"), True),
+    ("healing undone and a turn", ("save", "heal", "undo", "turn"), True),
+    ("a turn begun and taken back", ("save", "turn", "undo"), False),
+    ("and begun again", ("save", "turn", "undo", "turn"), True),
     ("healing undone, nobody having saved", ("heal", "undo"), True),
     (
         "a save after healing undone, and the healing",

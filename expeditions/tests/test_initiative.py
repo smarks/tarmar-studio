@@ -30,7 +30,7 @@ from expeditions.seating import NotSeated, seat_ref, seated
 from expeditions.services import ExpeditionRefusal, Unchanged
 from expeditions.wording import words
 
-from .helpers import begin_next_turn
+from .helpers import begin_next_turn, keeping_nothing
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
 from .test_encounter_views import found
@@ -414,17 +414,19 @@ class UndoTest(InitiativeTestCase):
         self.assertIsNone(initiative.of_turn(self.expedition))
 
     def test_once_a_later_turn_has_begun_undo_passes_over_the_roll(self):
-        """The turn before's lines are no longer offered: Undo reaches past
-        them in one press, to the line before."""
+        """A turn from before Undo took one back stands, and the turn before's
+        lines with it: Undo reaches past them in one press, to the line
+        before."""
         stepped = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
         first = self.roll_now(Named((1,), (2,), (3,)))
         self.set_initiative_as_shown(member_ref(self.kael.pk), 20)
         self.next_turn()
+        keeping_nothing(self.expedition.events.get(kind=KIND_TURN))
         self.roll_now(Named(*[(6,)] * 3))
-        first.refresh_from_db()
-        self.assertFalse(first.undoable)
+        with self.assertRaises(services.MovedOn):
+            undo.undo(self.expedition.pk, self.game_master, first.sequence)
         self.undo_the_turn_s_initiative()
         offered, _why = undo.next_undo(self.expedition)
         self.assertEqual(offered, stepped)

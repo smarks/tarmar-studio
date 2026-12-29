@@ -221,7 +221,12 @@ class AFigureRemovedTest(KeptTestCase):
 
         def next_turn() -> None:
             self.expedition.refresh_from_db()
-            begin_next_turn(self.expedition.pk, self.game_master, self.expedition.turn)
+            # As one from before Undo took it back, which stands.
+            keeping_nothing(
+                begin_next_turn(
+                    self.expedition.pk, self.game_master, self.expedition.turn
+                )
+            )
 
         said = [words().log.undo_places_not_put_back]
         for ends in (next_turn, end_combat):
@@ -623,6 +628,28 @@ class OnPostgresTest(TransactionTestCase):
         table.assert_undoes(ended)
         self.assertEqual(as_they_stand(rows), before)
         table.assert_undoes(blow)
+
+    def test_a_turn_taken_back_puts_the_table_back_over_what_stands(self) -> None:
+        """The attacks and workbenches go and come under the same keys, and a
+        seat made since goes, in one transaction."""
+        table = self.table
+        table.act(A_BLOW)
+        (mate,) = table.stand()
+        Workbench.objects.create(
+            expedition=table.expedition, game_master=table.game_master
+        )
+        rows = (
+            *Seat.objects.order_by("pk"),
+            *Pairing.objects.order_by("pk"),
+            *Workbench.objects.all(),
+        )
+        before = as_they_stand(rows)
+        begun = begin_next_turn(table.expedition.pk, table.game_master, 0)
+        Pairing.objects.update(range_hexes=9)
+        pair(table.expedition.pk, figure_ref(mate.pk), table.kael_ref)
+        table.assert_undoes(begun)
+        self.assertEqual(as_they_stand(rows), before)
+        self.assertFalse(Seat.objects.filter(figure=mate).exists())
 
     def test_a_member_comes_back_under_the_key_their_place_had(self) -> None:
         table = self.table

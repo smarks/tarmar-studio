@@ -201,9 +201,18 @@ undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoo
 # stance, keep it to hand back. {attacker}, {target}: the two the dice are held
 # for, the target being the fighter.
 undo_stance_dice_held = "Dice are held on {attacker} → {target}, with a response that changed {target}'s stance. Start that attack over before undoing this."
-# Undo of combat ended, or of a fight closed, while dice are held for an attack
-# set up since. {attacker}, {target}: the two they are held for.
-undo_table_dice_held = "Dice are held on {attacker} → {target}, set up since. Start that attack over before undoing this."
+# Undo of a turn begun, combat ended or a fight closed, while a line of what was
+# done at the table since still stands: Undo passed over it. {line}: that line.
+undo_line_in_the_way = "Undo goes back no further while this still stands, since it was done at the table after that: {line}"
+# Undo of combat ended, or of a fight closed, while somebody seated since holds a
+# stance, has a weapon on the ground or has a fight open. {name}: who.
+undo_seat_in_the_way = "The fight is not put back while {name}'s new place at the table holds anything: have them stand up or let go of their stance, or take back what was done there, before undoing this."
+# Undo of a turn begun, from a page that did not ask first. {turn}: the turn it
+# would go back into.
+undo_turn_not_asked = "Undo would now go back into turn {turn}, and this page had not asked you about that. Nothing was undone. Press Undo again to be asked."
+# Undo of a turn begun, combat ended or a fight closed, while dice are held at
+# the table. {attacker}, {target}: the two they are held for.
+undo_table_dice_held = "Dice are held on {attacker} → {target}. Start that attack over before undoing this."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
 # Initiative is rolled only once there is a fight to order: one of the party
@@ -678,7 +687,7 @@ option = "{letter}: {line}"
 # After it, what it costs. {cost}: in the engine's words.
 option_cost = "costs {cost}"
 end_combat_button = "End combat"
-end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, and the table is cleared. Undo can take it back until the next turn begins."
+end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, and the table is cleared. Undo can put the fight back, once anything done at the table since has been taken back."
 # Said when a page drawn before the fight ended asks to end it: nobody is
 # seated, no turn is counted and no initiative is rolled. The page has no End
 # combat then.
@@ -1003,6 +1012,13 @@ undo_would = "Undo would take back: {line}"
 # survival saves accepted together.
 undo_with_it = "The same press also takes back:"
 undo_cannot = "Undo is stopped here. {reason}"
+# Under the undo of a turn begun, combat ended or a fight closed: what had been
+# set up at the table since, which went with it.
+undo_attacks_let_go = "The attacks set up or changed since were let go"
+undo_choices_let_go = "What was chosen on a workbench since was let go"
+# Asked before Undo takes back a turn begun. {turn}: that turn. {into}: the turn
+# before it, 0 before the fight's first.
+undo_turn_confirm = "Go back into turn {into}? The start of turn {turn} is taken back, and the table stands again as turn {into} left it: who had acted, initiative, stances, reloads and last shots, attacks, and each workbench. Attacks and choices set up since are let go."
 # Asked before Undo takes back a line that stood figures. {line}: the line.
 # {count}: how many of its figures are still on the dashboard. The second
 # when any of them is a person.
@@ -1033,7 +1049,7 @@ undo_last_stands_why = "Why that line stands: {reason}"
 # fight closed there); or it was set aside, which the log keeps without saying
 # what stood in the way, so these words claim no more than that.
 undo_passed_failed_save = "A failed survival save is a death, and only Revive reverses one."
-undo_passed_turn_over = "It could be taken back only until the next turn began, or combat ended."
+undo_passed_turn_over = "Its turn is over, and that turn's end was written before Undo could take one back."
 undo_passed_set_aside = "Undo was tried on it and could not take it back, or it was written before Undo could take back lines of its kind. Set by hand what should change."
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
 # the combat panel's closed_ words.

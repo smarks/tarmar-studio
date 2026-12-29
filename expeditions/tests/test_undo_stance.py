@@ -189,7 +189,8 @@ class WhatStaysPassedOverTest(UndoStanceTestCase):
         def next_turn() -> None:
             self.takes(self.mira_ref, DODGING)
             self.takes(self.wolf_ref, DODGING)
-            combat.next_turn(self.expedition.pk, self.game_master, self.turn())
+            line = combat.next_turn(self.expedition.pk, self.game_master, self.turn())
+            keeping_nothing(line)
 
         def end_combat() -> None:
             line = combat.end_combat(self.expedition.pk, self.game_master)
@@ -201,13 +202,9 @@ class WhatStaysPassedOverTest(UndoStanceTestCase):
             with self.subTest(over=over.__name__):
                 self.takes(self.kael_ref, DEFENDING)
                 over()
-                self.assertFalse(
-                    ExpeditionEvent.objects.filter(
-                        kind=KIND_STANCE, undoable=True
-                    ).exists()
-                )
                 self.expedition.refresh_from_db()
                 offered = undo.offer(self.expedition)
+                self.assertNotEqual(getattr(offered.event, "kind", None), KIND_STANCE)
                 self.assertTrue(
                     any(
                         words().log.undo_passed_turn_over in reason
@@ -483,13 +480,15 @@ class WithDiceHeldTest(UndoStanceTestCase):
                 self.assert_wolf("", acted=False)
 
     def test_a_blow_of_the_turn_before_brings_no_stance_back(self) -> None:
-        """The blow took the wolf's Dodge away, and the turn has ended since:
-        every stance ended with it."""
+        """The blow took the wolf's Dodge away, and the turn has ended since,
+        before Undo took a turn back: every stance ended with it."""
         self.takes(self.wolf_ref, DODGING)
         self.strike(self.kael_ref, self.wolf_ref, workbench.RESPONSE_NONE)
         self.assert_wolf("", acted=True)
-        combat.end_turn(
-            self.expedition.pk, self.game_master, self.turn(), self.standing().mark
+        keeping_nothing(
+            combat.end_turn(
+                self.expedition.pk, self.game_master, self.turn(), self.standing().mark
+            )
         )
         offered = self.offered()
         assert offered is not None

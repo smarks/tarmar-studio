@@ -266,6 +266,23 @@ def keeping_nothing(line: ExpeditionEvent) -> ExpeditionEvent:
     return line
 
 
+def press_undo(expedition_id: int, game_master: Any) -> ExpeditionEvent:
+    """Undo, as a page just drawn asks for it: naming the line it says Undo
+    would take back and, for a turn begun, the turn its question names.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        game_master: Who presses it.
+    """
+    offered = undo.offer(Expedition.objects.get(pk=expedition_id))
+    return undo.undo(
+        expedition_id,
+        game_master,
+        offered.event.sequence if offered.event is not None else None,
+        offered.into,
+    )
+
+
 def base_of(figure: ExpeditionFigure) -> Beast:
     """The catalog beast a figure was copied from, which the test expects
     to be there still."""

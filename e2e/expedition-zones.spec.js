@@ -836,9 +836,17 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await expect(refusal).toBeInViewport();
         await expect(page.locator('#expedition-top-bar h1')).toHaveText(name);
 
-        // Dealt with (the box gone back to, and left as it was), the menu
-        // shuts on Escape as before.
+        // The box keeps what was refused: left as it is, it is sent and
+        // refused again, and the menu opens again to say so.
+        await expect(page.locator(NAME)).toHaveValue('   ');
         await page.locator(NAME).focus();
+        await expect(refusal).toHaveCount(0);
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.keyboard.press('Escape'), { expectStatus: 400 });
+        await expect(refusal).toBeVisible();
+        await expect(menu).toHaveAttribute('open', '');
+
+        // Dealt with (the name put back), the menu shuts on Escape as before.
+        await page.fill(NAME, name);
         await expect(refusal).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(menu).not.toHaveAttribute('open', '');

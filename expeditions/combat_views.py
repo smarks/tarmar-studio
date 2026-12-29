@@ -51,6 +51,7 @@ WITHOUT = "without"
 #: The box End turn's question is ticked in on a page with no scripts.
 CONFIRMED = "confirmed"
 SEQUENCE = "sequence"
+INTO = "into"
 #: The losses a blow's damage is set to by hand.
 FATIGUE = "fatigue"
 BODY = "body"
@@ -380,11 +381,18 @@ def end_combat(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Undo the line the page said Undo would take back (``sequence``)."""
+    """Undo the line the page said Undo would take back (``sequence``); for a
+    turn begun, once the page has asked whether to go back into the turn it
+    names (``into``)."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = undoing.undo(pk, request.user, whole_number(data.get(SEQUENCE)))
+    event = undoing.undo(
+        pk,
+        request.user,
+        whole_number(data.get(SEQUENCE)),
+        whole_number(data.get(INTO)),
+    )
     return panels_answer(request, pk, event, UNDO_PANELS)
 
 

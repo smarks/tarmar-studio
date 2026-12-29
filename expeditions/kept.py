@@ -6,7 +6,9 @@ the attacks set up from and against it; an encounter cleared loses those
 places too, and a member removed theirs, with their place in the party. Combat
 ended clears the table whole, the combat workbenches with it; one who left on
 another page loses their place when the next change here closes their fight; and
-an expedition ended closes every fight and leaves the table as it is. The
+an expedition ended closes every fight and leaves the table as it is. A turn
+begun takes nothing away, but the attacks and the workbenches are set up anew in
+it, so its line keeps those as they were. The
 fights of characters close, and people nobody has taken up have their
 characters deleted. The line of the log that says so keeps, under one key of
 its payload (:data:`expeditions.payload_keys.KEPT`):
@@ -84,6 +86,7 @@ FIGHT_IN_HISTORY = "in_history"
 #: that form holds its columns.
 ROW_FORMAT = "python"
 ROW_FIELDS = "fields"
+ROW_MODEL = "model"
 #: The seat's column that says a fight is open, kept with the fight.
 STARTED_POOLS = "started_pools"
 #: Whose place in a party a row is, and in which.
@@ -126,6 +129,11 @@ def workbench_rows(expedition: Expedition) -> list[dict[str, Any]]:
     return _rows(expedition.workbenches.all())
 
 
+def attack_rows(attacks: Iterable[Pairing]) -> list[dict[str, Any]]:
+    """Attacks set up at the combat table, about to be changed or to go."""
+    return _rows(attacks)
+
+
 def table_rows(
     expedition: Expedition, seats: Iterable[Seat], *, but_with: Collection[int] = ()
 ) -> list[dict[str, Any]]:
@@ -159,7 +167,7 @@ def keep(
     places: Sequence[dict[str, Any]] = (),
     figures: Sequence[dict[str, Any]] = (),
     table: Sequence[dict[str, Any]] = (),
-    closed: Iterable[ClosedFight],
+    closed: Iterable[ClosedFight] = (),
     retired: Mapping[int, datetime] = MappingProxyType({}),
 ) -> dict[str, Any]:
     """What a line keeps of what its change took off the dashboard.
@@ -233,7 +241,8 @@ def restore_kept(
     _put_rows_back(held[KEPT_PLACES])
     _put_rows_back(held[KEPT_FIGURES])
     lines = []
-    # Combat ended is itself where its turn is over, and puts that turn back.
+    # A turn begun, or combat ended, is itself where the turn before is over, and
+    # its undo puts that turn back.
     if turn_began(expedition) <= event.sequence:
         lost = _put_rows_back(held[KEPT_TABLE])
         if any(isinstance(row, Pairing) for row in lost):
