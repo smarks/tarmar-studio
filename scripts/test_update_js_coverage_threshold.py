@@ -15,8 +15,8 @@ import update_js_coverage_threshold as hook
 PASSING_OUTPUT = "Running 6 tests using 1 worker\n\n  6 passed (4.2s)\n"
 
 
-def make_run(returncode: int = 0, output: str = PASSING_OUTPUT):
-    return hook.PlaywrightRun(returncode=returncode, output=output)
+def make_run(returncode: int = 0, output: str = PASSING_OUTPUT, dealt: int = 6):
+    return hook.PlaywrightRun(returncode=returncode, output=output, dealt=dealt)
 
 
 def stub_hook(monkeypatch, *, run, coverage=None, threshold=45):
@@ -315,8 +315,48 @@ def test_the_statements_pattern_reads_nothing_from_a_long_run_of_digits():
 
 
 def test_a_shard_is_passed_to_playwright_and_the_suite_alone_is_not() -> None:
-    assert "--shard=2/6" in hook.playwright_command("2/6")
-    assert not any(part.startswith("--shard") for part in hook.playwright_command(None))
+    assert "--test-list=/tmp/hand.txt" in hook.playwright_command(Path("/tmp/hand.txt"))
+    whole = hook.playwright_command(None)
+    assert not any(part.startswith(("--shard", "--test-list")) for part in whole)
+
+
+@pytest.mark.parametrize("shard", ["2/6", None])
+def test_a_run_is_told_its_shard_and_its_hand(monkeypatch, shard):
+    dealings, runs = [], []
+
+    def write_shard_list(wanted, path):
+        dealings.append((wanted, path))
+        return 41
+
+    def fake_run(command, **options):
+        if command[:3] == ["npx", "playwright", "test"]:
+            runs.append((command, options["env"]))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setenv(hook.SHARD_ENV, "5/6")
+    monkeypatch.setattr(hook, "write_shard_list", write_shard_list)
+    monkeypatch.setattr(hook.subprocess, "run", fake_run)
+
+    run = hook.run_e2e_tests(shard)
+
+    ((command, environment),) = runs
+    if shard is None:
+        assert dealings == []
+        assert run.dealt is None
+        assert hook.SHARD_ENV not in environment
+    else:
+        ((wanted, path),) = dealings
+        assert wanted == shard
+        assert f"--test-list={path}" in command
+        assert run.dealt == 41
+        assert environment[hook.SHARD_ENV] == shard
+
+
+def test_a_shard_that_ran_other_than_it_was_dealt_fails(monkeypatch, capsys):
+    stub_hook(monkeypatch, run=make_run(dealt=7), coverage=90)
+
+    assert hook.main(shard="4/6") == 1
+    assert "Shard 4/6 ran 6 tests of the 7 it was dealt" in capsys.readouterr().out
 
 
 def test_a_shard_runs_its_share_and_leaves_the_threshold_to_the_merge(
@@ -389,12 +429,12 @@ def test_a_shard_and_a_merged_run_are_not_one_run():
 
 
 @pytest.mark.parametrize("shard", ["1/6", "6/6", "12/12"])
-def test_a_shard_is_read_as_playwright_takes_it(shard):
+def test_a_shard_is_read_as_i_of_n(shard):
     assert hook.parse_arguments(["--shard", shard]).shard == shard
 
 
 @pytest.mark.parametrize("shard", ["0/6", "7/6", "1", "1/0", "a/b", "1/6/2"])
-def test_a_shard_playwright_would_refuse_is_refused_here(shard):
+def test_a_shard_that_names_none_of_the_n_is_refused(shard):
     with pytest.raises(SystemExit):
         hook.parse_arguments(["--shard", shard])
 
