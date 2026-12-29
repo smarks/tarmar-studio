@@ -72,7 +72,7 @@ from expeditions.table import (
     ENGINE_EVENT_TYPE,
     ENGINE_MESSAGE,
     ENGINE_PAYLOAD,
-    HAND_TO_HAND,
+    MELEE_DISTANCE,
     TableRunner,
     lay_out,
 )
@@ -92,6 +92,9 @@ BITE = DAMAGE_FACE + 1
 STAND_IN_ROLL = "1d10"
 STAND_IN_PURPOSE = "stand_in"
 STAND_IN_FACE = 4
+#: And for the craft, which nothing reads but whether there is one: words, so
+#: that a table holding it can be fingerprinted (combat.table_mark).
+STAND_IN_CRAFT = "a craft"
 #: The kinds of target, by the record that keeps their wounds.
 KINDS_OF_TARGET = ("monster", "person", "member")
 
@@ -106,7 +109,7 @@ def a_craft_standing(*, setting_only: bool = False) -> Iterator[None]:
     def init(runner: TableRunner, state: Any, *args: Any, **kwargs: Any) -> None:
         laid(runner, state, *args, **kwargs)
         if not setting_only or isinstance(runner, damage_set.SetDamageRunner):
-            state.by_id(TARGET_ID).crafting = mock.sentinel.craft
+            state.by_id(TARGET_ID).crafting = STAND_IN_CRAFT
 
     def interruption(runner: TableRunner, combatant: Any, chain: Any) -> None:
         runner.roller.roll(STAND_IN_ROLL, purpose=STAND_IN_PURPOSE)
@@ -661,7 +664,7 @@ class PastTheWholePoolTest(DamageSetTestCase):
         attacker = seated(
             Seat(expedition=self.expedition, member=self.mira), ATTACKER_ID
         )
-        laid = lay_out(attacker, struck.before, arc=ARC_FRONT, distance=HAND_TO_HAND)
+        laid = lay_out(attacker, struck.before, arc=ARC_FRONT, distance=MELEE_DISTANCE)
         TableRunner(
             laid.state,
             HeldDice([]),

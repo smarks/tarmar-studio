@@ -82,6 +82,7 @@ from .combat import (
     kept_with_response,
     lay_own,
     may_act,
+    option_identity,
     option_words,
     own_menu,
     parse_modifier,
@@ -94,7 +95,7 @@ from .combat import (
     seats_at_the_table,
     stale_words,
 )
-from .dice import DieOwed, HeldDice, HeldDie, Owed
+from .dice import DieOwed, HeldDice, HeldDie, Owed, SlotDice
 from .log_entries import LogEntry, entry_of, played_entry
 from .models import (
     ARC_FRONT,
@@ -115,6 +116,7 @@ from .resolve import (
     PAYLOAD_SEATS,
     PAYLOAD_SETUP,
     SEAT_REF,
+    SetLoss,
     engine_lines,
     pairing_of,
     resolve_action,
@@ -272,7 +274,7 @@ def _response_meant(draft: Workbench, target: Seat | None) -> str:
     return "" if target is None else draft.response or stance_held(target)
 
 
-def _draft_as_shown(
+def draft_as_shown(
     expedition: Expedition, actor: Any, seen: object, redraw: tuple[str, ...]
 ) -> tuple[Workbench, dict[int, tuple[Battle, ...]]]:
     """The Game Master's draft, for a change made from a page: whoever has
@@ -386,6 +388,8 @@ class OptionChoice:
 
     Attributes:
         letter: The engine's letter, which a choice sends.
+        identity: What it is, wherever the actor stands
+            (:func:`expeditions.combat.option_identity`).
         name: What the page calls it (``combat.OptionReading.name``).
         details: What is said of it under its name, chosen or not, or ``""``.
         cost: What it costs, in words, or ``""``.
@@ -399,6 +403,7 @@ class OptionChoice:
     """
 
     letter: str
+    identity: str
     name: str
     details: str
     cost: str
@@ -828,8 +833,15 @@ class WorkbenchReading:
 
     @property
     def letter(self) -> str:
-        """The option chosen, or ``""``."""
+        """The option chosen, by the engine's letter for it where the actor
+        stands, or ``""``."""
         return next((option.letter for option in self.options if option.chosen), "")
+
+    @property
+    def option_identity(self) -> str:
+        """The option chosen, by what it is
+        (:func:`expeditions.combat.option_identity`), or ``""``."""
+        return next((option.identity for option in self.options if option.chosen), "")
 
     @property
     def response(self) -> str:
@@ -933,6 +945,7 @@ def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
     return tuple(
         OptionChoice(
             letter=option.letter,
+            identity=option_identity(state, figure, option),
             name=name,
             details=details,
             cost=option.cost,
@@ -1280,6 +1293,15 @@ def _resolve_why_not(read: WorkbenchReading) -> str:
     return words().workbench.resolve_waits.format(
         accept=said.accept_button, accept_rest=said.accept_rest_button
     )
+
+
+def action_why_not(read: WorkbenchReading) -> str:
+    """Why the action chosen cannot have all its dice thrown and be taken
+    (:mod:`expeditions.action_due`), in words, the first missing choice
+    first; ``""`` when it can. Dice held one at a time are let go first."""
+    if why_not := read.held or _choices_why_not(read):
+        return why_not
+    return _rolls_none(read.exchange) if read.priced and read.exchange else ""
 
 
 def _either(labels: Sequence[str]) -> str:
@@ -1656,6 +1678,7 @@ def _read_pair(
         tuple(
             OptionChoice(
                 letter=option.letter,
+                identity=option.identity,
                 name=option.name,
                 details=option.details,
                 attack=_is_attack(option, as_is),
@@ -1948,7 +1971,7 @@ def choose(
     refusals = words().refusals
     chosen = ""
     with locked(expedition_id, actor) as expedition:
-        draft, fights = _draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
+        draft, fights = draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
         seats = seats_at_the_table(expedition)
         by_ref = {seat_ref(seat): seat for seat in seats}
         cards = {ref: card_of(seat, fights) for ref, seat in by_ref.items()}
@@ -2138,7 +2161,7 @@ def next_actor(expedition_id: int, actor: Any, seen: object) -> WorkbenchReading
             longer shows the record, and is drawn again.
     """
     with locked(expedition_id, actor) as expedition:
-        draft, fights = _draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
+        draft, fights = draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
         read = reading(expedition, actor, draft, fights=fights)
         if read.next_actor_why_not:
             raise MovedOn(read.next_actor_why_not, ARRANGED_PANELS)
@@ -2293,7 +2316,7 @@ def hold_die(
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
-        draft, fights = _draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
+        draft, fights = draft_as_shown(expedition, actor, seen, ARRANGED_PANELS)
         read = reading(expedition, actor, draft, fights=fights)
         if read.dice_why_not:
             raise ExpeditionRefusal(read.dice_why_not)
@@ -2408,7 +2431,7 @@ def resolve_chosen(
     """
     refusals = words().refusals
     with locked(expedition_id, actor) as expedition:
-        draft, fights = _draft_as_shown(expedition, actor, seen, ACTION_PANELS)
+        draft, fights = draft_as_shown(expedition, actor, seen, ACTION_PANELS)
         read = reading(expedition, actor, draft, fights=fights)
         why_not = read.resolve_why_not if accepted is None else read.dice_why_not
         if why_not:
@@ -2434,14 +2457,7 @@ def resolve_chosen(
             rest = None if accepted is None else roller or Roller()
             dice = HeldDice([*dice_held(stored), *given], rest)
         else:
-            by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
-            stored, setup = _commit(
-                expedition,
-                draft,
-                by_ref[draft.actor],
-                by_ref[draft.target],
-                response=read.response if read.priced else None,
-            )
+            stored, setup = _commit_as_read(expedition, draft, read)
             letter = draft.letter
             if read.priced:
                 row = read_exchange(stored, letter=letter)
@@ -2462,6 +2478,52 @@ def resolve_chosen(
             pairing.save(update_fields=["stated"])
         _move_on(expedition, actor, draft)
         return event
+
+
+def take_action(
+    expedition: Expedition,
+    game_master: Any,
+    draft: Workbench,
+    read: WorkbenchReading,
+    dice: SlotDice,
+    *,
+    set_loss: SetLoss | None = None,
+) -> ExpeditionEvent:
+    """Take the action chosen with every die of it thrown, and move on:
+    the choices committed, the line written and the next fighter chosen.
+    Called in the expedition's lock, with nothing in the way of it
+    (:func:`action_why_not`).
+
+    Args:
+        expedition: The expedition, its row locked.
+        game_master: Whose draft it is.
+        draft: The draft.
+        read: The workbench, read from that draft in the same lock.
+        dice: The action's dice.
+        set_loss: What the Game Master set the target to lose, if anything.
+
+    Raises:
+        ExpeditionRefusal: Any refusal of :func:`expeditions.resolve
+            .resolve_action` or :func:`expeditions.resolve
+            .resolve_own_action`, which refuses in words an action of the
+            actor's own that asks for a die not in ``dice``.
+        DieOwed: An action of the pair's asks for a die not in ``dice``.
+    """
+    if read.target == NOBODY:
+        event = _resolve_own(expedition, game_master, draft, 0, "", dice)
+    else:
+        stored, setup = _commit_as_read(expedition, draft, read)
+        event = resolve_action(
+            expedition,
+            game_master,
+            pairing_of(expedition, stored.pk),
+            draft.letter,
+            dice,
+            setup=setup,
+            set_loss=set_loss,
+        )
+    _move_on(expedition, game_master, draft)
+    return event
 
 
 def _move_on(expedition: Expedition, game_master: Any, draft: Workbench) -> None:
@@ -2531,12 +2593,18 @@ def return_to(expedition: Expedition, game_master: Any, line: ExpeditionEvent) -
 
 
 def _resolve_own(
-    expedition: Expedition, actor: Any, draft: Workbench, held: object, asked: object
+    expedition: Expedition,
+    actor: Any,
+    draft: Workbench,
+    held: object,
+    asked: object,
+    dice: SlotDice | None = None,
 ) -> ExpeditionEvent:
     """Take the actor's own action chosen on the workbench (Nobody the
-    target), in :func:`resolve_chosen`'s lock: no die is held for it nor
-    asked, and the actor's seat is saved first if it never was, which the
-    line keeps for its undo to hand back.
+    target), in the caller's lock: no die is held for it nor asked, ``dice``
+    are any thrown for it (:func:`take_action`), and the actor's seat is
+    saved first if it never was, which the line keeps for its undo to hand
+    back.
     """
     refusals = words().refusals
     refuse_unless_seen(held, 0, refusals.stated_out_of_step, ACTION_PANELS)
@@ -2548,7 +2616,22 @@ def _resolve_own(
         seat.save()
         setup[SETUP_SEATS] = [seat.pk]
     return resolve_own_action(
-        expedition, actor, seat, draft.letter, setup=setup or None
+        expedition, actor, seat, draft.letter, dice, setup=setup or None
+    )
+
+
+def _commit_as_read(
+    expedition: Expedition, draft: Workbench, read: WorkbenchReading
+) -> tuple[Pairing, dict[str, Any]]:
+    """Commit the pair chosen (:func:`_commit`), with the response the page
+    shows for an attack."""
+    by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
+    return _commit(
+        expedition,
+        draft,
+        by_ref[draft.actor],
+        by_ref[draft.target],
+        response=read.response if read.priced else None,
     )
 
 

@@ -739,7 +739,13 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
 
         def option(why_not: str) -> workbench.OptionChoice:
             return workbench.OptionChoice(
-                letter="a", name="", details="", cost="", aimed=False, why_not=why_not
+                letter="a",
+                identity="",
+                name="",
+                details="",
+                cost="",
+                aimed=False,
+                why_not=why_not,
             )
 
         cases = {

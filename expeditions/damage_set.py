@@ -4,7 +4,7 @@ The Game Master's override of what a blow resolved here did to its target,
 above all to change a blow that dropped someone, or did not. It is never
 refused for the amount: any whole number from 0 up in each pool, past the
 target's whole pool included (issue #552). The one bound is what the
-target's record can hold (:func:`_record_holds`).
+target's record can hold (:func:`record_holds`).
 
 **The action played again with the set damage.** In one locked change the
 two fighters are seated as they stood before the blow (the records as they
@@ -36,6 +36,8 @@ new, and the blow's dice never asked for are set aside, and said to be
 
 **When it is refused**, in words shown beside the control (:func:`setting`)
 and given to a press (:func:`set_damage`) alike: a blow of an earlier turn;
+a blow whose damage was set before it was accepted
+(:mod:`expeditions.action_due`);
 a blow whose damage was shared among several figures; either fighter dead
 since, or a character on a live board; a later line that touched either of
 them; either seat holding other than the blow left; the two no longer
@@ -546,6 +548,9 @@ def _ready(expedition: Expedition, action: ExpeditionEvent) -> _Ready:
     if action.sequence < turn_began(expedition):
         # As the page offers it: only on a blow of the turn the table is in.
         raise ExpeditionRefusal(refusals.damage_set_turn_passed)
+    if PAYLOAD_SET_LOSS in action.payload:
+        # Played again without the loss set, it would not be this blow.
+        raise ExpeditionRefusal(refusals.damage_set_already)
     if _shared(action):
         raise ExpeditionRefusal(refusals.damage_set_shared)
     by_pk = {
@@ -703,14 +708,14 @@ def setting(
     return shown
 
 
-def _whole_number(given: object) -> int | None:
+def whole_number(given: object) -> int | None:
     """A whole number off a request, or ``None`` for anything else."""
     if isinstance(given, bool) or not isinstance(given, int):
         return None
     return given
 
 
-def _record_holds(seat: Seat, taken: tuple[int, int], loss: tuple[int, int]) -> bool:
+def record_holds(seat: Seat, taken: tuple[int, int], loss: tuple[int, int]) -> bool:
     """Whether the record that keeps a seat's wounds can hold a loss, on top
     of the wounds it carried before the blow.
 
@@ -783,7 +788,7 @@ def set_damage(
             expedition.events.filter(
                 kind=KIND_ACTION, undone_at__isnull=True, **{EVENT_SEQUENCE: action}
             ).first()
-            if _whole_number(action) is not None
+            if whole_number(action) is not None
             else None
         )
         if line is None:
@@ -795,7 +800,7 @@ def set_damage(
             ACTION_PANELS,
         )
         ready = _ready(expedition, line)
-        set_fatigue, set_body = _whole_number(fatigue), _whole_number(body)
+        set_fatigue, set_body = whole_number(fatigue), whole_number(body)
         if set_fatigue is None or set_body is None or min(set_fatigue, set_body) < 0:
             raise ExpeditionRefusal(refusals.damage_set_amount)
         sides = line.payload[PAYLOAD_SEATS]
@@ -808,7 +813,7 @@ def set_damage(
                     target=name, fatigue=now[0], body=now[1]
                 )
             )
-        if not _record_holds(target_seat, now, (set_fatigue, set_body)):
+        if not record_holds(target_seat, now, (set_fatigue, set_body)):
             raise ExpeditionRefusal(refusals.damage_set_past_record.format(target=name))
         laid, attacker, struck = _laid_before(ready.pairing, ready.back, sides)
         # Known limit: a die the setting throws new is the site's, rolled at

@@ -13,17 +13,22 @@ The engine asks one roller for every die of an action. Two answer it here:
 
 Both keep every roll, for the action's log line, and say of each whether
 it was stated at the table (``stated_rolls``). So does :class:`HeldDice`,
-the combat workbench's, which mixes the two die by die.
+the combat workbench's, which mixes the two die by die, and
+:class:`SlotDice`, which holds every die of an action by its place in it.
 
 What the dashboard and its log call dice is here too (:func:`dice_in_words`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from typing import Any
 
+from django.utils.text import slugify
+
+from battle.roll_outcomes import ATTACK_PURPOSE
 from characters.rules import PERCENTILE_DICE, DiceRollRules
 from characters.services import CharacterChangeError
 from characters.skill_checks import check_stated_total
@@ -115,7 +120,8 @@ class LowestFaces(Roller):
         asked = _Asked(specification, purpose, modifier, target_number, outcome)
         owed = asked.owed()
         self.owed.append(owed)
-        return asked.stated(owed.minimum)
+        # The least of some dice is one from each.
+        return asked.rolled(HeldDie(owed.minimum, (1,) * owed.minimum))
 
 
 class KeptRolls:
@@ -355,6 +361,163 @@ class HeldDice:
         self.held.append(die)
         self.records.append(record)
         return record
+
+
+@dataclass(frozen=True)
+class SlotDie:
+    """A die of an action, kept under its slot (:class:`SlotDice`).
+
+    Attributes:
+        dice: The dice alone, as they were asked for when it was thrown.
+        die: What it showed.
+        replaced: The dice of the throw it took the place of, when the
+            action came to ask for others; else ``""``.
+    """
+
+    dice: str
+    die: HeldDie
+    replaced: str = ""
+
+    def kept(self) -> dict[str, Any]:
+        """The die as a record keeps it, for :meth:`read`."""
+        return asdict(self)
+
+    @classmethod
+    def read(cls, kept: Mapping[str, Any]) -> SlotDie:
+        """A die as :meth:`kept` wrote it."""
+        faces = kept["die"]["faces"]
+        die = HeldDie(**{**kept["die"], "faces": None if faces is None else (*faces,)})
+        return cls(kept["dice"], die, kept["replaced"])
+
+
+@dataclass(frozen=True)
+class SlotRoll:
+    """One roll an action asked for, and the die that answered it.
+
+    Attributes:
+        slot: Its place in the action (:meth:`SlotDice.roll`).
+        attack: Which of the action's attacks it belongs to, from 1; 0 for a
+            roll before any.
+        owed: The roll as it was asked for.
+        target_number: What it is rolled against, when it is.
+        held: The die.
+        thrown_now: Whether the die was thrown for this asking.
+    """
+
+    slot: str
+    attack: int
+    owed: Owed
+    target_number: int | None
+    held: SlotDie
+    thrown_now: bool
+
+
+class SlotDice:
+    """The dice of an action, each answering by its place in the action and
+    not by its turn in a queue.
+
+    A roll's place, its slot, is the attack it belongs to, what it is for
+    and which of its kind it is there: the second damage roll of the first
+    attack. So a hit made a miss leaves the damage die where it was, and a
+    hit made a critical adds a roll and moves none.
+
+    A die kept answers its slot only while the action asks for the dice it
+    was thrown with. A slot with no such die is thrown by the roller given,
+    and is owed without one.
+
+    Attributes:
+        kept: Each slot's die, those thrown here among them, and those the
+            action did not ask for this time.
+        asked: Each roll the action asked for, in order.
+    """
+
+    def __init__(
+        self,
+        kept: Mapping[str, SlotDie],
+        roller: Roller | None = None,
+        *,
+        again: Collection[str] = (),
+    ) -> None:
+        """Hold the dice.
+
+        Args:
+            kept: Each slot's die.
+            roller: What throws a die no slot holds.
+            again: The slots whose dice are thrown again, by a press.
+        """
+        self.kept = dict(kept)
+        self.asked: list[SlotRoll] = []
+        self.records: list[RollRecord] = []
+        self._roller = roller
+        self._again = set(again)
+        self._times: Counter[tuple[int, str]] = Counter()
+        self._attack = 0
+
+    @property
+    def held(self) -> list[HeldDie]:
+        """The dice that answered, in the order they were asked for."""
+        return [asked.held.die for asked in self.asked]
+
+    @property
+    def stated_rolls(self) -> list[bool]:
+        """For each roll, whether its total was typed in."""
+        return [not die.rolled_here for die in self.held]
+
+    def roll(
+        self,
+        specification: str,
+        *,
+        purpose: str,
+        modifier: int = 0,
+        target_number: int | None = None,
+        outcome: str | None = None,
+    ) -> RollRecord:
+        """Answer the engine's roll with its slot's die, else throw it.
+
+        Raises:
+            DieOwed: The slot has no die for this roll, and there is no
+                roller.
+        """
+        asked = _Asked(specification, purpose, modifier, target_number, outcome)
+        owed = asked.owed()
+        if purpose == ATTACK_PURPOSE:
+            self._attack += 1
+        self._times[self._attack, purpose] += 1
+        slot = slugify(f"{self._attack} {purpose} {self._times[self._attack, purpose]}")
+        kept = self.kept.get(slot)
+        thrown_now = kept is None or kept.dice != owed.dice or slot in self._again
+        if thrown_now:
+            kept = self._throw(slot, owed.dice, purpose)
+        assert kept is not None
+        die = kept.die
+        record = asked.stated(die.total) if die.faces is None else asked.rolled(die)
+        self.asked.append(
+            SlotRoll(slot, self._attack, owed, target_number, kept, thrown_now)
+        )
+        self.records.append(record)
+        return record
+
+    def throw_the_rest(self) -> None:
+        """Throw again each die that was to be and that the action did not
+        ask for, so none is left for a later choice to bring back."""
+        for slot in sorted(self._again):
+            self._throw(slot, self.kept[slot].dice, slot)
+
+    def _throw(self, slot: str, dice: str, purpose: str) -> SlotDie:
+        before = self.kept.get(slot)
+        if self._roller is None:
+            raise DieOwed(_Asked(dice, purpose, 0, None, None).owed())
+        faces = tuple(self._roller.roll(dice, purpose=purpose).faces)
+        if before is None:
+            presses, replaced = 0, ""
+        elif before.dice == dice:
+            presses, replaced = before.die.rolled_again + 1, ""
+        else:
+            presses, replaced = 0, before.dice
+        thrown = SlotDie(dice, HeldDie(sum(faces), faces, presses), replaced)
+        self._again.discard(slot)
+        self.kept[slot] = thrown
+        return thrown
 
 
 @dataclass(frozen=True)

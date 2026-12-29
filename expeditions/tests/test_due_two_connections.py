@@ -20,12 +20,15 @@ from battle.services import _write_back
 from characters import services as character_services
 from characters.models import Character
 from common.test_helpers import FacesRoller
-from expeditions import due, initiative, services, undo, workbench
+from expeditions import action_due, due, initiative, services, undo, workbench
 from expeditions.dice import HeldDie
 from expeditions.models import (
+    KIND_ACTION,
     KIND_INITIATIVE_ROLLED,
     KIND_SURVIVAL_SAVE,
+    ActionDue,
     Expedition,
+    ExpeditionEvent,
     Pairing,
     RollDue,
     Seat,
@@ -162,6 +165,57 @@ class TwoConnectionsTest(TransactionTestCase):
         self.assertIsInstance(ensured, tuple)
         self.assertEqual(ensured, (RollDue.objects.get(),))
         self.assertNotEqual(ensured[0].key, page.key)
+
+    def test_an_action_s_dice_two_windows_throw_are_thrown_once(self) -> None:
+        def throw(*faces: int) -> action_due.ActionReading | None:
+            return action_due.throw(
+                self.table.expedition.pk,
+                self.table.game_master,
+                roller=Named(*((face,) for face in faces)),
+            )
+
+        first: list[Any] = []
+        second = self.while_held(
+            lambda: first.append(throw(self.table.hit(), 3)), throw
+        )
+        self.assertEqual([second], first)
+        self.assertEqual(ActionDue.objects.get().revision, 1)
+
+    def action_page(self) -> action_due.Shown:
+        """The wolf's bite with its dice thrown, as two windows show it."""
+        action_due.throw(
+            self.table.expedition.pk,
+            self.table.game_master,
+            roller=Named((self.table.hit(),), (3,)),
+        )
+        read = workbench.reading(self.table.fresh(), self.table.game_master)
+        drawn = action_due.reading(self.table.fresh(), read)
+        assert drawn is not None
+        return action_due.Shown(read.mark, drawn.key, drawn.revision, drawn.result)
+
+    def test_an_action_two_windows_accept_is_taken_once(self) -> None:
+        page = self.action_page()
+
+        def accept() -> ExpeditionEvent:
+            return action_due.accept(
+                self.table.expedition.pk, self.table.game_master, page, {}
+            )
+
+        refused = self.while_held(accept, accept)
+        self.assertIsInstance(refused, MovedOn)
+        self.assertEqual(self.table.kinds().count(KIND_ACTION), 1)
+        self.assertFalse(ActionDue.objects.exists())
+
+    def test_an_action_rolled_again_while_an_accept_waits_is_not_taken(self) -> None:
+        page = self.action_page()
+        press = (self.table.expedition.pk, self.table.game_master, page)
+        refused = self.while_held(
+            lambda: action_due.roll(*press, "1-damage-1", roller=Named((5,))),
+            lambda: action_due.accept(*press, {}),
+        )
+        self.assertIsInstance(refused, MovedOn)
+        self.assertEqual(str(refused), words().action_panel.moved_on)
+        self.assertNotIn(KIND_ACTION, self.table.kinds())
 
     def test_a_page_with_nothing_to_write_waits_for_no_lock(self) -> None:
         """Drawn while another tab accepts the roll, it shows the roll as it

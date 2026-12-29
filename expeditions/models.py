@@ -856,6 +856,57 @@ class Workbench(models.Model):
         return f"workbench {self.pk}"
 
 
+class ActionDue(models.Model):
+    """The dice of one choice of action, thrown and not yet accepted.
+
+    A proposal, like :class:`RollDue`, for every roll of the action at once.
+    It is the expedition's and not one Game Master's, so a second window or
+    a second Game Master with the same choices is shown the same dice, and
+    a choice changed and changed back finds the dice it had.
+    :mod:`expeditions.action_due` is the one writer of its numbers.
+
+    It goes when its actor acts, when the turn or the fight ends, and when
+    its actor or its target leaves the table. An Undo does not bring it back:
+    the same choice made again is thrown for anew, and the undone line in the
+    log keeps the dice it was made with. Both are named as the page
+    names them, as :class:`Workbench` does, since a fighter chosen may have
+    no seat until the action is taken.
+
+    Attributes:
+        key: Which choice it is: a hash of the turn, the actor, the target
+            and what the option is, which is not the engine's letter for it.
+        actor: The fighter acting, as the page names them.
+        target: Whom they act on, the same way, or ``"nobody"``.
+        rolls: Each slot's die (:class:`expeditions.dice.SlotDie`).
+        set_fatigue: The Fatigue the Game Master set the target to lose, in
+            place of what the dice give; ``None`` while the dice decide.
+        set_body: And the Body.
+        revision: How many times its numbers have changed, which a page
+            sends back so that one drawn before is refused.
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="actions_due"
+    )
+    key = models.CharField(max_length=64)
+    actor = models.CharField(max_length=32)
+    target = models.CharField(max_length=32)
+    rolls = models.JSONField(default=dict)
+    set_fatigue = models.PositiveIntegerField(null=True, blank=True)
+    set_body = models.PositiveIntegerField(null=True, blank=True)
+    revision = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["expedition", "key"], name="one_action_due_for_a_key"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"action due {self.pk}"
+
+
 class RollDue(models.Model):
     """A roll the dashboard asks for, thrown and not yet accepted
     (tarmar-studio #561).

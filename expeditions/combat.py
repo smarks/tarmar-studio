@@ -46,7 +46,7 @@ import tarmar_rules
 from django.db.models import Q
 from tarmar_engine import combat_math, hexes, weapons
 from tarmar_engine.actions import YIELD_SUFFIX
-from tarmar_engine.state import BattleState, CombatantState
+from tarmar_engine.state import BattleState, CombatantState, WeaponState
 
 from battle import mounted_only
 from battle.models import Battle, BattleEvent
@@ -138,7 +138,7 @@ from .table import (
     ENGINE_EVENT_TYPE,
     ENGINE_PAYLOAD,
     FIRST_BESIDE_ID,
-    HAND_TO_HAND,
+    MELEE_DISTANCE,
     Beside,
     Table,
     begin_turn,
@@ -163,18 +163,24 @@ TARGET_ID = 2
 #: after a charge. The row prices whichever the engine offers, under the
 #: engine's own name for it.
 ATTACK = "ATTACK"
+CHARGE_ATTACK = "CHARGE ATTACK"
+HTH_ATTACK = "HTH ATTACK"
+CHARGE_HTH_ATTACK = "CHARGE ATTACK (HTH)"
 MISSILE_ATTACK = "MISSILE ATTACK"
-BLOWS: tuple[str, ...] = (
-    ATTACK,
-    "CHARGE ATTACK",
-    "HTH ATTACK",
-    "CHARGE ATTACK (HTH)",
-)
+BLOWS: tuple[str, ...] = (ATTACK, CHARGE_ATTACK, HTH_ATTACK, CHARGE_HTH_ATTACK)
 ONE_LAST_SHOT = "ONE LAST SHOT"
 SHOTS: tuple[str, ...] = (MISSILE_ATTACK, ONE_LAST_SHOT)
 #: The strikes made in close, with bare hands or a short weapon whatever is in
 #: the hand (:func:`_strikes_with`).
-IN_CLOSE: frozenset[str] = frozenset({"HTH ATTACK", "CHARGE ATTACK (HTH)"})
+IN_CLOSE: frozenset[str] = frozenset({HTH_ATTACK, CHARGE_HTH_ATTACK})
+#: The attacks that are another one by the name the engine gives them where
+#: the attacker stands: a blow from the side is its charge, and a shot at a
+#: target in melee with the archer its last one (:func:`option_identity`).
+SAME_ATTACK: Mapping[str, str] = {
+    CHARGE_ATTACK: ATTACK,
+    CHARGE_HTH_ATTACK: HTH_ATTACK,
+    ONE_LAST_SHOT: MISSILE_ATTACK,
+}
 #: The engine's names for a figure's own options, aimed at nobody.
 DEFEND = "DEFEND"
 DODGE = "DODGE"
@@ -184,6 +190,8 @@ CHANGE_WEAPON = "CHANGE WEAPON"
 PICK_UP_WEAPON = "PICK UP WEAPON"
 DRAW_DAGGER = "DRAW DAGGER"
 SHEATHE_WEAPON = "SHEATHE WEAPON"
+#: Those that put a weapon in the hand.
+REARMING: frozenset[str] = frozenset({READY_WEAPON, CHANGE_WEAPON, PICK_UP_WEAPON})
 #: The options the dashboard resolves: the attacks above, shots and throws
 #: among them, the two stances, standing up, and the weapon handling a figure
 #: needs once a fumble has taken its weapon. Everything else the engine lists
@@ -837,7 +845,7 @@ class Played:
     losses: tuple[tuple[str, int, int], ...]
 
 
-def _laid_attack(
+def laid_attack(
     pairing: Pairing, letter: str, response: str | None = None
 ) -> tuple[Table, Any]:
     """A pairing's scratch table and the attack to play on it: the option of
@@ -882,7 +890,7 @@ def play_held(pairing: Pairing, letter: str, dice: HeldDice) -> Played:
         ExpeditionRefusal: A die held is one the roll cannot show; or the
             attacker's menu offers no such attack at the target.
     """
-    laid, attack = _laid_attack(pairing, letter)
+    laid, attack = laid_attack(pairing, letter)
     attacker, target = laid.state.combatants[:2]
     before = [(figure.fatigue, figure.body) for figure in (attacker, target)]
     told = play(laid.state, attacker, attack, dice, modifier=pairing.modifier)
@@ -938,7 +946,7 @@ def attack_outcomes(
             target, or a die held is one its roll cannot show.
     """
     held = dice_held(pairing)
-    laid, attack = _laid_attack(pairing, letter, response)
+    laid, attack = laid_attack(pairing, letter, response)
     outcomes: dict[int, str] = {}
     for total in range(owed.minimum, owed.maximum + 1):
         state = deepcopy(laid.state)
@@ -1483,7 +1491,8 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     loaded, and a figure that starts the turn disengaged has its One Last
     Shot again. The combat workbench's responses are let go with the
     stances, and dice still held are let go, with what the workbench
-    changed to hold them (:func:`let_go_of_dice`).
+    changed to hold them (:func:`let_go_of_dice`). So are the dice thrown for
+    an action nobody took.
 
     No initiative is rolled (#561): the rules reroll it every turn, so each
     fighter who can act now owes a roll, which the panel shows to be accepted
@@ -1529,6 +1538,7 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     # A response is a turn's choice, as Defend and Dodge are let go at
     # the turn's start: the workbench's drafts let go of theirs.
     Workbench.objects.filter(expedition=expedition).update(response="")
+    expedition.actions_due.all().delete()
     close_the_turn_s_lines(expedition)
     begun = record_event(
         expedition,
@@ -1601,6 +1611,7 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         clear_departed(expedition, actor)
         # Whatever was chosen on the workbench was chosen for this fight.
         Workbench.objects.filter(expedition=expedition).delete()
+        expedition.actions_due.all().delete()
         turn = expedition.turn
         closed = leave_table(
             expedition, actor, [seat_ref(seat) for seat in expedition.seats.all()]
@@ -1781,6 +1792,8 @@ class OptionReading:
 
     Attributes:
         letter: The engine's letter for it.
+        identity: What it is, wherever the attacker stands
+            (:func:`option_identity`).
         name: What the workbench calls it, in a few words; for one played at
             the table, which no page lists, the engine's own sentence.
         details: What is said of it under its name: for an attack, what it
@@ -1793,6 +1806,7 @@ class OptionReading:
     """
 
     letter: str
+    identity: str
     name: str
     details: str
     cost: str
@@ -2101,13 +2115,51 @@ def arc_choices() -> list[tuple[str, str]]:
     ]
 
 
-def _strikes_with(option: str, attacker: CombatantState) -> str:
-    """What an attack is made with, by name: the weapon in hand, or for a
-    strike in close, which another weapon in hand has no part in, a short one
-    or bare hands."""
+def _weapon_striking(option: str, attacker: CombatantState) -> WeaponState | None:
+    """The weapon an attack is made with: the one in hand, or for a strike in
+    close, which another weapon in hand has no part in, a short one or
+    ``None``, bare hands."""
     if option in IN_CLOSE and not weapons.has_short_weapon(attacker):
-        return words().party_panel.bare_hands
-    return attacker.weapon.name
+        return None
+    return attacker.weapon
+
+
+def _strikes_with(option: str, attacker: CombatantState) -> str:
+    """What an attack is made with (:func:`_weapon_striking`), by name."""
+    weapon = _weapon_striking(option, attacker)
+    return words().party_panel.bare_hands if weapon is None else weapon.name
+
+
+def option_identity(state: BattleState, figure: CombatantState, option: Any) -> str:
+    """What an option of a figure's menu is, wherever the figure stands: a
+    blow, a shot, an attack hand to hand or an action of the figure's own,
+    with the weapon it uses.
+
+    The engine's letter does not say: the blow that is ``j`` from the front
+    is ``b`` from the side, and neither says with which weapon. So whatever
+    has to know a choice again once the side or the range has
+    changed goes by this. No two options the workbench offers at once share
+    one.
+
+    Args:
+        state: The table the option was offered on.
+        figure: The figure it was offered to.
+        option: The option, off the engine's menu.
+    """
+    if option.name in BLOWS or option.name in SHOTS:
+        weapon = _weapon_striking(option.name, figure)
+    elif option.name in REARMING:
+        weapon = mounted_only.taken_up(state, figure, option.letter)
+    elif option.name == SHEATHE_WEAPON:
+        weapon = figure.weapon
+    else:
+        weapon = None
+    return json.dumps(
+        [
+            SAME_ATTACK.get(option.name, option.name),
+            None if weapon is None else [weapon.item_id, weapon.name],
+        ]
+    )
 
 
 def _attack_name(option: str, attacker: CombatantState, position: Position) -> str:
@@ -2169,7 +2221,7 @@ def option_words(
         name, effects = said.draw_dagger_name, [said.draw_dagger_details]
     elif option.name == SHEATHE_WEAPON:
         name, effects = said.sheathe_name.format(weapon=figure.weapon.name), []
-    elif option.name in (READY_WEAPON, CHANGE_WEAPON, PICK_UP_WEAPON):
+    elif option.name in REARMING:
         taken = mounted_only.taken_up(state, figure, option.letter)
         assert taken is not None, "a rearming is offered only with a weapon to take"
         takes_in_hand = {
@@ -2272,7 +2324,7 @@ def lay_pairing(
         attacker,
         target,
         arc=pairing.arc,
-        distance=pairing.range_hexes or HAND_TO_HAND,
+        distance=pairing.range_hexes or MELEE_DISTANCE,
         at_attacker_s_feet=[
             weapon_held(kept) for kept in pairing.attacker.ground_weapons
         ],
@@ -2535,6 +2587,7 @@ def read_exchange(
     options = tuple(
         OptionReading(
             letter=option.letter,
+            identity=option_identity(laid.state, attacker, option),
             name=name,
             details=details,
             cost=option.cost,

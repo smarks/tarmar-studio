@@ -242,6 +242,8 @@ workbench_response_not_offered = "That response is not one the target may take a
 # {attacker}, {target}: the two the blow was between. {name}: one of them.
 # A blow of a turn before the one the table is in.
 damage_set_turn_passed = "A turn has begun since this blow: its damage can be set only in the turn it was struck."
+# A blow whose damage was set in its dice's panel, before it was accepted.
+damage_set_already = "The damage of this blow was set before it was accepted. Undo the blow to set it again."
 damage_set_shared = "This blow struck several figures, and their shares agree with one another: its damage cannot be set by hand."
 damage_set_dead = "{name} has died since this blow, and a death stands: the damage can no longer be set."
 damage_set_later = "Undo the later lines for {attacker} or {target} first: the damage of this blow can be set only while it is the last thing that touched them."
@@ -762,6 +764,21 @@ set_same = "The count is {days} already: type another to set it"
 # "Set" while the box holds no count the panel takes. {maximum}: the most.
 set_invalid = "The count is a whole number from 0 to {maximum}"
 
+# The dice of an action, all thrown before it is accepted.
+[action_panel]
+# A press from a page that shows other dice than are there now.
+moved_on = "These rolls changed in another window. Here they are now. Nothing was recorded."
+# A press from a page whose dice are the same but do something else now: a
+# fighter was hurt, healed or changed meanwhile.
+result_moved_on = "The result changed after this page was drawn. Here it is now. Nothing was recorded."
+# Accept sent with a number typed in that brings another result.
+number_changed = "That number changed the result. Check it, then accept."
+# Accept with a roll of the action not thrown yet.
+still_to_roll = "Some dice are still to be rolled. Roll them, then accept."
+# Beside a die thrown again because the action came to ask for other dice.
+# {was}, {dice}: the dice before and now.
+die_replaced = "Rolled again: the dice changed from {was} to {dice}."
+
 # How the dashboard and its log name dice. A die goes by its number of faces,
 # "1d10", as the rules write it; these are the dice with a name of their own.
 [dice]
@@ -1081,6 +1098,9 @@ damage_set_replaces = ", in place of the {fatigue} Fatigue and {body} Body set b
 # Among those lines, in place of the rules' line for the damage. {name}:
 # who takes it.
 damage_set_line = "{name} takes {fatigue} Fatigue and {body} Body, set by the {game_master}"
+# Under an action whose damage was set before it was accepted. {fatigue},
+# {body}: what its dice gave.
+damage_by_dice = "The dice gave {fatigue} Fatigue and {body} Body"
 # Under the setting's line, when the action played again asked for other
 # rolls than the blow did, and some of the blow's dice answered nothing.
 # {totals}: each die's total, joined by dice_set_aside_joiner.

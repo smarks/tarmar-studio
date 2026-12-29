@@ -129,6 +129,7 @@ class RefusalWords:
     workbench_option_not_offered: str = sentence()
     workbench_response_not_offered: str = sentence()
     damage_set_turn_passed: str = sentence()
+    damage_set_already: str = sentence()
     damage_set_shared: str = sentence()
     damage_set_dead: str = sentence("name", required=("name",))
     damage_set_later: str = sentence("attacker", "target")
@@ -472,6 +473,18 @@ class DaysPanelWords:
 
 
 @dataclass(frozen=True)
+class ActionPanelWords:
+    """An action's dice, thrown before it is accepted
+    (:mod:`expeditions.action_due`)."""
+
+    moved_on: str = sentence()
+    result_moved_on: str = sentence()
+    number_changed: str = sentence()
+    still_to_roll: str = sentence()
+    die_replaced: str = sentence("was", "dice")
+
+
+@dataclass(frozen=True)
 class DiceWords:
     """What the dice with a name of their own are called
     (:func:`expeditions.dice.dice_in_words`)."""
@@ -667,6 +680,7 @@ class LogWords:
     )
     damage_set_replaces: str = sentence("fatigue", "body")
     damage_set_line: str = sentence("name", "fatigue", "body")
+    damage_by_dice: str = sentence("fatigue", "body")
     damage_set_left_over: str = sentence("totals", required=("totals",))
 
 
@@ -811,6 +825,7 @@ class ExpeditionsWording:
     encounters_panel: EncountersPanelWords
     monsters_panel: MonstersPanelWords
     combat_panel: CombatPanelWords
+    action_panel: ActionPanelWords
     days_panel: DaysPanelWords
     dice: DiceWords
     roll: RollWords

@@ -159,7 +159,7 @@ class TableTestCase(ExpeditionTestCase):
             attacker,
             target,
             arc=pairing.arc,
-            distance=pairing.range_hexes or table.HAND_TO_HAND,
+            distance=pairing.range_hexes or table.MELEE_DISTANCE,
         )
         for option in player_menu(TARMAR_PROFILE, laid.state, attacker):
             if option.name in names and option.target_id == TARGET_ID:
@@ -313,7 +313,7 @@ class LayOutTest(TableTestCase):
                             self.assertEqual(combat_math.attack_numbers(a, d).arc, arc)
                             self.assertEqual(laid.state.combatants, [a, d])
                             self.assertNotEqual(a.team, d.team)
-                            if distance == table.HAND_TO_HAND:
+                            if distance == table.MELEE_DISTANCE:
                                 self.assertFalse(a.front_hexes.isdisjoint(d.footprint))
 
     def test_facing_its_target_a_figure_of_any_size_has_it_where_it_strikes(self):
@@ -336,7 +336,7 @@ class LayOutTest(TableTestCase):
                 for arc in ARCS:
                     a = seated(attacker_seat, ATTACKER_ID)
                     d = seated(target_seat, TARGET_ID)
-                    laid = table.lay_out(a, d, arc=arc, distance=table.HAND_TO_HAND)
+                    laid = table.lay_out(a, d, arc=arc, distance=table.MELEE_DISTANCE)
                     sizes.add(len(a.footprint))
                     with self.subTest(attacker=a.name, target=d.name, arc=arc):
                         self.assertTrue(laid.arc_placed)

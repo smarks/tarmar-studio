@@ -258,7 +258,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
 
     def test_the_walk_holds_every_service_that_takes_an_actor(self):
         """A service added later is asked who is calling, or this fails: the
-        services are found by their signatures, not listed from memory."""
+        services are found by their signatures, not listed from memory. Those
+        of action_due are held to the same in test_action_accept, one of them
+        having the name of one of due's."""
         taking_an_actor = {
             name
             for module in (
@@ -288,8 +290,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # player (bench_drawn has tests of its own, in test_due). begin_turn
         # and return_to are the end of a turn begun and of an undo.
         # save_for_character, make_accepted_save, close_fight, close_fights, clear_departed,
-        # let_go_of_dice, resolve_action, resolve_own_action and settle are
-        # parts of a change, each called by a service that has the row locked
+        # let_go_of_dice, resolve_action, resolve_own_action, settle,
+        # draft_as_shown and take_action are parts of a change, each called by a service that has the row locked
         # and the gate behind it, and take the actor only to name whose
         # change it was; so are keep_initiative, leave_table, take_off_roster and
         # roll_encounter_on, which roll_encounter and a day's check call with
@@ -311,6 +313,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "resolve_action",
             "resolve_own_action",
             "settle",
+            "draft_as_shown",
+            "take_action",
             "save_for_character",
             "make_accepted_save",
             "take_off_roster",

@@ -48,7 +48,7 @@ TARGET_SIDE = "target"
 #: room to offer a step away, and how far out a place is looked for.
 TABLE_MARGIN = 4
 #: The distance of a blow in melee.
-HAND_TO_HAND = 1
+MELEE_DISTANCE = 1
 #: The id the first figure beside the acting one has on its table; the
 #: others follow it.
 FIRST_BESIDE_ID = 3
@@ -142,7 +142,7 @@ def _set_beside(
     """
     figure = beside.figure
     figure.facing = 0
-    reach = _footprint_reach(other) + _footprint_reach(figure) + HAND_TO_HAND
+    reach = _footprint_reach(other) + _footprint_reach(figure) + MELEE_DISTANCE
     cells = _nearest_first(other.position, reach)
     engages_it = beside.sees_it_in == ARC_FRONT
     body = set(other.footprint)
@@ -153,7 +153,7 @@ def _set_beside(
                 figure.position = cell
                 figure.facing = (facing_it + turn) % 6
                 if (
-                    combat_math.figure_distance(figure, other) == HAND_TO_HAND
+                    combat_math.figure_distance(figure, other) == MELEE_DISTANCE
                     and hexes.arc_of(figure.position, figure.facing, other.position)
                     == beside.sees_it_in
                     and bool(figure.front_hexes & body) == engages_it
