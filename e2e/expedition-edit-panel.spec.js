@@ -15,9 +15,10 @@ const { uniqueName } = require('./unique-name');
 const { PHONE_SCREEN, expectTouchTarget } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWithASword, COMBAT, WORKBENCH, WORKBENCH_ROLL_THROWN, partyCards, othersCards, fighterRef,
-    chooseOnTheWorkbench, stateOnTheWorkbench, untilPainted, addPeople,
+    armWithASword, COMBAT, WORKBENCH, partyCards, othersCards, fighterRef,
+    chooseOnTheWorkbench, addPeople,
     EDIT_PANEL: PANEL, EDIT_PANEL_CLOSE: CLOSE, OPENS_EDITOR, openEditorOf,
+    ACTION_WHY_NOT, ATTACK_ROLL, actionBox, typeOnTheAction,
 } = require('./expedition');
 
 const PERSON = '.expedition-figure.expedition-person';
@@ -290,7 +291,7 @@ test.describe('The adventure dashboard: the edit panel', () => {
         await expect(memberRow(page, member)).toHaveAttribute('class', drawn);
     });
 
-    test('a die held while the member\'s sheet is changed says so, through a reload, until Start over', async ({ page }) => {
+    test('a number typed for the member\'s blow is kept while their sheet is changed, and the choices with it', async ({ page }) => {
         test.setTimeout(120000);
         const { member, path } = await dashboardWithAMember(page, { armed: true });
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
@@ -300,33 +301,25 @@ test.describe('The adventure dashboard: the edit panel', () => {
             actor: await fighterRef(partyCards(page).first()),
             target: await fighterRef(othersCards(page).first()),
         });
-        const changed = bench.locator('[data-sheet-changed]');
-        // A natural 20, which any attack's die may show: held, the confirm owed.
-        await stateOnTheWorkbench(page, 20);
-        await expect(bench.locator('#expedition-workbench-start-over')).toBeVisible();
-        await expect(changed).toHaveCount(0);
+        // A natural 20, which no die the spec's seed throws first shows.
+        await typeOnTheAction(page, 20);
+        const attack = bench.locator(actionBox(ATTACK_ROLL));
+        await expect(attack).toHaveValue('20');
 
-        // The member's sheet changed in the panel while the die is held.
+        // The member's sheet changed in the panel while the dice are shown.
         const sheet = await openPanel(page, member);
         const renamed = uniqueName('E2E Held');
         await sheet.locator(SHEET_NAME).fill(renamed);
         await untilAnswered(page, POSTS.fieldSave, () => page.click(CLOSE));
         await expect(page.locator(PANEL)).toBeHidden();
-        await expect(changed).toBeVisible();
+        await expect(bench.locator('#expedition-workbench-actor')).toContainText(renamed);
+        await expect(attack).toHaveValue('20');
         await expectSamePage(page, path);
 
-        // State, not an event: the dashboard drawn afresh still says it.
+        // On the record, not only in the box.
         await page.reload();
-        await expect(changed).toBeVisible();
-
-        // Started over, the dice and the word go together.
-        await untilPainted(page, EXPEDITION_POSTS.startOver, () => (
-            bench.locator('#expedition-workbench-start-over').click()
-        ));
-        await expect(changed).toHaveCount(0);
-        await page.reload();
-        await expect(bench.locator(WORKBENCH_ROLL_THROWN)).toBeVisible();
-        await expect(changed).toHaveCount(0);
+        await expect(attack).toHaveValue('20');
+        await expect(bench.locator(ACTION_WHY_NOT)).toHaveCount(0);
     });
 
     test('on a phone the panel takes the screen and the sheet scrolls inside it', async ({ page }) => {

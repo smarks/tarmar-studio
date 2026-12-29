@@ -20,11 +20,13 @@ from battle.return_links import battle_address
 from battle.services import create_battle
 from bestiary.generation import catalog_queryset
 from bestiary.models import Beast
+from bestiary.translation import derive_pools, tier_for_stops
 from characters import services as character_services
 from characters.combat import MATRIX
+from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import Character
 from common.prose_list import listed_in_words
-from common.rolling import Roller, RollRecord
+from common.rolling import Roller, RollerDraws, RollRecord
 from common.test_helpers import (
     BaseTestCase,
     FacesRoller,
@@ -33,17 +35,20 @@ from common.test_helpers import (
 )
 from common.wording import fixed_wording
 from expeditions import (
+    action_due,
     combat,
     due,
     encounter_checks,
     encounters,
+    events,
+    free_options,
     initiative,
     resolve,
     services,
     undo,
     workbench,
 )
-from expeditions.dice import HeldDie, KeptRolls, LowestFaces, Owed
+from expeditions.dice import KeptRolls, LowestFaces
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -56,6 +61,7 @@ from expeditions.figures import (
     block_mark,
 )
 from expeditions.models import (
+    KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
     Encounter,
     Expedition,
@@ -66,7 +72,8 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
-from expeditions.seating import DEFENDING, DODGING
+from expeditions.seating import DEFENDING, DODGING, PRONE, seated
+from expeditions.tests.older_release import set_stance_on_the_card
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
 from expeditions.wording import ExpeditionsWording, words
 from parties.models import Party, PartyMembership
@@ -173,6 +180,82 @@ def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
         given[attack_field(spare, ATTACK_DAMAGE)] = ""
         given[attack_field(spare, ATTACK_WEAPON_CLASS)] = next(iter(MATRIX))
     return given
+
+
+class _MiddleFaces(RollerDraws):
+    """Draws whose every die lands on its middle face."""
+
+    def _one_of(self, outcomes: int) -> int:
+        if outcomes > 1:
+            self._roller = FacesRoller(outcomes // 2 + 1)
+        return super()._one_of(outcomes)
+
+
+def _draws_for(roller: Roller, *, purpose: str) -> RollerDraws:
+    """The site's draws, but those that vary a monster held to the middle."""
+    if purpose == encounters.VARIATION_PURPOSE:
+        return _MiddleFaces(roller, purpose=purpose)
+    return RollerDraws(roller, purpose=purpose)
+
+
+@contextmanager
+def bestiary_numbers() -> Iterator[None]:
+    """Hold the dice that vary a monster to the faces that give the
+    bestiary's own numbers.
+
+    A monster arrives varied (#598). For every number, the middle face of
+    its die is the beast's own, so inside this a test knows what each one
+    arrives with. Its dice are of no other roll's sequence: a pinned seed
+    gives the tables and the checks what it did without them.
+    """
+    with patch.object(encounters, "RollerDraws", new=_draws_for):
+        yield
+
+
+def consistent_beast(**beast_fields: Any) -> Beast:
+    """``make_beast``'s test beast, its pools and armour read off its
+    attributes and stops as every catalog beast's are, so that the beast's
+    own numbers are among those one of it can arrive with."""
+    drawn = make_beast(save=False, **beast_fields)
+    fatigue_pool, body_pool = derive_pools(
+        {name: getattr(drawn, name) for name in CHARACTER_ATTRIBUTE_FIELDS}
+    )
+    return make_beast(
+        **{
+            "fatigue_pool": fatigue_pool,
+            "body_pool": body_pool,
+            "armour_tier": tier_for_stops(drawn.stops),
+            **beast_fields,
+        }
+    )
+
+
+def line_of_a_vary(
+    figure: ExpeditionFigure, actor: Any, stats: dict[str, Any]
+) -> ExpeditionEvent:
+    """A figure varied by hand, and its line, as the dashboard wrote them
+    before monsters arrived varied (#598) and the control went: nothing
+    writes one now, and those on record are still read and undone."""
+    before = dict(figure.stats)
+    saved = services.save_on_record(figure)
+    figure.stats = stats
+    figure.save(update_fields=["stats"])
+    return ExpeditionEvent.objects.create(
+        expedition=figure.expedition,
+        sequence=events.last_sequence(figure.expedition) + 1,
+        kind=KIND_FIGURE_VARIED,
+        message=f"{figure.display_name}: varied from the bestiary's {figure.species}",
+        lines=["Stops: varied"],
+        payload={
+            encounters.PAYLOAD_FIGURE: figure.pk,
+            services.PAYLOAD_BEFORE: before,
+            services.PAYLOAD_AFTER: stats,
+            encounters.PAYLOAD_ROLLS: [],
+            **services.last_save_change(saved, figure),
+        },
+        undoable=True,
+        created_by=actor,
+    )
 
 
 def base_of(figure: ExpeditionFigure) -> Beast:
@@ -358,14 +441,18 @@ class ExpeditionTestCase(BaseTestCase):
         Through the service a Game Master's "add by name" calls, so the log
         holds its line. The beast is ``common.test_helpers.make_beast``'s,
         with ``beast_fields`` over its defaults; one of the same slug is used
-        again.
+        again. Each arrives with the beast's own numbers
+        (:func:`bestiary_numbers`).
         """
         target = expedition or self.expedition
         slug = str(beast_fields.get("slug", "test-wolf"))
-        beast = Beast.objects.filter(slug=slug).first() or make_beast(**beast_fields)
-        event = encounters.add_beasts(
-            target.pk, self.game_master, count=count, name=beast.slug
+        beast = Beast.objects.filter(slug=slug).first() or consistent_beast(
+            **beast_fields
         )
+        with bestiary_numbers():
+            event = encounters.add_beasts(
+                target.pk, self.game_master, count=count, name=beast.slug
+            )
         return list(
             ExpeditionFigure.objects.filter(
                 encounter_id=event.payload[encounters.PAYLOAD_ENCOUNTER]
@@ -538,9 +625,48 @@ def begin_next_turn(
     return combat.next_turn(expedition_id, game_master, seen)
 
 
+def do_freely(
+    expedition_id: int, game_master: Any, fighter: str, code: str
+) -> ExpeditionEvent:
+    """Have a fighter do what takes no action (``expeditions.free_options``),
+    through the service the workbench's Accept ends in, apart from what any
+    workbench has chosen."""
+    with services.locked(expedition_id, game_master) as expedition:
+        combat.clear_departed(expedition, game_master)
+        (seat,) = (
+            one
+            for one in combat.seats_at_the_table(expedition)
+            if combat.seat_ref(one) == fighter
+        )
+        offered = free_options.offered(seated(seat, combat.ATTACKER_ID))
+        assert code in {option.code for option in offered}, "it would do nothing"
+        return free_options.take(expedition, game_master, seat, code)
+
+
+def set_stance(
+    expedition_id: int, game_master: Any, fighter: str, stance: str, taken: bool
+) -> ExpeditionEvent | None:
+    """Have a fighter hold a stance or let it go, for a test to stand on.
+
+    What takes no action is done as the workbench does it (:func:`do_freely`).
+    A Defend, a Dodge and standing up are done as a fighter's card did them,
+    since the engine's menu offers each only to a fighter so placed.
+    """
+    free = {
+        (DEFENDING, False): free_options.STOP_DEFENDING,
+        (DODGING, False): free_options.STOP_DODGING,
+        (PRONE, True): free_options.GOES_DOWN,
+    }.get((stance, taken))
+    if free is None:
+        return set_stance_on_the_card(
+            expedition_id, game_master, fighter, stance, taken
+        )
+    return do_freely(expedition_id, game_master, fighter, free)
+
+
 def pair(expedition_id: int, attacker: str, target: str) -> Pairing:
     """Set one fighter against another, written straight to the table for a
-    test to stand on, as the workbench's first die leaves it
+    test to stand on, as an action accepted leaves it
     (``expeditions.workbench._commit``): each seat made if the fighter has
     none, and the range of the pairing the other way round taken, since the
     two share a distance. Nothing is refused: the test sets what it needs.
@@ -575,7 +701,7 @@ def set_facts(
     pairing_id: int, *, arc: str, range_hexes: object, modifier: object
 ) -> Pairing:
     """Write a pairing's arc, range and modifier straight to the table for a
-    test to stand on, as the workbench's first die leaves them, read as the
+    test to stand on, as an action accepted leaves them, read as the
     workbench reads them off its form (``combat.parse_range``,
     ``combat.parse_modifier``). The range goes to the pairing the other way
     round too, since the two share a distance.
@@ -601,7 +727,7 @@ def resolve_pairing(
     roller: Roller,
 ) -> ExpeditionEvent:
     """Resolve one action of a pairing's attacker on the dice ``roller``
-    throws, through the resolving the workbench's Resolve ends in
+    throws, through the resolving the panel's Accept ends in
     (``expeditions.resolve.resolve_action``), with the row locked as it
     holds it: what a blow does, tested apart from the workbench's choices
     (its one action a turn among them).
@@ -621,88 +747,11 @@ def resolve_pairing(
         )
 
 
-def state_on_the_workbench(
-    expedition_id: int,
-    actor: Any,
-    pairing_id: int,
-    total: int,
-    *,
-    held: object = None,
-    asked: object = None,
-) -> ExpeditionEvent | Owed:
-    """Type one total thrown at the table into the workbench for a
-    pairing's paired attack, as a Game Master at a page just drawn would:
-    the attack chosen (:func:`ready_on_the_workbench`), the die held
-    (:func:`hold_total`), and the action written once every die is in
-    (``workbench.resolve_chosen``), as ``due.accept`` does.
-
-    Args:
-        held: How many dice the page shows as held; the workbench's count
-            when not given.
-        asked: The roll the page asks for; the workbench's when not given.
-
-    Returns:
-        The action's line once every die is in; else the roll owed next.
-    """
-    read = ready_on_the_workbench(expedition_id, actor, pairing_id)
-    exchange = read.exchange
-    read = hold_total(
-        expedition_id,
-        actor,
-        read.mark,
-        total,
-        len(exchange.stated) if held is None and exchange else held,
-        exchange.asked_mark if asked is None and exchange else asked,
-    )
-    exchange = read.exchange
-    assert exchange is not None
-    if not exchange.complete:
-        assert exchange.owed is not None
-        return exchange.owed
-    return workbench.resolve_chosen(
-        expedition_id, actor, read.mark, len(exchange.stated), exchange.asked_mark
-    )
-
-
-def hold_total(
-    expedition_id: int,
-    actor: Any,
-    seen: object,
-    total: int,
-    held: object,
-    asked: object,
-) -> workbench.WorkbenchReading:
-    """Hold one total typed in (``workbench.hold_die``), whatever the site
-    threw for it. Held as the last die it leaves the action unwritten, for a
-    test to look at the dice that wait."""
-    return workbench.hold_die(expedition_id, actor, seen, HeldDie(total), held, asked)
-
-
-def roll_and_hold(
-    expedition: Expedition, actor: Any, roller: Roller
-) -> workbench.WorkbenchReading:
-    """Roll every die the workbench's attack still owes and hold each with
-    its faces, the action not written."""
-    read = workbench.reading(expedition, actor)
-    while read.exchange is not None and read.exchange.owed is not None:
-        owed = read.exchange.owed
-        record = roller.roll(owed.dice, purpose=owed.purpose)
-        read = workbench.hold_die(
-            expedition.pk,
-            actor,
-            read.mark,
-            HeldDie(sum(record.faces), tuple(record.faces)),
-            len(read.exchange.stated),
-            read.asked_mark,
-        )
-    return read
-
-
 class NamedFor(Roller):
     """Hands a named roller to one part of what a page throws, and to
-    nothing else: the die its workbench owes, the rolls owed for initiative
-    or the survival saves (:mod:`expeditions.due`). The other parts' dice
-    each show their lowest face, so a test names the dice it is about."""
+    nothing else: the rolls owed for initiative or the survival saves
+    (:mod:`expeditions.due`). The other part's dice each show their lowest
+    face, so a test names the dice it is about."""
 
     def __init__(self, named: Roller, kind: str) -> None:
         super().__init__()
@@ -715,52 +764,64 @@ class NamedFor(Roller):
         kind = {
             INITIATIVE_PURPOSE: due.INITIATIVE_ROLL,
             words().roll.save_purpose: due.SAVE_ROLL,
-        }.get(purpose, due.WORKBENCH_ROLL)
+        }[purpose]
         roller = self._named if kind == self._kind else self._other
         return roller.roll(specification, purpose=purpose, **asked)
 
 
-def bench_as_shown(
-    expedition: Expedition, actor: Any, roller: Roller | None = None
-) -> tuple[due.BenchShown, int]:
-    """What a page just drawn shows of the workbench and the roll it asks
-    for, thrown by ``roller`` if it has not been; and the number showing."""
-    read = workbench.reading(expedition, actor)
-    # The workbench's roll comes before any owed for initiative.
-    proposal, *_for_initiative = due.ensure(
-        expedition,
-        actor,
-        roller=None if roller is None else NamedFor(roller, due.WORKBENCH_ROLL),
-    )
-    assert read.exchange is not None
-    return (
-        due.BenchShown(
-            seen=read.mark,
-            held=len(read.exchange.stated),
-            asked=read.asked_mark,
-            key=proposal.key,
-            shown=due.proposal_mark(proposal),
-        ),
-        due.shown_total(proposal),
-    )
+def typed_on_the_workbench(
+    expedition_id: int, actor: Any, pairing_id: int, *totals: int
+) -> action_due.ActionReading:
+    """Choose a pairing's paired attack (:func:`ready_on_the_workbench`) and
+    type dice thrown at the table into its panel, as a Game Master at a page
+    just drawn would: each total in the next roll's box. Every other die shows
+    its lowest face."""
+    read = ready_on_the_workbench(expedition_id, actor, pairing_id)
+    thrown = action_due.throw(expedition_id, actor, roller=LowestFaces())
+    assert thrown is not None, "the choice is an action to throw for"
+    for place, total in enumerate(totals):
+        thrown = action_due.change(
+            expedition_id,
+            actor,
+            action_shown(read, thrown),
+            {thrown.rows[place].slot: total},
+            roller=LowestFaces(),
+        )
+    return thrown
 
 
-def accept_all(
-    expedition: Expedition, actor: Any, roller: Roller | None = None
+def accept_on_the_workbench(
+    expedition_id: int, actor: Any, pairing_id: int, *totals: int
 ) -> ExpeditionEvent:
-    """Press Accept all on a page just drawn: the roll showing taken, and
-    every die that follows thrown by the same roller."""
-    page, showing = bench_as_shown(expedition, actor, roller)
-    return due.accept_all(expedition.pk, actor, page, showing, roller=roller)
+    """Take a pairing's paired attack with dice thrown at the table
+    (:func:`typed_on_the_workbench`)."""
+    thrown = typed_on_the_workbench(expedition_id, actor, pairing_id, *totals)
+    read = workbench.reading(Expedition.objects.get(pk=expedition_id), actor)
+    return action_due.accept(expedition_id, actor, action_shown(read, thrown), {})
 
 
-def accept_form(bench: str) -> str:
-    """The form of the workbench's roll that Accept and Accept all send."""
-    drawn = re.search(
-        r'<form[^>]*id="expedition-workbench-roll-accept-form".*?</form>', bench, re.S
+def action_shown(
+    read: workbench.WorkbenchReading, thrown: action_due.ActionReading
+) -> action_due.Shown:
+    """What a page just drawn shows of the action."""
+    return action_due.Shown(
+        seen=read.mark,
+        key=thrown.key,
+        revision=thrown.revision,
+        result=thrown.result,
     )
-    assert drawn is not None, "the workbench asks for no roll"
+
+
+def action_form(bench: str) -> str:
+    """The Action Resolution panel's form, as the workbench draws it."""
+    drawn = re.search(r'<form[^>]*id="expedition-action-form".*?</form>', bench, re.S)
+    assert drawn is not None, "there is no action to take"
     return drawn.group(0)
+
+
+def boxes_in_use(form: str) -> str:
+    """A form without its disabled boxes, which a browser does not send."""
+    return re.sub(r"<input[^>]* disabled>", "", form)
 
 
 def ready_on_the_workbench(
@@ -770,7 +831,7 @@ def ready_on_the_workbench(
     Master at a page just drawn would: the pairing selected and the attack
     its line prices chosen, with the target's stance as their response (no
     response when they hold none), unless the workbench has them already.
-    Nothing is held or written.
+    No die is thrown and nothing is written.
 
     Returns:
         The workbench read after the last choice.
@@ -786,9 +847,6 @@ def ready_on_the_workbench(
         read = workbench.choose(
             expedition_id, actor, read.mark, {workbench.PAIRING: str(pairing_id)}
         )
-    if read.held:
-        # The choices are locked while dice are held for them.
-        return read
     if not read.letter and read.exchange is not None and read.exchange.priced_letter:
         read = workbench.choose(
             expedition_id,
@@ -804,14 +862,6 @@ def ready_on_the_workbench(
             {workbench.RESPONSE: workbench.RESPONSE_NONE},
         )
     return read
-
-
-def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
-    """Start a pairing's stated dice over, as a page just drawn would:
-    saying the dice it shows as held."""
-    pairing = Pairing.objects.filter(pk=pairing_id).first()
-    seen = combat.stated_mark(pairing.stated) if pairing is not None else ""
-    return combat.start_over(expedition_id, actor, pairing_id, seen)
 
 
 def roll_fighter_save(

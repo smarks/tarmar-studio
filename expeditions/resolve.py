@@ -33,16 +33,15 @@ situational one, in a runner that differs from the hex board's in that alone
 
 Whose dice: the site's roller throws them, for a monster, a person or a
 party member; or they were thrown at the table, by a player or by the Game
-Master, and he types what they showed, one roll at a time as the engine asks
-for them. The workbench holds each die as it is accepted
-(:func:`expeditions.due.accept`), and with the last they are replayed here
-(:func:`expeditions.workbench.resolve_chosen`); the line says of each whether
-it was rolled or typed in.
+Master, and he types what they showed over the site's in the Action Resolution
+panel. The dice shown there are kept until the whole action is accepted, and
+are then replayed here (:func:`expeditions.action_due.accept`); the line says
+of each whether it was rolled or typed in.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,8 +71,7 @@ from .dice import (
     HeldDice,
     HeldDie,
     KeptRolls,
-    MatchedDice,
-    StatedDice,
+    SlotDice,
 )
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
@@ -101,6 +99,7 @@ from .table import (
     ENGINE_EVENT_TYPE,
     ENGINE_MESSAGE,
     ENGINE_PAYLOAD,
+    TableRunner,
     play,
 )
 from .wording import words
@@ -114,8 +113,8 @@ PAYLOAD_OPTION = "option"
 #: combat workbench (issue #524). Lines written before it say nothing.
 PAYLOAD_AIMED = "aimed"
 PAYLOAD_SEATS = SEATS
-#: What the combat workbench set up to hold the action's first die
-#: (``Pairing.held_setup``), which an undo of the action hands back.
+#: What the combat workbench set up to take the action (the pairing, its
+#: facts, the target's stance), which an undo of the action hands back.
 PAYLOAD_SETUP = "setup"
 #: And of each of its two figures.
 SEAT = "seat"
@@ -128,9 +127,10 @@ DIED = "died"
 GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
-#: On a part of a blow's damage set by hand (expeditions.damage_set): the
-#: fight the blow had opened for a character and the setting closed, as it
-#: left them unhurt by it (the pools the fight found); its undo opens it.
+#: On a part of an older line that set a blow's damage by hand
+#: (expeditions.damage_set): the fight the blow had opened for a character and
+#: the setting closed, as it left them unhurt by it (the pools the fight
+#: found); its undo opens it.
 FIGHT_CLOSED = "fight_closed"
 ROLLS = "rolls"
 #: On each roll kept: whether it was stated at the table, not thrown here.
@@ -230,7 +230,6 @@ def _write_wounds(
     expedition: Expedition,
     actor: Any,
     side: Side,
-    saves_put_back: tuple[character_services.LastSave, ...],
 ) -> tuple[int, int, bool, bool]:
     """Write what the action took from one figure where its wounds live.
 
@@ -238,7 +237,6 @@ def _write_wounds(
         expedition: The expedition, its row locked.
         actor: The account making the change.
         side: The figure's part in the action.
-        saves_put_back: As :func:`settle` takes them.
 
     Returns:
         The Fatigue and the Body it lost, whether it died of it, and whether
@@ -257,7 +255,6 @@ def _write_wounds(
         assert monster is not None
         monster.fatigue_damage = max(0, monster.fatigue_damage + fatigue_lost)
         monster.body_damage = max(0, monster.body_damage + body_lost)
-        character_services.put_back_last_save(monster, monster.pools, saves_put_back)
         monster.save(update_fields=["fatigue_damage", "body_damage"])
         return fatigue_lost, body_lost, died, False
     opened = side.seat.started_pools is None
@@ -275,7 +272,6 @@ def _write_wounds(
             body_lost=body_lost,
             died=died,
             author=actor.username,
-            saves_put_back=saves_put_back,
         )
     )
     return fatigue_lost, body_lost, died, opened
@@ -296,8 +292,6 @@ def settle(
     actor: Any,
     state: BattleState,
     side: Side,
-    *,
-    saves_put_back: tuple[character_services.LastSave, ...] = (),
 ) -> dict[str, Any]:
     """Write one figure's part of an action, and say what was written.
 
@@ -312,10 +306,6 @@ def settle(
         actor: The account making the change.
         state: The engine's state of the table.
         side: The figure's part in the action.
-        saves_put_back: For a blow's damage set by hand, the last survival
-            saves the figure's record held before the blow and before each
-            earlier setting of it, the newest first: pools set back to what
-            they were get their save back with them.
 
     Returns:
         What the line keeps of it, for the undo.
@@ -326,9 +316,7 @@ def settle(
     record = side.character or seat.figure
     assert record is not None, "a seat is a member's or a figure's"
     saved = save_on_record(record)
-    fatigue_lost, body_lost, died, opened = _write_wounds(
-        expedition, actor, side, saves_put_back
-    )
+    fatigue_lost, body_lost, died, opened = _write_wounds(expedition, actor, side)
     if seat.figure is not None:
         seat.figure.refresh_from_db()
     if seat.member is not None:
@@ -400,10 +388,24 @@ def pairing_of(expedition: Expedition, pairing_id: int) -> Pairing:
     ).get(pk=pairing_id)
 
 
-#: Whose dice an action is resolved with: the site's, dice thrown at the
-#: table, or the combat workbench's, which mixes the two die by die; or an
-#: action's own, played again with its damage set by hand.
-Dice = KeptRolls | StatedDice | HeldDice | MatchedDice
+#: Whose dice an action is resolved with (:mod:`expeditions.dice`).
+Dice = KeptRolls | HeldDice | SlotDice
+
+
+@dataclass(frozen=True)
+class SetLoss:
+    """What the Game Master set an action to do to its target, in place of
+    what its dice give (:func:`expeditions.action_due.accept`).
+
+    Attributes:
+        runner: What makes the turn runner that writes it.
+        payload: What the action's line keeps of it.
+        line: What is said under the action's line, after the engine's own.
+    """
+
+    runner: Callable[..., TableRunner]
+    payload: Mapping[str, Any]
+    line: str
 
 
 def rolls_kept(dice: Dice) -> list[dict[str, Any]]:
@@ -490,6 +492,7 @@ def resolve_action(
     dice: Dice,
     *,
     setup: Mapping[str, Any] | None = None,
+    set_loss: SetLoss | None = None,
 ) -> ExpeditionEvent:
     """Take one option for a pairing's attacker and write what became of it.
 
@@ -504,17 +507,19 @@ def resolve_action(
         letter: The engine's letter for the option, or ``None`` for the
             paired attack.
         dice: Whose dice.
-        setup: What the combat workbench set up to hold the first die
-            (``Pairing.held_setup``), kept in the line for its undo to hand
-            back; nothing for a blow the workbench did not set up.
+        setup: What the combat workbench set up to take the action
+            (:data:`expeditions.combat.SETUP_MADE` and the rest), kept in the
+            line for its undo to hand back; nothing for a blow the workbench
+            did not set up.
+        set_loss: What the Game Master set the target to lose, if anything.
 
     Raises:
         ExpeditionRefusal: Either figure cannot be seated or is on a live
             board; the attacker is out of the fight; the option is not on
             the menu the engine builds for the pair now; or a stated total
             is one its dice cannot show.
-        DieOwed: The dice are stated ones, and the engine asked for one not
-            stated yet.
+        DieOwed: The dice throw none of their own, and the engine asked for
+            one they do not hold.
     """
     attacker, target = _seat_both(pairing)
     laid = lay_pairing(pairing, attacker.figure, target.figure)
@@ -542,7 +547,21 @@ def resolve_action(
             else ""
         ),
         setup=setup,
+        set_loss=set_loss,
     )
+
+
+def own_option(state: BattleState, figure: CombatantState, letter: str) -> Any:
+    """The option of that letter among a fighter's own on a table of its own
+    (:func:`expeditions.combat.lay_own`).
+
+    Raises:
+        ExpeditionRefusal: It is not one of them the dashboard resolves.
+    """
+    for option in own_menu(state, figure):
+        if option.letter == letter and may_act(option):
+            return option
+    raise ExpeditionRefusal(words().refusals.not_on_own_menu.format(name=figure.name))
 
 
 def resolve_own_action(
@@ -550,6 +569,7 @@ def resolve_own_action(
     actor: Any,
     seat: Seat,
     letter: str,
+    dice: Dice,
     *,
     setup: Mapping[str, Any] | None = None,
 ) -> ExpeditionEvent:
@@ -557,17 +577,18 @@ def resolve_own_action(
     Stand up, Pick up a weapon), and write what became of it.
 
     Called with the expedition's row locked. The fighter is laid on a table
-    of its own, with whoever it is set hand to hand with beside it and the
+    of its own, with whoever it is set in melee with beside it and the
     weapons at its feet (:func:`expeditions.combat.lay_own`), and only its
     own seat is written: those beside it are there for the engine to read
     its engagement from. No die is thrown here: an option that asks for one
-    is played at the table.
+    not in ``dice`` is refused.
 
     Args:
         expedition: The expedition, its row locked.
         actor: The account making the change.
         seat: The fighter's seat, saved.
         letter: The engine's letter for the option.
+        dice: The dice thrown for it, if it rolls any.
         setup: What the combat workbench saved to take the action (the seat
             itself, if it never was), kept in the line for its undo to hand
             back.
@@ -580,18 +601,7 @@ def resolve_own_action(
     side = _seat_side(seat, ATTACKER_ID)
     _refuse_unless_active(side)
     state = lay_own(seat, side.figure)
-    option = next(
-        (
-            option
-            for option in own_menu(state, side.figure)
-            if option.letter == letter and may_act(option)
-        ),
-        None,
-    )
-    if option is None:
-        raise ExpeditionRefusal(
-            words().refusals.not_on_own_menu.format(name=side.figure.name)
-        )
+    option = own_option(state, side.figure, letter)
     try:
         return _take_action(
             expedition,
@@ -600,15 +610,16 @@ def resolve_own_action(
             side,
             (side,),
             option,
-            StatedDice(),
+            dice,
             modifier=0,
             pairing_id=None,
             where="",
             against="",
             setup=setup,
+            set_loss=None,
         )
     except DieOwed:
-        # Refused at the press, not by a disabled Resolve: whether an option
+        # Refused at the press, not by a disabled Accept: whether an option
         # rolls is known only by playing it, and none the dashboard offers
         # under Nobody does (Draw dagger needs hand to hand it never keeps).
         raise ExpeditionRefusal(words().refusals.own_action_rolls) from None
@@ -628,11 +639,13 @@ def _take_action(
     where: str,
     against: str,
     setup: Mapping[str, Any] | None,
+    set_loss: SetLoss | None,
 ) -> ExpeditionEvent:
     """Have a figure take an option on its table, write each of ``sides``
     where it belongs (:func:`settle`), and write the line: the one path of a
     pairing's action (:func:`resolve_action`) and a fighter's own
-    (:func:`resolve_own_action`).
+    (:func:`resolve_own_action`). The dice thrown for any choice of the
+    actor's (:mod:`expeditions.action_due`) go with it.
 
     Args:
         state: The engine's state of the table, the figures on it seated.
@@ -645,8 +658,17 @@ def _take_action(
         where: The side or the rear the blow came from, in words, or ``""``.
         against: Whom it was aimed at, in words, or ``""``.
         setup: What the combat workbench set up to take it, for the undo.
+        set_loss: What the Game Master set the target to lose, if anything.
     """
-    told = play(state, acting.figure, option, dice, modifier=modifier)
+    told = play(
+        state,
+        acting.figure,
+        option,
+        dice,
+        modifier=modifier,
+        runner=TableRunner if set_loss is None else set_loss.runner,
+    )
+    expedition.actions_due.filter(actor=seat_ref(acting.seat)).delete()
     settled = [settle(expedition, actor, state, side) for side in sides]
     return record_event(
         expedition,
@@ -663,8 +685,12 @@ def _take_action(
                 {key: event[key] for key in ENGINE_EVENT_KEPT} for event in told
             ],
             **({PAYLOAD_SETUP: dict(setup)} if setup else {}),
+            **({} if set_loss is None else set_loss.payload),
         },
-        lines=engine_lines(told, dice),
+        lines=[
+            *engine_lines(told, dice),
+            *(() if set_loss is None else (set_loss.line,)),
+        ],
         attacker=acting.figure.name,
         option=option.name,
         where=where,

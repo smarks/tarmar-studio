@@ -1,14 +1,14 @@
 {% comment %}
-The combat workbench once everybody who can act has acted (issue #583), in
-place of every choice: that the turn is over, who could not act and why, with
-the link that frees whoever a battle on the hex board holds, and the action
-last resolved with the control that sets its damage. Next turn is under it
-(_turn_foot.html). Undo of the last action brings the choices back.
+The combat workbench once everybody who can act has acted (issue #583): that the
+turn is over, who could not act and why, with the link that frees whoever a
+battle on the hex board holds, and the action last resolved. Next turn is under
+it (_turn_foot.html). Undo of the last action brings the choices back.
 
-Dice still held for the pair (their actor has fallen since) are said, with
-Start over; Next turn lets them go too.
+A fighter who has acted can still let go of a stance, and the Game Master can
+still put one down or make one ready to shoot again (issue #597), so the choices
+are here too, folded, while there is anybody to choose.
 
-Takes bench, expedition, combat_words, workbench_words and party_words.
+Takes what _workbench.html takes.
 {% endcomment %}
 {% load expeditions wording %}
 <div class="expedition-turn-over" id="expedition-turn-over">
@@ -23,5 +23,13 @@ Takes bench, expedition, combat_words, workbench_words and party_words.
     {% endif %}
     {% if bench.last_blow %}{% include "expeditions/_workbench_outcome.html" with outcome=bench.last_blow outcome_id="expedition-workbench-last-blow" %}{% endif %}
     {% saves_waiting_at "workbench" %}
-    {% if bench.held %}<p class="expedition-next-step" id="expedition-workbench-held">{{ bench.held }}</p>{% include "expeditions/_start_over.html" %}{% endif %}
+    {% if bench.shown_actors %}
+    <details class="expedition-control" id="expedition-turn-over-change" data-expedition-details="turn-over-change">
+        <summary data-focus-key="turn-over-change">{{ workbench_words.turn_over_change }}</summary>
+        {% include "expeditions/_workbench_choices.html" %}
+    </details>
+    {% else %}
+    {# Nobody to choose: who a battle holds is said here, not in the fold. #}
+    {% for card in bench.in_battle %}{% include "expeditions/_in_battle.html" with name=card.name battles=card.battles %}{% endfor %}
+    {% endif %}
 </div>

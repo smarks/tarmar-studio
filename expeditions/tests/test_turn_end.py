@@ -13,7 +13,8 @@ from battle.return_links import battle_address
 from characters.models import Character
 from common.test_helpers import create_character, mark_gate_passed
 from expeditions import combat, combat_views, encounters, workbench
-from expeditions.models import KIND_TURN, ExpeditionEvent
+from expeditions.dice import HeldDie
+from expeditions.models import KIND_TURN, Pairing
 from expeditions.panels import ARRANGED_PANELS, PANEL_COMBAT, TURN_PANELS
 from expeditions.resolve import PAYLOAD_OPTION
 from expeditions.seating import DEFENDING, DODGING, figure_ref, member_ref
@@ -21,7 +22,8 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard
+from .helpers import LiveBoard, set_stance
+from .older_release import hold_the_old_way
 from .test_encounter_views import found
 from .test_refine import form_fields
 from .test_workbench_resolve import ResolveTestCase
@@ -78,7 +80,7 @@ class TurnEndTestCase(LiveBoard, ResolveTestCase):
 
     def takes(self, ref: str, stance: str, on: bool = True) -> None:
         """Take a stance by hand, or let it go."""
-        combat.set_stance(self.expedition.pk, self.game_master, ref, stance, on)
+        set_stance(self.expedition.pk, self.game_master, ref, stance, on)
 
     def dies(self, *characters: Character) -> None:
         Character.objects.filter(pk__in=[one.pk for one in characters]).update(
@@ -88,13 +90,6 @@ class TurnEndTestCase(LiveBoard, ResolveTestCase):
     def the_wolf_falls(self) -> None:
         self.wolf.fatigue_damage = self.wolf.fatigue_maximum
         self.wolf.save(update_fields=["fatigue_damage"])
-
-    def press_resolve(self) -> ExpeditionEvent:
-        """Resolve asked for with the draft as it stands, no die held."""
-        read = self.read()
-        return workbench.resolve_chosen(
-            self.expedition.pk, self.game_master, read.mark, 0, read.asked_mark
-        )
 
     def everybody_acts(self) -> None:
         self.strike(self.kael_ref, self.wolf_ref)
@@ -246,15 +241,15 @@ class BesideEachFighterTest(TurnEndTestCase):
         self.choose(actor=self.kael_ref)
         read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
         for option in read.options:
-            if option.why_not:
+            if option.why_not or option.is_free:
                 continue
-            with self.subTest(option=option.line):
+            with self.subTest(option=option.name):
                 self.choose(actor=self.kael_ref)
                 self.choose(actor=self.kael_ref, target=workbench.NOBODY)
                 self.choose(
                     actor=self.kael_ref, target=workbench.NOBODY, letter=option.letter
                 )
-                event = self.press_resolve()
+                event = self.resolve_now()
                 named = event.payload[PAYLOAD_OPTION]
                 deed = self.marks()[self.kael_ref][1]
                 self.assertIn(
@@ -661,12 +656,20 @@ class TheFootOfTheWorkbenchTest(TurnEndTestCase):
 
 
 class TheTurnIsOverTest(TurnEndTestCase):
-    def test_that_it_is_over_stands_in_place_of_every_choice(self) -> None:
+    def test_that_it_is_over_stands_before_every_choice(self) -> None:
+        """What is left to choose, for what uses no action, is folded away
+        under it."""
         self.strike(self.wolf_ref, self.kael_ref)
         self.strike(self.kael_ref, self.wolf_ref)
         self.on_a_live_board(self.mira)
         said = words().workbench
         bench = self.bench_in(self.page())
+        folded = found(
+            r'<details[^>]*id="expedition-turn-over-change"[^>]*>.*?</details>', bench
+        )
+        self.assertNotRegex(folded.split(">")[0], r"\bopen\b")
+        self.assertIn('id="expedition-workbench-actor"', folded)
+        bench = bench.replace(folded, "")
         self.assertIn(escape(said.turn_over_heading.format(turn=0)), bench)
         self.assertIn(escape(said.turn_over_note), bench)
         idle = found(
@@ -682,26 +685,20 @@ class TheTurnIsOverTest(TurnEndTestCase):
             'id="expedition-workbench-options"',
             'id="expedition-workbench-responses"',
             'id="expedition-workbench-line"',
-            'id="expedition-workbench-dice"',
-            'id="expedition-workbench-resolve"',
+            'id="expedition-action"',
             "data-roll",
         ):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, bench)
-        # The last result, and the control that sets its damage, open to
-        # correction still.
+        for gone in (
+            'id="expedition-workbench-options"',
+            'id="expedition-workbench-responses"',
+            'id="expedition-action"',
+        ):
+            with self.subTest(gone_from_the_fold=gone):
+                self.assertNotIn(gone, folded)
+        # The last result still.
         self.assertIn('id="expedition-workbench-last-blow"', bench)
-        setting = found(
-            r'<form[^>]*id="expedition-workbench-set-form".*?</form>', bench
-        )
-        self.assertNotIn(" disabled", setting)
-        fields = form_fields(setting)
-        fields["fatigue"] = str(int(fields["fatigue"]) + 1)
-        response = self.post_json(self.url("workbench_set_damage"), fields)
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.assertIn(
-            'id="expedition-turn-over"', response.json()["panels"][PANEL_COMBAT]
-        )
 
     def test_undo_of_the_last_action_brings_the_choices_back(self) -> None:
         self.everybody_acts()
@@ -712,26 +709,25 @@ class TheTurnIsOverTest(TurnEndTestCase):
         self.assertIn('id="expedition-workbench-form"', bench)
         self.assertEqual(self.read().actor, self.wolf_ref)
 
-    def test_dice_held_when_it_ends_can_be_let_go_and_next_turn_lets_them_go(
+    def test_dice_held_the_old_way_when_it_ends_are_let_go_by_the_next_press(
         self,
     ) -> None:
         """Their thrower fell with them held, and he was the last to act."""
         self.strike(self.kael_ref, self.wolf_ref)
         self.strike(self.mira_ref, self.wolf_ref)
         self.chosen()
-        self.state(self.hit())
+        hold_the_old_way(self.expedition.pk, self.game_master, HeldDie(self.hit()))
         self.the_wolf_falls()
         self.assertTrue(self.standing().is_over)
+        self.assertTrue(Pairing.objects.exclude(stated=[]).exists())
+        combat.let_go_of_old_dice(self.expedition.pk, self.game_master)
         bench = self.bench_in(self.page())
-        self.assertIn(escape(self.read().held), bench)
-        self.assertIn('id="expedition-workbench-start-over"', bench)
+        self.assertFalse(Pairing.objects.exclude(stated=[]).exists())
         self.assertIn('id="expedition-next-turn"', bench)
-        combat.next_turn(self.expedition.pk, self.game_master, 0)
-        self.assertEqual(self.read().held, "")
 
 
 class OneWhoHasActedChosenAgainTest(TurnEndTestCase):
-    def test_the_page_says_so_and_offers_next_actor_alone(self) -> None:
+    def test_the_page_says_so_and_offers_next_actor_and_a_target_alone(self) -> None:
         self.strike(self.kael_ref, self.wolf_ref)
         self.choose(actor=self.kael_ref)
         bench = self.bench_in(self.page())
@@ -742,12 +738,13 @@ class OneWhoHasActedChosenAgainTest(TurnEndTestCase):
         self.assertIn('id="expedition-workbench-actor"', bench)
         button = found(r'<button[^>]*id="expedition-workbench-next-actor"[^>]*>', bench)
         self.assertIn('class="button"', button)
+        self.assertIn(escape(words().workbench.acted_free_left), bench)
+        self.assertIn('id="expedition-workbench-target"', bench)
         for gone in (
-            'id="expedition-workbench-target"',
             'id="expedition-workbench-options"',
+            'id="expedition-workbench-calls"',
             'id="expedition-workbench-responses"',
-            'id="expedition-workbench-dice"',
-            'id="expedition-workbench-resolve"',
+            'id="expedition-action-form"',
         ):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, bench)
@@ -776,9 +773,9 @@ class WhatAResponseCostsTest(TurnEndTestCase):
 
 
 class NothingIsRefusedThatIsOfferedTest(TurnEndTestCase):
-    def test_resolve_is_never_on_the_page_where_it_would_be_refused(self) -> None:
-        """At each choice, Resolve asked for is refused exactly where the
-        page has no button for it and no roll to accept."""
+    def test_accept_is_never_on_the_page_where_it_would_be_refused(self) -> None:
+        """At each choice, an Accept sent all the same is refused exactly
+        where the page has its button switched off."""
         for given in (
             {"actor": ""},
             {"actor": self.kael_ref, "target": self.wolf_ref},
@@ -788,6 +785,9 @@ class NothingIsRefusedThatIsOfferedTest(TurnEndTestCase):
                 if given.get("target"):
                     self.choose(actor=self.kael_ref)
                 self.choose(**given)
-                self.assertNotIn('id="expedition-workbench-resolve"', self.page())
+                accept = found(
+                    r'<button[^>]*id="expedition-action-accept"[^>]*>', self.page()
+                )
+                self.assertIn(" disabled", accept)
                 with self.assertRaises(ExpeditionRefusal):
-                    self.press_resolve()
+                    self.resolve_now()

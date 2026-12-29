@@ -16,16 +16,16 @@ const {
 const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed, armWithASword,
-    partyCards, othersCards, fighterRef, inTheDatabase, COMBAT, WORKBENCH, WORKBENCH_LINE, WORKBENCH_ROLL,
-    WORKBENCH_ROLL_WAITING, WORKBENCH_ROLL_THROWN, WORKBENCH_LAST_BLOW, DAMAGE_SET, NEXT_ACTOR, END_TURN, NEXT_TURN,
+    partyCards, othersCards, fighterRef, inTheDatabase, COMBAT, WORKBENCH, WORKBENCH_LINE,
+    WORKBENCH_LAST_BLOW, NEXT_ACTOR, END_TURN, NEXT_TURN,
     INITIATIVE_ROW, initiativeWaiting, WORKBENCH_WAITS, LOG_ENTRY, onALiveBoard, deleteBattlesNamed,
-    TURN_OVER, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, acceptEveryInitiative, chooseAndPaint,
-    chooseThePricedAttack, stateOnTheWorkbench, untilPainted, untilNothingPending, DOUBLE_PRESS_DAY, standAt,
+    TURN_OVER, TURN_OVER_CHANGE, doOnTheWorkbench, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, acceptEveryInitiative, chooseAndPaint,
+    chooseThePricedAttack, untilPainted, untilNothingPending, DOUBLE_PRESS_DAY, standAt,
+    ACTION, ACTION_WAITING, ACTION_THROWN, ACTION_WHY_NOT, ACTION_ACCEPT, ATTACK_ROLL, actionBox, typeOnTheAction, acceptAction,
 } = require('./expedition');
 
 const TURN = '#expedition-turn';
 const ACTOR = '#expedition-workbench-actor';
-const RESOLVE = '#expedition-workbench-resolve';
 
 test.describe('The end of a turn on the adventure dashboard', () => {
     /** The expeditions each test starts, deleted when the test is over. */
@@ -62,18 +62,18 @@ test.describe('The end of a turn on the adventure dashboard', () => {
     }
 
     /** A blow chosen, and the number typed that misses by one: it fells
-     *  nobody, and is one die. Accept is left to press. */
+     *  nobody. Accept is left to press. */
     async function aMissTyped(page, { dashboard, bench }, actor, target) {
         await chooseThePricedAttack(page, dashboard, { actor, target });
         const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
         expect(face, 'a number that misses without a natural 1').toBeGreaterThan(2);
-        await bench.locator(`${WORKBENCH_ROLL}-total`).fill(String(face - 1));
+        await typeOnTheAction(page, face - 1);
     }
 
     /** That miss, accepted. */
     async function strikeAndMiss(page, table, actor, target) {
         await aMissTyped(page, table, actor, target);
-        await untilPainted(page, EXPEDITION_POSTS.workbenchState, () => table.bench.locator(`${WORKBENCH_ROLL}-accept`).click());
+        await acceptAction(page);
     }
 
     /** How a fighter's turn stands, by the list for initiative. */
@@ -97,16 +97,18 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         // One who has acted, chosen again: said, and Next actor to press.
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
         await expect(bench.locator('#expedition-workbench-acted')).toBeVisible();
-        await expect(bench.locator('#expedition-workbench-dice')).toHaveCount(0);
+        await expect(bench.locator(ACTION)).toHaveCount(0);
         await untilPainted(page, EXPEDITION_POSTS.workbenchNextActor, () => bench.locator(NEXT_ACTOR).click());
         await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
 
-        // The last to act: the turn is over, and nothing is left to choose.
+        // The last to act: the turn is over, and what can still be chosen, for
+        // one who has acted, is in a shut fold (issue #597).
         await strikeAndMiss(page, table, beastRef, memberRef);
         const over = bench.locator(TURN_OVER);
         await expect(over).toBeVisible();
-        await expect(bench.locator('select, input[type="radio"], [data-roll]')).toHaveCount(0);
-        for (const gone of [NEXT_ACTOR, END_TURN, RESOLVE]) await expect(page.locator(gone)).toHaveCount(0);
+        await expect(bench.locator('select:visible, input[type="radio"]:visible, [data-roll]')).toHaveCount(0);
+        await expect(bench.locator(TURN_OVER_CHANGE)).not.toHaveAttribute('open');
+        for (const gone of [NEXT_ACTOR, END_TURN, ACTION]) await expect(page.locator(gone)).toHaveCount(0);
         await expect(over.locator(WORKBENCH_LAST_BLOW)).toBeVisible();
         await expect(page.locator(NEXT_TURN)).toBeEnabled();
         await expect(page.locator('#expedition-workbench-heading')).toBeFocused();
@@ -183,20 +185,20 @@ test.describe('The end of a turn on the adventure dashboard', () => {
     test('Defend pressed by mistake on the last to act: Undo gives the action back, and the workbench', async ({ page }) => {
         test.setTimeout(150000);
         const table = await aTable(page, 'E2E Turn misclick');
-        const { bench, memberRef, beastRef } = table;
+        const { dashboard, bench, memberRef, beastRef } = table;
         await strikeAndMiss(page, table, beastRef, memberRef);
         await expect(bench.locator(ACTOR)).toHaveValue(memberRef);
         const lines = await page.locator(LOG_ENTRY).count();
-        const defend = partyCards(page).first().locator(`[data-focus-key="defending-${memberRef}"]`);
-        const label = await defend.innerText();
+        const chips = partyCards(page).first().locator('.expedition-chip');
+        await expect(chips).toHaveCount(0);
 
-        await untilPainted(page, EXPEDITION_POSTS.stance, () => defend.click());
+        await doOnTheWorkbench(page, dashboard, memberRef, 'defend');
         const over = bench.locator(TURN_OVER);
         await expect(over).toBeVisible();
         await expect(page.locator(NEXT_TURN)).toBeEnabled();
-        await expect(defend).not.toHaveText(label);
+        await expect(chips).toHaveCount(1);
         await expect(page.locator(LOG_ENTRY)).toHaveCount(lines + 1);
-        const pressed = await page.locator(`${LOG_ENTRY}[data-event-kind="stance"] .expedition-log-line`).innerText();
+        const pressed = await page.locator(LOG_ENTRY).first().locator('.expedition-log-line').innerText();
         await expect(page.locator('#expedition-undo-would')).toContainText(pressed);
 
         await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
@@ -204,7 +206,7 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(page.locator(NEXT_TURN)).toHaveCount(0);
         await expect(bench.locator(ACTOR)).toHaveValue(memberRef);
         await expect(markOf(page, memberRef)).toHaveAttribute('data-turn-mark', 'acting');
-        await expect(defend).toHaveText(label);
+        await expect(chips).toHaveCount(0);
         // The blow before it stands.
         await expect(markOf(page, beastRef)).toHaveAttribute('data-turn-mark', 'acted');
 
@@ -215,7 +217,7 @@ test.describe('The end of a turn on the adventure dashboard', () => {
     test('End turn names whoever has not acted, No leaves the turn as it is, and Yes begins the next', async ({ page }) => {
         test.setTimeout(150000);
         const table = await aTable(page, 'E2E Turn ended');
-        const { member, memberRef, beastRef } = table;
+        const { dashboard, member, memberRef, beastRef } = table;
         await strikeAndMiss(page, table, beastRef, memberRef);
         const posts = [];
         page.on('request', (request) => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
@@ -238,13 +240,13 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
         await expect(page.locator(TURN)).toBeFocused();
 
-        // No roll is in: both are listed all the same, and one who dodges
-        // from the card is marked, and is not said not to have acted.
+        // No roll is in: both are listed all the same, and one who
+        // defends is marked, and is not said not to have acted.
         const list = page.locator(`${COMBAT} .expedition-initiative-order li`);
         await expect(list).toHaveCount(2);
         await expect(page.locator(`${COMBAT} [data-initiative-total]`)).toHaveCount(0);
         const before = await page.locator('#expedition-end-turn-form').getAttribute('data-expedition-confirm');
-        await untilPainted(page, EXPEDITION_POSTS.stance, () => partyCards(page).first().locator(`[data-focus-key="dodging-${memberRef}"]`).click());
+        await doOnTheWorkbench(page, dashboard, memberRef, 'defend');
         await expect(markOf(page, memberRef)).toHaveAttribute('data-turn-mark', 'acted');
         await page.locator(END_TURN).click();
         await expect(question).toContainText(member);
@@ -270,7 +272,7 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(bench.locator(END_TURN)).toBeEnabled();
     });
 
-    test('with no response chosen the roll keeps its place, off, and says what to choose, and comes alive there', async ({ page }) => {
+    test('with no response chosen the action\'s dice keep their place, gray, and say what to choose, and come alive there', async ({ page }) => {
         test.setTimeout(150000);
         const { bench, memberRef, beastRef } = await aTable(page, 'E2E Turn waiting');
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
@@ -279,35 +281,37 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         const responses = bench.locator('#expedition-workbench-responses');
         await expect(responses.locator('input:checked')).toHaveCount(0);
 
-        const controls = ['again', 'total', 'accept', 'accept-all'].map((name) => bench.locator(`${WORKBENCH_ROLL}-${name}`));
-        const waiting = bench.locator(WORKBENCH_ROLL_WAITING);
+        const waiting = bench.locator(ACTION_WAITING);
         await expect(waiting).toBeVisible();
-        const why = await bench.locator(`${WORKBENCH_ROLL}-verdict`).innerText();
+        const why = await bench.locator(ACTION_WHY_NOT).innerText();
         // Each response there is to choose is named.
         for (const label of await responses.locator('label').allInnerTexts()) {
             expect(why).toContain(label.trim().split(/\s/)[0]);
         }
-        const diceBox = bench.locator('#expedition-workbench-dice');
-        const before = await diceBox.boundingBox();
-        const places = [];
-        for (const control of controls) {
-            await expect(control).toBeDisabled();
-            await expect(control).toHaveAccessibleDescription(why);
-            places.push(await control.boundingBox());
-        }
-        await expect(bench.locator(RESOLVE)).toHaveCount(0);
+        const panel = bench.locator(ACTION);
+        const rows = panel.locator('[data-action-row]');
+        await expect(rows).toHaveCount(2);
+        const controls = panel.locator('button[type="submit"], input:not([type="hidden"])');
+        expect(await controls.count()).toBe(8);
+        for (const control of await controls.all()) await expect(control).toBeDisabled();
+        const accept = bench.locator(ACTION_ACCEPT);
+        await expect(accept).toHaveAccessibleDescription(why);
+        const before = await rows.first().locator('button').boundingBox();
+        const top = await panel.boundingBox();
 
         await chooseAndPaint(page, () => responses.locator('input[value="none"]').check());
         await expect(waiting).toHaveCount(0);
-        await expect(bench.locator(WORKBENCH_ROLL_THROWN)).toBeVisible();
-        const after = await diceBox.boundingBox();
-        for (const [index, control] of controls.entries()) {
-            await expect(control).toBeEnabled();
-            const now = await control.boundingBox();
-            expect(now.x, `control ${index}, across`).toBeCloseTo(places[index].x, 0);
-            expect(now.y - after.y, `control ${index}, down the dice box`).toBeCloseTo(places[index].y - before.y, 0);
-        }
-        await expect(bench.locator(`${WORKBENCH_ROLL}-total`)).not.toHaveValue('');
+        await expect(bench.locator(ACTION_THROWN)).toBeVisible();
+        await expect(rows).toHaveCount(2);
+        await expect(accept).toBeEnabled();
+        await expect(bench.locator(actionBox(ATTACK_ROLL))).not.toHaveValue('');
+        // The panel stays where it was, and the attack's Roll in its column:
+        // only the line that said what to choose has gone from over it.
+        const now = await panel.boundingBox();
+        expect(now.y).toBeCloseTo(top.y, 0);
+        const after = await rows.first().locator('button').boundingBox();
+        expect(after.x).toBeCloseTo(before.x, 0);
+        expect(before.y - after.y).toBeLessThan(60);
     });
 
     /** Bring a control to where a press was made, as a shorter page can. */
@@ -331,8 +335,8 @@ test.describe('The end of a turn on the adventure dashboard', () => {
     for (const { name, pressed, post, ready, expectStatus } of [
         {
             name: 'the last Accept',
-            pressed: `${WORKBENCH_ROLL}-accept`,
-            post: EXPEDITION_POSTS.workbenchState,
+            pressed: ACTION_ACCEPT,
+            post: EXPEDITION_POSTS.actionAccept,
             ready: async (page, table) => {
                 await strikeAndMiss(page, table, table.memberRef, table.beastRef);
                 await aMissTyped(page, table, table.beastRef, table.memberRef);
@@ -391,18 +395,4 @@ beast.save(update_fields=['fatigue_damage'])
             await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
         });
     }
-
-    test('the damage of the last blow can still be set once the turn is over', async ({ page }) => {
-        test.setTimeout(150000);
-        const table = await aTable(page, 'E2E Turn damage');
-        const { bench, dashboard, memberRef, beastRef } = table;
-        await strikeAndMiss(page, table, memberRef, beastRef);
-        await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
-        await stateOnTheWorkbench(page, await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
-        const owed = bench.locator(WORKBENCH_ROLL_THROWN);
-        while (await owed.count()) {
-            await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute('min'));
-        }
-        await expect(bench.locator(TURN_OVER).locator(DAMAGE_SET)).toBeVisible();
-    });
 });

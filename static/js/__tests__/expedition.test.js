@@ -110,7 +110,6 @@ function foundRow(id) {
         </form>`;
 }
 
-const SET_URL = '/tarmar/gm/expeditions/4/workbench/set-damage/';
 const INITIATIVE_URL = '/tarmar/gm/expeditions/4/combat/set-initiative/';
 
 /** The initiative total set by hand, folded, as the server draws it for a
@@ -386,41 +385,21 @@ describe('the initiative total set by hand', () => {
     });
 });
 
-describe('what is typed for one blow, pair, roll or attack is never left in another\'s box', () => {
-    /** The last blow's damage form, as the server draws it. */
-    const damageOf = (action, fatigue, body) => `
-        <details data-expedition-details="workbench-set-${action}">
-            <summary>Set the damage by hand</summary>
-            <form action="${SET_URL}" data-expedition-action>
-                <input type="number" name="fatigue" value="${fatigue}" data-focus-key="workbench-set-fatigue-${action}">
-                <input type="number" name="body" value="${body}" data-focus-key="workbench-set-body-${action}">
-            </form>
-        </details>`;
-    /** The workbench's facts, and the box of the roll it asks for. */
+describe('what is typed for one pair, roll or attack is never left in another\'s box', () => {
+    /** The workbench's facts, and the box of a roll. */
     const bench = (pair, roll) => `
         <form action="/choose/" data-expedition-action data-expedition-typed-for="${pair}">
             <select name="arc" data-focus-key="workbench-arc"><option>front</option><option>rear</option></select>
             <input type="number" name="range" value="1" data-focus-key="workbench-range">
             <input type="number" name="modifier" value="0" data-focus-key="workbench-modifier">
         </form>
-        <form action="/state/" data-expedition-action data-expedition-typed-for="${pair},${roll}">
-            <input type="number" name="total" data-focus-key="expedition-workbench-roll-total">
+        <form action="/roll/" data-expedition-action data-expedition-typed-for="${pair},${roll}">
+            <input type="number" name="total" data-focus-key="expedition-roll-total">
         </form>`;
     const draw = (combat) => expedition.paint({ panels: { combat } });
     const values = (...keys) => keys.map((key) => byKey(key).value);
     const FACTS = ['workbench-arc', 'workbench-range', 'workbench-modifier'];
     const type = (typed) => Object.entries(typed).forEach(([key, value]) => { byKey(key).value = value; });
-
-    test('the damage of the next blow resolved is the server\'s, its fold shut', () => {
-        loadPage(undefined, { combat: damageOf(5, 4, 0) });
-        document.querySelector('[data-expedition-details="workbench-set-5"]').open = true;
-        type({ 'workbench-set-fatigue-5': '50', 'workbench-set-body-5': '20' });
-        draw(damageOf(5, 4, 0));
-        expect(values('workbench-set-fatigue-5', 'workbench-set-body-5')).toEqual(['50', '20']);
-        draw(damageOf(9, 7, 1));
-        expect(values('workbench-set-fatigue-9', 'workbench-set-body-9')).toEqual(['7', '1']);
-        expect(document.querySelector('[data-expedition-details="workbench-set-9"]').open).toBe(false);
-    });
 
     test('the arc, the range and the modifier stay with their pair', () => {
         const typed = { 'workbench-arc': 'rear', 'workbench-range': '12', 'workbench-modifier': '99' };
@@ -437,16 +416,16 @@ describe('what is typed for one blow, pair, roll or attack is never left in anot
 
     test('a die typed stays with its roll, and the focus passes to the next', () => {
         loadPage(undefined, { combat: bench('1,member-7,figure-21', ',1d20') });
-        type({ 'expedition-workbench-roll-total': '14' });
-        byKey('expedition-workbench-roll-total').focus();
+        type({ 'expedition-roll-total': '14' });
+        byKey('expedition-roll-total').focus();
         draw(bench('1,member-7,figure-21', ',1d20'));
-        expect(values('expedition-workbench-roll-total')).toEqual(['14']);
+        expect(values('expedition-roll-total')).toEqual(['14']);
         draw(bench('1,member-7,figure-21', '9,2d6'));
-        expect(values('expedition-workbench-roll-total')).toEqual(['']);
-        expect(document.activeElement).toBe(byKey('expedition-workbench-roll-total'));
-        type({ 'expedition-workbench-roll-total': '5' });
+        expect(values('expedition-roll-total')).toEqual(['']);
+        expect(document.activeElement).toBe(byKey('expedition-roll-total'));
+        type({ 'expedition-roll-total': '5' });
         draw(bench('1,figure-21,member-7', '9,2d6'));
-        expect(values('expedition-workbench-roll-total')).toEqual(['']);
+        expect(values('expedition-roll-total')).toEqual(['']);
     });
 
     test('what is typed over one attack is not left for the one that moved into its place', () => {
@@ -521,7 +500,7 @@ describe('an action form', () => {
 
     test('an answer that changed nothing is said beside the form too, and stays', async () => {
         const set = `${refusal()}
-            <form id="set-form" action="${SET_URL}" data-expedition-action>
+            <form id="set-form" action="${INITIATIVE_URL}" data-expedition-action>
                 <input type="number" name="fatigue" value="4" data-focus-key="set-fatigue">
                 <button type="submit" data-focus-key="set">Set</button>
                 <p data-expedition-unchanged hidden></p>
@@ -532,7 +511,7 @@ describe('an action form', () => {
             success: true, said: 'It takes 4 already', unchanged: true, panels: { combat: set },
         }));
 
-        await submit(SET_URL);
+        await submit(INITIATIVE_URL);
         await flush();
 
         expect(note().hidden).toBe(false);
@@ -542,7 +521,7 @@ describe('an action form', () => {
         // A change is said by the log and the figures it moved: the place
         // beside the form is drawn empty again.
         global.fetch.mockReturnValue(recorded({ combat: set }, 'It takes 5'));
-        await submit(SET_URL);
+        await submit(INITIATIVE_URL);
         await flush();
         expect(note().hidden).toBe(true);
         expect(statusText()).toBe('It takes 5');
@@ -1215,6 +1194,33 @@ describe('an answer draws only what the change touched', () => {
         byKey('workbench-actor').form.requestSubmit();
         await flush();
         expect(byKey('workbench-actor').value).toBe('');
+    });
+
+    test('an action\'s dice refused are drawn as they now stand, the refusal said beside them', async () => {
+        const dice = (total) => `
+            <p data-expedition-error hidden id="panel-error"></p>
+            <div data-expedition-error-scope>
+                <form action="/dice/" data-expedition-action data-action-form data-expedition-typed-for="blow">
+                    <input name="total" value="${total}" data-focus-key="action-total">
+                    <p data-expedition-error hidden id="dice-error"></p>
+                    <button type="submit" formaction="/accept/">Accept</button>
+                </form>
+            </div>`;
+        loadPage(undefined, { combat: dice('12') });
+        byKey('action-total').value = '3';
+        const { form } = byKey('action-total');
+        global.fetch.mockReturnValue(jsonResponse(
+            { error: 'These have changed', panels: { combat: dice('20') } }, { ok: false, status: 409 },
+        ));
+        const sent = await expedition.submitAction(form, form.querySelector('button'), { total: '3', key: 'blow' });
+        expect(sent).toBe(false);
+        const [address, options] = global.fetch.mock.calls.at(-1);
+        expect(address).toContain('/accept/');
+        expect(JSON.parse(options.body)).toEqual({ total: '3', key: 'blow' });
+        expect(byKey('action-total').value).toBe('20');
+        expect(document.getElementById('dice-error').textContent).toBe('These have changed');
+        expect(document.getElementById('dice-error').hidden).toBe(false);
+        expect(document.getElementById('panel-error').hidden).toBe(true);
     });
 
     test('a figure typed for a card that is gone is dropped with the card', async () => {
@@ -2882,16 +2888,16 @@ describe('an answer that comes in the middle of a press is drawn once the press 
         });
 
         test('one of another address come to stand there is not pending', async () => {
-            const over = (pairing) => `<form action="/pairings/${pairing}/start-over/" data-expedition-action>
-                <button type="submit" data-focus-key="start-over">Start over</button></form>`;
-            days().innerHTML = over(1);
+            const part = (pairing) => `<form action="/pairings/${pairing}/unpair/" data-expedition-action>
+                <button type="submit" data-focus-key="part">Part</button></form>`;
+            days().innerHTML = part(1);
             ask();
-            press('start-over');
-            await answer(over(2));
-            press('start-over');
+            press('part');
+            await answer(part(2));
+            press('part');
             await pass(1);
-            expect(bodies('/pairings/1/start-over/')).toHaveLength(1);
-            expect(bodies('/pairings/2/start-over/')).toHaveLength(1);
+            expect(bodies('/pairings/1/unpair/')).toHaveLength(1);
+            expect(bodies('/pairings/2/unpair/')).toHaveLength(1);
         });
 
         test('a day more pressed again is not sent in a terrain not shown', async () => {

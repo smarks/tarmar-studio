@@ -15,13 +15,14 @@ from django.utils.html import escape
 from battle.models import BattleEvent
 from expeditions import initiative, undo
 from expeditions.combat import SETUP_STANCE
+from expeditions.dice import HeldDice
 from expeditions.events import record_event
 from expeditions.log_entries import (
     Detail,
     LogEntry,
     entry_of,
     heading_of,
-    played_entry,
+    plain_entry_of,
 )
 from expeditions.models import (
     KIND_ACTION,
@@ -29,6 +30,7 @@ from expeditions.models import (
     KIND_MEMBER_ADDED,
     KIND_SURVIVAL_SAVE,
     ExpeditionEvent,
+    ExpeditionFigure,
     Seat,
 )
 from expeditions.resolve import (
@@ -55,6 +57,7 @@ from .test_resolve import (
     ResolveTestCase,
 )
 from .test_shots import ShotsTestCase
+from .test_workbench_resolve import DAMAGE_FACE
 
 #: The wolf's bite on Kael, as each heading must read.
 BITE_HIT = "Test Wolf attacks Kael with Bite at 1 hex: hit"
@@ -214,7 +217,7 @@ class AnActionSLineTest(ResolveTestCase):
             with self.subTest(letter=letter):
                 with locked(self.expedition.pk, self.game_master) as expedition:
                     event = resolve_own_action(
-                        expedition, self.game_master, seat, letter
+                        expedition, self.game_master, seat, letter, HeldDice([])
                     )
                 (line,) = event.lines
                 self.assertNotEqual(event.message, line)
@@ -423,7 +426,7 @@ class AShotAndAThrowTest(ShotsTestCase):
 
 class ASettingTest(DamageSetTestCase):
     def test_the_blow_played_again_is_drawn_under_the_setting_as_an_action(self):
-        setting = self.set(self.bitten(), 1, 0)
+        setting = self.set_after(self.bitten(), 1, 0)
         entry = entry_of(setting)
         self.assertEqual(entry.heading, setting.message)
         (blow,) = entry.details
@@ -434,7 +437,7 @@ class ASettingTest(DamageSetTestCase):
         )
 
     def test_the_dice_it_set_aside_are_under_it_beside_the_blow(self):
-        setting = self.set(self.bitten(), 1, 0)
+        setting = self.set_after(self.bitten(), 1, 0)
         left_over = "The blow's dice the setting no longer asked for"
         setting.lines = [*setting.lines, left_over]
         entry = entry_of(setting)
@@ -458,21 +461,15 @@ class ASettingTest(DamageSetTestCase):
         )
 
     def test_the_workbench_draws_its_outcome_as_the_log_does(self):
-        """Before Resolve, what the dice held would do; after, what they
-        did: the summary, and the dice under it, never beside it."""
+        """What the action did, above the choices as the last blow (#520):
+        the summary, and the dice under it, never beside it."""
         self.chosen()
-        hit = self.hit()
-        self.state(hit)
-        self.state(3)
-        before = self.read().outcome
-        assert before is not None and not before.written
-        self.assertEqual(before.entry.heading, BITE_HIT + STATED)
-        event = self.resolve_now()
-        # Resolved, it is drawn above the choices as the last blow (#520).
+        self.throw(self.hit(), DAMAGE_FACE)
+        event = self.accept()
         after = self.read().last_blow
-        assert after is not None and after.written
-        self.assertEqual(after.entry, entry_of(event))
-        self.assertEqual(after.entry.details, before.entry.details)
+        assert after is not None
+        self.assertEqual(after.entry, plain_entry_of(event, ()))
+        self.assertEqual(after.entry.heading, BITE_HIT)
         self.assertNotIn(
             summary_message(event), [detail.text for detail in after.entry.details]
         )
@@ -482,19 +479,59 @@ class ASettingTest(DamageSetTestCase):
             self.client.get(self.url("dashboard")).content.decode(),
         )
         self.assertIn(
-            f'<p class="expedition-workbench-outcome-summary">{escape(BITE_HIT + STATED)}</p>',
+            f'<p class="expedition-workbench-outcome-summary">{escape(BITE_HIT)}</p>',
             bench,
         )
         under = found(r'<ul class="expedition-log-under">.*</ul>', bench)
         for detail in after.entry.details:
             self.assertIn(f"<li>{escape(detail.text)}", under)
 
-    def test_played_without_a_summary_its_lines_are_under_no_heading(self):
-        told = [{ENGINE_EVENT_TYPE: BattleEvent.ROLL, ENGINE_MESSAGE: "a roll"}]
-        told.append({ENGINE_EVENT_TYPE: BattleEvent.STATUS, ENGINE_MESSAGE: "a status"})
+    def test_the_workbench_leaves_the_engine_s_asides_to_the_log(self):
+        """The number a roll was measured against with them, and nothing of
+        a name, nor how the die was made. No "TN" is on the combat panel."""
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
+            display_name="Fang (old)"
+        )
+        self.chosen()
+        self.throw(self.hit(), DAMAGE_FACE)
+        event = self.accept()
+        logged = [detail.text for detail in entry_of(event).details]
+        self.assertTrue(any(" vs TN " in line for line in logged), logged)
+        self.assertTrue(any("stopped by armour" in line for line in logged), logged)
+        last = self.read().last_blow
+        assert last is not None
         self.assertEqual(
-            played_entry(told, ["a roll", "a status"], stated=False),
-            LogEntry(heading="", details=(Detail("a roll"), Detail("a status"))),
+            last.entry.heading, "Fang (old) attacks Kael with Bite at 1 hex: hit"
+        )
+        attack, damage, taken = (detail.text for detail in last.entry.details)
+        self.assertRegex(
+            attack, r"^Fang \(old\) attack 1d20: \[\d+\] \(rolled\) \+\d+ = \d+ — hit$"
+        )
+        self.assertRegex(damage, r"^Fang \(old\) damage .* \(rolled\) .*= \d+$")
+        self.assertRegex(taken, r"^Kael takes \d+ damage$")
+        self.login_as(self.game_master)
+        page = self.client.get(self.url("dashboard")).content.decode()
+        start = page.index('data-expedition-panel="combat"')
+        panel = page[start : page.index('id="expedition-log"')]
+        self.assertIn("expedition-workbench-last-blow", panel)
+        self.assertNotRegex(panel, r"\bTN\b")
+
+    def test_a_roll_that_must_not_pass_a_number_leaves_it_out_too(self):
+        roll = {
+            ENGINE_EVENT_TYPE: BattleEvent.ROLL,
+            ENGINE_PAYLOAD: {
+                "versus": "DEX",
+                "target_number": 12,
+                "roll_under": True,
+            },
+        }
+        line = "Kael draw dagger 3d6: 9 (typed in) = 9 vs DEX 12 (need 12 or less) — ok"
+        event = ExpeditionEvent(
+            kind=KIND_ACTION, message="", lines=[line], payload={PAYLOAD_ENGINE: [roll]}
+        )
+        self.assertEqual(
+            plain_entry_of(event, ()).details,
+            (Detail("Kael draw dagger 3d6: 9 (typed in) = 9 — ok"),),
         )
 
 

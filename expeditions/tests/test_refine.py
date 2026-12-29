@@ -12,9 +12,9 @@ from bestiary.generation import catalog_queryset, varied_fields
 from characters.combat import ARMOUR_TIERS, MATRIX
 from characters.models import Character
 from common.rolling import Roller, RollerDraws, pinned_dice
-from expeditions import encounters, refine, services
-from expeditions.encounter_views import figure_card_name
-from expeditions.encounters import PAYLOAD_FIGURE, stat_labels
+from expeditions import encounters, refine, services, undo
+from expeditions.cards import figure_card_name
+from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_FIGURES, stat_labels
 from expeditions.figures import (
     ARMOUR_TIER,
     ATTACK_DAMAGE,
@@ -57,7 +57,13 @@ from expeditions.services import (
 from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 
-from .helpers import NO_SAVE, ExpeditionTestCase, as_the_form_sends, base_of
+from .helpers import (
+    NO_SAVE,
+    ExpeditionTestCase,
+    as_the_form_sends,
+    base_of,
+    line_of_a_vary,
+)
 from .test_encounter_views import PanelTestCase, found
 
 A_CLASS, ANOTHER_CLASS = list(MATRIX)[:2]
@@ -405,23 +411,22 @@ class RefineFigureTest(ExpeditionTestCase):
         self.assertEqual(self.wolf.fatigue_damage, 2)
         self.assertEqual(self.wolf.current_fatigue, self.before[FATIGUE_POOL] + 8)
 
-    def test_the_bestiary_s_beast_is_untouched_and_vary_still_starts_from_it(self):
+    def test_the_bestiary_s_beast_is_untouched_and_the_next_is_varied_from_it(self):
         beast = base_of(self.wolf)
         catalog_block = stats_of(beast)
         self.refine({STOPS: self.before[STOPS] + 5, **an_attack(1, "Jaws", "2d6")})
-        refined = self.stored()
         beast.refresh_from_db()
         self.assertEqual(stats_of(beast), catalog_block)
 
         with pinned_dice(3):
-            encounters.vary_figure(self.expedition.pk, self.game_master, self.wolf.pk)
+            added = encounters.add_beasts(
+                self.expedition.pk, self.game_master, name=beast.slug, count=1
+            )
+        another = self.expedition.figures.get(pk=added.payload[PAYLOAD_FIGURES][0])
         from_the_catalog = varied_fields(
             beast, RollerDraws(Roller(seed=3), purpose=encounters.VARIATION_PURPOSE)
         )
-        # The numbers are the catalog's varied, never the refined ones
-        # varied; the attacks, which Vary does not touch, stay as refined.
-        self.assertEqual(self.stored(), {**refined, **from_the_catalog})
-        self.assertEqual(self.stored()[ATTACKS], refined[ATTACKS])
+        self.assertEqual(another.stats, {**catalog_block, **from_the_catalog})
 
     def test_a_form_drawn_before_another_change_is_refused_and_writes_nothing(self):
         """Every box is sent, so a stale form saved would put the old values
@@ -446,16 +451,16 @@ class RefineFigureTest(ExpeditionTestCase):
         self.assertEqual(self.stored(), theirs)
         self.assertEqual(self.kinds(), kinds_before)
 
-    def test_a_form_drawn_before_a_vary_is_refused_too(self):
-        stale = as_the_form_sends(self.before)
-        for seed in range(1, 50):
-            with pinned_dice(seed):
-                encounters.vary_figure(
-                    self.expedition.pk, self.game_master, self.wolf.pk
-                )
-            if self.stored() != self.before:
-                break
-        self.assertNotEqual(self.stored(), self.before)
+    def test_a_form_drawn_before_a_vary_was_undone_is_refused_too(self):
+        line_of_a_vary(
+            self.wolf, self.game_master, {**self.before, STOPS: self.before[STOPS] + 3}
+        )
+        self.wolf.refresh_from_db()
+        stale = as_the_form_sends(self.stored())
+        offered, _why = undo.next_undo(self.expedition)
+        assert offered is not None
+        undo.undo(self.expedition.pk, self.game_master, offered.sequence)
+        self.assertEqual(self.stored(), self.before)
         with self.assertRaises(ExpeditionRefusal):
             refine.refine_figure(
                 self.expedition.pk, self.game_master, self.wolf.pk, stale

@@ -495,11 +495,9 @@
     color: var(--colour-ink-secondary);
 }
 
-/* A button that comes and goes as a box beside it is typed in (#582), and a
-   choice not taken while dice held lock the rest: not there to be seen,
-   heard or pressed, and its room kept, so nothing beside it moves. */
-.expedition-dashboard .button[hidden],
-.expedition-room-kept {
+/* A button that comes and goes as a box beside it is typed in (#582): not there
+   to be seen, heard or pressed, and its room kept, so nothing beside it moves. */
+.expedition-dashboard .button[hidden] {
     visibility: hidden;
 }
 
@@ -811,19 +809,6 @@
     font-size: 0.8rem;
 }
 
-.expedition-stances {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    flex-basis: 100%;
-}
-
-.expedition-stances .button {
-    padding: 0.2rem 0.55rem;
-    font-size: 0.8rem;
-}
-
 /* One pairing on the list of who is set against whom: the two, and its
    Select and Part. */
 .expedition-pairing {
@@ -844,12 +829,6 @@
     flex-basis: 100%;
 }
 
-/* The line the workbench prices. */
-.expedition-exchange-line {
-    margin: 0.2rem 0;
-    font-weight: 700;
-}
-
 /* The combat workbench (#427): the two lists side by side over the Actor
    and Target boxes, which stand side by side too until a phone stacks
    them. */
@@ -867,8 +846,7 @@
 }
 
 .expedition-workbench-selects label,
-.expedition-workbench-facts label,
-.expedition-chosen {
+.expedition-workbench-facts label {
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
@@ -905,55 +883,159 @@
     overflow-wrap: anywhere;
 }
 
-/* A response is one short word beside what it needs: the word is never the
-   part that gives way for want of width. */
-.expedition-workbench-response {
-    overflow-wrap: break-word;
-}
-
-/* A choice locked while dice are held, in words where its control was and as
-   tall, so the dice under it do not move. */
-.expedition-workbench .expedition-chosen {
-    margin: 0;
-}
-
-.expedition-chosen-label,
-.expedition-option-held {
-    font-size: 0.875rem;
-    color: var(--colour-ink-secondary);
-}
-
-.expedition-chosen-value {
+/* A choice's name, with its details in small text on the lines beneath it
+   (issue #595), and where an attack's bonus comes from on a line of its own. */
+.expedition-choice-words {
     display: flex;
-    align-items: center;
-    overflow-wrap: anywhere;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
 }
 
-/* A list's is as tall as the list; a number's box is no taller than words. */
-:where(.expedition-workbench-selects) .expedition-chosen-value,
-:where(.expedition-workbench-facts > .expedition-chosen:first-child) .expedition-chosen-value {
-    min-height: 37px;
+.expedition-choice-breakdown {
+    display: block;
 }
 
-/* The words start where they do beside a radio, so they wrap as they did. */
-.expedition-option-held {
-    padding-left: 1.7rem;
-}
-
-.expedition-workbench-dice {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    /* The buttons and the box for a die share their bottom line, the box's
-       label above it (issue #519). */
-    align-items: flex-end;
+/* The Action Resolution panel (issue #594): a row for each roll, what it is
+   for and what it needs on one line, then Roll, its number, what came of it
+   and, by the damage, the points lost. Reroll and Accept at the foot. */
+.expedition-action {
     margin: 0.5rem 0 0;
-    padding: 0.3rem 0.5rem;
+    padding: 0.3rem 0.75rem 0.6rem;
     border: 1px solid var(--colour-hairline);
 }
 
-.expedition-workbench-dice p,
-.expedition-workbench-outcome {
+.expedition-action > h4 {
+    margin: 0.3rem 0;
+    font-size: 1.2rem;
+}
+
+.expedition-action p {
+    margin: 0.2rem 0;
+    overflow-wrap: anywhere;
+}
+
+.expedition-action .button {
+    margin: 0;
+}
+
+.expedition-action-row {
+    padding: 0.4rem 0;
+    border-top: 1px solid var(--colour-hairline);
+}
+
+.expedition-action-legend span {
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-action-line,
+.expedition-action-number,
+.expedition-action-points {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+    min-width: 0;
+}
+
+.expedition-action-line {
+    align-items: flex-start;
+    gap: 0.4rem 1rem;
+}
+
+/* A number stays beside its Roll, however long what is said of it. */
+.expedition-action-number {
+    flex: 1 1 5rem;
+    flex-wrap: nowrap;
+}
+
+.expedition-action-points {
+    flex: 100 1 auto;
+}
+
+.expedition-action input[type="number"] {
+    flex: none;
+    width: 5rem;
+    min-height: 37px;
+    margin: 0;
+    box-sizing: border-box;
+    text-align: center;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+/* The number in its result's colour too, while the result is its own. */
+.expedition-action-number:has(.is-good:not([data-action-old], [hidden])) input {
+    color: var(--colour-outcome-good);
+}
+
+.expedition-action-number:has(.is-bad:not([data-action-old], [hidden])) input {
+    color: var(--colour-outcome-bad);
+}
+
+.expedition-action-points label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+}
+
+/* What is said of the points stands under them, and does not push them off
+   the damage's line. */
+.expedition-action-points > :is(.expedition-action-wrong, .expedition-saves-note) {
+    flex-basis: 100%;
+    min-width: 0;
+    contain: inline-size;
+}
+
+.expedition-action-verdict {
+    font-size: 1.1rem;
+}
+
+/* A number typed and not sent yet has no result: the one drawn is another
+   number's. Its room is kept. */
+.expedition-action-verdict[data-action-old] {
+    visibility: hidden;
+}
+
+.expedition-action-wrong {
+    min-width: 7rem;
+    color: var(--colour-danger);
+    font-weight: 600;
+}
+
+.expedition-action input[aria-invalid="true"] {
+    border-color: var(--colour-danger);
+}
+
+/* Rows that do nothing now, each in its place: gray, and still readable. */
+.expedition-action-row.is-off .expedition-action-legend,
+.expedition-action-row.is-off .expedition-action-legend span,
+.expedition-action-row.is-off label {
+    color: var(--colour-ink-faint);
+}
+
+.expedition-action input[type="number"]:disabled {
+    background: var(--colour-surface-muted);
+    color: var(--colour-ink-disabled);
+    cursor: not-allowed;
+}
+
+.expedition-action-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--colour-hairline);
+}
+
+#expedition-action-accept,
+#expedition-action-throw {
+    flex: 1 1 14rem;
+}
+
+.expedition-action-foot > p {
     flex-basis: 100%;
     margin: 0;
 }
@@ -1041,6 +1123,16 @@
     border-bottom: 1px solid var(--colour-hairline);
 }
 
+/* Everybody else's rolls for initiative, folded under one line: opened, their
+   rows are the party's, ruled off from the line above them. */
+.expedition-roll-set > details > summary {
+    font-weight: 600;
+}
+
+.expedition-roll-set > details[open] > summary {
+    border-bottom: 1px solid var(--colour-hairline);
+}
+
 .expedition-roll-set .expedition-control-form {
     padding: 0;
 }
@@ -1111,8 +1203,7 @@
 
 /* What to do next, or what a choice costs, in ordinary ink and set off by a
    bar: it is there to be read before anything is pressed. */
-.expedition-next-step,
-.expedition-roll[data-roll-waiting] .expedition-roll-verdict {
+.expedition-next-step {
     margin: 0.3rem 0;
     padding: 0.2rem 0.6rem;
     border-left: 4px solid var(--colour-ink);
@@ -1120,18 +1211,6 @@
     font-weight: 600;
     color: var(--colour-ink);
     overflow-wrap: anywhere;
-}
-
-/* A roll that waits for a choice: its place kept, everything in it but what
-   to choose gray, its label still dark enough to read. */
-.expedition-roll[data-roll-waiting] .expedition-roll-label {
-    color: var(--colour-ink-faint);
-}
-
-.expedition-roll[data-roll-waiting] input:disabled {
-    background: var(--colour-surface-muted);
-    color: var(--colour-ink-disabled);
-    cursor: not-allowed;
 }
 
 .expedition-turn-over > h4 {
@@ -1169,12 +1248,6 @@
     flex: 1 1 14rem;
     font-size: 0.9rem;
     color: var(--colour-ink-secondary);
-}
-
-/* The dice held on the workbench. */
-.expedition-stated-so-far {
-    margin: 0 0 0.3rem;
-    font-weight: 600;
 }
 
 /* In the log, the words that say how a line came out, by what they mean for
@@ -1447,14 +1520,8 @@
         box-sizing: border-box;
     }
 
-    .expedition-stances .button {
-        min-height: 44px;
-        box-sizing: border-box;
-    }
-
     .expedition-workbench-option,
-    .expedition-workbench-response,
-    .expedition-workbench .expedition-chosen-value {
+    .expedition-workbench-response {
         min-height: 44px;
         box-sizing: border-box;
     }
@@ -1512,15 +1579,21 @@
         margin: 0;
         box-sizing: border-box;
     }
-
-    /* As tall as with its radio, though it has none while dice are held. */
-    .expedition-option-held {
-        min-height: calc(44px + 0.4rem);
-    }
 }
 
 /* A phone. (The stage's panels are one column there, by the block below.) */
 @media (max-width: 43.6875em) {
+    /* The points lost side by side, each box under its name. */
+    .expedition-action-points label {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.2rem;
+    }
+
+    .expedition-action-foot .button {
+        flex: 1 1 auto;
+    }
+
     /* The bar's buttons take its whole width: New expedition at one edge, the
        menu at the other, where what it holds has the screen's width to be
        drawn in, and End (or Reopen) under the menu, across from New. */
@@ -1559,21 +1632,6 @@
     .expedition-roll-set .expedition-roll > p.expedition-roll-verdict,
     .expedition-roll-set .expedition-roll > p.expedition-saves-note {
         grid-column: 1 / -1;
-    }
-
-    /* The damage set by hand stays on one row: its boxes give up the room
-       it needs, and still show five digits. */
-    form[data-damage-set] .expedition-control-row {
-        gap: 0.5rem 0.4rem;
-    }
-
-    form[data-damage-set] .expedition-control-row label {
-        gap: 0.25rem;
-    }
-
-    form[data-damage-set] input[type="number"] {
-        width: 4rem;
-        padding: 0.4rem 0.3rem;
     }
 }
 

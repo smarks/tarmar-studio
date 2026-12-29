@@ -14,6 +14,7 @@ const {
     createBattleViaSetup, battleRowOnList,
     untilAnswered,
     POSTS,
+    searchPicker,
 } = require('./fixtures');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
@@ -50,6 +51,7 @@ test.describe('Battle setup', () => {
         await beastForm.locator('select[name="slug"]').selectOption('dire-wolf');
         await beastForm.locator('button').click();
         await adminPage.waitForURL(setupUrl);
+        await searchPicker(adminPage, '#character-filter', characterName);
         const shelfRow = adminPage.locator('.setup-character', { hasText: characterName });
         await shelfRow.locator(`button:has-text("${battleWord('battle_setup', 'add_character')}")`).click();
         await adminPage.waitForURL(setupUrl);
@@ -109,6 +111,7 @@ test.describe('Battle setup', () => {
         // character is on the shelf ready to seat.
         await adminPage.waitForURL(setupUrl);
         await expect(adminPage.locator('.muster-entry')).toHaveCount(1);
+        await searchPicker(adminPage, '#character-filter', characterName);
         const shelfRow = adminPage.locator('.setup-character', { hasText: characterName });
         await shelfRow.locator(`button:has-text("${battleWord('battle_setup', 'add_character')}")`).click();
         await adminPage.waitForURL(setupUrl);

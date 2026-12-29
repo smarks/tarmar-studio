@@ -130,16 +130,6 @@ describe('a roll waiting to be accepted', () => {
         expect([verdict(), marked()]).toEqual(['lives', false]);
     });
 
-    test('one that waits for a choice is left as the server drew it, off, its words kept', () => {
-        document.body.innerHTML = roll('', []).replace('data-roll ', 'data-roll data-roll-waiting ')
-            .replaceAll('data-roll-accept', 'disabled data-roll-accept')
-            .replace('aria-live="polite">', 'aria-live="polite">Choose a response');
-        refresh(document);
-        type('12');
-        expect(verdict()).toBe('Choose a response');
-        expect(accepts()).toEqual([false, false]);
-    });
-
     test('another box typed in changes nothing', () => {
         document.body.insertAdjacentHTML('beforeend', '<input type="number" name="total" id="elsewhere">');
         const box = document.getElementById('elsewhere');
@@ -865,5 +855,116 @@ describe('several rolls waiting to be accepted together', () => {
             byKey('set-a-accept').click();
             expect(global.fetch).toHaveBeenCalledTimes(2);
         });
+    });
+});
+
+describe('the rolls folded under one line', () => {
+    const byKey = (key) => document.querySelector(`[data-focus-key="${key}"]`);
+    const why = () => document.querySelector('[data-roll-set-why-not]');
+    const fold = () => document.querySelector('details');
+
+    /** A party's row, which sends the fold beside its own roll. */
+    const listed = (who, isLast) => row(who)
+        .replace('<div data-roll ', `<div data-roll data-roll-name="${who}" ${isLast ? 'data-roll-takes-folded' : ''} `)
+        .replace('data-expedition-gathered', 'data-expedition-gathered data-expedition-sends-folded="others"');
+    const folded = (who, thrown) => row(who, thrown).replace('<div data-roll ', `<div data-roll data-roll-name="${who}" `);
+
+    const panel = (party, others) => `<div id="set" data-roll-set data-why-not="${WHY_NOT}" data-expedition-focus-after="actor"
+        data-fold-why-not="Open it: {names} are wrong" data-fold-why-not-one="Open it: {names} is wrong" data-joiner=", ">
+        <div data-roll-set-listed>${party.join('')}</div>
+        ${others.length ? `<details data-expedition-details="initiative-others" data-roll-set-folded>
+            <summary data-focus-key="fold">Everyone else</summary>${others.join('')}</details>` : ''}
+        <form action="/accept/" data-expedition-action data-expedition-gathers="rolls">
+            <button type="submit" data-focus-key="set-accept-all" data-roll-set-accept>Accept all</button>
+            <p data-roll-set-why-not hidden></p>
+        </form></div><select data-focus-key="actor"></select>`;
+
+    function typeFor(who, value) {
+        byKey(`set-${who}-total`).value = value;
+        byKey(`set-${who}-total`).dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    /** Open or shut the fold, and tell the page as a browser does. */
+    function setOpen(open) {
+        fold().open = open;
+        fold().dispatchEvent(new Event('toggle'));
+    }
+
+    function draw(party, others) {
+        document.body.innerHTML = `<main id="expedition-dashboard"><p role="status" data-expedition-status></p>
+            <div data-expedition-panel="combat">${panel(party, others)}</div></main>`;
+        require('../expedition-roll.js').init();
+        require('../expedition.js').init();
+    }
+
+    async function press(key, party, others) {
+        global.fetch = jest.fn(() => jsonResponse({ success: true, panels: { combat: panel(party, others) }, said: '' }));
+        pressTab();
+        byKey(key).focus();
+        byKey(key).click();
+        await jest.advanceTimersByTimeAsync(DOUBLE_PRESS_MS);
+        return JSON.parse(global.fetch.mock.calls[0][1].body);
+    }
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.resetModules();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    test('one of the party\'s sends the fold as it stands; one in it, and Accept all, send each once', async () => {
+        draw([listed('a'), listed('b')], [folded('c')]);
+        typeFor('c', '2');
+        const own = (key, total = '4') => ({ key, shown: '1-4', total });
+        expect(await press('set-accept-all', [listed('a'), listed('b')], [folded('c')]))
+            .toEqual({ rolls: [own('a'), own('b'), own('c', '2')] });
+        expect(await press('set-a-accept', [listed('b', true)], [folded('c')]))
+            .toEqual({ ...own('a'), others: [own('c', '2')] });
+        // Typed in the shut fold and not taken: kept.
+        expect(byKey('set-c-total').value).toBe('2');
+        expect(await press('set-c-accept', [listed('b')], [])).toEqual(own('c', '2'));
+        expect(await press('set-b-accept', [], [])).toEqual({ ...own('b'), others: [] });
+    });
+
+    test('a wrong number in the shut fold is named under Accept all, and said by its own row once open', () => {
+        draw([listed('a'), listed('b')], [folded('c'), folded('d')]);
+        typeFor('c', '9');
+        expect([isAway(byKey('set-accept-all')), why().hidden, why().textContent]).toEqual([true, false, 'Open it: c is wrong']);
+        typeFor('d', '9');
+        expect(why().textContent).toBe('Open it: c, d are wrong');
+        typeFor('a', '9');
+        expect(why().textContent).toBe(`${WHY_NOT} Open it: c, d are wrong`);
+        setOpen(true);
+        expect(why().textContent).toBe(WHY_NOT);
+        setOpen(false);
+        ['a', 'c', 'd'].forEach((who) => typeFor(who, '1'));
+        expect([isAway(byKey('set-accept-all')), why().hidden, why().textContent]).toEqual([false, true, '']);
+    });
+
+    test('only the row that takes the fold with it loses its Accept to a wrong number there', () => {
+        draw([listed('a'), listed('b')], [folded('c')]);
+        typeFor('c', '9');
+        expect(['a', 'b', 'c'].map((who) => isAway(byKey(`set-${who}-accept`)))).toEqual([false, false, true]);
+        jest.resetModules();
+        draw([listed('b', true)], [folded('c')]);
+        typeFor('c', '9');
+        expect(isAway(byKey('set-b-accept'))).toBe(true);
+        typeFor('c', '2');
+        expect(isAway(byKey('set-b-accept'))).toBe(false);
+        typeFor('b', '9');
+        expect(isAway(byKey('set-b-accept'))).toBe(true);
+    });
+
+    test('the fold stays as it was left, and the keyboard never goes into it while it is shut', async () => {
+        draw([listed('a'), listed('b')], [folded('c')]);
+        // The row before it, in view, sooner than the one after it, folded.
+        await press('set-b-accept', [listed('a')], [folded('c')]);
+        expect([fold().open, document.activeElement]).toEqual([false, byKey('set-a')]);
+        // None left in view: the line that opens the fold.
+        await press('set-a-accept', [], [folded('c'), folded('d')]);
+        expect(document.activeElement).toBe(byKey('fold'));
+        setOpen(true);
+        await press('set-c-accept', [], [folded('d')]);
+        expect([fold().open, document.activeElement]).toEqual([true, byKey('set-d')]);
     });
 });

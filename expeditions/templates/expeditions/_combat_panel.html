@@ -16,11 +16,11 @@ is over there is no Select, since there is nobody left to choose (#582).
 Rendered for the dashboard and again, from the records, in the answer to
 every change that touches a fighter. Takes combat (a CombatTable), expedition,
 can_change, arcs (each arc and its word), max_range, max_modifier,
-bench_drawn (the combat workbench with the roll it asks for, read when
-drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words and words.
+bench_drawn (the combat workbench with the rolls for initiative, read when
+drawn), combat_words, workbench_words, action_words, roll_words, edit_panel_words, party_words and words.
 {% endcomment %}
 {% load expeditions wording %}
-{% with table=combat drawn=bench_drawn %}{% with bench=drawn.read roll=drawn.shown_roll %}
+{% with table=combat drawn=bench_drawn %}{% with bench=drawn.read %}
 {% include "expeditions/_refusal.html" with message="" %}
 <div class="expedition-combat-turn">
     <strong id="expedition-turn" data-turn="{{ table.turn }}" tabindex="-1" data-focus-key="turn">{% filled combat_words.turn turn=table.turn %}</strong>
@@ -32,7 +32,7 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
     {% endif %}
 </div>
 {% saves_waiting_at "turn" %}
-{# The turn's movement order as the engine gives it for the rolls accepted so far (expeditions.initiative), then whoever has not rolled; under it the rolls still owed, a row a fighter, which name who they are (_roll_set.html). Why the first to move is not chosen meanwhile is the workbench's to say. #}
+{# The turn's movement order as the engine gives it for the rolls accepted so far (expeditions.initiative), then whoever has not rolled; under it the rolls still owed, a row for each of the party and everybody else's folded under one line, which name who they are (_roll_set.html). Why the first to move is not chosen meanwhile is the workbench's to say. #}
 <div class="expedition-initiative" id="expedition-initiative" data-initiative-rolled="{{ table.initiative.rolled|yesno:'1,0' }}">
     {% with reading=table.initiative %}
     {% if bench.order %}
@@ -77,7 +77,7 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
 {# One action chosen at a time: the actor, the target, the option and the response (expeditions.workbench). #}
 {% if can_change %}{% include "expeditions/_workbench.html" with bench=bench %}{% endif %}
 {% if can_change %}
-<p class="expedition-saves-note" id="expedition-combat-note">{% filled combat_words.no_dice_note roll=roll_words.roll_button accept=roll_words.accept_button accept_rest=roll_words.accept_rest_button %}</p>
+<p class="expedition-saves-note" id="expedition-combat-note">{% filled combat_words.no_dice_note roll=roll_words.roll_button accept=action_words.accept_button %}</p>
 {% else %}
 <p class="party-none" id="expedition-combat-ended">{{ combat_words.ended }}</p>
 {% endif %}
@@ -100,7 +100,6 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
     {% for entry in bench.pairings %}
     <li class="expedition-pairing" data-pairing-id="{{ entry.pairing_id }}" data-expedition-error-scope>
         <span class="expedition-pairing-title">{{ entry.title }}</span>
-        {% if entry.held %}<span class="expedition-chip">{{ entry.held }}</span>{% endif %}
         {% if can_change %}
         {% include "expeditions/_refusal.html" with message="" %}
         <div class="expedition-member-controls">
@@ -114,11 +113,9 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
             </form>
             {% endif %}
             {% endif %}
-            {% if entry.part_why_not %}<span class="expedition-saves-note" id="expedition-pairing-{{ entry.pairing_id }}-part-why-not">{{ entry.part_why_not }}</span>{% else %}
             <form method="post" action="{% url 'expeditions:unpair' expedition.pk entry.pairing_id %}" data-expedition-action>
                 <button type="submit" class="button secondary" data-focus-key="unpair-{{ entry.pairing_id }}">{{ combat_words.unpair_button }}</button>
             </form>
-            {% endif %}
         </div>
         {% endif %}
     </li>

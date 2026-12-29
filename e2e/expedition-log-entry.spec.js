@@ -10,14 +10,14 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
+    test, expect, loginAs, TEST_ADMIN, createNamedCharacter,
 } = require('./fixtures');
 const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
 const {
-    EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
+    startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
     expeditionIdOf, LOG_ENTRY, COMBAT, WORKBENCH_LAST_BLOW, partyCards, othersCards, fighterRef,
-    chooseThePricedAttack, typeAHit,
+    chooseThePricedAttack, typeAHit, onTheRecord,
 } = require('./expedition');
 
 /** A phone's screen, as the mobile preset of the browser pane has it. */
@@ -79,7 +79,7 @@ test.describe('The adventure dashboard: an action in the log', () => {
         // The hit typed, each die the least it can show: the same blow on
         // every run, where dice the site rolled could miss or fumble (#527).
         await typeAHit(page);
-        await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
+        await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toBeVisible();
 
         const action = newestAction(dashboard);
         const line = page.locator(`${LOG_ENTRY}[data-event-sequence="${action.sequence}"]`);
@@ -109,10 +109,14 @@ test.describe('The adventure dashboard: an action in the log', () => {
             .toHaveCount(1);
 
         // The workbench's outcome, kept above the choices once resolved
-        // (#520), is drawn the same way: the summary, and the dice under it.
+        // (#520), is drawn the same way, the summary and the dice under it,
+        // but without the engine's asides, which are the log's (#597).
+        const { lastBlow } = onTheRecord(dashboard);
         const outcome = page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`);
-        await expect(outcome.locator('.expedition-workbench-outcome-summary')).toHaveText(action.heading);
-        await expect(outcome.locator('.expedition-log-under > li')).toHaveText(action.details);
+        await expect(outcome.locator('.expedition-workbench-outcome-summary')).toHaveText(lastBlow.summary);
+        await expect(outcome.locator('.expedition-log-under > li')).toHaveText(lastBlow.details);
+        await expect(line).toContainText(/\bTN\b/);
+        await expect(page.locator(COMBAT)).not.toContainText(/\bTN\b/);
 
         // One level in, on a desk and on a phone.
         for (const size of [null, PHONE]) {

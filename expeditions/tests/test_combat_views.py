@@ -17,13 +17,13 @@ from characters.models import Character
 from common.rolling import Roller
 from common.signed_numbers import signed
 from common.test_helpers import create_character, main_of
-from expeditions import combat, encounters, services, views, workbench
+from expeditions import action_due, combat, encounters, services, views, workbench
 from expeditions import days as day_count
+from expeditions.cards import encounter_title_name
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.combat_views import (
     ACTION_PANELS,
     ARRANGED_PANELS,
-    HAPPENED_PANELS,
     UNDO_PANELS,
 )
 from expeditions.log_entries import entry_of
@@ -31,9 +31,9 @@ from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
     ARCS,
-    KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
+    ActionDue,
     ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
@@ -42,7 +42,7 @@ from expeditions.models import (
 )
 from expeditions.panels import PANEL_PARTY, PANEL_SAVES, TURN_PANELS
 from expeditions.saves_waiting import WAITING_PLACES
-from expeditions.seating import DEFENDING, DODGING, PRONE
+from expeditions.seating import DEFENDING, PRONE
 from expeditions.undo import offer
 from expeditions.views import (
     CARD_CHANGE_PANELS,
@@ -57,12 +57,15 @@ from expeditions.workbench import RESPONSE_NONE
 from parties.models import PartyMembership
 
 from .helpers import (
-    accept_form,
+    action_form,
     as_sent,
+    boxes_in_use,
     pair,
+    set_stance,
     survival_save_showing,
     without_colour,
 )
+from .older_release import set_stance_on_the_card
 from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -173,8 +176,7 @@ class ThePanelTest(CombatPanelTestCase):
             escape(
                 said.no_dice_note.format(
                     roll=words().roll.roll_button,
-                    accept=words().roll.accept_button,
-                    accept_rest=words().roll.accept_rest_button,
+                    accept=words().action_panel.accept_button,
                 )
             ),
             panel,
@@ -197,12 +199,8 @@ class ThePanelTest(CombatPanelTestCase):
             card,
         )
         self.assertIn(escape(party.in_hand.format(weapon="Broadsword")), card)
-        # A button for each stance, each saying which and that a press takes it.
-        for stance in (DEFENDING, DODGING, PRONE):
-            with self.subTest(stance=stance):
-                self.assertIn(f'name="stance" value="{stance}"', card)
-        self.assertEqual(card.count('name="taken" value="1"'), 3)
-        self.assertEqual(card.count(f'action="{self.url("stance")}"'), 3)
+        # What anybody does is chosen on the workbench (issue #597).
+        self.assertNotRegex(card, "<(form|button|input|select)")
 
     def test_a_fighter_who_cannot_be_seated_is_said_to_be_and_has_no_control(self):
         unfinished = create_character(self.player, name="Half Made", fatigue_roll=None)
@@ -213,11 +211,11 @@ class ThePanelTest(CombatPanelTestCase):
             escape(words().refusals.not_seated.format(name="Half Made")), card
         )
 
-    def test_one_out_of_the_fight_is_said_to_be_and_takes_no_stance(self):
+    def test_one_out_of_the_fight_is_said_to_be(self):
         Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=self.fatigue)
         card = self.card(self.kael_ref)
         self.assertIn(escape(words().combat_panel.unconscious), card)
-        self.assertNotIn(self.url("stance"), card)
+        self.assertNotRegex(card, "<(form|button|input|select)")
 
     def test_each_pairing_is_listed_with_select_and_part(self):
         pairing = self.kael_at_the_wolf()
@@ -248,11 +246,12 @@ class ThePanelTest(CombatPanelTestCase):
         pairing = self.kael_at_the_wolf(arc=ARC_REAR, modifier=2)
         bench = self.priced(pairing)
         exchange = read_exchange(self.fresh(pairing))
-        line = found(r'<p class="expedition-exchange-line"[^>]*>.*?</p>', bench)
+        line = found(r'<span id="expedition-workbench-line"[^>]*>.*?</span>', bench)
         self.assertIn(f'data-face="{exchange.face}"', line)
         self.assertIn(f'data-target-number="{exchange.target_number}"', line)
         self.assertIn(f'data-bonus="{exchange.bonus}"', line)
-        self.assertIn(escape(exchange.line), line)
+        priced = self.the_priced(exchange)
+        self.assertIn(f">{escape(priced.details)}<", line)
         fields = self.form(bench)
         self.assertEqual(
             (fields["actor"], fields["target"]), (self.kael_ref, self.wolf_ref)
@@ -273,8 +272,9 @@ class ThePanelTest(CombatPanelTestCase):
         # Every option the workbench can take, and none it cannot (#518).
         self.expedition.refresh_from_db()
         read = workbench.reading(self.expedition, self.game_master)
-        self.assertEqual(bench.count("data-option="), len(read.shown_options))
-        self.assertLess(len(read.shown_options), len(read.options))
+        listed = [*read.shown_options, *read.shown_calls]
+        self.assertEqual(bench.count("data-option="), len(listed))
+        self.assertLess(len(listed), len(read.options))
         # The pair chosen, that is said in place of its Select.
         entry = self.entry(pairing, self.panel())
         self.assertIn(escape(words().workbench.pairing_chosen), entry)
@@ -287,7 +287,7 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertTrue(read_exchange(self.fresh(pairing)).why_not)
         self.assertEqual(self.select(pairing).status_code, 200)
         bench = self.bench()
-        self.assertNotIn("expedition-exchange-line", bench)
+        self.assertNotIn("expedition-workbench-line", bench)
         self.assertEqual(self.form(bench)["range"], "6")
 
     def test_each_choice_of_arc_says_what_the_rules_add_from_there(self):
@@ -303,14 +303,14 @@ class ThePanelTest(CombatPanelTestCase):
                 )
                 self.assertIn(signed(hexes.arc_to_hit_bonus(arc)), label)
 
-    def test_the_workbench_breaks_the_bonus_out_under_its_line(self):
+    def test_the_workbench_breaks_the_bonus_out_under_the_attack_chosen(self):
         pairing = self.kael_at_the_wolf(arc="side", modifier=2)
         bench = self.priced(pairing)
         exchange = read_exchange(self.fresh(pairing))
         side = hexes.arc_to_hit_bonus("side")
         self.assertIn(
             f'data-position-bonus="{side}" data-priced-arc="side">'
-            f"{escape(exchange.breakdown)}</p>",
+            f"{escape(exchange.breakdown)}</span>",
             bench,
         )
         said = words().combat_panel
@@ -344,10 +344,11 @@ class ThePanelTest(CombatPanelTestCase):
         self.assertEqual((draft.arc, draft.modifier), ("side", 3))
 
     def test_an_ended_expedition_shows_the_table_and_no_control(self):
-        self.pairing(self.seat(figure=self.wolf), self.seat(member=self.kael))
+        pairing = self.pairing(self.seat(figure=self.wolf), self.seat(member=self.kael))
+        self.choose(self.priced(pairing), response=RESPONSE_NONE)
         live = self.panel()
         for there in (
-            self.url("workbench_resolve"),
+            self.url("action_accept"),
             self.url("workbench_choose"),
             self.url("end_combat"),
         ):
@@ -374,8 +375,16 @@ class ThePanelTest(CombatPanelTestCase):
         boxes = re.findall(r'<input type="number"[^>]*>|<select[^>]*>', self.panel())
         # The box of each of the three fighters' roll for initiative; the
         # workbench's Select actor and Select target, its arc, range and
-        # modifier, and the box of the roll it asks for.
-        self.assertEqual(len(boxes), 3 + 6)
+        # modifier; and in the Action Resolution panel the box of each roll
+        # the dice thrown ask for (a natural 20 has its confirming roll, a
+        # natural 1 its fumble's) and those of the two points lost.
+        self.expedition.refresh_from_db()
+        thrown = action_due.reading(
+            self.expedition, workbench.reading(self.expedition, self.game_master)
+        )
+        assert thrown is not None
+        rolls = len(thrown.rows) + len(thrown.unneeded)
+        self.assertEqual(len(boxes), 3 + 5 + rolls + 2)
         for box in boxes:
             with self.subTest(box=box):
                 self.assertIn('autocomplete="off"', box)
@@ -540,8 +549,7 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         pairing = self.kael_at_the_wolf()
         for url in (
             self.url("workbench_choose"),
-            self.url("stance"),
-            self.url("make_ready"),
+            self.url("action_accept"),
         ):
             with self.subTest(url=url):
                 response = self.client.post(
@@ -558,10 +566,6 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         for url, body in (
             (self.url("workbench_choose"), {"seen": seen, "pairing": str(pairing.pk)}),
             (self.url("unpair", pairing.pk), {}),
-            (
-                self.url("stance"),
-                {"fighter": self.kael_ref, "stance": DEFENDING, "taken": "1"},
-            ),
             (self.url("next_turn"), {"turn": "0"}),
         ):
             with self.subTest(url=url):
@@ -572,99 +576,9 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         self.assertEqual(Seat.objects.exclude(table_state={}).count(), 0)
 
 
-class StanceAndTurnEndpointsTest(CombatPanelTestCase):
-    def stance(self, stance: str, taken: object = "1", fighter: str | None = None):
-        return self.post_json(
-            self.url("stance"),
-            {"fighter": fighter or self.wolf_ref, "stance": stance, "taken": taken},
-        )
-
-    def test_a_stance_answers_with_the_panel_and_the_line_it_wrote(self):
-        response = self.stance(DEFENDING)
-        self.assertEqual(response.status_code, 200)
-        answer = response.json()
-        line = self.expedition.events.get(kind=KIND_STANCE)
-        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
-        self.assertEqual(answer["said"], line.message)
-        self.assertIn(escape(line.message), answer["panels"][PANEL_LOG])
-        card = found(
-            rf'<li class="expedition-fighter" data-fighter="{self.wolf_ref}">.*?</li>',
-            answer["panels"][PANEL_COMBAT],
-        )
-        said = words().combat_panel
-        self.assertIn(
-            f'<span class="expedition-chip">{escape(said.defending)}</span>', card
-        )
-        # The form as now drawn lets the stance go: the same button, pressed
-        # again, sends that.
-        self.assertIn(escape(said.stop_defending_button), card)
-        form = found(
-            rf'<form[^>]*>\s*<input type="hidden" name="fighter"[^>]*><input type="hidden" name="stance" value="{DEFENDING}">.*?</form>',
-            card,
-        )
-        self.assertEqual(form_fields(form)["taken"], "0")
-        self.post_json(self.url("stance"), form_fields(form))
-        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
-
-    def test_taken_is_the_form_s_yes_or_no_or_a_plain_true_or_false(self):
-        for takes, lets_go in (("1", "0"), (True, False)):
-            with self.subTest(takes=takes):
-                self.assertEqual(self.stance(PRONE, takes).status_code, 200)
-                self.assertEqual(
-                    Seat.objects.get(figure=self.wolf).table_state, {PRONE: True}
-                )
-                self.assertEqual(self.stance(PRONE, lets_go).status_code, 200)
-                self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
-
-    def test_anything_else_is_refused_and_lets_no_stance_go(self):
-        """Once read as "not taken": a missing field stood a figure up."""
-        self.stance(PRONE)
-        lines_before = self.expedition.events.count()
-        for body in (
-            {"fighter": self.wolf_ref, "stance": PRONE},
-            *(
-                {"fighter": self.wolf_ref, "stance": PRONE, "taken": taken}
-                for taken in ("", None, 1, 0, "yes", "true", ["1"], {"1": 1})
-            ),
-        ):
-            with self.subTest(body=body):
-                response = self.post_json(self.url("stance"), body)
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(
-                    response.json()["error"], words().refusals.stance_taken_unknown
-                )
-        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {PRONE: True})
-        self.assertEqual(self.expedition.events.count(), lines_before)
-
-    def test_a_stance_asked_for_that_already_holds_is_said_so_and_logs_nothing(self):
-        lines_before = self.expedition.events.count()
-        response = self.stance(PRONE, "0")
-        self.assertEqual(response.status_code, 200)
-        answer = response.json()
-        self.assertEqual(answer["said"], words().combat_panel.stance_unchanged)
-        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
-        self.assertEqual(self.expedition.events.count(), lines_before)
-
-    def test_a_stance_refused_is_said_in_words(self):
-        refusals = words().refusals
-        for body, refusal in (
-            (
-                {"fighter": self.wolf_ref, "stance": "flying", "taken": "1"},
-                refusals.unknown_stance,
-            ),
-            (
-                {"fighter": "nobody", "stance": DEFENDING, "taken": "1"},
-                refusals.unknown_fighter,
-            ),
-            ({}, refusals.unknown_fighter),
-        ):
-            with self.subTest(body=body):
-                response = self.post_json(self.url("stance"), body)
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], refusal)
-
+class NextTurnEndpointTest(CombatPanelTestCase):
     def test_the_next_turn_answers_with_the_panel_and_the_line(self):
-        self.stance(DEFENDING)
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         response = self.post_next_turn("0")
         self.assertEqual(response.status_code, 200)
         answer = response.json()
@@ -696,7 +610,7 @@ class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
         after = read_exchange(self.fresh(pairing))
         self.assertNotEqual(after.bonus, before.bonus)
         line = found(
-            r'<p[^>]*id="expedition-workbench-line"[^>]*>',
+            r'<span[^>]*id="expedition-workbench-line"[^>]*>',
             self.bench(answer["panels"][PANEL_COMBAT]),
         )
         self.assertIn(f'data-bonus="{after.bonus}"', line)
@@ -714,7 +628,6 @@ class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
         self.kael_at_the_wolf()
         cases = (
             (self.url("figure_pools", self.wolf.pk), {"fatigue": "2"}),
-            (self.url("figure_vary", self.wolf.pk), {}),
             (self.url("beasts_add"), {"beast": self.wolf.species, "count": 1}),
             (self.url("party_remove", self.mira.pk), {}),
             (self.url("figure_remove", self.wolf.pk), {}),
@@ -763,7 +676,7 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
     def test_resolving_answers_with_every_panel_a_blow_may_touch(self):
         bench = self.choose(self.priced(self.at_kael), response=RESPONSE_NONE)
         response = self.post_json(
-            self.url("workbench_resolve"), form_fields(accept_form(bench))
+            self.url("action_accept"), form_fields(boxes_in_use(action_form(bench)))
         )
         self.assertEqual(response.status_code, 200)
         answer = response.json()
@@ -795,25 +708,20 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         )
 
     def test_an_action_of_the_actor_s_own_is_resolved_with_nobody_the_target(self):
-        """Defend is aimed at nobody: chosen with Nobody the target, Resolve
+        """Defend is aimed at nobody: chosen with Nobody the target, Accept
         takes it with no die and no pairing, and the page drawn after shows
         the stance and the line above the choices, the workbench moved on to
         the next actor (issue #520)."""
         bench = self.choose(self.bench(), actor=self.wolf_ref)
         bench = self.choose(bench, target=workbench.NOBODY)
         bench = self.choose(bench, letter="k")
-        # No die to come: no roll, not even one that waits, and the button
-        # says what it does (#581).
-        resolve = found(
-            r'<button[^>]*id="expedition-workbench-resolve".*?</button>', bench
-        )
-        self.assertNotIn(" disabled", resolve)
-        self.assertIn(escape(words().workbench.resolve_own_button), resolve)
-        self.assertNotIn("data-roll", bench)
-        self.assertIn(escape(words().workbench.rolls_no_dice), bench)
-        response = self.post_json(
-            self.url("workbench_resolve"), self.resolve_form(bench)
-        )
+        # No die to come: Accept alone, and it is on (#581, #594).
+        form = action_form(bench)
+        (accept,) = re.findall(r"<button type=\"submit\"[^>]*>", form)
+        self.assertIn('id="expedition-action-accept"', accept)
+        self.assertNotIn(" disabled", accept)
+        self.assertNotIn('type="number"', form)
+        response = self.post_json(self.url("action_accept"), form_fields(form))
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         line = self.expedition.events.filter(kind="action").get()
@@ -828,7 +736,7 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         panel = answer["panels"][PANEL_COMBAT]
         self.assertIn(escape(words().combat_panel.defending), panel)
         drawn = self.bench(panel)
-        last = 'id="expedition-workbench-last-blow" data-written="true"'
+        last = 'id="expedition-workbench-last-blow"'
         self.assertIn(last, drawn)
         self.assertIn(
             escape(
@@ -836,7 +744,6 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
             ),
             drawn,
         )
-        self.assertNotIn('id="expedition-workbench-set"', drawn)
         self.assertNotIn('class="expedition-workbench-loss"', drawn)
         self.assertNotEqual(
             workbench.reading(self.expedition, self.game_master).actor, self.wolf_ref
@@ -846,12 +753,40 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
 
     def test_a_body_that_is_not_json_is_refused_and_nothing_is_rolled(self):
         response = self.client.post(
-            self.url("workbench_resolve"),
+            self.url("action_accept"),
             data="not json",
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.expedition.events.filter(kind="action").count(), 0)
+
+    def test_a_press_on_a_control_that_is_gone_is_told_to_reload(self):
+        """A page left open since before the Action Resolution panel replaced
+        the dice box, or the workbench the buttons on a fighter's card:
+        answered in words at each address it posts to, with no panel its
+        script could not run, and nothing is changed."""
+        addresses = {
+            name: self.url(name)
+            for name in (
+                "before_state",
+                "before_stance",
+                "before_ready",
+                "before_roll",
+                "before_resolve",
+                "before_damage",
+            )
+        }
+        addresses["before_start_over"] = self.url("before_start_over", self.at_kael.pk)
+        lines = self.expedition.events.count()
+        for name, address in addresses.items():
+            with self.subTest(address=name):
+                response = self.post_json(address, {"seen": "x", "stated": "10"})
+                self.assertEqual(response.status_code, 400)
+                answer = response.json()
+                self.assertEqual(answer["error"], words().refusals.page_from_before)
+                self.assertNotIn("panels", answer)
+        self.assertEqual(self.expedition.events.count(), lines)
+        self.assertEqual(Pairing.objects.count(), 2)
 
     def test_ending_combat_with_no_fight_at_the_table_changes_and_logs_nothing(self):
         Seat.objects.all().delete()
@@ -904,11 +839,8 @@ class UndoEndpointTest(CombatPanelTestCase):
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
         # The answer to a change draws the log again, the question with it:
-        # here a fighter gone down, a line Undo does not take back.
-        answer = self.post_json(
-            self.url("stance"),
-            {"fighter": member_ref(self.kael.pk), "stance": PRONE, "taken": "1"},
-        ).json()
+        # here a turn begun, a line Undo does not take back.
+        answer = self.post_next_turn("0").json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
             answer["panels"][PANEL_LOG],
@@ -936,13 +868,13 @@ class UndoEndpointTest(CombatPanelTestCase):
 
     def test_the_undo_form_names_the_line_offered_and_not_the_newest(self):
         """The newest line is often one Undo does not take back (a member
-        added, a turn begun, a fighter gone down). The form's hidden number is
+        added, a turn begun, one of the release before). The form's hidden number is
         the offered line's: sent the newest line's instead, nothing is
         undone."""
         offered = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
-        newest = combat.set_stance(
+        newest = set_stance_on_the_card(
             self.expedition.pk,
             self.game_master,
             member_ref(self.kael.pk),
@@ -1052,164 +984,185 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertNotIn(self.url("undo"), self.log())
 
 
-class StatedDiceEndpointTest(CombatPanelTestCase):
-    """A die thrown at the table, typed into the workbench's box: the guard
-    against a stale page, and who and when it is refused. What the dice do
-    once held is the workbench's own tests' (test_held_dice)."""
+class ActionDiceEndpointTest(CombatPanelTestCase):
+    """The numbers of the Action Resolution panel as the page sends them:
+    what a box typed in is for, the guard against a stale page, and who and
+    when it is refused. What the dice do is the service's own tests'
+    (test_action_due)."""
 
     def setUp(self):
         super().setUp()
         self.mine = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         # What the site throws for each roll is no number a test here types.
-        thrown = mock.patch("common.rolling.random.randint", return_value=1)
+        thrown = mock.patch("common.rolling.random.randint", return_value=2)
         thrown.start()
         self.addCleanup(thrown.stop)
 
-    def box(self, bench: str) -> dict[str, str]:
-        """The fields the roll's Accept sends, as drawn."""
-        return form_fields(accept_form(bench))
+    def chosen(self) -> str:
+        return self.choose(self.priced(self.mine), response=RESPONSE_NONE)
 
-    def state(self, fields: Mapping[str, object]):
-        return self.post_json(self.url("workbench_state"), fields)
+    def sent(self, bench: str) -> dict[str, str]:
+        """The fields a press sends, as drawn."""
+        return form_fields(boxes_in_use(action_form(bench)))
 
-    def test_the_box_is_named_by_its_label_above_the_row(self):
-        """The label stands above the row of the roll's controls, outside
-        the box's form so the box sits on one line with the buttons (#519),
-        and still names the box."""
-        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
-        owed = read_exchange(self.fresh(self.mine)).owed
-        assert owed is not None
-        said = words().roll.label.format(
-            dice=owed.dice,
-            purpose=owed.purpose,
-            minimum=owed.minimum,
-            maximum=owed.maximum,
-        )
-        label = found(r'<label class="expedition-roll-label"[^>]*>', bench)
-        self.assertIn('for="expedition-workbench-roll-total"', label)
-        self.assertIn(f"{label}{escape(said)}</label>", bench)
-        box = accept_form(bench)
-        self.assertRegex(
-            box,
-            r'<input type="number" name="total" id="expedition-workbench-roll-total"',
-        )
-        self.assertNotIn("<label", box)
+    def change(self, fields: Mapping[str, object]):
+        return self.post_json(self.url("action_change"), fields)
 
-    def typed_for(self, bench: str, form_id: str) -> str:
-        form = found(rf'<form[^>]*id="{form_id}"[^>]*>', bench)
-        return found(r'(?<=data-expedition-typed-for=")[^"]*', form)
+    def answered(self, response: Any) -> str:
+        self.assertEqual(response.status_code, 200, response.content)
+        return self.bench(response.json()["panels"][PANEL_COMBAT])
 
-    def test_what_is_typed_is_for_the_turn_the_pair_and_the_roll(self):
+    def the_hit(self) -> str:
+        face = read_exchange(self.fresh(self.mine)).face
+        assert face is not None and 2 < face < 20
+        return str(face)
+
+    def test_each_box_is_named_by_its_row_and_says_what_its_dice_can_show(self):
+        form = action_form(self.chosen())
+        said = words().action_panel
+        title = found(r'<strong id="expedition-action-1-attack-1-title">[^<]*', form)
+        self.assertIn(said.attack_title, title)
+        box = found(r'<input type="number" name="total:1-attack-1"[^>]*>', form)
+        self.assertIn('aria-labelledby="expedition-action-1-attack-1-title"', box)
+        self.assertIn('min="1" max="20"', box)
+        cannot = said.cannot_show.format(dice="1d20", minimum=1, maximum=20)
+        self.assertIn(f'data-action-wrong="{escape(cannot)}"', form)
+
+    def typed_for(self, bench: str, within: str) -> str:
+        """What is typed in the first box after ``within`` is for."""
+        after = bench[bench.index(within) :]
+        return found(r'(?<=data-expedition-typed-for=")[^"]*', after)
+
+    def test_what_is_typed_is_for_the_turn_the_pair_and_the_throw(self):
         """Issue #553: the page puts back what was typed and not sent only
         where these are what they were. A number typed over a roll is for
-        that throw of it: Roll puts its own in its place."""
-        choices = "expedition-workbench-form"
-        die = "expedition-workbench-roll-accept-form"
-        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
+        that throw of it: Roll puts its own in its place. Points are for all
+        the dice as they stand."""
+        choices, attack = 'id="expedition-workbench-form"', 'name="slot"'
+        damage, points = 'value="1-damage-1"', "expedition-action-points"
+        bench = self.chosen()
         turn = self.fresh(self.mine).expedition.turn
         pair_mark = f"{turn},{self.kael_ref},{self.wolf_ref}"
         self.assertEqual(self.typed_for(bench, choices), pair_mark)
-        first = read_exchange(self.fresh(self.mine))
-        thrown = self.box(bench)
-        self.assertEqual(
-            self.typed_for(bench, die), f"{thrown['key']},{thrown['shown']}"
+        hits = self.answered(
+            self.change({**self.sent(bench), "total:1-attack-1": self.the_hit()})
         )
-        answer = self.post_json(self.url("workbench_roll"), thrown)
-        bench = self.bench(answer.json()["panels"]["combat"])
-        again = self.box(bench)
-        self.assertEqual(again["key"], thrown["key"])
-        self.assertNotEqual(again["shown"], thrown["shown"])
-        self.assertEqual(self.typed_for(bench, die), f"{again['key']},{again['shown']}")
-        answer = self.state({**self.box(bench), "total": first.face})
-        self.assertEqual(answer.status_code, 200)
-        bench = self.bench(answer.json()["panels"]["combat"])
-        second = read_exchange(self.fresh(self.mine))
-        self.assertNotEqual(second.asked_mark, first.asked_mark)
-        self.assertEqual(self.typed_for(bench, choices), pair_mark)
-        self.assertNotEqual(self.box(bench)["key"], thrown["key"])
-
-    def test_a_total_from_a_page_the_dice_have_left_behind_is_refused(self):
-        """The box as drawn says the draft, how many dice it shows as held
-        and the roll it asks for. A second tab's box, drawn before the d20
-        was typed, sends what it showed then."""
-        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
-        stale = self.box(bench)
-        self.assertEqual(
-            {key: stale[key] for key in ("held", "asked", "total")},
-            {"held": "0", "asked": "1d20,attack", "total": "1"},
+        # A number typed: the die is the same throw, and other points.
+        self.assertEqual(self.typed_for(bench, attack), self.typed_for(hits, attack))
+        again = self.answered(
+            self.post_json(
+                self.url("action_roll"), {**self.sent(hits), "slot": "1-damage-1"}
+            )
         )
-        face = read_exchange(self.fresh(self.mine)).face
-        assert face is not None and face < 20
-        answer = self.state({**stale, "total": str(face)})
-        self.assertEqual(answer.status_code, 200)
-        now = self.box(self.bench(answer.json()["panels"][PANEL_COMBAT]))
-        self.assertEqual(
-            {key: now[key] for key in ("held", "asked")},
-            {"held": "1", "asked": "2d6,damage"},
-        )
-        refusals = words().refusals
-        for body, refusal in (
-            ({**stale, "total": "3"}, words().roll.moved_on),
-            ({**now, "total": "3", "key": stale["key"]}, words().roll.moved_on),
-            ({**now, "total": "3", "shown": "9,6,6"}, words().roll.moved_on),
-            ({**now, "total": "3", "held": "one"}, refusals.stated_out_of_step),
-            ({**now, "total": "3", "held": "9" * 5000}, refusals.stated_out_of_step),
-            # As many held as the workbench holds, and another roll asked for.
-            (
-                {**now, "total": "3", "asked": "1d20,attack"},
-                refusals.stated_out_of_step,
-            ),
-            ({**now, "total": "3", "asked": ""}, refusals.stated_out_of_step),
-            ({**now, "total": "3", "asked": 2}, refusals.stated_out_of_step),
-        ):
-            with self.subTest(body=body):
-                response = self.state(body)
-                self.assertEqual(response.status_code, 409)
-                answer = response.json()
-                self.assertEqual(answer["error"], refusal)
-                self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
-                # Drawn again, the box asks for the roll the dice now owe.
-                self.assertEqual(
-                    self.box(self.bench(answer["panels"][PANEL_COMBAT]))["asked"],
-                    "2d6,damage",
+        self.assertEqual(self.typed_for(again, choices), pair_mark)
+        self.assertEqual(self.typed_for(again, attack), self.typed_for(hits, attack))
+        for part in (damage, points):
+            with self.subTest(part=part):
+                self.assertNotEqual(
+                    self.typed_for(again, part), self.typed_for(hits, part)
                 )
-        # A page that says nothing of what it showed holds nothing either.
-        for missing in ("seen", "held", "asked", "shown"):
+        # Points typed leave what is typed beside them for the same dice.
+        set_by_hand = self.answered(self.change({**self.sent(again), "fatigue": "9"}))
+        self.assertEqual(
+            self.typed_for(set_by_hand, points), self.typed_for(again, points)
+        )
+
+    def test_a_press_from_a_page_the_dice_have_left_behind_is_refused(self):
+        bench = self.chosen()
+        stale = self.sent(bench)
+        now = self.sent(
+            self.answered(self.change({**stale, "total:1-attack-1": self.the_hit()}))
+        )
+        said = words().action_panel
+        before = ActionDue.objects.values("rolls", "revision").get()
+        for body, refusal in (
+            (stale, said.moved_on),
+            ({**now, "key": "another"}, said.moved_on),
+            ({**now, "revision": "9" * 5000}, said.moved_on),
+            ({**now, "revision": "one"}, said.moved_on),
+            ({**now, "result": stale["result"]}, said.result_moved_on),
+            ({**now, "seen": "another"}, words().refusals.workbench_moved_on),
+        ):
+            for name in ("action_change", "action_roll", "action_accept"):
+                with self.subTest(name=name, refusal=refusal):
+                    response = self.post_json(self.url(name), {**body, "slot": ""})
+                    self.assertEqual(response.status_code, 409)
+                    answer = response.json()
+                    self.assertEqual(answer["error"], refusal)
+                    self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
+                    self.assertEqual(
+                        self.sent(self.bench(answer["panels"][PANEL_COMBAT])), now
+                    )
+        # A page that says nothing of what it showed changes nothing either.
+        for missing in ("seen", "key", "revision", "result"):
             body = {key: value for key, value in now.items() if key != missing}
             with self.subTest(missing=missing):
-                response = self.state({**body, "total": "3"})
+                response = self.change({**body, "total:1-attack-1": "3"})
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], refusals.nothing_seen)
-        stored = Pairing.objects.get(pk=self.mine.pk)
-        self.assertEqual((stored.stated, stored.held_faces), ([face], [None]))
+                self.assertEqual(
+                    response.json()["error"], words().refusals.nothing_seen
+                )
+        self.assertEqual(ActionDue.objects.values("rolls", "revision").get(), before)
+        self.assertFalse(self.expedition.events.filter(kind="action").exists())
 
-    def test_a_body_that_is_not_json_states_nothing(self):
-        response = self.client.post(
-            self.url("workbench_state"),
-            data="not json",
-            content_type="application/json",
-        )
+    def test_a_roll_that_does_not_say_which_is_never_taken_for_reroll(self):
+        fields = self.sent(self.chosen())
+        before = ActionDue.objects.values("rolls").get()
+        response = self.post_json(self.url("action_roll"), fields)
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [])
+        self.assertEqual(response.json()["error"], words().refusals.nothing_seen)
+        self.assertEqual(ActionDue.objects.values("rolls").get(), before)
+
+    def test_a_body_that_is_not_json_changes_nothing(self):
+        self.chosen()
+        before = ActionDue.objects.values("rolls").get()
+        for name in ("action_change", "action_roll", "action_accept"):
+            with self.subTest(name=name):
+                response = self.client.post(
+                    self.url(name), data="not json", content_type="application/json"
+                )
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(ActionDue.objects.values("rolls").get(), before)
 
     def test_an_ended_expedition_takes_no_dice(self):
-        bench = self.choose(self.priced(self.mine), response=RESPONSE_NONE)
-        fields = self.box(bench)
+        fields = self.sent(self.chosen())
         services.end_expedition(self.expedition.pk, self.game_master)
-        self.assertNotIn("data-roll", self.panel())
-        response = self.state({**fields, "total": "15"})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], words().refusals.ended)
+        self.assertNotIn("expedition-action", self.panel())
+        for name in ("action_change", "action_roll", "action_throw", "action_accept"):
+            with self.subTest(name=name):
+                response = self.post_json(self.url(name), {**fields, "slot": ""})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], words().refusals.ended)
 
-    def test_a_player_states_nothing(self):
+    def take_a_stance(self, stance: str) -> str:
+        """The wolf's stance taken meanwhile; the bench then drawn, its dice
+        asked for as the page's script asks."""
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, stance, True)
+        return self.answered(self.post_json(self.url("action_throw"), {}))
+
+    def test_a_stance_that_is_the_choice_wanting_throws_the_dice(self):
+        bench = self.priced(self.mine)
+        self.assertIn(" data-action-waiting>", bench)
+        self.assertFalse(ActionDue.objects.exists())
+        bench = self.take_a_stance(DEFENDING)
+        self.assertNotIn("data-action-waiting", bench)
+        self.assertEqual(self.sent(bench)["total:1-attack-1"], "2")
+
+    def test_an_accept_is_refused_once_a_stance_changed_the_table(self):
+        shown = self.sent(self.chosen())
+        self.take_a_stance(DEFENDING)
+        response = self.post_json(self.url("action_accept"), shown)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], words().refusals.workbench_moved_on)
+        self.assertFalse(self.expedition.events.filter(kind="action").exists())
+
+    def test_a_player_rolls_and_accepts_nothing(self):
         self.switch_to(self.player)
-        self.assertEqual(
-            self.state({"seen": "", "held": "0", "asked": "", "total": 15}).status_code,
-            403,
-        )
-        self.assertEqual(
-            self.post_json(self.url("start_over", self.mine.pk), {}).status_code, 403
-        )
+        for name in ("action_change", "action_roll", "action_throw", "action_accept"):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.post_json(self.url(name), {"slot": ""}).status_code, 403
+                )
 
 
 class TheSavesInEveryAnswerTest(CombatPanelTestCase):
@@ -1243,8 +1196,14 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
                 answer["saves_waiting"][place],
             )
         self.assertIn(f'#expedition-saves-rolls-{ref}"', answer["saves_waiting"][ref])
-        for card in answer.get("cards", {}).values():
-            self.assertIn(f'#expedition-saves-rolls-{ref}"', card)
+        # A person's heading is drawn with their card, and names no save.
+        headings = {
+            encounter_title_name(encounter.pk)
+            for encounter in self.expedition.encounters.all()
+        }
+        for name, card in answer.get("cards", {}).items():
+            if name not in headings:
+                self.assertIn(f'#expedition-saves-rolls-{ref}"', card)
         return answer
 
     def shown_on(self, markup: str) -> str:
@@ -1328,7 +1287,7 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
             ).roll(specification, **asked)
             bench = self.choose(self.priced(self.at_kael), response=RESPONSE_NONE)
             response = self.post_json(
-                self.url("workbench_resolve"), form_fields(accept_form(bench))
+                self.url("action_accept"), form_fields(boxes_in_use(action_form(bench)))
             )
         self.assert_newly_due(response, self.kael_ref, "Kael")
 

@@ -1,6 +1,7 @@
 """The encounters and monsters panels and their endpoints (issue #427)."""
 
 import re
+from html import unescape
 from unittest.mock import patch
 
 from django.template.loader import render_to_string
@@ -11,11 +12,11 @@ from bestiary.models import CATEGORY_CHOICES
 from common.rolling import pinned_dice
 from common.test_helpers import main_of, make_beast
 from encounters.generation import TERRAINS, generate_encounter
-from expeditions import due, encounters, services, views
+from expeditions import due, encounters, falls, services, views
+from expeditions.cards import figure_card_name
 from expeditions.encounter_views import (
     ENCOUNTER_CHANGE_PANELS,
     FIGURES_GONE_PANELS,
-    figure_card_name,
 )
 from expeditions.encounters import MAX_ADDED_AT_ONCE, FigureCard
 from expeditions.figures import attribute_readings, stats_of
@@ -27,12 +28,12 @@ from expeditions.models import (
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REMOVED,
     KIND_FIGURE_RENAMED,
-    KIND_FIGURE_VARIED,
     KIND_STARTED,
     STARTING_TERRAIN,
     ExpeditionFigure,
 )
 from expeditions.panels import PANEL_SAVES
+from expeditions.seating import figure_ref
 from expeditions.views import (
     CARD_CHANGE_PANELS,
     PANEL_DAYS,
@@ -47,6 +48,7 @@ from .helpers import (
     base_of,
     first_catalog_beast,
     nobody_standing,
+    with_fixed_wording,
 )
 from .test_encounters import a_pack, no_stat_block, seed_for
 
@@ -169,7 +171,6 @@ class EncountersPanelTest(PanelTestCase):
             self.url("encounter_clear", wolf.encounter_id),
             self.url("figure_pools", wolf.pk),
             self.url("figure_rename", wolf.pk),
-            self.url("figure_vary", wolf.pk),
             self.url("figure_remove", wolf.pk),
         ):
             with self.subTest(gone=gone):
@@ -181,6 +182,47 @@ class EncountersPanelTest(PanelTestCase):
 
 
 class MonstersPanelTest(PanelTestCase):
+    def headings(self) -> list[str]:
+        """The encounters' headings as the page draws them."""
+        return [
+            unescape(found)
+            for found in re.findall(
+                r'<h3 class="expedition-encounter-title"[^>]*>(.*?)</h3>',
+                self.content(),
+                re.S,
+            )
+        ]
+
+    @with_fixed_wording
+    def test_a_heading_counts_who_is_on_the_list_and_names_the_dead(self):
+        """Not how many appeared (#591): the log keeps that."""
+        wolves = self.stand(4)
+        entry = wolves[0].species
+        said = words().monsters_panel
+
+        def title(count, dead=0):
+            alive = said.encounter_title.format(entry=entry, count=count)
+            return (
+                said.encounter_title_dead.format(title=alive, dead=dead)
+                if dead
+                else alive
+            )
+
+        self.assertEqual(self.headings(), [title(4)])
+        encounters.remove_figure(self.expedition.pk, self.game_master, wolves[0].pk)
+        self.assertEqual(self.headings(), [title(3)])
+        falls.mark_dead(
+            self.expedition.pk, self.game_master, figure_ref(wolves[1].pk), "A fall"
+        )
+        self.assertEqual(self.headings(), [title(3, dead=1)])
+        falls.mark_dead(
+            self.expedition.pk, self.game_master, figure_ref(wolves[2].pk), "A fall"
+        )
+        self.assertEqual(self.headings(), [title(3, dead=2)])
+        for wolf in wolves[1:]:
+            encounters.remove_figure(self.expedition.pk, self.game_master, wolf.pk)
+        self.assertEqual(self.headings(), [title(0)])
+
     def test_a_figure_s_card_shows_its_own_numbers(self):
         (wolf,) = self.stand(stops=3, special_abilities="Howls at <the> moon.")
         encounters.set_figure_pools(
@@ -209,7 +251,6 @@ class MonstersPanelTest(PanelTestCase):
             "figure_pools",
             "figure_rename",
             "figure_refine",
-            "figure_vary",
             "figure_remove",
         ):
             with self.subTest(control=name):
@@ -219,13 +260,12 @@ class MonstersPanelTest(PanelTestCase):
         )
         self.assertIn(f'maxlength="{FIGURE_NAME_MAX_LENGTH}"', content)
 
-    def test_a_figure_whose_beast_is_gone_is_shown_whole_with_no_vary(self):
+    def test_a_figure_whose_beast_is_gone_is_shown_whole(self):
         (wolf,) = self.stand()
         base_of(wolf).delete()
         content = self.content()
         self.assertEqual(content.count(CARD), 1)
         self.assertIn(f"{wolf.fatigue_maximum}/{wolf.fatigue_maximum}", content)
-        self.assertNotIn(self.url("figure_vary", wolf.pk), content)
         self.assertIn(self.url("figure_pools", wolf.pk), content)
 
     def test_a_beast_s_name_is_drawn_as_text(self):
@@ -330,7 +370,6 @@ class EveryAttackPrintedWholeTest(ExpeditionTestCase):
                 "card": FigureCard(
                     figure=figure,
                     attributes=attribute_readings(figure.stats),
-                    can_vary=True,
                 ),
                 "expedition": self.expedition,
                 "can_change": False,
@@ -666,17 +705,6 @@ class FigureEndpointsTest(PanelTestCase):
         self.assertEqual(set(answer["panels"]), {PANEL_SAVES})
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED])
 
-    def test_a_figure_is_varied(self):
-        response = self.post_json(self.url("figure_vary", self.wolf.pk), {})
-        card = self.assert_answers_with_the_figure_s_card_and_the_log(
-            response, KIND_FIGURE_VARIED
-        )
-        # The card is the figure as the record now holds it.
-        for reading in attribute_readings(self.fresh().stats):
-            self.assertInHTML(
-                f'<dd data-stat="{reading.short_name}">{reading.score}</dd>', card
-            )
-
     def test_a_figure_gone_before_its_card_was_drawn_answers_with_no_card(self):
         """Another Game Master removed it between the change and the answer:
         the change stands and is said, and there is no card to send."""
@@ -711,15 +739,6 @@ class FigureEndpointsTest(PanelTestCase):
         self.assertTrue(card)
         self.assertTrue(all(line in page_lines for line in card))
 
-    def test_a_figure_whose_beast_is_gone_is_not_varied(self):
-        base_of(self.wolf).delete()
-        response = self.post_json(self.url("figure_vary", self.wolf.pk), {})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            response.json()["error"],
-            words().refusals.vary_no_base.format(name=self.wolf.display_name),
-        )
-
     def test_a_figure_is_removed(self):
         response = self.post_json(self.url("figure_remove", self.wolf.pk), {})
         monsters = self.assert_answers_with_the_monsters_and_the_log(
@@ -746,7 +765,6 @@ class FigureEndpointsTest(PanelTestCase):
             for name in (
                 "figure_pools",
                 "figure_rename",
-                "figure_vary",
                 "figure_refine",
                 "figure_tables_roll",
                 "figure_remove",
@@ -786,7 +804,6 @@ class FigureEndpointsTest(PanelTestCase):
         for name in (
             "figure_pools",
             "figure_rename",
-            "figure_vary",
             "figure_refine",
             "figure_tables_roll",
             "figure_remove",

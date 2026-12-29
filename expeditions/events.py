@@ -50,6 +50,7 @@ def record_event(
     payload: dict[str, Any] | None = None,
     lines: Sequence[str] = (),
     final: bool = False,
+    within: str = "",
     **fields: object,
 ) -> ExpeditionEvent:
     """Write one line to the expedition's log.
@@ -72,6 +73,8 @@ def record_event(
             it: the rolls that led to an encounter, a figure's new numbers.
         final: True for a line of a kind that can be undone which this once
             cannot: a survival save that was failed, which is a death.
+        within: A configured sentence the line is said within, at its
+            ``{line}``: an encounter's, that numbers were varied.
         **fields: What fills the kind's sentence.
 
     Returns:
@@ -85,6 +88,8 @@ def record_event(
     if kind not in EVENT_KINDS:
         raise ValueError(f"Unknown event kind: {kind}")
     message = kind_sentence(kind).format(**fields)
+    if within:
+        message = within.format(line=message)
 
     def write(sequence: int) -> ExpeditionEvent:
         return ExpeditionEvent.objects.create(

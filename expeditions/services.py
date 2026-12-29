@@ -666,7 +666,8 @@ def leave_table(
     it. Their open fights close, their seats go, with their pairings and the
     stances they held, and every combat workbench aimed at one of them lets
     go of the response chosen for them, so that one who comes back is asked
-    for it anew (issue #546).
+    for it anew (issue #546). The dice thrown for an action of theirs, or at
+    them, go too.
 
     Whoever takes a figure or a member away calls this first: deleting the
     figure alone would take the seat and leave the rest.
@@ -688,6 +689,9 @@ def leave_table(
     ]
     closed = close_fights(expedition, actor, seats, reason=reason)
     let_go_of_responses(expedition.pk, fighters)
+    expedition.actions_due.filter(
+        Q(actor__in=fighters) | Q(target__in=fighters)
+    ).delete()
     expedition.seats.filter(pk__in=[seat.pk for seat in seats]).delete()
     return closed
 
@@ -1264,12 +1268,12 @@ def refuse_unless_seen(
 ) -> None:
     """Refuse a change asked for from a page that no longer shows the record.
 
-    The dashboard's one guard against a stale page: the turn, Undo, a
-    stated die, Start over, a row's facts, a survival save, and the days
+    The dashboard's one guard against a stale page: the turn, Undo, the
+    action's dice, the workbench's choices, a survival save, and the days
     panel's count and terrain all come through here.
 
     A press acts on what its page was showing: the turn, the day count, the
-    dice held, the line Undo offered. A page drawn before another tab or
+    dice thrown, the line Undo offered. A page drawn before another tab or
     another press moved the record on would otherwise do something its
     reader never saw: begin a turn twice over, count a day twice, take a
     total as the wrong die.

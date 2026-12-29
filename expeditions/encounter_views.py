@@ -9,8 +9,6 @@ panels for a change to what stands on the page, and the log with each.
 
 from __future__ import annotations
 
-from typing import Any
-
 from django.http import (
     HttpRequest,
     HttpResponseBase,
@@ -23,6 +21,7 @@ from characters.views.characters import pool_value
 from common.helpers import _parse_json_body, database_integer
 
 from . import encounters, person_tables, refine
+from .cards import figure_cards
 from .log_entries import heading_of
 from .models import Expedition, ExpeditionFigure
 from .panels import drawn
@@ -52,13 +51,6 @@ ENCOUNTER_CHANGE_PANELS = drawn(
 #: What a change that takes figures off the page draws again: a figure
 #: removed, an encounter cleared.
 FIGURES_GONE_PANELS = drawn(PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
-#: A change to one figure that stays (its pools, its name, its numbers) draws
-#: that figure's card again and no other: what is being typed on another
-#: figure's card stays as it is.
-FIGURE_CARD_TEMPLATE = "expeditions/_figure_card.html"
-#: The same for a figure that is a person: their character's own figures.
-PERSON_CARD_TEMPLATE = "expeditions/_person_card.html"
-
 #: What the endpoints read off a request's body.
 TERRAIN = "terrain"
 BEAST = "beast"
@@ -72,11 +64,6 @@ BODY = "body"
 #: What the person check answers: the refusal "add a person" would give for
 #: what is written, or "" when it would take it.
 REFUSAL = "refusal"
-
-
-def figure_card_name(figure_id: int) -> str:
-    """What the page calls a figure's card (``data-expedition-card``)."""
-    return f"figure-{figure_id}"
 
 
 def _figure_card_answer(
@@ -96,27 +83,9 @@ def _figure_card_answer(
         request,
         pk,
         said,
-        lambda context: _figure_card(context, figure_id),
+        lambda context: figure_cards(context, figure_id),
         logged=logged,
     )
-
-
-def _figure_card(
-    context: dict[str, Any], figure_id: int
-) -> tuple[str, str, dict[str, Any]] | None:
-    """A figure's card to draw (:data:`expeditions.views.CardFinder`), or
-    ``None`` when it no longer stands.
-
-    Args:
-        context: The dashboard's context.
-        figure_id: The figure.
-    """
-    for group in context["encounter_groups"]():
-        for card in group.cards:
-            if card.figure.pk == figure_id:
-                template = PERSON_CARD_TEMPLATE if card.person else FIGURE_CARD_TEMPLATE
-                return figure_card_name(figure_id), template, {"card": card}
-    return None
 
 
 def _text(data: dict, key: str) -> str:
@@ -258,13 +227,6 @@ def figure_pools(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseB
 
 
 @game_master_endpoint
-def figure_vary(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseBase:
-    """Vary a figure's numbers from the catalog's, within the bestiary's bounds."""
-    event = encounters.vary_figure(pk, request.user, figure_id)
-    return _figure_card_answer(request, pk, heading_of(event), figure_id)
-
-
-@game_master_endpoint
 def figure_refine(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseBase:
     """Change a monster's own stat block to what the Refine form holds."""
     data, error = _parse_json_body(request)
@@ -314,6 +276,5 @@ def figure_sheet_changed(
     return sheet_changed_answer(
         request,
         expedition,
-        figure.character_id,
-        lambda context: _figure_card(context, figure_id),
+        lambda context: figure_cards(context, figure_id),
     )

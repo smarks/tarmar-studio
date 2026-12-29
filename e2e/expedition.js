@@ -34,12 +34,10 @@ const EXPEDITION_POSTS = {
     /** A person's sheet saved in the edit panel. */
     figureSheetChanged: /\/figures\/\d+\/sheet\/changed\/$/,
     figureRename: /\/figures\/\d+\/rename\/$/,
-    figureVary: /\/figures\/\d+\/vary\/$/,
     figureRefine: /\/figures\/\d+\/refine\/$/,
     figureTables: /\/figures\/\d+\/tables\/$/,
     // The combat panel.
     unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
-    stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
     endTurn: '/combat/end-turn/',
     rollInitiative: '/combat/roll-initiative/',
@@ -48,12 +46,10 @@ const EXPEDITION_POSTS = {
     reroll: '/rolls/reroll/',
     workbenchChoose: '/combat/workbench/',
     workbenchNextActor: '/combat/workbench/next-actor/',
-    workbenchState: '/combat/workbench/state/',
-    workbenchRoll: '/combat/workbench/roll/',
-    workbenchResolve: '/combat/workbench/resolve/',
-    workbenchSetDamage: '/combat/workbench/damage/',
-    ready: '/combat/ready/',
-    startOver: /\/combat\/pairings\/\d+\/start-over\/$/,
+    // The Action Resolution panel: a number typed, Roll or Reroll, Accept.
+    actionChange: '/combat/action/change/',
+    actionRoll: '/combat/action/roll/',
+    actionAccept: '/combat/action/accept/',
     endCombat: '/combat/end/',
     // Who has fallen: the saves accepted, a death and a return.
     fighterSave: '/combat/save/',
@@ -88,19 +84,30 @@ const DAYS_PANEL = panel('days');
 const MONSTERS_PANEL = panel('monsters');
 /**
  * The combat panel; in it the list of who is set against whom, and the
- * workbench with its line, the roll it asks for (issue #561), the
- * outcome of the dice held before Resolve, and the action last resolved,
- * kept above the choices as the workbench moves on (issue #520).
+ * workbench with its line, and the action last resolved, kept above the
+ * choices as the workbench moves on (issue #520).
  */
 const COMBAT = panel('combat');
 const PAIRING = '.expedition-pairing';
 const WORKBENCH = '#expedition-workbench';
 const WORKBENCH_LINE = '#expedition-workbench-line';
-const WORKBENCH_ROLL = '#expedition-workbench-roll';
-/** That roll before everything is chosen for it, every control of it off, and
- *  once it is thrown and may be accepted (#581). */
-const WORKBENCH_ROLL_WAITING = `${WORKBENCH_ROLL}[data-roll-waiting]`;
-const WORKBENCH_ROLL_THROWN = `${WORKBENCH_ROLL}:not([data-roll-waiting])`;
+/** The Action Resolution panel (issue #594): its dice, all thrown, and one
+ *  Accept for the whole action; the same before everything is chosen, every
+ *  control of it off; and with its dice thrown. */
+const ACTION = '#expedition-action';
+const ACTION_WAITING = `${ACTION}[data-action-waiting]`;
+const ACTION_THROWN = `${ACTION}:not([data-action-waiting]) #expedition-action-form`;
+const ACTION_WHY_NOT = '#expedition-action-why-not';
+const ACTION_ACCEPT = '#expedition-action-accept';
+const ACTION_REROLL = '#expedition-action-reroll';
+/** What the first attack's roll and its damage are called in the page. */
+const ATTACK_ROLL = '1-attack-1';
+const DAMAGE_ROLL = '1-damage-1';
+/** A roll's row, its number, its Roll and what came of it, by its name. */
+const actionRow = (slot) => `${ACTION} [data-action-row="${slot}"]`;
+const actionBox = (slot) => `${actionRow(slot)} input[name="total:${slot}"]`;
+const actionRoll = (slot) => `#expedition-action-${slot}-roll`;
+const actionVerdict = (slot) => `#expedition-action-${slot}-verdict`;
 /** What to press next, at the foot of the workbench (#583): Next actor while
  *  somebody else can act, End turn while anybody can, Next turn once nobody. */
 const NEXT_ACTOR = '#expedition-workbench-next-actor';
@@ -108,6 +115,8 @@ const END_TURN = '#expedition-end-turn';
 const NEXT_TURN = '#expedition-next-turn';
 /** What stands in place of the choices once the turn is over. */
 const TURN_OVER = '#expedition-turn-over';
+/** The fold in it, with the choices for a fighter who has acted. */
+const TURN_OVER_CHANGE = '#expedition-turn-over-change';
 /** Every request to an expedition, its page and a reload of it included: a die
  *  may be thrown at any of them, since a roll is made as what asks for it is
  *  drawn. startExpedition pins them all, for every tab, to a seed whose numbers
@@ -124,12 +133,13 @@ const SEED_OF_OTHER_NUMBERS = 13;
 const SEED_OF_A_THIRD_SET = 29;
 const SEED_OF_A_NATURAL_20 = 5;
 const SEED_OF_A_NATURAL_1 = 31;
-const WORKBENCH_OUTCOME = '#expedition-workbench-outcome';
 const WORKBENCH_LAST_BLOW = '#expedition-workbench-last-blow';
 /** The turn's rolls for initiative waiting to be accepted: the set, and the
  *  one fighter's row of it, whose parts' ids begin with the row's. */
 const INITIATIVE_ROLLS = '#expedition-initiative-rolls';
 const INITIATIVE_ROW = `${INITIATIVE_ROLLS} [data-roll]`;
+/** The fold that holds the rows of everybody outside the party (#596). */
+const INITIATIVE_OTHERS = `${INITIATIVE_ROLLS}-others`;
 /** The survival saves waiting to be accepted, over the rest of the page, the
  *  same way; their panel, which is always there; and the lines that name who
  *  is dying and lead to it, each at its own place (SAVES_PLACES) or on a
@@ -243,18 +253,20 @@ function chooseAndPaint(page, action) {
 
 /**
  * Every control on the dashboard that is there and disabled, which none may
- * be (#582) but the dice of an attack being set up and a form on its way. A
+ * be (#582) but a form on its way and, in the Action Resolution panel (#594),
+ * the whole panel while a choice is wanting, a gray row (the damage of an
+ * attack that did none), and Accept beside a number that cannot be used. A
  * button that is hidden is not there; one in a shut fold is.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<string[]>} each one's opening tag
  */
 async function disabledControls(page) {
     await untilNothingPending(page);
-    return page.locator('#expedition-dashboard').evaluate((dashboard, waiting) => (
+    return page.locator('#expedition-dashboard').evaluate((dashboard, meant) => (
         Array.from(dashboard.querySelectorAll(':disabled, [aria-disabled="true"]'))
-            .filter((control) => !control.closest(waiting) && getComputedStyle(control).visibility !== 'hidden')
+            .filter((control) => !control.closest(meant) && getComputedStyle(control).visibility !== 'hidden')
             .map((control) => control.cloneNode(false).outerHTML)
-    ), WORKBENCH_ROLL_WAITING);
+    ), `${ACTION_WAITING}, ${ACTION} .is-off, ${ACTION}:has([aria-invalid="true"]) ${ACTION_ACCEPT}`);
 }
 
 /**
@@ -285,8 +297,9 @@ async function chooseOnTheWorkbench(page, {
         await setOnTheWorkbench(page, 'range', range);
     }
     if (letter === null) return bench;
-    const options = '#expedition-workbench-options input[name="letter"]';
-    const option = bench.locator(letter ? `${options}[value="${letter}"]` : options).first();
+    // The first is the actor's own; one named may be the Game Master's call.
+    const option = letter ? optionOf(page, letter)
+        : bench.locator('#expedition-workbench-options input[name="letter"]').first();
     await expect(option).toBeEnabled();
     if (!await option.isChecked()) await chooseAndPaint(page, () => option.check());
     const responses = bench.locator('#expedition-workbench-responses');
@@ -295,6 +308,51 @@ async function chooseOnTheWorkbench(page, {
         await chooseAndPaint(page, () => chosen.check());
     }
     return bench;
+}
+
+/**
+ * One of the actor's options on the combat workbench, theirs or the Game
+ * Master's call: its radio button.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} letter - what it sends
+ */
+const optionOf = (page, letter) => page.locator(`${COMBAT} ${WORKBENCH} input[name="letter"][value="${letter}"]`);
+
+/**
+ * Have a fighter do one of the things that change how they stand or what they
+ * hold, on the workbench, the one place it is chosen (issue #597): chosen with
+ * Nobody the target, and accepted. Once the turn is over the choices are in a
+ * fold, which is opened.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} dashboard - the dashboard's path
+ * @param {string} actor - the fighter's ref
+ * @param {'defend'|'dodge'|'standUp'|'stopDefending'|'stopDodging'|'goDown'|'readyAgain'} does
+ *   - the first three are offered as the rules offer them, Defend to one who
+ *     is engaged and Dodge to one who is not, and take the fighter's action
+ */
+async function doOnTheWorkbench(page, dashboard, actor, does) {
+    await untilNothingPending(page);
+    const { nobody, sends } = onTheRecord(dashboard);
+    const change = page.locator(TURN_OVER_CHANGE);
+    if (await change.count()) await openFold(change);
+    await chooseOnTheWorkbench(page, { actor, target: nobody, letter: sends[does] });
+    await untilPainted(page, EXPEDITION_POSTS.actionAccept, () => page.click(`${COMBAT} ${ACTION_ACCEPT}`));
+}
+
+/**
+ * Two fighters engaged, and a turn begun in which neither has acted: one
+ * strikes the other and misses, the next turn begins and its rolls for
+ * initiative are accepted.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} dashboard - the dashboard's path
+ * @param {{actor: string, target: string}} fighters
+ */
+async function engageAndBeginTheNextTurn(page, dashboard, { actor, target }) {
+    const bench = await chooseThePricedAttack(page, dashboard, { actor, target });
+    const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
+    expect(face, 'a number that misses without a natural 1').toBeGreaterThan(2);
+    await resolveWithAttack(page, face - 1);
+    await nextTurnAndItsInitiative(page);
 }
 
 /**
@@ -325,30 +383,43 @@ async function setOnTheWorkbench(page, name, value) {
 }
 
 /**
- * Type a total thrown at the table into the box of the workbench's roll and
- * accept it. Accepted as the blow's last die, it writes the action.
+ * Type a number into a box of the Action Resolution panel and leave the box,
+ * and come back once the page has drawn what it comes to. A number that is
+ * there already is not sent.
  * @param {import('@playwright/test').Page} page
  * @param {string|number} total
+ * @param {string} [box] - the box's selector: the attack's unless given
  * @param {object} [options] - as untilAnswered takes them
  */
-async function stateOnTheWorkbench(page, total, options = {}) {
-    const roll = page.locator(`${COMBAT} ${WORKBENCH_ROLL_THROWN}`);
-    await untilPainted(page, EXPEDITION_POSTS.workbenchState, async () => {
-        await roll.locator('input[name="total"]').fill(String(total));
-        await roll.locator(`${WORKBENCH_ROLL}-accept`).click();
-    }, options);
+async function typeOnTheAction(page, total, box = actionBox(ATTACK_ROLL), options = {}) {
+    await untilNothingPending(page);
+    const number = page.locator(box);
+    if (await number.inputValue() === String(total)) return;
+    const { actionChange } = EXPEDITION_POSTS;
+    await untilPainted(page, actionChange, () => number.fill(String(total)).then(() => number.blur()), options);
 }
 
 /**
- * Accept the number the workbench's roll shows and let the site roll the rest
- * of the blow: the action written by one press.
+ * Accept the action with the numbers its panel shows, and come back once it is
+ * written.
  * @param {import('@playwright/test').Page} page
  */
-async function acceptAll(page) {
-    await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => (
-        page.locator(`${COMBAT} ${WORKBENCH_ROLL}-accept-all`).click()
+async function acceptAction(page) {
+    await untilPainted(page, EXPEDITION_POSTS.actionAccept, () => (
+        page.locator(`${COMBAT} ${ACTION_ACCEPT}`).click()
     ));
-    await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toHaveAttribute('data-written', 'true');
+    await expect(page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`)).toBeVisible();
+}
+
+/**
+ * Type the attack's number and accept the action with it, the rest of its
+ * dice as the site threw them.
+ * @param {import('@playwright/test').Page} page
+ * @param {string|number} total
+ */
+async function resolveWithAttack(page, total) {
+    await typeOnTheAction(page, total);
+    await acceptAction(page);
 }
 
 /**
@@ -385,8 +456,7 @@ const savesWaiting = (page) => rollsWaiting(page, SAVE_ROLLS);
  * been typed over it since: the page puts a typed number back in a box drawn
  * again, so the box alone would hide a die thrown afresh.
  * @param {import('@playwright/test').Page} page
- * @param {string} row - the roll's selector: initiativeRow, saveRow or
- *     WORKBENCH_ROLL
+ * @param {string} row - the roll's selector: initiativeRow or saveRow
  * @returns {Promise<number>}
  */
 const thrownFor = async (page, row) => Number(
@@ -426,7 +496,7 @@ function acceptSave(page, ref, options = {}) {
  * is then said once.
  * @param {import('@playwright/test').Page} page
  * @param {object} asked
- * @param {string} asked.row - the roll accepted, its selector
+ * @param {string} asked.row - the roll or the action accepted, its selector
  * @param {string} asked.post - what takes it, one of EXPEDITION_POSTS
  * @param {string} asked.tabbedTo - what Tab goes to while the answer is
  *     awaited, a selector
@@ -509,7 +579,7 @@ async function standAt(page, control, down = IN_THE_MIDDLE) {
 const DOUBLE_PRESS_DAY = '2030-01-01T00:00:00Z';
 
 /**
- * Press an Accept twice, of a set or of the workbench's one roll, as a double
+ * Press an Accept twice, of a set, of one roll or of an action, as a double
  * click, a double tap or two quick Enters do, and hold the page to taking the
  * one roll, whether the answer comes between the two presses or after them
  * both. With the answer the next roll is drawn, the keyboard on it, and a
@@ -519,6 +589,8 @@ const DOUBLE_PRESS_DAY = '2030-01-01T00:00:00Z';
  *     DOUBLE_PRESS_DAY
  * @param {object} asked
  * @param {string} asked.row - the roll accepted, its selector
+ * @param {string} [asked.gone] - what an answer takes off the page, where
+ *     that is not the roll: its selector
  * @param {string} [asked.button] - which of its buttons, as its id ends
  * @param {string} [asked.control] - what is pressed instead, a set's Accept
  *     all, its selector
@@ -532,12 +604,13 @@ const DOUBLE_PRESS_DAY = '2030-01-01T00:00:00Z';
  *     later at each call, since a clock only goes forward
  */
 async function acceptWithADoublePress(page, {
-    row, button = 'accept', control = `${row}-${button}`, next, after, post, by, late, hour,
+    row, gone, button = 'accept', control = `${row}-${button}`, next, after, post, by, late, hour,
 }) {
     await untilNothingPending(page);
     const accept = page.locator(control);
-    const which = await page.locator(row).getAttribute(ROW_OF);
-    const pressed = page.locator(`${row}[${ROW_OF}="${which}"]`);
+    const which = gone || `${row}[${ROW_OF}="${await page.locator(row).getAttribute(ROW_OF)}"]`;
+    const pressed = page.locator(which);
+    await expect(pressed).toHaveCount(1);
     await standAt(page, accept);
     const box = await accept.boundingBox();
     const at = [box.x + box.width / 2, box.y + box.height / 2];
@@ -653,21 +726,22 @@ async function nextTurnAndItsInitiative(page) {
 }
 
 /**
- * Hold the workbench's roll to being for something, as its form names it.
+ * Hold the Action Resolution panel to the rolls it shows, in order, the gray
+ * ones with them: by their names, as actionRow takes them.
  * @param {import('@playwright/test').Page} page
- * @param {string} purpose - the rules' word: attack, confirm, fumble, damage
- * @param {string} [dice] - the dice it throws, when they are known
+ * @param {string[]} slots
  */
-async function asksFor(page, purpose, dice = '.+') {
-    await expect(page.locator(`${COMBAT} ${WORKBENCH_ROLL} input[name="asked"]`))
-        .toHaveValue(new RegExp(`^${dice},${purpose}$`));
+async function expectRolls(page, slots) {
+    await expect.poll(() => page.locator(`${ACTION} [data-action-row]`).evaluateAll(
+        (rows) => rows.map((row) => row.dataset.actionRow),
+    )).toEqual(slots);
 }
 
 /**
- * Type the d20 the workbench's line says hits, short of a natural 20, then
- * every die still owed at the least it can show, or with `end` 'max' the
- * most, the last of them writing the action: the same blow on every run, where dice the site rolled could miss,
- * fumble or fell (#527).
+ * Type the d20 the workbench's line says hits, short of a natural 20, and the
+ * least its damage dice can show, or with `end` 'max' the most, and accept: the
+ * same blow on every run, where dice the site rolled could miss, fumble or
+ * fell (#527).
  * @param {import('@playwright/test').Page} page
  * @param {'min'|'max'} [end]
  */
@@ -675,16 +749,11 @@ async function typeAHit(page, end = 'min') {
     const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
     const face = await bench.locator(WORKBENCH_LINE).getAttribute('data-face');
     expect(Number(face)).toBeLessThan(20);
-    await stateOnTheWorkbench(page, face);
-    const owed = bench.locator(WORKBENCH_ROLL_THROWN);
-    while (await owed.count()) {
-        await stateOnTheWorkbench(page, await owed.locator('input[name="total"]').getAttribute(end));
-    }
+    await typeOnTheAction(page, face);
+    const damage = actionBox(DAMAGE_ROLL);
+    await typeOnTheAction(page, await page.locator(damage).getAttribute(end), damage);
+    await acceptAction(page);
 }
-
-/** The control on the workbench that sets the damage of the blow last
- *  resolved by hand, folded under its one line (issue #553). */
-const DAMAGE_SET = '#expedition-workbench-set';
 
 /**
  * Open one of the dashboard's folds, if it is not open already.
@@ -697,6 +766,16 @@ async function openFold(fold) {
     }
     await expect(fold).toHaveAttribute('open', '');
     return fold;
+}
+
+/**
+ * Open the fold that holds the rolls for initiative of everybody outside the
+ * party, whose rows cannot be seen or pressed until it is.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Locator>} the fold
+ */
+function openOthersInitiative(page) {
+    return openFold(page.locator(INITIATIVE_OTHERS));
 }
 
 /** The dashboard's other values set by hand, each by its form's id: every
@@ -726,15 +805,6 @@ function foldOf(page, form) {
  */
 async function openByHand(page, ...forms) {
     for (const form of forms) await openFold(foldOf(page, form));
-}
-
-/**
- * Open the control that sets the last blow's damage by hand.
- * @param {import('@playwright/test').Page} page
- * @returns {Promise<import('@playwright/test').Locator>} the control
- */
-function openDamageSet(page) {
-    return openFold(page.locator(`${COMBAT} ${DAMAGE_SET}`));
 }
 
 /** The page's confirm panel (static/js/notify.js), and the buttons in it
@@ -1175,9 +1245,7 @@ const faceNeeded = (exchange) => Math.min(20, Math.max(2, exchange.target_number
  * What the server reads for each pairing of the expedition a dashboard path
  * names (with the engine's name for the attack each priced row resolves),
  * each fighter's card, what the engine says each fact is worth, and the
- * Game Master's workbench: the draft, its reasons, what its actions and
- * settings wrote, and the newest action's damage as the control that sets
- * it by hand reads it.
+ * Game Master's workbench: the draft, its reasons and what its actions wrote.
  * @param {string} dashboard - the dashboard's path
  */
 function onTheRecord(dashboard) {
@@ -1185,10 +1253,10 @@ function onTheRecord(dashboard) {
     return readDjangoJson(`
 import json
 from tarmar_engine import hexes
-from tarmar_engine.actions import ENGAGED_OPTIONS
+from tarmar_engine.actions import DISENGAGED_OPTIONS, ENGAGED_OPTIONS
 from expeditions.combat import combat_table, members_at_the_table, read_exchange
-from expeditions import damage_set, workbench
-from expeditions.models import KIND_ACTION, KIND_DAMAGE_SET, KIND_DICE_SET_ASIDE, Expedition, Seat
+from expeditions import free_options, workbench
+from expeditions.models import KIND_ACTION, Expedition, Seat
 from expeditions.resolve import PAYLOAD_PAIRING, PAYLOAD_SEATS, ROLLS
 from expeditions.seating import DEFENDING
 from expeditions.wording import words
@@ -1200,17 +1268,14 @@ bench = workbench.reading(expedition, draft.game_master) if draft else None
 member_seat = Seat.objects.filter(expedition=expedition, member__isnull=False).first()
 member = next(iter(members_at_the_table(expedition)), None)
 action = expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).order_by("-sequence").first()
-setting = damage_set.setting(expedition, action) if action else None
 
 print("COMBAT_RECORD " + json.dumps({
     "turn": table.turn,
     # What Select target sends for Nobody, the actor's own action.
     "nobody": workbench.NOBODY,
     "kinds": list(expedition.events.values_list("kind", flat=True)),
-    # The kinds an action's line and a setting of its damage are written
-    # with, as the log marks them.
+    # The kind an action's line is written with, as the log marks it.
     "kindAction": KIND_ACTION,
-    "kindDamageSet": KIND_DAMAGE_SET,
     "exchanges": [
         {
             "attacker": exchange.attacker,
@@ -1235,7 +1300,7 @@ print("COMBAT_RECORD " + json.dumps({
         "arc": bench.arc,
         "range": bench.range_hexes,
         "modifier": bench.modifier,
-        "line": bench.exchange.line,
+        "line": next((option.details for option in bench.options if option.chosen), ""),
         # The engine's name for the attack the line prices, before anything
         # is thrown: a throw can change it (a fumble that drops the weapon).
         "attack": bench.exchange.priced_attack if bench.exchange.line else None,
@@ -1243,20 +1308,11 @@ print("COMBAT_RECORD " + json.dumps({
         "target_number": bench.exchange.target_number,
         "bonus": bench.exchange.bonus,
         "options": [option.letter for option in bench.options],
-        # The outcome as the workbench draws it: the summary, and the lines under it.
-        "outcome": {
-            "heading": bench.outcome.entry.heading,
-            "details": [detail.text for detail in bench.outcome.entry.details],
-        } if bench.outcome else None,
         "acted": bench.actor_acted,
-        # The most the die still owed can come to, the roll's own addition
-        # with it, or null with none owed.
-        "owedMost": (
-            bench.exchange.owed.maximum + bench.exchange.owed.modifier
-            if bench.exchange.owed else None
-        ),
     } if bench and bench.exchange and bench.priced else None,
-    "benchWhyNot": bench.dice_why_not if bench else "",
+    # Why the action chosen cannot be taken yet: what the Action Resolution
+    # panel says while it waits.
+    "actionWhyNot": workbench.action_why_not(bench) if bench else "",
     # The options the workbench lists, whatever is chosen, each with whether
     # it is aimed at the target (an option aimed at nobody is the actor's own
     # action, issue #524).
@@ -1268,22 +1324,19 @@ print("COMBAT_RECORD " + json.dumps({
     "cards": {
         card.ref: {
             "chips": list(card.chips),
-            "ready": card.ready is not None,
+            # What the workbench offers them that uses no action (issue #597).
+            "free": [option.code for option in free_options.offered(card.figure)] if card.figure else [],
             "reload": card.figure.weapon.reload_turns_left if card.figure else None,
             "last_shot_spent": card.figure.last_shot_spent if card.figure else None,
         }
         for card in (*table.party, *table.others)
     },
     "pairings": expedition.pairings.count(),
-    "held": [pairing.stated for pairing in expedition.pairings.order_by("pk")],
-    # The faces the site rolled for each of those dice; null for one typed.
-    "faces": [pairing.held_faces for pairing in expedition.pairings.order_by("pk")],
     # The workbench's draft and what it says, whatever is chosen.
     "actor": bench.actor if bench else "",
     "target": bench.target if bench else "",
     "letter": bench.letter if bench else "",
     "response": bench.response if bench else "",
-    "resolveWhyNot": bench.resolve_why_not if bench else "",
     # The action last resolved, shown above the choices (issue #520): whose
     # it was, then drawn as the log draws it, the summary and the lines
     # under it (issue #521).
@@ -1296,12 +1349,20 @@ print("COMBAT_RECORD " + json.dumps({
     # Why the actor or target the draft names reads as not chosen: felled
     # since, or dead.
     "unchosenWhyNot": bench.unchosen_why_not if bench else "",
-    "defendLetter": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
+    # What the workbench's form sends for each thing a fighter does about how
+    # they stand and what they hold, by doOnTheWorkbench's names for them.
+    "sends": {
+        "defend": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
+        "dodge": next(letter for letter, name in DISENGAGED_OPTIONS.items() if name == "DODGE"),
+        "standUp": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "STAND UP"),
+        "stopDefending": free_options.STOP_DEFENDING,
+        "stopDodging": free_options.STOP_DODGING,
+        "goDown": free_options.GOES_DOWN,
+        "readyAgain": free_options.READY_AGAIN,
+    },
     "defendingWord": words().combat_panel.defending,
     "seats": expedition.seats.count(),
     "actions": expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).count(),
-    "setAside": expedition.events.filter(kind=KIND_DICE_SET_ASIDE).count(),
-    "settings": expedition.events.filter(kind=KIND_DAMAGE_SET, undone_at__isnull=True).count(),
     # The newest action's line: the pairing it was for, its sides and rolls.
     "newestPairing": action.payload.get(PAYLOAD_PAIRING) if action else None,
     "newestSides": len(action.payload.get(PAYLOAD_SEATS, [])) if action else 0,
@@ -1309,12 +1370,6 @@ print("COMBAT_RECORD " + json.dumps({
     "memberDefends": bool(member_seat and member_seat.table_state.get(DEFENDING)),
     "memberId": member.pk if member else None,
     "memberFatigue": member.current_fatigue if member else None,
-    # The newest action's damage, as the control that sets it by hand reads it.
-    "setting": {
-        "fatigue": setting.fatigue,
-        "body": setting.body,
-        "whyNot": setting.why_not,
-    } if setting else None,
     "figures": [
         {"fatigue_damage": figure.fatigue_damage, "body_damage": figure.body_damage}
         for figure in expedition.figures.order_by("pk")
@@ -1484,6 +1539,8 @@ async function openEditorOf(page, card, press = (name) => name.click()) {
 }
 
 module.exports = {
+    ACTION, ACTION_WAITING, ACTION_THROWN, ACTION_WHY_NOT, ACTION_ACCEPT, ACTION_REROLL, ATTACK_ROLL, DAMAGE_ROLL,
+    actionRow, actionBox, actionRoll, actionVerdict, typeOnTheAction, acceptAction, resolveWithAttack, expectRolls,
     disabledControls,
     EDIT_PANEL,
     EDIT_PANEL_CLOSE,
@@ -1505,17 +1562,14 @@ module.exports = {
     PAIRING,
     WORKBENCH,
     WORKBENCH_LINE,
-    WORKBENCH_ROLL,
-    WORKBENCH_ROLL_WAITING,
-    WORKBENCH_ROLL_THROWN,
     NEXT_ACTOR,
     END_TURN,
     NEXT_TURN,
     TURN_OVER,
+    TURN_OVER_CHANGE,
     beginNextTurn,
     SEED_OF_A_NATURAL_20,
     SEED_OF_A_NATURAL_1,
-    WORKBENCH_OUTCOME,
     WORKBENCH_LAST_BLOW,
     PARTY_SIDE,
     partyCards,
@@ -1523,9 +1577,11 @@ module.exports = {
     fighterRef,
     chooseOnTheWorkbench,
     chooseThePricedAttack,
+    optionOf,
+    doOnTheWorkbench,
+    engageAndBeginTheNextTurn,
+    openFold,
     setOnTheWorkbench,
-    stateOnTheWorkbench,
-    acceptAll,
     INITIATIVE_ROLLS,
     INITIATIVE_ROW,
     SAVES_PANEL,
@@ -1548,11 +1604,12 @@ module.exports = {
     acceptEverySave,
     rollSaveWithSeed,
     WORKBENCH_WAITS,
+    INITIATIVE_OTHERS,
+    openOthersInitiative,
     initiativeRow,
     initiativeWaiting,
     acceptEveryInitiative,
     nextTurnAndItsInitiative,
-    asksFor,
     typeAHit,
     untilPainted,
     chooseAndPaint,
@@ -1572,11 +1629,9 @@ module.exports = {
     choosePartyNamed,
     memberRow,
     addMember,
-    DAMAGE_SET,
     BY_HAND,
     foldOf,
     openByHand,
-    openDamageSet,
     setFatigue,
     setMonsterBody,
     fatigueOf,

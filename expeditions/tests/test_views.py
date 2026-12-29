@@ -24,6 +24,7 @@ from encounters.generation import TERRAINS
 from expeditions import combat, saves_waiting, services, views, workbench
 from expeditions import days as day_count
 from expeditions import urls as expedition_urls
+from expeditions.cards import member_card_name
 from expeditions.events import LOG_LINES_SHOWN
 from expeditions.figures import ATTACKS, NUMBER_LEASTS, stats_of
 from expeditions.models import (
@@ -51,7 +52,6 @@ from expeditions.views import (
     PANEL_DAYS,
     PANEL_LOG,
     PANEL_PARTY,
-    member_card_name,
 )
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
@@ -153,7 +153,6 @@ class GatingTest(ExpeditionTestCase):
                 "update_field",
                 "reopen",
                 "encounter_roll",
-                "figure_vary",
             },
             set(found),
         )
@@ -550,12 +549,13 @@ class DashboardPageTest(ExpeditionTestCase):
         # search; one for the days panel; four in the encounters panel (its
         # own, and one for each way of adding by hand: a beast by name, a
         # beast at random, a person); one for the monsters panel; one for
-        # the combat panel and one for its workbench; one for the log, where
+        # the combat panel, one for its workbench and one for the action's
+        # dice there; one for the log, where
         # an Undo from a page gone stale is said once the log is drawn
         # again. Every place has its own scope, and none shows anything yet.
-        self.assertEqual(content.count("data-expedition-error "), 14)
-        self.assertEqual(content.count("data-expedition-error-scope"), 14)
-        self.assertEqual(content.count("data-expedition-error hidden"), 14)
+        self.assertEqual(content.count("data-expedition-error "), 15)
+        self.assertEqual(content.count("data-expedition-error-scope"), 15)
+        self.assertEqual(content.count("data-expedition-error hidden"), 15)
 
     def test_the_log_can_be_scrolled_from_the_keyboard(self):
         """Long, it scrolls inside its panel: a region that scrolls must take
@@ -1391,9 +1391,10 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         # cause of its death; and its Refine form: a box for each whole
         # number of its stat block, and a name and a damage for each attack
         # and for the spare one. And the rolls for initiative the two members
-        # and the monster owe, and the workbench's own, waiting for its choices.
+        # and the monster owe, and the workbench's four, waiting for its choices:
+        # the attack's, the damage's and the Fatigue and the Body lost.
         self.assertEqual(
-            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1) + 3 + 1
+            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1) + 3 + 4
         )
         for box in boxes:
             with self.subTest(box=box):

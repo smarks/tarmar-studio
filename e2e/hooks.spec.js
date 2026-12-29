@@ -41,6 +41,7 @@ test.describe('Hook generator', () => {
 
         // Pick the party (its option text carries the roster summary too,
         // so select by the option that names it) and roll with a fixed seed.
+        await searchPicker(adminPage, '#hook-party-picker-search', partyName);
         const optionValue = await adminPage
             .locator('#hook-form select[name="party"] option', { hasText: partyName })
             .getAttribute('value');

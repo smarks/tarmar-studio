@@ -6,7 +6,7 @@ reads that and puts back exactly it, and nothing else.
 
 **Which line.** The newest line that can be undone and has not been. Pressing
 again walks further back. Lines that cannot be undone are passed over (a turn,
-a rename, a fighter gone down: each has its own way back or stands), but four
+a rename: each has its own way back or stands), but four
 kinds of line seal a character: a survival save that cannot itself be undone
 (one that was failed, or set aside), a death, a revive, and a fight closed,
 which has written a line in the character's history that nothing takes back. A save
@@ -37,15 +37,17 @@ can go is the undo refused. A save that was failed stays
 where it is, alone or in a set: a death is reversed by a Game Master's
 revive, never by Undo.
 
-A stance has its own way back, the same button on the fighter's card, but one
-thing the button does not give back: a Defend or a Dodge is the fighter's
-action for the turn. So the line of one taken by hand is undone, until its turn
-is over, and no other stance's is (letting one go, going down, standing up):
-the stance goes back as it was, and with its line gone the action is theirs
-again (:func:`_undo_stance`). One given as the response to a blow is part of
-that action, and goes back with it. A line written before a stance could be
-undone holds nothing to put back, and is passed over in silence as it always
-was.
+A stance taken as a fighter's action is undone with the action. What takes
+no action (:mod:`expeditions.free_options`: a stance let go, a fighter gone
+down, one made ready to shoot again) has a line of its own with the whole state
+of the fighter's seat before and after, and one way back
+(:func:`_undo_free_option`).
+
+Until those were chosen on the workbench, a fighter's card had a button for each
+stance, and its lines are still read. One that took a Defend or a Dodge took the
+fighter's action with it, and is undone, until its turn is over, as it was
+(:func:`_undo_stance`). Any other holds nothing to put back, and is passed over in
+silence as it always was.
 
 A blow is handed back as the engine's own fights hand one back: the pools it
 took are returned, with the last survival save the record held before it
@@ -79,10 +81,8 @@ from .combat import (
     STANCE_TABLE_STATE,
     hand_back_seats,
     hand_back_setup,
-    held_with_a_stance,
     left_as_is_said,
     seats_at_the_table,
-    stance_of_its_own,
 )
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_ENCOUNTER
@@ -378,8 +378,7 @@ class Offer:
             for none.
         why_not: Why Undo is stopped, in words, when it is; else ``""``.
             With an ``event``, the undo of that line waits: a live battle on
-            the hex board holds a character it would write to, or dice held
-            on the workbench keep a stance it took.
+            the hex board holds a character it would write to.
         question: What the page asks before it sends the undo, when the
             line stood figures or made a character for the party: it names
             the line and what goes with it.
@@ -432,7 +431,7 @@ def offer(expedition: Expedition) -> Offer:
     line, *with_it = map(heading_of, named)
     return Offer(
         event,
-        _held_by_a_battle(event, together) or _held_by_dice(expedition, event),
+        _held_by_a_battle(event, together),
         _question(expedition, event),
         _last_stands(newest, line),
         tuple(with_it),
@@ -522,58 +521,6 @@ def _seat_of_stance(expedition: Expedition, event: ExpeditionEvent) -> Seat | No
         ),
         None,
     )
-
-
-def _stances_taken(
-    expedition: Expedition, event: ExpeditionEvent
-) -> list[tuple[Seat, str]]:
-    """Each fighter still at the table whose Defend or Dodge a line was the
-    action of, and which: one taken by hand, or by an action resolved."""
-    if event.kind == KIND_STANCE:
-        seat = _seat_of_stance(expedition, event)
-        stance = stance_in(event.payload[STANCE_TABLE_STATE])
-        return [] if seat is None else [(seat, stance)]
-    if event.kind != KIND_ACTION:
-        return []
-    sides = event.payload[PAYLOAD_SEATS]
-    before = {side[SEAT]: side[TABLE_STATE_BEFORE] for side in sides}
-    setup = event.payload.get(PAYLOAD_SETUP) or {}
-    if SETUP_STANCE in setup:
-        # The target's response, which they had taken as the dice were thrown.
-        before[sides[1][SEAT]], _given = setup[SETUP_STANCE]
-    taken = {
-        side[SEAT]: stance
-        for side in sides
-        if (stance := stance_in(side[TABLE_STATE_AFTER]))
-        and stance != stance_in(before[side[SEAT]])
-    }
-    if not taken:
-        return []
-    return [
-        (seat, taken[seat.pk])
-        for seat in Seat.objects.filter(pk__in=taken, expedition=expedition)
-    ]
-
-
-def _held_by_dice(expedition: Expedition, event: ExpeditionEvent) -> str:
-    """Why an undo waits for dice held on the combat workbench, in the words
-    it is refused with; ``""`` when it does not.
-
-    Dice held against a fighter with a response that changed their stance
-    keep the stance they had, to hand back if the dice are let go. When it is
-    the one this line took, and the fighter does not hold it now, it may be
-    this line's: undone meanwhile, it would come back with nobody's action
-    spent on it. One the fighter holds is taken from them by the undo, and
-    the dice hand nothing back over what is there instead.
-    """
-    for seat, stance in _stances_taken(expedition, event):
-        for pairing, under, _given in held_with_a_stance(seat):
-            if stance == under != stance_held(seat):
-                return words().refusals.undo_stance_dice_held.format(
-                    attacker=seat_name(pairing.attacker),
-                    target=seat_name(pairing.target),
-                )
-    return ""
 
 
 def _question(expedition: Expedition, event: ExpeditionEvent) -> str:
@@ -1045,10 +992,11 @@ def _put_back(
     what the action left, or what the turns begun since made of that and
     nothing else: after a shot, a crossbow a turn nearer loaded, a last shot
     come back. Those follow from the action, so they go with it. A stance
-    taken or let go since by hand, or a field another action changed, is the
-    table's newer word, and is left as it is. (A fighter made ready to shoot
-    again is never followed through a turn: its line is set aside once one
-    begins, :func:`_undo_readied`.)
+    taken or let go since, or a field another action changed, is the table's
+    newer word, and is left as it is; a stance is not put back beside another
+    taken since, a fighter holding one at a time. (A fighter made ready to
+    shoot again is never followed through a turn: its line is set aside once
+    one begins, :func:`_undo_free_option`.)
 
     Args:
         now: The seat's table state now.
@@ -1082,28 +1030,36 @@ def _put_back(
         else:
             # Gone with the action, if a turn has not let it go already.
             kept.pop(name, None)
+    if all(kept.get(stance) for stance in ACTION_STANCES):
+        for stance in ACTION_STANCES:
+            if not now.get(stance):
+                del kept[stance]
+        left = True
     return kept, left
 
 
-def _undo_readied(
+def _undo_free_option(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
-    """Take back the Game Master's "ready to shoot again": the reload and
-    the spent last shot it let go of are put back, where they still stand.
+    """Take back what took no action (:mod:`expeditions.free_options`): what
+    it changed of the fighter's stance, posture, reload or last shot is put
+    back, where it still stands, and a seat it saved handed back. No workbench
+    is moved: accepting it moved none.
 
-    Once a turn has begun after it, it is not: the turn's own step reloaded
-    the weapon and gave back last shots by how the fighter stood then, and
-    the word left nothing for that step to change, so the turn's line holds
-    nothing to follow (:func:`_turns_since`). Putting back what stood before
-    the word would leave a reload too long, or a last shot spent that the
-    rules gave back.
+    Once a turn has begun after a fighter was made ready to shoot again, that
+    is not taken back: the turn's own step reloaded the weapon and gave back
+    last shots by how the fighter stood then, and the word left nothing for
+    that step to change, so the turn's line holds nothing to follow
+    (:func:`_turns_since`). Putting back what stood before the word would leave
+    a reload too long, or a last shot spent that the rules gave back.
 
     Returns:
         A line when something has changed it since and is left as it is.
 
     Raises:
-        SetAside: The fighter's seat is gone, the table cleared since, or a
-            turn has begun since.
+        SetAside: The fighter's seat is gone, the table cleared since; they
+            are dead, and the line is a stance's; or a turn has begun since
+            they were made ready.
     """
     seat = (
         Seat.objects.filter(pk=event.payload[SEAT_ID], expedition=expedition)
@@ -1112,36 +1068,42 @@ def _undo_readied(
     )
     if seat is None:
         raise _changed_since()
-    if expedition.events.filter(kind=KIND_TURN, sequence__gt=event.sequence).exists():
-        raise SetAside(
-            words().refusals.undo_readied_turn_passed.format(name=seat_name(seat))
-        )
-    # No turn has begun since, so there is no turn's step to follow.
+    refusals, name = words().refusals, seat_name(seat)
+    if event.kind == KIND_STANCE and is_dead(seat):
+        raise SetAside(refusals.undo_dead.format(name=name))
+    if event.kind == KIND_READIED and _stances_over(expedition, event):
+        raise SetAside(refusals.undo_readied_turn_passed.format(name=name))
     kept, left = _put_back(
         seat.table_state,
         event.payload[TABLE_STATE_BEFORE],
         event.payload[TABLE_STATE_AFTER],
+        _turns_since(expedition, event, seat.pk),
+        stances_over=_stances_over(expedition, event),
     )
     keep_table_state(seat, kept)
-    return [words().log.undo_left_table.format(name=seat_name(seat))] if left else []
+    # A line written before these were chosen on the workbench names none.
+    hand_back_seats(event.payload.get(SETUP_SEATS, []))
+    return [words().log.undo_left_table.format(name=name)] if left else []
 
 
 def _undo_stance(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
-    """Take back a Defend or a Dodge taken by hand: the stance goes back to
-    what it was before, and the action it took is the fighter's again, which
-    is read from the lines that stand
-    (:func:`expeditions.workbench.turn_standing`).
+    """Take back what a stance's line did: one that took no action by
+    :func:`_undo_free_option`.
 
-    The stance before may have been the response of dice held on the workbench
-    then, and no action's. It is put back only while those dice are held, to
-    be handed back or resolved with them; once they are let go or resolved,
-    the stance under it is (``STANCE_OF_ITS_OWN``).
+    The rest is for a line written while the fighters' cards had their stance
+    buttons: a Defend or a Dodge taken there. The stance goes back to what it
+    was before, and the action it took is the fighter's again, which is read
+    from the lines that stand (:func:`expeditions.workbench.turn_standing`).
+
+    The stance before may have been the response of dice the release before this
+    one held on the workbench then, and no action's. Those dice are gone, so
+    the stance under it is put back (``STANCE_OF_ITS_OWN``).
 
     A stance is put back only while the fighter holds the one the line left.
-    One let go by hand since, or another taken by an action that stands, is
-    the table's newer word: it is left, and the action goes back all the same.
+    One let go since, or another taken by an action that stands, is the
+    table's newer word: it is left, and the action goes back all the same.
 
     No workbench is moved. The press moved none, so where the fighter was the
     actor they are again, with what was chosen for them.
@@ -1151,20 +1113,16 @@ def _undo_stance(
 
     Raises:
         SetAside: The fighter has left the table, or is dead.
-        ExpeditionRefusal: Dice held keep the stance (:func:`_held_by_dice`).
     """
+    if TABLE_STATE_AFTER in event.payload:
+        return _undo_free_option(expedition, actor, event)
     seat = _seat_of_stance(expedition, event)
     if seat is None:
         raise _changed_since()
     name = seat_name(seat)
     if is_dead(seat):
         raise SetAside(words().refusals.undo_dead.format(name=name))
-    if waits := _held_by_dice(expedition, event):
-        raise ExpeditionRefusal(waits)
-    before = stance_in(event.payload[TABLE_STATE_BEFORE])
-    own = event.payload[STANCE_OF_ITS_OWN]
-    if stance_of_its_own(seat, before) != own:
-        before = own
+    before = event.payload[STANCE_OF_ITS_OWN]
     lines = []
     if stance_held(seat) == stance_in(event.payload[STANCE_TABLE_STATE]):
         kept = {
@@ -1312,11 +1270,11 @@ def _undo_action(
     one of a fighter's own action), and put back what the table knew of
     each, where it still stands (:func:`_hand_back_sides`).
 
-    Then what the combat workbench set up to hold the action's first die,
-    which the line carries (:func:`expeditions.combat.hand_back_setup`): the
-    target's stance, unless a turn begun or combat ended since has let every
-    stance go (:func:`_stances_over`), the pairing's facts, and the pairing itself when the
-    workbench made it, each only while it still holds what the workbench
+    Then what the combat workbench set up to take the action, which the line
+    carries (:func:`expeditions.combat.hand_back_setup`): the target's stance,
+    unless a turn begun or combat ended since has let every stance go
+    (:func:`_stances_over`), the pairing's facts, and the pairing itself when
+    the workbench made it, each only while it still holds what the workbench
     left. A fighter's own action (no pairing) set up only the seat it
     saved, handed back only while it holds nothing else
     (:func:`expeditions.combat.hand_back_seats`).
@@ -1327,13 +1285,7 @@ def _undo_action(
     Returns:
         The lines of :func:`_hand_back_sides`, and one for a pairing the
         workbench set up that is left as it is.
-
-    Raises:
-        ExpeditionRefusal: Dice held keep a stance it took
-            (:func:`_held_by_dice`).
     """
-    if waits := _held_by_dice(expedition, event):
-        raise ExpeditionRefusal(waits)
     sides = event.payload[PAYLOAD_SEATS]
     names, left_as_is, lines = _hand_back_sides(expedition, actor, event)
     setup = event.payload.get(PAYLOAD_SETUP)
@@ -1402,7 +1354,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_STANCE: _undo_stance,
     KIND_SURVIVAL_SAVE: _nothing_to_say(_undo_save),
     KIND_CHARACTER_CREATED: _undo_created,
-    KIND_READIED: _undo_readied,
+    KIND_READIED: _undo_free_option,
     KIND_INITIATIVE_ROLLED: _nothing_to_say(_undo_initiative),
     KIND_INITIATIVE_SET: _nothing_to_say(_undo_initiative),
 }

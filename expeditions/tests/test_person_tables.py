@@ -15,7 +15,7 @@ from django.utils.html import escape
 from characters.models import Character
 from common.rolling import pinned_dice, roll_payload
 from expeditions import encounters, person_tables, services
-from expeditions.encounter_views import figure_card_name
+from expeditions.cards import encounter_title_name, figure_card_name
 from expeditions.encounters import PAYLOAD_FIGURE, PAYLOAD_FIGURES, PAYLOAD_ROLLS
 from expeditions.models import (
     KIND_PEOPLE_ADDED,
@@ -298,7 +298,13 @@ class CardTest(PersonTablesTestCase):
         line = self.expedition.events.filter(kind=KIND_PERSON_TABLES_ROLLED).get()
         self.assertEqual(answer["said"], line.message)
         self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
-        self.assertEqual(set(answer["cards"]), {figure_card_name(self.person.pk)})
+        self.assertEqual(
+            set(answer["cards"]),
+            {
+                figure_card_name(self.person.pk),
+                encounter_title_name(self.person.encounter_id),
+            },
+        )
         card = answer["cards"][figure_card_name(self.person.pk)]
         kept = self.kept()
         assert kept is not None

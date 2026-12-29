@@ -10,7 +10,8 @@ from typing import Any
 from django.utils.html import escape
 
 from characters.models import Character
-from expeditions import combat, due, initiative, workbench
+from expeditions import action_due, combat, due, initiative, workbench
+from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_INITIATIVE_ROLLED,
     Expedition,
@@ -23,7 +24,14 @@ from expeditions.services import ExpeditionRefusal, MovedOn, live_fights
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard, begin_next_turn, waits_for_initiative
+from .helpers import (
+    LiveBoard,
+    action_shown,
+    begin_next_turn,
+    set_stance,
+    waits_for_initiative,
+)
+from .older_release import hold_the_old_way
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 from .test_workbench_resolve import ResolveTestCase
@@ -107,8 +115,7 @@ class WaitingForInitiativeTest(NextTurnTestCase):
             {
                 read.options_why_not,
                 read.responses_why_not,
-                read.dice_why_not,
-                read.resolve_why_not,
+                workbench.action_why_not(read),
             },
             {rest},
         )
@@ -254,9 +261,7 @@ class WaitingForInitiativeTest(NextTurnTestCase):
     def test_one_who_acts_unchosen_gives_way_to_the_next(self):
         """A stance taken on the first mover's own card is their action."""
         self.begin(*MIRA_FIRST)
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.mira_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.mira_ref, DEFENDING, True)
         self.assert_on(self.rolled_order()[1])
 
     def test_a_game_master_who_began_the_turn_before_follows_into_this_one(self):
@@ -334,9 +339,7 @@ class TheFirstOfTheNewTurnTest(NextTurnTestCase):
         turn, which moves on."""
         self.begin(*MIRA_FIRST)
         for ref in (self.kael_ref, self.mira_ref, self.wolf_ref):
-            combat.set_stance(
-                self.expedition.pk, self.game_master, ref, DEFENDING, True
-            )
+            set_stance(self.expedition.pk, self.game_master, ref, DEFENDING, True)
         self.choose(actor=self.wolf_ref)
         self.assertNotEqual(self.read().actor_acted, "")
         self.begin(*MIRA_FIRST)
@@ -395,9 +398,11 @@ class TheFirstOfTheNewTurnTest(NextTurnTestCase):
         )
         self.assertEqual((before, self.read().unchosen_why_not), (said, said))
 
-    def test_dice_held_are_let_go_first_and_do_not_hold_it_back(self):
+    def test_dice_held_the_old_way_do_not_hold_it_back(self):
+        """The press lets them go first (combat_views.fight_endpoint)."""
         self.chosen(DEFENDING)
-        self.state(self.hit())
+        hold_the_old_way(self.expedition.pk, self.game_master, HeldDie(self.hit()))
+        combat.let_go_of_old_dice(self.expedition.pk, self.game_master)
         self.begin(*MIRA_FIRST)
         self.assertFalse(Pairing.objects.exists())
         self.assert_on(self.mira_ref)
@@ -427,13 +432,15 @@ class WhoseWorkbenchMovesTest(NextTurnTestCase):
 class PagesDrawnBeforeTest(NextTurnTestCase):
     def test_a_workbench_drawn_before_the_turn_is_refused(self):
         self.chosen(DEFENDING)
-        seen, held, asked = self.shown()
+        read = self.read()
+        seen = read.mark
+        thrown = action_due.reading(self.expedition, read)
+        assert thrown is not None
+        shown = action_shown(read, thrown)
         self.begin(*MIRA_FIRST)
         lines = self.expedition.events.count()
         for press in (
-            lambda: workbench.resolve_chosen(
-                self.expedition.pk, self.game_master, seen, held, asked
-            ),
+            lambda: action_due.accept(self.expedition.pk, self.game_master, shown, {}),
             lambda: workbench.choose(
                 self.expedition.pk, self.game_master, seen, {"modifier": "1"}
             ),
@@ -490,14 +497,14 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         bench = self.bench(panels["combat"])
         self.assertEqual(self.form(bench)["actor"], "")
         # What everything after the actor waits for is written in full once,
-        # where Select target will be; the two boxes, still drawn, and the roll that
+        # where Select target will be; the two boxes, still drawn, and the panel that
         # waits each say it in a few words.
         said = words().workbench
         waits = said.waits_for_initiative.format(next_actor=said.next_actor_button)
         self.assertEqual(panels["combat"].count(escape(waits)), 1)
         self.assertIn(f'id="{WAITS_FOR}">{escape(waits)}</p>', bench)
         self.assertNotIn('<select name="target"', bench)
-        self.assert_the_roll_waits(bench, said.waits_too)
+        self.assert_the_action_waits(bench, said.waits_too)
         self.assertEqual(bench.count(f">{escape(said.waits_too)}</p>"), 3)
         for box in ("actor", "target"):
             self.assertIn(f'id="expedition-workbench-{box}-box"', bench)

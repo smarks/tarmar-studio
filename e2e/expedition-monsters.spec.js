@@ -2,21 +2,24 @@
  * The adventure dashboard's encounters and monsters (tarmar-studio #427), as
  * a Game Master uses them at the table: roll an encounter for the terrain,
  * read the figures it stood and what each can do, wound one, rename one,
- * vary one, take one away, and clear the encounter when it is over; and add
- * a beast by hand, by name or at random.
+ * take one away, and clear the encounter when it is over; and add a beast by
+ * hand, by name or at random. Each monster arrives with its numbers varied
+ * from its beast's (#598), and the encounter's heading counts who is on its
+ * list, the dead named (#591).
  *
  * Nothing is typed in as a stat and nothing is made up: a roll is the site's
  * own tables with the site's dice (pinned here, e2e/dice.js), and a figure is
  * the bestiary's beast. So every expectation is read from the server: what
- * the generator says of the pinned dice, and what the bestiary holds for the
- * beast. No table row and no beast's numbers are written in this file.
+ * the generator says of the pinned dice, and what its arithmetic makes of the
+ * bestiary's beast with the dice after them. No table row and no beast's
+ * numbers are written in this file.
  *
  * No control is found by what it says: the dashboard's words are
  * configuration (config/expeditions.toml).
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, scrollsSideways,
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, scrollsSideways, POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
@@ -26,8 +29,10 @@ const {
 } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, figureCards, addBeastNamed, pinnedBand,
+    addMember, memberRow,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, MONSTERS_PANEL, LOG_UNDER,
     BY_HAND, foldOf, openByHand, EDIT_PANEL, openEditorOf,
+    EDIT_PANEL_CLOSE, addPeople,
 } = require('./expedition');
 
 const ROLL = '#expedition-encounter-roll';
@@ -38,70 +43,151 @@ const NO_MONSTERS = '#expedition-no-monsters';
 const ROLL_ADDRESS = '**/encounters/roll/';
 
 /**
+ * The stat blocks `count` of the named beast arrive with, and how their card
+ * shows them: Python, run with `roller` pinned at the dice the server draws
+ * them from, after whatever chose the beast.
+ */
+const ARRIVALS = `
+SHOWN = {"STR": "strength", "DEX": "dexterity", "CON": "constitution", "stops": "stops", "movement": "movement", "armour_tier": "armour_tier"}
+
+def arrivals(row, roller, count):
+    draws = RollerDraws(roller, purpose="x")
+    blocks = [{**stats_of(row), **varied_fields(row, draws)} for _each in range(count)]
+    return [
+        {
+            "stats": block,
+            "shown": {label: block[name] for label, name in SHOWN.items()},
+            "fatigue": block["fatigue_pool"],
+            "body": block["body_pool"],
+        }
+        for block in blocks
+    ]
+`;
+
+const ARRIVAL_IMPORTS = `
+import json
+from bestiary.generation import catalog_queryset, pick_base, varied_fields
+from common.rolling import Roller, RollerDraws
+from expeditions.figures import stats_of
+`;
+
+/**
  * Dice for each kind of encounter the specs need, found by asking the
- * generator itself, with what it says those dice name and what the bestiary
- * holds for the beast. The tables and the catalog do not change under a
- * running server, so this is read once for the worker.
+ * generator itself, with what it says those dice name, what the bestiary
+ * holds for the beast and what each monster arrives with. The tables and the
+ * catalog do not change under a running server, so this is read once for the
+ * worker.
  * @returns {{pack: object, noStatBlock: object, catalog: object}}
  */
 function pinnedEncounters() {
-    return readDjangoJsonOnce(`
-import json
-from bestiary.generation import catalog_queryset, varied_fields
-from common.rolling import Roller, RollerDraws
+    return readDjangoJsonOnce(`${ARRIVAL_IMPORTS}
 from encounters.generation import generate_encounter
 from expeditions.groups import load_groups
-
-SHOWN = {"STR": "strength", "DEX": "dexterity", "CON": "constitution", "stops": "stops", "movement": "movement", "armour_tier": "armour_tier"}
-
-def a_variation_that_changes(row):
-    """Dice for Vary, as the server rolls them, that leave the beast changed."""
-    for seed in range(1, 200):
-        numbers = varied_fields(row, RollerDraws(Roller(seed=seed), purpose="x"))
-        changed = [name for name, value in numbers.items() if value != getattr(row, name)]
-        if len(changed) >= 3 and numbers["fatigue_pool"] != row.fatigue_pool:
-            return {
-                "seed": seed,
-                "changed": changed,
-                "shown": {label: numbers[name] for label, name in SHOWN.items()},
-                "fatigue": numbers["fatigue_pool"],
-            }
-    raise SystemExit("no dice vary " + row.name)
-
+${ARRIVALS}
 def found(terrain, wanted):
     for seed in range(1, 400):
-        rolled = generate_encounter(terrain, seed=seed)
-        if wanted(rolled):
-            beast = None
-            varied = None
-            if rolled.entry.beast_slug:
-                row = catalog_queryset().get(slug=rolled.entry.beast_slug)
-                beast = {
-                    "name": row.name,
-                    "fatigue": row.fatigue_pool,
-                    "body": row.body_pool,
-                    "attacks": row.attacks,
-                    "special_abilities": row.special_abilities,
-                }
-                varied = a_variation_that_changes(row)
-            return {
-                "terrain": terrain,
-                "seed": seed,
-                "entry": rolled.entry.name,
-                "count": rolled.count,
-                "rolls": len(rolled.rolls),
-                "beast": beast,
-                "varied": varied,
+        roller = Roller(seed=seed)
+        rolled = generate_encounter(terrain, roller=roller)
+        if not wanted(rolled):
+            continue
+        beast = None
+        arrived = None
+        if rolled.entry.beast_slug:
+            row = catalog_queryset().get(slug=rolled.entry.beast_slug)
+            arrived = arrivals(row, roller, rolled.count or 1)
+            # A pack whose second and third differ from the first, so a
+            # card that showed the bestiary's numbers, or another's, fails.
+            if len({block["fatigue"] for block in arrived}) < 3:
+                continue
+            beast = {
+                "name": row.name,
+                "attacks": row.attacks,
+                "special_abilities": row.special_abilities,
             }
+        return {
+            "terrain": terrain,
+            "seed": seed,
+            "entry": rolled.entry.name,
+            "count": rolled.count,
+            "rolls": len(rolled.rolls),
+            "beast": beast,
+            "arrivals": arrived,
+        }
     raise SystemExit("no such dice for " + terrain)
 
 first = catalog_queryset().order_by("name").first()
 print("PINNED_ENCOUNTERS " + json.dumps({
     "pack": found("forest", lambda rolled: rolled.entry.beast_slug and (rolled.count or 0) >= 4),
     "noStatBlock": found("plains", lambda rolled: not rolled.entry.beast_slug and rolled.count and rolled.entry.name not in load_groups()),
-    "catalog": {"name": first.name, "fatigue": first.fatigue_pool, "category": first.category},
+    "catalog": {"name": first.name, "category": first.category},
 }))
 `, 'PINNED_ENCOUNTERS');
+}
+
+/** The dice the two adds by hand below are pinned to. */
+const BY_NAME_SEED = 5;
+const AT_RANDOM_SEED = 9;
+
+/**
+ * What the beasts added by hand arrive with: two of the named one, then one
+ * picked at random among its kind.
+ * @param {{name: string, category: string}} catalog
+ */
+function addedByHand(catalog) {
+    return readDjangoJson(`${ARRIVAL_IMPORTS}
+${ARRIVALS}
+row = catalog_queryset().get(name=${JSON.stringify(catalog.name)})
+by_name = arrivals(row, Roller(seed=${BY_NAME_SEED}), 2)
+roller = Roller(seed=${AT_RANDOM_SEED})
+picked = pick_base(category=${JSON.stringify(catalog.category)}, rng=RollerDraws(roller, purpose="x"))
+print("ADDED_BY_HAND " + json.dumps({"byName": by_name, "atRandom": arrivals(picked, roller, 1)}))
+`, 'ADDED_BY_HAND');
+}
+
+/**
+ * An encounter's heading in the configured words.
+ * @param {string} entry - what the encounter is
+ * @param {number} count - who is on its list
+ * @param {number} [dead] - how many of them are dead
+ */
+function heading(entry, count, dead = 0) {
+    return readDjangoJson(`
+import json
+from expeditions.wording import words
+
+said = words().monsters_panel
+title = said.encounter_title.format(entry=${JSON.stringify(entry)}, count=${count})
+if ${dead}:
+    title = said.encounter_title_dead.format(title=title, dead=${dead})
+print("HEADING " + json.dumps(title))
+`, 'HEADING');
+}
+
+/**
+ * The name on a character's own record.
+ * @param {string} id
+ */
+function characterName(id) {
+    return readDjangoJson(`
+import json
+from characters.models import Character
+print("NAMED " + json.dumps(Character.objects.get(pk=${Number(id)}).name))
+`, 'NAMED');
+}
+
+/**
+ * A card shows the numbers its monster arrived with, unhurt.
+ * @param {import('@playwright/test').Locator} card
+ * @param {{shown: object, fatigue: number, body: number}} arrived
+ */
+async function expectArrived(card, arrived) {
+    for (const [stat, value] of Object.entries(arrived.shown)) {
+        await expect(card.locator(`dd[data-stat="${stat}"]`), stat).toHaveText(String(value));
+    }
+    await expect(card.locator('.expedition-pool-fatigue .expedition-pool-figure'))
+        .toHaveText(`${arrived.fatigue}/${arrived.fatigue}`);
+    await expect(card.locator('.expedition-pool-body .expedition-pool-figure'))
+        .toHaveText(`${arrived.body}/${arrived.body}`);
 }
 
 /**
@@ -124,11 +210,9 @@ print("MONSTERS_RECORD " + json.dumps({
             "species": figure.species,
             "category": figure.beast.category if figure.beast else "",
             "fatigue": figure.current_fatigue if figure.is_monster else None,
-            "same_as_catalog": bool(figure.beast) and all(
-                figure.stats[key] == getattr(figure.beast, key) for key in figure.stats
-            ),
+            "stats": figure.stats,
         }
-        for figure in expedition.figures.filter(encounter__cleared_at__isnull=True)
+        for figure in expedition.figures.filter(encounter__cleared_at__isnull=True).order_by("pk")
     ],
     "cleared": expedition.encounters.filter(cleared_at__isnull=False).count(),
 }))
@@ -162,7 +246,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         expeditionNames = [];
     });
 
-    test('a rolled encounter stands the table\'s beasts, and each is wounded, renamed, varied, removed and cleared', async ({ page }) => {
+    test('a rolled encounter stands the table\'s beasts, and each arrives varied, is wounded, renamed, killed, removed and cleared', async ({ page }) => {
         test.setTimeout(120000);
         const { pack } = pinnedEncounters();
         await loginAs(page, TEST_ADMIN);
@@ -179,11 +263,12 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(cards.first().locator('.expedition-figure-name')).toHaveText(pack.beast.name);
         const names = await cards.locator('.expedition-figure-name').allTextContents();
         expect(new Set(names).size).toBe(pack.count);
-        // Unhurt, at the bestiary's own pools.
-        await expect(cards.first().locator('.expedition-pool-fatigue .expedition-pool-figure'))
-            .toHaveText(`${pack.beast.fatigue}/${pack.beast.fatigue}`);
-        await expect(cards.first().locator('.expedition-pool-body .expedition-pool-figure'))
-            .toHaveText(`${pack.beast.body}/${pack.beast.body}`);
+        // Each unhurt, with its own numbers varied from the bestiary's by the
+        // dice after the tables', and no button to vary them again.
+        for (const [index, arrived] of pack.arrivals.entries()) {
+            await expectArrived(cards.nth(index), arrived);
+        }
+        await expect(page.locator('form[action$="/vary/"]')).toHaveCount(0);
         // Every attack printed whole, and the special abilities with them.
         const attacks = cards.first().locator('.expedition-figure-attacks li');
         await expect(attacks).toHaveCount(pack.beast.attacks.length);
@@ -200,7 +285,8 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         // and under its line in the log, and the line is said aloud.
         const encounter = page.locator(ENCOUNTER);
         await expect(encounter).toHaveCount(1);
-        await expect(encounter.locator('.expedition-encounter-title')).toContainText(pack.entry);
+        const title = encounter.locator('.expedition-encounter-title');
+        await expect(title).toHaveText(heading(pack.entry, pack.count));
         await expect(encounter.locator('.expedition-encounter-chain li')).toHaveCount(pack.rolls);
         const line = page.locator(LOG_ENTRY).first();
         await expect(line).toHaveAttribute('data-event-kind', 'encounter_rolled');
@@ -214,7 +300,8 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         let record = onTheRecord(dashboard);
         expect(record.terrain).toBe(daysTerrain);
         expect(record.standing).toHaveLength(pack.count);
-        expect(record.standing.every((figure) => figure.same_as_catalog)).toBe(true);
+        expect(record.standing.map((figure) => figure.stats))
+            .toEqual(pack.arrivals.map((arrived) => arrived.stats));
 
         // A figure half typed on the third's card, not yet sent.
         const halfTyped = cards.nth(2);
@@ -223,16 +310,16 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
 
         // Wound the second: its own card changes, and no other.
         const second = cards.nth(1);
-        const wounded = pack.beast.fatigue - 3;
+        const wounded = pack.arrivals[1].fatigue - 3;
         await second.locator('details.expedition-control').first().locator('summary').click();
         await second.locator('input[name="fatigue"]').fill(String(wounded));
         await untilAnswered(page, EXPEDITION_POSTS.figurePools, () => (
             second.locator('form[action$="/pools/"] button[type="submit"]').click()
         ));
         await expect(second.locator('.expedition-pool-fatigue .expedition-pool-figure'))
-            .toHaveText(`${wounded}/${pack.beast.fatigue}`);
+            .toHaveText(`${wounded}/${pack.arrivals[1].fatigue}`);
         await expect(cards.first().locator('.expedition-pool-fatigue .expedition-pool-figure'))
-            .toHaveText(`${pack.beast.fatigue}/${pack.beast.fatigue}`);
+            .toHaveText(`${pack.arrivals[0].fatigue}/${pack.arrivals[0].fatigue}`);
         // The disclosure that was open is still open, and the focus is on
         // the button pressed.
         await expect(second.locator('form[action$="/pools/"] button[type="submit"]')).toBeFocused();
@@ -241,7 +328,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
 
         // A pool above its maximum is refused by the server, on that card.
         await second.locator('input[name="fatigue"]').evaluate((box) => box.removeAttribute('max'));
-        await second.locator('input[name="fatigue"]').fill(String(pack.beast.fatigue + 5));
+        await second.locator('input[name="fatigue"]').fill(String(pack.arrivals[1].fatigue + 5));
         await untilAnswered(page, EXPEDITION_POSTS.figurePools, () => (
             second.locator('form[action$="/pools/"] button[type="submit"]').click()
         ), { expectStatus: 400 });
@@ -261,37 +348,23 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(first.locator('.expedition-figure-name')).toHaveText(newName);
         await expect(first.locator('.expedition-figure-species')).toHaveText(pack.beast.name);
 
-        // Vary the third: asked first, then its numbers are the bestiary
-        // generator's for the dice the server rolled. The dice are pinned
-        // (the pin rides on the POST the confirm panel sends), and a seed
-        // was found that changes the figure, so a Vary that did nothing, or
-        // drew its numbers from anywhere else, fails here.
+        // The third is killed: the heading names the dead among those listed.
         const third = cards.nth(2);
-        const varied = pack.varied;
-        expect(varied.changed.length).toBeGreaterThan(0);
-        await pinDice(page, '**/figures/*/vary/', varied.seed);
-        await third.locator('form[action$="/vary/"] button').click();
-        await untilAnswered(page, EXPEDITION_POSTS.figureVary, () => page.click(CONFIRM_YES));
-        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'figure_varied');
-        for (const [stat, value] of Object.entries(varied.shown)) {
-            await expect(third.locator(`dd[data-stat="${stat}"]`), stat).toHaveText(String(value));
-        }
-        await expect(third.locator('.expedition-pool-fatigue .expedition-pool-figure'))
-            .toHaveText(`${varied.fatigue}/${varied.fatigue}`);
-        // One line under the log entry for each number that changed.
-        await expect(page.locator(LOG_ENTRY).first().locator(LOG_UNDER))
-            .toHaveCount(varied.changed.length);
-        // Its packmates keep the bestiary's numbers.
-        await expect(cards.nth(3).locator('.expedition-pool-fatigue .expedition-pool-figure'))
-            .toHaveText(`${pack.beast.fatigue}/${pack.beast.fatigue}`);
-        await expect(third.locator('.expedition-figure-attacks li')).toHaveCount(pack.beast.attacks.length);
+        const dead = third.locator('details:has(> form[action$="/mark-dead/"])');
+        await dead.locator('summary').click();
+        await dead.locator('input[name="cause"]').fill('A fall');
+        await untilAnswered(page, EXPEDITION_POSTS.fighterMarkDead, () => (
+            dead.locator('button[type="submit"]').click()
+        ));
+        await expect(title).toHaveText(heading(pack.entry, pack.count, 1));
 
         // All of it is there after a reload.
         await page.reload();
         await expect(figureCards(page)).toHaveCount(pack.count);
         await expect(figureCards(page).first().locator('.expedition-figure-name')).toHaveText(newName);
         await expect(figureCards(page).nth(1).locator('.expedition-pool-fatigue .expedition-pool-figure'))
-            .toHaveText(`${wounded}/${pack.beast.fatigue}`);
+            .toHaveText(`${wounded}/${pack.arrivals[1].fatigue}`);
+        await expect(title).toHaveText(heading(pack.entry, pack.count, 1));
         record = onTheRecord(dashboard);
         expect(record.standing[0].name).toBe(newName);
         expect(record.standing[1].fatigue).toBe(wounded);
@@ -302,6 +375,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await page.keyboard.press('Enter');
         await untilAnswered(page, EXPEDITION_POSTS.figureRemove, () => page.click(CONFIRM_YES));
         await expect(figureCards(page)).toHaveCount(pack.count - 1);
+        await expect(title).toHaveText(heading(pack.entry, pack.count - 1, 1));
         expect(await page.locator(MONSTERS_PANEL).evaluate((panel) => (
             Boolean(document.activeElement.closest('.expedition-figure')) && panel.contains(document.activeElement)
         ))).toBe(true);
@@ -320,7 +394,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         expect(record.standing).toHaveLength(0);
         expect(record.cleared).toBe(1);
         expect(record.kinds).toEqual([
-            'started', 'encounter_rolled', 'figure_pools', 'figure_renamed', 'figure_varied',
+            'started', 'encounter_rolled', 'figure_pools', 'figure_renamed', 'death',
             'figure_removed', 'encounter_cleared',
         ]);
     });
@@ -334,8 +408,9 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
 
         const encounter = page.locator(ENCOUNTER);
         await expect(encounter).toHaveCount(1);
-        await expect(encounter.locator('.expedition-encounter-title')).toContainText(noStatBlock.entry);
-        await expect(encounter.locator('.expedition-encounter-title')).toContainText(String(noStatBlock.count));
+        // With no list, the heading says how many appeared.
+        await expect(encounter.locator('.expedition-encounter-title'))
+            .toHaveText(heading(noStatBlock.entry, noStatBlock.count));
         await expect(encounter.locator('.expedition-encounter-no-stats')).toBeVisible();
         await expect(encounter.locator('.expedition-encounter-chain li')).toHaveCount(noStatBlock.rolls);
         await expect(figureCards(page)).toHaveCount(0);
@@ -405,9 +480,6 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         const again = page.locator('.expedition-figure.expedition-person', { hasText: personName });
         await expect(again.locator('.expedition-pool-fatigue .expedition-pool-figure'))
             .toHaveText(`${maximum - 5}/${maximum}`);
-        // A person has no bestiary numbers to vary.
-        await expect(again.locator('form[action$="/vary/"]')).toHaveCount(0);
-
         // Removed, asked first: one figure fewer.
         await again.locator('form[action$="/remove/"] button').click();
         await untilAnswered(page, EXPEDITION_POSTS.figureRemove, () => page.click(CONFIRM_YES));
@@ -416,18 +488,67 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         expect(record.standing).toHaveLength(band.count - 1);
     });
 
+    test('a death recorded on a person\'s sheet is counted in the heading', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        await startExpedition(page, named('E2E Heading Sheet'));
+        await addPeople(page, 'guard', 2);
+        const title = page.locator(`${ENCOUNTER} .expedition-encounter-title`);
+        const entry = (await title.textContent()).split(' \u00d7 ')[0].trim();
+        await expect(title).toHaveText(heading(entry, 2));
+
+        // Only their card is drawn again when the panel is shut.
+        const sheet = await openEditorOf(page, figureCards(page).first());
+        await sheet.locator('#mark-dead-btn').click();
+        const prompt = sheet.locator('.notice-prompt');
+        await prompt.locator('input, textarea').first().fill('A fall');
+        await untilAnswered(page, POSTS.markDead, () => prompt.locator('button:has-text("Mark dead")').click());
+        await untilAnswered(page, EXPEDITION_POSTS.figureSheetChanged, () => page.click(EDIT_PANEL_CLOSE));
+
+        await expect(title).toHaveText(heading(entry, 2, 1));
+    });
+
+    test('a person who is also in the party, killed from their member card, is counted in the heading', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        await startExpedition(page, named('E2E Heading Member'));
+        await addPeople(page, 'guard', 2);
+        const title = page.locator(`${ENCOUNTER} .expedition-encounter-title`);
+        const entry = (await title.textContent()).split(' \u00d7 ')[0].trim();
+        const met = figureCards(page).first();
+        // The party's picker lists them by their character's own name, which
+        // need not be the figure's.
+        const name = characterName(await met.getAttribute('data-character-id'));
+        await addMember(page, name);
+        await expect(title).toHaveText(heading(entry, 2));
+
+        const row = memberRow(page, name);
+        const dead = row.locator('details:has(> form[action$="/mark-dead/"])');
+        await dead.locator('summary').click();
+        await dead.locator('input[name="cause"]').fill('A fall');
+        await untilAnswered(page, EXPEDITION_POSTS.markDead, () => (
+            dead.locator('button[type="submit"]').click()
+        ));
+
+        // No reload: the heading, and their own card among the monsters.
+        await expect(title).toHaveText(heading(entry, 2, 1));
+        await expect(met.locator('form[action$="/combat/revive/"]')).toHaveCount(1);
+    });
+
     test('a beast is added by name, a name the bestiary lacks is refused, and one is picked at random', async ({ page }) => {
         const { catalog } = pinnedEncounters();
         await loginAs(page, TEST_ADMIN);
         const dashboard = await startExpedition(page, named('E2E By Hand'));
+        const added = addedByHand(catalog);
+        await pinDice(page, '**/encounters/add/', BY_NAME_SEED);
+        await pinDice(page, '**/encounters/add-random/', AT_RANDOM_SEED);
 
         // The box suggests the bestiary's names as one is typed.
         await expect(page.locator('#expedition-beast-names option').first()).toHaveAttribute('value', catalog.name);
 
         await addBeastNamed(page, catalog.name, 2);
         await expect(figureCards(page)).toHaveCount(2);
-        await expect(figureCards(page).first().locator('.expedition-pool-fatigue .expedition-pool-figure'))
-            .toHaveText(`${catalog.fatigue}/${catalog.fatigue}`);
+        for (const [index, arrived] of added.byName.entries()) {
+            await expectArrived(figureCards(page).nth(index), arrived);
+        }
         // The box is cleared for the next name.
         await expect(page.locator('#expedition-beast-name')).toHaveValue('');
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'beasts_added');
@@ -456,7 +577,8 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         const record = onTheRecord(dashboard);
         expect(record.standing).toHaveLength(3);
         expect(record.standing[2].category).toBe(catalog.category);
-        expect(record.standing.every((figure) => figure.same_as_catalog)).toBe(true);
+        expect(record.standing.map((figure) => figure.stats))
+            .toEqual([...added.byName, ...added.atRandom].map((arrived) => arrived.stats));
         expect(record.kinds).toEqual(['started', 'beasts_added', 'beasts_added']);
     });
 

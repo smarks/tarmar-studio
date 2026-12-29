@@ -20,7 +20,8 @@
  *   is opened so it is read, and gives the keyboard focus back: to the
  *   same control (`data-focus-key`) if it is still there; if not, to the row
  *   beside its own (`data-expedition-row`), the row itself and no control in
- *   it, or, the last of the rows gone, to what they name
+ *   it (where all that are left are in a shut fold, that fold's own line),
+ *   or, the last of the rows gone, to what they name
  *   (`data-expedition-focus-after`); to
  *   the card it was on (`data-expedition-card`: a member's, a monster's), to the next
  *   card when that one is gone, or to its panel's search box a result was
@@ -136,9 +137,18 @@ if (typeof module !== 'undefined' && module.exports) {
    *  name it carries, and each of those, which stand beside it. */
   const GATHERS = 'data-expedition-gathers';
   const GATHERED = 'form[data-expedition-gathered]';
+  /** One of those that sends the fields of the folded ones of its set with
+   *  its own, likewise, and where they are (_roll_set.html). */
+  const SENDS_FOLDED = 'data-expedition-sends-folded';
+  const ROLL_SET = '[data-roll-set]';
+  const FOLDED = '[data-roll-set-folded]';
   /** The form each of whose controls sends it as it changes
    *  (expedition-combat.js), so that it has no button to send it by. */
   const SENDS_ITSELF = 'form[data-workbench-form]';
+  /** The Action Resolution panel's form, whose numbers are each sent as they
+   *  are left (expedition-combat.js). Refused, it is drawn as the server now
+   *  has it, and the refusal is said beside its buttons. */
+  const ACTION_DICE = 'form[data-action-form]';
   /** What a press works. */
   const PRESSED = 'button, a[href], input, select, textarea, summary, label';
   /** What a press may have a second half after: whatever can change the page or
@@ -722,20 +732,31 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * A form's own fields, by name.
+   * @param {HTMLFormElement} form
+   * @returns {object}
+   */
+  function fieldsOf(form) {
+    return Object.fromEntries(new FormData(form));
+  }
+
+  /**
    * A form's fields as the JSON body its endpoint reads, with the fields of
-   * each form it gathers as they stand now. The forms carry no token field:
-   * postJson sends the page's token in the request's header.
+   * each form it gathers, or of each folded roll it sends beside its own, as
+   * they stand now. The forms carry no token field: postJson sends the
+   * page's token in the request's header.
    * @param {HTMLFormElement} form
    * @returns {object}
    */
   function bodyOf(form) {
-    const body = {};
-    new FormData(form).forEach((value, name) => {
-      body[name] = value;
-    });
+    const body = fieldsOf(form);
     const gathered = form.getAttribute(GATHERS);
     if (gathered) {
-      body[gathered] = Array.from(form.parentElement.querySelectorAll(GATHERED)).map(bodyOf);
+      body[gathered] = Array.from(form.parentElement.querySelectorAll(GATHERED)).map(fieldsOf);
+    }
+    const folded = form.getAttribute(SENDS_FOLDED);
+    if (folded) {
+      body[folded] = Array.from(form.closest(ROLL_SET).querySelectorAll(`${FOLDED} ${GATHERED}`)).map(fieldsOf);
     }
     return body;
   }
@@ -1129,8 +1150,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * stands in the place of the one it was in, that roll itself, since the
    * same control there would accept it; or the same control; or,
    * its row gone, the row beside it, and no control in it, which a second
-   * press of the same key would work; or, the last row gone, what its
-   * rows name; or the card it was on (a member's, a monster's); or, that card gone, the one
+   * press of the same key would work, or, where every row left is in a shut
+   * fold, which can hold no focus, the line that opens it; or, the last row
+   * gone, what its rows name; or the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
    * added from; or, with none of those left, that panel itself. A control that
    * is gone, or came back hidden, cannot hold the focus, so the first control
@@ -1154,11 +1176,17 @@ if (typeof module !== 'undefined' && module.exports) {
       const row = keyed(before.row);
       return row && row.getAttribute(ROW_OF) !== before.rowOf ? row : null;
     };
+    const rowBeside = () => {
+      const rows = before.rowKeys.map(keyed).filter(Boolean);
+      const shutOver = (row) => row.closest('details:not([open])');
+      const inView = rows.find((row) => !shutOver(row));
+      return inView || (rows.length ? shutOver(rows[0]).querySelector('summary') : null);
+    };
     const candidates = [
       anotherRoll,
       () => usable(keyed(before.key)),
       () => usable(keyed(before.formStart)),
-      () => before.rowKeys.map(keyed).find(Boolean) || null,
+      rowBeside,
       () => usable(keyed(before.focusAfter)),
       () => (before.card && card(before.card) ? firstFocusable(card(before.card)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
@@ -1336,6 +1364,7 @@ if (typeof module !== 'undefined' && module.exports) {
     refreshDaysControls(page);
     refreshEncounterAdds(page);
     if (root.expeditionRoll) root.expeditionRoll.refresh(page);
+    if (root.expeditionCombat) root.expeditionCombat.refresh(page);
     restoreFocus(page, before);
     lastDrawn = root.performance.now();
     if (answer.unchanged) sayUnchanged(sent, answer.said);
@@ -1381,9 +1410,11 @@ if (typeof module !== 'undefined' && module.exports) {
    * @param {HTMLFormElement} form
    * @param {HTMLButtonElement} [pressed] - The button that sent it: one with
    *     an address of its own (formaction) posts there.
+   * @param {object} [gathered] - What to send, where it is not the form's
+   *     fields as they stand.
    * @returns {Promise<boolean>} Whether the change was recorded.
    */
-  async function submitAction(form, pressed) {
+  async function submitAction(form, pressed, gathered) {
     const question = form.dataset.expeditionConfirm;
     const sending = form.dataset.expeditionPending === 'yes';
     if (pressUnderWay && (sending ? form.matches(REPEATABLE) : question)) return pressOnceDrawn(form);
@@ -1403,7 +1434,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!confirmed) return false;
     }
     const address = (pressed && pressed.getAttribute('formaction')) || form.action;
-    const body = bodyOf(form);
+    const body = gathered || bodyOf(form);
     markSending(form, body);
     let answer;
     try {
@@ -1426,12 +1457,15 @@ if (typeof module !== 'undefined' && module.exports) {
         // choice put back there would look chosen, with nothing to send it.
         const panel = live.closest(PANEL);
         const name = panel ? panel.dataset.expeditionPanel : null;
-        paint(answer.data, form.matches(`${SENDS_ITSELF}, ${DAYS_TERRAIN_FORM}`) ? live : undefined);
+        // Nor in the action's dice, whose answer holds the number sent if it
+        // was kept.
+        paint(answer.data, form.matches(`${SENDS_ITSELF}, ${DAYS_TERRAIN_FORM}, ${ACTION_DICE}`) ? live : undefined);
         const page = dashboard();
         const again = name && page
           ? page.querySelector(`[data-expedition-panel="${name}"]`)
           : null;
-        showError(again || form, message);
+        const dice = form.matches(ACTION_DICE) ? sameFormNow(form) : null;
+        showError(dice && dice.isConnected ? dice : again || form, message);
       } else {
         showError(form, message);
       }
@@ -1487,8 +1521,7 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Draw a character's cards and the combat panel again after their sheet was
    * saved in the edit panel, or left it. The address each card names is told
-   * so (a post): a pairing holding dice with the character in it is marked as
-   * changed under them, and the answer is the card and the panel.
+   * so (a post), and the answer is the card and the panel.
    * @param {number} characterId
    * @returns {Promise<void>}
    */
@@ -1633,7 +1666,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   const api = {
-    init, submitAction, chooseParty, paint, bodyOf, showError,
+    init, submitAction, chooseParty, paint, bodyOf, showError, say,
     dismissError, pressedLately, onFieldSaved, fieldBody, paintName,
     CHARACTER_SAVED_EVENT, repaintCharacter,
     whyCountIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,

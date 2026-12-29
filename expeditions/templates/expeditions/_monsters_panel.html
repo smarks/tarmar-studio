@@ -19,7 +19,7 @@ monsters_words, party_words and words.
 {% with encounter=group.encounter %}
 <details class="expedition-encounter" open data-expedition-details="encounter-{{ encounter.pk }}" data-encounter-id="{{ encounter.pk }}" data-expedition-error-scope>
     <summary data-focus-key="encounter-{{ encounter.pk }}">
-        <h3 class="expedition-encounter-title">{% if encounter.count %}{% filled monsters_words.encounter_title entry=encounter.entry_name count=encounter.count %}{% else %}{{ encounter.entry_name }}{% endif %}</h3>
+        {% include "expeditions/_encounter_title.html" %}
         <span class="expedition-encounter-met">{% if encounter.by_hand %}{% filled monsters_words.met_by_hand day=encounter.day %}{% else %}{% filled monsters_words.met_rolled terrain=encounter.terrain|capfirst day=encounter.day %}{% endif %}</span>
     </summary>
     {% include "expeditions/_refusal.html" with message="" %}

@@ -288,10 +288,11 @@ class RollerDraws:
     """A generator's draws, each made as a roll of a :class:`Roller`.
 
     For code that draws from a :class:`Draws` and should use the site's
-    dice: the adventure dashboard's Vary and its random beast (tarmar-studio
-    #427, Spencer: every roll goes through the code and the tables). Each
-    draw is one die of as many sides as there are outcomes, so it is
-    recorded, shown and pinned in a browser test like any other roll.
+    dice: the adventure dashboard's monsters, varied as they arrive (#598),
+    and its random beast (tarmar-studio #427, Spencer: every roll goes through
+    the code and the tables). Each draw is one die of as many sides as there
+    are outcomes, so it is recorded, shown and pinned in a browser test like
+    any other roll.
 
     A draw with one possible outcome is no roll: nothing is rolled or
     recorded for it. (A ``random.Random`` spends randomness on such a draw,

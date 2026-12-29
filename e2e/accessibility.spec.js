@@ -37,13 +37,14 @@ const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, REOPEN_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
-    armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
-    chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
-    onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
-    DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW,
+    armWithASword, COMBAT, PAIRING, WORKBENCH, partyCards, othersCards, fighterRef,
+    chooseOnTheWorkbench, chooseThePricedAttack, doOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
+    onTheRecord, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
+    BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW, openOthersInitiative,
     SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE, saveRow, savesOf, acceptEverySave,
-    beginNextTurn, WORKBENCH_ROLL_THROWN, TURN_OVER, acceptEveryInitiative, setMonsterBody,
+    beginNextTurn, TURN_OVER, acceptEveryInitiative, setMonsterBody,
     openEditorOf,
+    ACTION_ACCEPT, ATTACK_ROLL, actionBox, typeOnTheAction, acceptAction,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -145,20 +146,16 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         }
 
         // The combat panel with a figure holding a stance, and on the
-        // workbench a blow chosen and a die thrown at the table held for it
-        // (a natural 20 always owes its confirm): the pairing it set is
-        // listed, and the workbench draws what is held, Start over, and its
-        // choices locked.
+        // workbench a blow written, whose pairing is listed, and the next
+        // one chosen, a natural 20 typed for it with every roll it brings.
         const combat = page.locator(COMBAT);
-        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
-            combat.locator(`${OTHERS_SIDE} .expedition-stances button`).first().click()
-        ));
-        await chooseOnTheWorkbench(page, {
-            actor: await fighterRef(partyCards(page).first()),
-            target: await fighterRef(othersCards(page).first()),
-        });
-        await stateOnTheWorkbench(page, 20);
-        await expect(combat.locator(`${WORKBENCH} #expedition-workbench-start-over`)).toHaveCount(1);
+        const [memberRef, otherRef] = [await fighterRef(partyCards(page).first()), await fighterRef(othersCards(page).first())];
+        await doOnTheWorkbench(page, dashboard, otherRef, 'dodge');
+        await chooseOnTheWorkbench(page, { actor: memberRef, target: otherRef });
+        await typeAHit(page);
+        // By the second of them: the first's stance took its action.
+        await chooseOnTheWorkbench(page, { actor: await fighterRef(othersCards(page).nth(1)), target: memberRef });
+        await typeOnTheAction(page, 20);
         await expect(combat.locator(PAIRING)).toHaveCount(1);
 
         for (const viewport of VIEWPORTS) {
@@ -211,8 +208,10 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await addBeastNamed(page, beast, 3);
         await beginNextTurn(page);
         const rows = page.locator(INITIATIVE_ROW);
+        // One of the beasts', in the fold: the member's would take them all.
+        await openOthersInitiative(page);
         await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
-            rows.first().locator('button[data-roll-accept]').click()
+            rows.nth(1).locator('button[data-roll-accept]').click()
         ));
         await expect(rows).toHaveCount(3);
         for (const viewport of VIEWPORTS) {
@@ -220,10 +219,15 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await page.goto(dashboard);
             const waiting = await violations(page);
             expect(waiting, `${viewport.name}, waiting:\n${describe(waiting)}`).toEqual([]);
+            const fold = await openOthersInitiative(page);
             await rows.nth(1).locator('input[name="total"]').fill('9');
             await expect(page.locator(`${INITIATIVE_ROLLS}-accept-all`)).toBeHidden();
             const off = await violations(page);
             expect(off, `${viewport.name}, one that cannot be:\n${describe(off)}`).toEqual([]);
+            await fold.locator('summary').click();
+            await expect(rows.nth(1)).toBeHidden();
+            const shut = await violations(page);
+            expect(shut, `${viewport.name}, one in the shut fold that cannot be:\n${describe(shut)}`).toEqual([]);
         }
     });
 
@@ -388,7 +392,6 @@ character.save(update_fields=["fatigue_damage"])
         const firstBeast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, firstBeast, 1);
         const bench = page.locator(`${COMBAT} ${WORKBENCH}`);
-        const outcome = bench.locator('#expedition-workbench-outcome');
 
         /** The workbench, as it stands, held to zero at each width. */
         const atEveryWidth = async (state) => {
@@ -399,8 +402,8 @@ character.save(update_fields=["fatigue_damage"])
             }
         };
 
-        // Nothing chosen: the roll waits, every control of it off (#581).
-        await atEveryWidth('a roll that waits');
+        // Nothing chosen: the action's panel waits, gray (#581, #594).
+        await atEveryWidth('a panel that waits');
 
         // The member's blow at the beast chosen, no response: the boxes,
         // the options and responses, and the dice on.
@@ -410,43 +413,37 @@ character.save(update_fields=["fatigue_damage"])
             target: await fighterRef(othersCards(page).first()),
         });
         await atEveryWidth('a blow chosen');
-        // The roll's box and each of its buttons are described by the verdict
-        // and by the number needed, both on the page.
-        const verdict = await bench.locator(`${WORKBENCH_ROLL}-verdict`).innerText();
-        const needs = await bench.locator(`${WORKBENCH_ROLL}-needs`).innerText();
-        expect(needs).not.toBe('');
-        for (const control of ['total', 'again', 'accept', 'accept-all']) {
-            await expect(bench.locator(`${WORKBENCH_ROLL}-${control}`), control)
-                .toHaveAccessibleDescription(`${verdict} ${needs}`);
-        }
+        // Each number is named by its roll and described by what it needs and
+        // by what came of it.
+        const attack = bench.locator(actionBox(ATTACK_ROLL));
+        const wordsOf = (part) => bench.locator(`#expedition-action-${ATTACK_ROLL}-${part}`).innerText();
+        await typeOnTheAction(page, 2);
+        await expect(attack).toHaveAccessibleName(await wordsOf('title'));
+        await expect(attack).toHaveAccessibleDescription(`${await wordsOf('needs')} ${await wordsOf('verdict')}`);
+        await atEveryWidth('a miss, its damage gray');
 
-        // A number no die shows: what accepts it off, and why.
-        const roll = bench.locator(WORKBENCH_ROLL);
-        await roll.locator('input[name="total"]').fill('0');
-        await expect(roll.locator(`${WORKBENCH_ROLL}-accept`)).toBeDisabled();
+        // A number no die shows: Accept off, and why.
+        await attack.fill('0');
+        await expect(bench.locator(ACTION_ACCEPT)).toBeDisabled();
+        await expect(bench.locator(ACTION_ACCEPT)).toHaveAccessibleDescription(/\S/);
+        await expect(attack).toHaveAccessibleDescription(/\d+ to \d+/);
         await atEveryWidth('a number the die cannot show');
 
-        // A die held (a natural 20 always owes its confirm): the choices
-        // locked with the reason above them, what is held, and Start over.
-        await stateOnTheWorkbench(page, 20);
-        await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
-        await atEveryWidth('a die held');
+        // Every roll a natural 20 brings; in the site's other look too.
+        await typeOnTheAction(page, 20);
+        await atEveryWidth('a critical');
+        const theme = await page.locator('html').getAttribute('data-theme');
+        await page.locator('html').evaluate((root) => { root.dataset.theme = 'classic-arena'; });
+        await atEveryWidth('a critical, in the arena\'s colours');
+        await page.locator('html').evaluate((root, was) => { root.dataset.theme = was; }, theme);
 
-        // The rest typed. Each die is the least it can show, so the blow
-        // cannot fell the beast, as a rolled one could on some throws: the
-        // outcome written below stays the beast's whatever is thrown.
-        while (await bench.locator(WORKBENCH_ROLL_THROWN).count()) {
-            await stateOnTheWorkbench(page, await roll.locator('input[name="total"]').getAttribute('min'));
+        // Each damage die at the least it can show, so the blow cannot fell
+        // the beast, as a rolled one could on some throws.
+        for (const slot of await page.locator('[data-action-row*="-damage-"]').evaluateAll((rows) => rows.map((row) => row.dataset.actionRow))) {
+            await typeOnTheAction(page, await page.locator(actionBox(slot)).getAttribute('min'), actionBox(slot));
         }
-
-        // Resolved: the outcome written above the choices, the damage set
-        // by hand beside it, as the workbench moves on (issue #520).
-        await expect(bench.locator('#expedition-workbench-last-blow')).toHaveAttribute('data-written', 'true');
-        await expect(outcome).toHaveCount(0);
-        await expect(bench.locator(DAMAGE_SET)).toBeVisible();
+        await acceptAction(page);
         await atEveryWidth('its outcome written');
-        await openDamageSet(page);
-        await atEveryWidth('its damage being set by hand');
 
         // Nobody the target for whoever the workbench is on: their own
         // options, and the responses off with their reason in their place.

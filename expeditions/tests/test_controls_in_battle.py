@@ -17,10 +17,10 @@ from django.utils.html import escape
 from battle.models import Battle
 from characters import services as character_services
 from characters.models import Character
-from expeditions import damage_set, services, undo, workbench
+from expeditions import services, undo, workbench
 from expeditions.log_entries import heading_of
 from expeditions.models import Expedition, ExpeditionEvent
-from expeditions.resolve import FATIGUE_LOST, PAYLOAD_SEATS
+from expeditions.resolve import BODY_LOST, FATIGUE_LOST, PAYLOAD_SEATS
 from expeditions.seating import figure_ref, member_ref
 from expeditions.services import ExpeditionRefusal, set_member_pools
 from expeditions.wording import words
@@ -33,6 +33,7 @@ from .helpers import (
     roll_member_save,
     survival_save_showing,
 )
+from .older_release import set_damage_the_old_way
 from .test_close_and_undo import A_BLOW
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -137,19 +138,16 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         )
 
     def a_set_damage(self) -> ExpeditionEvent:
-        """That bite's damage set by hand, to more than it took."""
+        """That bite's damage set by hand, to more than it took, by the release
+        before."""
         blow = self.a_blow()
-        shown = damage_set.setting(Expedition.objects.get(pk=self.expedition.pk), blow)
-        line = damage_set.set_damage(
+        loss = blow.payload[PAYLOAD_SEATS][1]
+        return set_damage_the_old_way(
             self.expedition.pk,
             self.game_master,
-            blow.sequence,
-            shown.seen,
-            shown.fatigue + 1,
-            shown.body,
+            blow,
+            (loss[FATIGUE_LOST] + 1, loss[BODY_LOST]),
         )
-        assert isinstance(line, ExpeditionEvent)
-        return line
 
     def a_made_save(self) -> ExpeditionEvent:
         """Kael, dying, makes his survival save."""
@@ -320,7 +318,7 @@ class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):
         }
         posts = list(self.enabled_posts(self.content()))
         addresses = [address for address, _as_json, _fields in posts]
-        for name in ("workbench_state", "workbench_roll", "end_turn", "stance"):
+        for name in ("action_change", "end_turn"):
             self.assertIn(self.url(name), addresses)
         for address, as_json, fields in posts:
             with self.subTest(address=address, fields=fields):
