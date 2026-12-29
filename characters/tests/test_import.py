@@ -555,22 +555,20 @@ class CharacterImportTest(BaseTestCase):
         response = self._post_import(body)
         self.assertEqual(response.status_code, 400)
 
-    def test_rejects_payload_with_emoji_name(self):
+    def test_rejects_a_bad_name_in_the_sheets_words(self):
         self.login_as(self.user)
-        body = json.dumps(_build_payload(name="Hero \U0001f600")).encode("utf-8")
-        response = self._post_import(body)
-        self.assertEqual(response.status_code, 400)
         # The sheet's words since the import asks the sheet's rule (#786
         # review); this pinned the import's own copy of the rule's wording.
-        self.assertIn("Name may contain letters", response.json()["error"])
-
-    def test_rejects_empty_name(self):
-        self.login_as(self.user)
-        body = json.dumps(_build_payload(name="   ")).encode("utf-8")
-        response = self._post_import(body)
-        self.assertEqual(response.status_code, 400)
-        # As above: the sheet's words, "Name cannot be empty".
-        self.assertIn("Name cannot be empty", response.json()["error"])
+        cases = [
+            ("emoji_name", "Hero \U0001f600", "Name may contain letters"),
+            ("empty_name", "   ", "Name cannot be empty"),
+        ]
+        for case_name, name, words in cases:
+            with self.subTest(case_name):
+                body = json.dumps(_build_payload(name=name)).encode("utf-8")
+                response = self._post_import(body)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(words, response.json()["error"])
 
     def test_a_refused_name_reads_as_the_sheet_says_it(self):
         """One name rule, one set of words: the import asks the sheet's

@@ -130,11 +130,15 @@ BOARD_COAT = {
 }
 
 
-class SeatedRulesTest(SimpleTestCase):
+class SeatedRulesBase(SimpleTestCase):
     """Seats :data:`INVENTED_RULES` for every test of the class."""
 
     def setUp(self) -> None:
         self.enterContext(seated_equipment_rules(INVENTED_RULES))
+
+
+class SeatedRulesTest(SeatedRulesBase):
+    """The invented canon differs from the default one."""
 
     def test_nothing_invented_is_the_default_canon_s(self) -> None:
         default = DEFAULT_EQUIPMENT_RULES
@@ -150,7 +154,7 @@ class SeatedRulesTest(SimpleTestCase):
         self.assertNotEqual(INVENTED_RULES.defender_dodge, default.defender_dodge)
 
 
-class TheSheetFollowsTheSeatedRulesTest(SeatedRulesTest):
+class TheSheetFollowsTheSeatedRulesTest(SeatedRulesBase):
     def test_a_level_s_penalty_forbids_its_gaits_by_name(self) -> None:
         # STR 10: unburdened to 20 lb, laden to 30.
         character = Character(**AVERAGE_BODY, equipment=carrying(25))

@@ -234,17 +234,6 @@ class SkillsFunctionsTest(TestCase):
         self.assertEqual(calculate_attribute_modifier(19), 5)
         self.assertEqual(calculate_attribute_modifier(30), 5)
 
-    def test_get_best_modifier(self):
-        """get_best_modifier returns highest modifier."""
-        from characters.skills import get_best_modifier
-
-        # All 10s = modifier 0
-        self.assertEqual(get_best_modifier(10, 10, 10, 10, 10, 10), 0)
-        # One 14 = modifier +1
-        self.assertEqual(get_best_modifier(14, 10, 10, 10, 10, 10), 1)
-        # Best of several: 16 -> +3
-        self.assertEqual(get_best_modifier(14, 16, 12, 10, 10, 10), 3)
-
     def test_get_skill_for_year(self):
         """get_skill_for_year returns correct skill from track table."""
         from characters.skills import get_skill_for_year
@@ -598,66 +587,49 @@ class SkillsFunctionsTest(TestCase):
         money_by_year = [year["money_earned"] for year in result["years"]]
         self.assertEqual(money_by_year, [25, 25, 50, 50])
 
-    def test_simulate_experience_years_uncapped_skill_level_scales_money(self):
-        """A skill level above 5 (uncapped, see #119) still multiplies pay."""
+    def test_simulate_experience_years_pays_the_skills_real_level(self):
         from unittest.mock import patch
 
         from characters.skills import simulate_experience_years
 
-        # 21 points is level 6 (points_for_level(6) == 21). Keep it constant
-        # across the term via the "+1 STR" special (position 10) so only the
-        # term-start snapshot is in play.
-        with (
-            patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_track_position", return_value=10),
-        ):
-            result = simulate_experience_years(
-                years_requested=4,
-                years_completed=0,
-                current_age=16,
-                track="laborer",
-                strength=10,
-                dexterity=10,
-                intelligence=10,
-                wisdom=10,
-                constitution=10,
-                charisma=10,
-                starting_skills={"expertise": 21},
-            )
+        cases = [
+            # A skill level above 5 (uncapped, see #119) still multiplies pay.
+            # 21 points is level 6 (points_for_level(6) == 21): level 6 must
+            # not be clamped to 5.
+            ("uncapped_skill_level_scales_money", {"expertise": 21}, 6),
+            # Issue #154: 20 Arcane points is level 4, not the level 5 it would
+            # buy in any other skill — and pay follows the real level.
+            ("arcane_at_its_doubled_level", {"arcane": 20}, 4),
+        ]
+        for name, starting_skills, level in cases:
+            with self.subTest(name):
+                # Position 10 on the laborer track is the "+1 STR" special, so
+                # no skill points move and the starting snapshot drives every
+                # year's pay.
+                with (
+                    patch(
+                        "characters.skills.roll_survival_dice",
+                        return_value=(6, 6, 6, 18),
+                    ),
+                    patch("characters.skills.roll_track_position", return_value=10),
+                ):
+                    result = simulate_experience_years(
+                        years_requested=4,
+                        years_completed=0,
+                        current_age=16,
+                        track="laborer",
+                        strength=10,
+                        dexterity=10,
+                        intelligence=10,
+                        wisdom=10,
+                        constitution=10,
+                        charisma=10,
+                        starting_skills=starting_skills,
+                    )
 
-        # Laborer multiplier is 25; level 6 must not be clamped to 5.
-        for year in result["years"]:
-            self.assertEqual(year["money_earned"], 25 * 6)
-
-    def test_simulate_experience_years_pays_arcane_at_its_doubled_level(self):
-        """Issue #154: 20 Arcane points is level 4, not the level 5 it would
-        buy in any other skill — and pay follows the real level."""
-        from unittest.mock import patch
-
-        from characters.skills import simulate_experience_years
-
-        # Position 10 on the laborer track is the "+1 STR" special, so no
-        # skill points move and the starting snapshot drives every year's pay.
-        with (
-            patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_track_position", return_value=10),
-        ):
-            result = simulate_experience_years(
-                years_requested=4,
-                years_completed=0,
-                current_age=16,
-                track="laborer",
-                strength=10,
-                dexterity=10,
-                intelligence=10,
-                wisdom=10,
-                constitution=10,
-                charisma=10,
-                starting_skills={"arcane": 20},
-            )
-
-        for year in result["years"]:
-            self.assertEqual(year["money_earned"], 25 * 4)
+                # Laborer multiplier is 25.
+                for year in result["years"]:
+                    self.assertEqual(year["money_earned"], 25 * level)
 
     def test_simulate_experience_years_uses_maker_skill_for_craft_track(self):
         """Craft track pay tracks Maker Skill specifically, not just any skill."""
@@ -729,11 +701,18 @@ class SurvivalModifierTest(BaseTestCase):
         """Six modifiers, one is used -- the largest, per survivability.md."""
         from characters.skills import get_best_modifier
 
-        self.assertEqual(get_best_modifier(10, 10, 10, 10, 10, 10), 0)
-        self.assertEqual(get_best_modifier(3, 3, 3, 3, 3, 16), 3)
-        # One weak attribute alongside an average one changes nothing: the
-        # malus is not the best modifier, so it never reaches the roll.
-        self.assertEqual(get_best_modifier(3, 10, 10, 10, 10, 10), 0)
+        cases = [
+            ("all_tens", (10, 10, 10, 10, 10, 10), 0),
+            ("one_14", (14, 10, 10, 10, 10, 10), 1),
+            ("best_of_several", (14, 16, 12, 10, 10, 10), 3),
+            ("one_16_among_weak", (3, 3, 3, 3, 3, 16), 3),
+            # One weak attribute alongside an average one changes nothing: the
+            # malus is not the best modifier, so it never reaches the roll.
+            ("one_weak_among_average", (3, 10, 10, 10, 10, 10), 0),
+        ]
+        for name, attributes, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(get_best_modifier(*attributes), expected)
 
     def test_an_all_weak_character_rolls_at_a_malus(self):
         """Every attribute below 8 -> the best modifier is itself a penalty."""
@@ -1109,6 +1088,31 @@ class SkillsViewsTest(BaseTestCase):
             fatigue_roll=7,
         )
 
+    def assert_refused(self, action, body, words, **sheet):
+        """The owner's POST of ``body``, the sheet holding ``sheet``, is refused."""
+        Character.objects.filter(pk=self.character.pk).update(**sheet)
+        self.login_as(self.user)
+        response = self.post_json(
+            f"/tarmar/characters/{self.character.pk}/{action}/", body
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(words, response.json()["error"])
+        return response
+
+    def assert_bad_json(self, action, raw, **sheet):
+        """The owner's POST of the text ``raw`` is refused as invalid JSON."""
+        Character.objects.filter(pk=self.character.pk).update(**sheet)
+        self.login_as(self.user)
+        response = self.client.post(
+            f"/tarmar/characters/{self.character.pk}/{action}/",
+            raw,
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(
+            common_refusal_words().requests.invalid_json, response.json()["error"]
+        )
+
     def test_add_experience_term_response_carries_rendered_levels(self):
         """The term response ships each skill's level string, so the page
         never recomputes the ladder client-side (issues #146, #154)."""
@@ -1312,30 +1316,15 @@ class SkillsViewsTest(BaseTestCase):
 
     def test_add_experience_term_dead_character(self):
         """Cannot add terms to deceased character."""
-        self.character.is_alive = False
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/add-years/",
-            {"track": "merchant"},
-        )
-
-        self.assertEqual(response.status_code, 400)
         # The one refusal every write gives a dead character (issue #932).
-        self.assertIn("is dead", response.json()["error"])
+        response = self.assert_refused(
+            "add-years", {"track": "merchant"}, "is dead", is_alive=False
+        )
         self.assertIn("bring them back to life", response.json()["error"])
 
     def test_add_experience_term_invalid_track(self):
         """Adding experience term with invalid track fails."""
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/add-years/",
-            {"track": "invalid_track"},
-        )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Unknown track", response.json()["error"])
+        self.assert_refused("add-years", {"track": "invalid_track"}, "Unknown track")
 
     def test_allocate_skill_point_success(self):
         """Allocating skill point works.
@@ -1382,17 +1371,12 @@ class SkillsViewsTest(BaseTestCase):
 
     def test_allocate_skill_point_no_free_points(self):
         """Cannot allocate without free points."""
-        self.character.free_skill_points = 0
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/allocate-skill/",
+        self.assert_refused(
+            "allocate-skill",
             {"skill": "Navigation"},
+            "No free skill points",
+            free_skill_points=0,
         )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("No free skill points", response.json()["error"])
 
     def test_allocate_skill_point_past_level_five(self):
         """Issue #146: 15 points is not a ceiling — spending continues past V."""
@@ -1438,32 +1422,19 @@ class SkillsViewsTest(BaseTestCase):
         """The only remaining ceiling is the storage bound import shares."""
         from characters.skills import MAX_SKILL_POINTS
 
-        self.character.free_skill_points = 5
-        self.character.skills = {"sword": MAX_SKILL_POINTS}
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/allocate-skill/",
+        self.assert_refused(
+            "allocate-skill",
             {"skill": "sword"},
+            "maximum storable points",
+            free_skill_points=5,
+            skills={"sword": MAX_SKILL_POINTS},
         )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("maximum storable points", response.json()["error"])
 
     def test_allocate_skill_point_empty_name(self):
         """Cannot allocate with empty skill name."""
-        self.character.free_skill_points = 5
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/allocate-skill/",
-            {"skill": ""},
+        self.assert_refused(
+            "allocate-skill", {"skill": ""}, "Skill name required", free_skill_points=5
         )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Skill name required", response.json()["error"])
 
     def test_character_edit_shows_skills_section(self):
         """Character edit page shows skills section."""
@@ -1551,16 +1522,7 @@ class SkillsViewsTest(BaseTestCase):
 
     def test_add_experience_term_invalid_json(self):
         """Adding experience term with invalid JSON returns error."""
-        self.login_as(self.user)
-        response = self.client.post(
-            f"/tarmar/characters/{self.character.pk}/add-years/",
-            "not valid json",
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(
-            common_refusal_words().requests.invalid_json, response.json()["error"]
-        )
+        self.assert_bad_json("add-years", "not valid json")
 
     def test_add_experience_term_json_array_body(self):
         """A well-formed JSON array (not an object) body returns 400, not a 500.
@@ -1569,16 +1531,7 @@ class SkillsViewsTest(BaseTestCase):
         array body raised AttributeError before this endpoint used
         _parse_json_body like its sibling endpoints.
         """
-        self.login_as(self.user)
-        response = self.client.post(
-            f"/tarmar/characters/{self.character.pk}/add-years/",
-            json.dumps(["laborer"]),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(
-            common_refusal_words().requests.invalid_json, response.json()["error"]
-        )
+        self.assert_bad_json("add-years", json.dumps(["laborer"]))
 
     def test_add_experience_term_missing_character_is_json_404(self):
         """A pk with no character answers JSON, not Django's 404 page.
@@ -1844,19 +1797,7 @@ class SkillsViewsTest(BaseTestCase):
 
     def test_allocate_skill_point_invalid_json(self):
         """Allocating skill with invalid JSON returns error."""
-        self.character.free_skill_points = 5
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.client.post(
-            f"/tarmar/characters/{self.character.pk}/allocate-skill/",
-            "not valid json",
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(
-            common_refusal_words().requests.invalid_json, response.json()["error"]
-        )
+        self.assert_bad_json("allocate-skill", "not valid json", free_skill_points=5)
 
     def test_allocate_skill_point_requires_ownership(self):
         """Users can only allocate points to their own characters."""
@@ -1960,31 +1901,21 @@ class SkillsViewsTest(BaseTestCase):
 
     def test_rename_skill_not_found(self):
         """Renaming non-existent skill fails."""
-        self.character.skills = {"sword": 3}
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/rename-skill/",
+        self.assert_refused(
+            "rename-skill",
             {"old_name": "archery", "new_name": "bow"},
+            "not found",
+            skills={"sword": 3},
         )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("not found", response.json()["error"])
 
     def test_rename_skill_already_exists(self):
         """Cannot rename to a skill name that already exists."""
-        self.character.skills = {"sword": 3, "navigation": 2}
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/rename-skill/",
+        self.assert_refused(
+            "rename-skill",
             {"old_name": "sword", "new_name": "navigation"},
+            "already exists",
+            skills={"sword": 3, "navigation": 2},
         )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("already exists", response.json()["error"])
 
     def test_rename_skill_requires_login(self):
         """Renaming skill requires authentication."""
@@ -2013,45 +1944,25 @@ class SkillsViewsTest(BaseTestCase):
 
     def test_rename_skill_missing_old_name(self):
         """Renaming requires old name."""
-        self.character.skills = {"sword": 3}
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/rename-skill/",
+        self.assert_refused(
+            "rename-skill",
             {"new_name": "longsword"},
+            "Original skill name required",
+            skills={"sword": 3},
         )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Original skill name required", response.json()["error"])
 
     def test_rename_skill_missing_new_name(self):
         """Renaming requires new name."""
-        self.character.skills = {"sword": 3}
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/rename-skill/",
+        self.assert_refused(
+            "rename-skill",
             {"old_name": "sword"},
+            "New skill name required",
+            skills={"sword": 3},
         )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("New skill name required", response.json()["error"])
 
     def test_rename_skill_invalid_json(self):
         """Renaming with invalid JSON returns error."""
-        self.character.skills = {"sword": 3}
-        self.character.save()
-
-        self.login_as(self.user)
-        response = self.client.post(
-            f"/tarmar/characters/{self.character.pk}/rename-skill/",
-            "not valid json",
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(
-            common_refusal_words().requests.invalid_json, response.json()["error"]
-        )
+        self.assert_bad_json("rename-skill", "not valid json", skills={"sword": 3})
 
 
 class NormalizeSkillNamePatternsTest(TestCase):

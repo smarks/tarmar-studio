@@ -304,6 +304,9 @@ class ImportHoldsPlayersTest(BaseTestCase):
         return Character.objects.get(pk=response.json()["character_id"])
 
     def test_a_player_imports_none_of_them(self):
+        """A file this site wrote (``payload`` is the site's own export) is
+        still someone's character as it once stood, not the importer's: it
+        grants a player nothing (coordinator's ruling on the #744 review)."""
         imported = self.import_as(self.create_user("importing_player"))
         self.assertEqual(
             (imported.free_spell_points, imported.spells, imported.coin_adjustment),
@@ -315,16 +318,6 @@ class ImportHoldsPlayersTest(BaseTestCase):
         self.assertEqual(
             (imported.free_spell_points, imported.spells, imported.coin_adjustment),
             (9, {"heal": 3}, 5000),
-        )
-
-    def test_the_sites_own_export_brings_none_of_them_for_a_player(self):
-        """A file this site wrote is still someone's character as it once
-        stood, not the importer's: it grants a player nothing (coordinator's
-        ruling on the #744 review)."""
-        imported = self.import_as(self.create_user("own_export_player"))
-        self.assertEqual(
-            (imported.free_spell_points, imported.spells, imported.coin_adjustment),
-            (0, {}, 0),
         )
 
 
