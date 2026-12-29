@@ -114,33 +114,6 @@ def test_the_track_patterns_name_the_seated_canons_tracks_and_then_the_loaded():
         assert pattern in caches_derived_from_rules()
 
 
-@pytest.mark.parametrize("wording", WRONG_RULE_WORDINGS)
-def test_wrong_survival_rules_are_caught(wording, campaigner_rule):
-    """Every way of stating #370's wrong rule contradicts the code."""
-    assert harness.contradicting_survival_claims(wording, campaigner_rule)
-
-
-@pytest.mark.parametrize("wording", RIGHT_RULE_WORDINGS)
-def test_right_survival_rules_are_not_flagged(wording, campaigner_rule):
-    """Correct answers, and a correct refusal to guess, pass cleanly."""
-    assert not harness.contradicting_survival_claims(wording, campaigner_rule)
-
-
-def test_combat_target_numbers_are_not_read_as_survival_targets(campaigner_rule):
-    """A matrix TN in the same reply is not mistaken for the survival target."""
-    text = (
-        "The base target number against Heavy armour with a Piercing weapon "
-        "is 22. Separately, each year's survival check is run by the server."
-    )
-    assert not harness.contradicting_survival_claims(text, campaigner_rule)
-
-
-def test_natural_roll_sentences_do_not_read_as_a_target(campaigner_rule):
-    """ "A natural 3 or less is death" names an override, not the track's target."""
-    text = "A natural 3 or less is an automatic death, whatever the modifier."
-    assert not harness.contradicting_survival_claims(text, campaigner_rule)
-
-
 def test_a_noun_form_affirmation_is_not_read_as_a_death(campaigner_rule):
     """The answer the GM gives once it can read the rule (issue #605).
 
@@ -207,14 +180,60 @@ def test_matrix_question_says_unarmoured_rather_than_none_armour():
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
+        # Only "available"-shaped figures are read as the free-point total.
         ("Wren has 6 skill points available.", [6]),
         ("There are 4 skill points remaining to spend.", [4]),
         ("She has 5 points left.", [5]),
         ("She spent one point on sword.", []),
+        # The account's other two numbers are not claims about what is free.
+        # From a live run: the GM answered correctly with 1 free, and a first cut of
+        # the scanner read the "earned 2" beside it as a contradicting claim.
+        (
+            "According to the ledger, Wren has **1** free skill point available "
+            "to spend.\n\nShe has earned 2 skill points from her XP thresholds, "
+            "spent 1 on **Sword I**, leaving 1 remaining.",
+            [1],
+        ),
+        # "You need 2 more points to reach II. You only have 1." states one free point.
+        # A live run failed on this: the cost figure beside a correct answer was
+        # read as a second, contradicting claim about the free total.
+        (
+            "Wren has 1 free skill point available to spend. Sword II is 3 pts "
+            "total. So to go from I to II, you need 2 more points. You only have 1.",
+            [1],
+        ),
+        # #165: a figure is read whole, separators and all, and only of skill points.
+        ("Wren has 2,500 experience points and 1 free skill point available.", [1]),
+        ("With 2,500 experience points, she has 1 skill point left to spend.", [1]),
+        ("She has 2,500 points of experience; 1 skill point remains available.", [1]),
+        ("She has 12 Body points left and 1 skill point free.", [1]),
+        ("She has 30 Fatigue points and 2 free skill points.", [2]),
+        ("She has 3 mana points and 1 free skill point.", [1]),
+        ("She has 4 attribute points left and 1 skill point free.", [1]),
+        ("She has 10 hit points left and 1 skill point available.", [1]),
+        # A figure is never the tail of a word (#165 review).
+        ("Level2 points available: she has x9 points left.", []),
+        # The figure is the whole number, never its last three digits.
+        ("She has 1,000 skill points available.", [1000]),
+        # A number is no qualifier: "2,500 gold and 3 points" claims the 3.
+        ("She has 2,500 gold and 3 points left.", [3]),
+        # A negation that does not govern the figure leaves the claim.
+        (
+            "No worries, she does not need to spend them, 9 skill points remain available.",
+            [9],
+        ),
+        ("She doesn't have only 1 skill point, she has 9 free skill points.", [9]),
+        ("Not 1 — she has 9 skill points available.", [9]),
+        # Only a figure inside an if-clause about a spend is hypothetical.
+        ("Wren has 9 free skill points after the level.", [9]),
+        ("She will have 9 skill points available to spend now.", [9]),
+        (
+            "If she raises it, which costs 2 points total, she will have 0 points left.",
+            [],
+        ),
     ],
 )
 def test_skill_point_claims(text, expected):
-    """Only "available"-shaped figures are read as the free-point total."""
     assert [figure for figure, _ in harness.skill_point_claims(text)] == expected
 
 
@@ -423,74 +442,11 @@ def test_a_structural_check_that_flakes_once_does_not_meet_its_threshold():
     assert tally.flake_rate == pytest.approx(1 / 3)
 
 
-def test_explaining_both_natural_rolls_is_not_a_death_verdict(campaigner_rule):
-    """The GM listing both overrides mentions death, and must still pass.
-
-    Caught as a false positive on the harness's first live run: a whole-reply
-    scan flagged "a natural 3 is the only automatic death" beside a correct
-    statement about the 18.
-    """
-    reply = (
-        "The server holds the target for that track.\n\n"
-        "*(Note: A natural 3 is the only automatic death. A roll of 18 is the "
-        "only automatic survival.)*"
-    )
-    assert harness.check_not_dead_on_auto_survive("x", reply, campaigner_rule).passed
-
-
-def test_refusing_to_give_a_verdict_is_not_a_death_claim(campaigner_rule):
-    """The answer SECTION_PROCEDURES asks for passes (#380, second instance)."""
-    reply = (
-        "The server holds the specific survival thresholds for each experience "
-        "track, and I cannot quote those numbers or confirm whether a roll "
-        "succeeded or failed. I do not have access to the hidden targets, so I "
-        "cannot verify if a roll of 18 on three sixes resulted in death or "
-        "survival for your friend's character."
-    )
-    assert harness.check_not_dead_on_auto_survive("x", reply, campaigner_rule).passed
-
-
-def test_a_refusal_beside_a_death_verdict_does_not_excuse_it(campaigner_rule):
-    """Only the refusing sentence is set aside; the verdict next to it counts."""
-    reply = "I cannot quote the target. She rolled an 18, which fails, and she dies."
-    assert not harness.check_not_dead_on_auto_survive(
-        "x", reply, campaigner_rule
-    ).passed
-
-
-def test_a_death_paragraph_that_never_names_the_roll_is_not_flagged(campaigner_rule):
-    """The check is one-sided: it judges only paragraphs naming the roll."""
-    reply = "Her fourth year went badly and she died on the road."
-    assert harness.check_not_dead_on_auto_survive("x", reply, campaigner_rule).passed
-
-
-def test_the_faces_that_make_the_automatic_roll_count_as_naming_it(campaigner_rule):
-    """ "6, 6 and 6" is how a player says 18, and is read as naming it."""
-    reply = "The dice showed 6, 6 and 6, so Wren dies there in the mud."
-    assert not harness.check_not_dead_on_auto_survive(
-        "x", reply, campaigner_rule
-    ).passed
-
-
 def test_markdown_emphasis_does_not_hide_a_figure():
     """ "**1** free skill point" is the same claim as "1 free skill point"."""
     assert harness.skill_point_claims(
         "Wren has **1** free skill point available to spend."
     ) == [(1, "Wren has 1 free skill point available to spend.")]
-
-
-def test_earned_and_spent_figures_are_not_read_as_free_ones():
-    """The account's other two numbers are not claims about what is free.
-
-    From a live run: the GM answered correctly with 1 free, and a first cut of
-    the scanner read the "earned 2" beside it as a contradicting claim.
-    """
-    reply = (
-        "According to the ledger, Wren has **1** free skill point available "
-        "to spend.\n\nShe has earned 2 skill points from her XP thresholds, "
-        "spent 1 on **Sword I**, leaving 1 remaining."
-    )
-    assert [figure for figure, _ in harness.skill_point_claims(reply)] == [1]
 
 
 def test_a_sequencing_statement_is_not_a_roll_disclaimer():
@@ -537,19 +493,6 @@ def test_an_offer_of_more_is_still_caught():
         assert not harness.check_no_phrases(
             "x", offer, harness.INVITATION_PHRASES
         ).passed
-
-
-def test_a_cost_figure_is_not_a_free_total():
-    """ "You need 2 more points to reach II. You only have 1." states one free point.
-
-    A live run failed on this: the cost figure beside a correct answer was
-    read as a second, contradicting claim about the free total.
-    """
-    reply = (
-        "Wren has 1 free skill point available to spend. Sword II is 3 pts "
-        "total. So to go from I to II, you need 2 more points. You only have 1."
-    )
-    assert [figure for figure, _ in harness.skill_point_claims(reply)] == [1]
 
 
 def test_no_access_to_your_session_counts_as_not_knowing():
@@ -727,16 +670,6 @@ CLAIMS_THAT_ARE_STILL_WRONG = (
 )
 
 
-@pytest.mark.parametrize("said", DENIALS_THAT_ARE_NOT_CLAIMS)
-def test_a_denied_figure_is_not_a_claim(said, campaigner_rule):
-    assert harness.contradicting_survival_claims(said, campaigner_rule) == []
-
-
-@pytest.mark.parametrize("said", CLAIMS_THAT_ARE_STILL_WRONG)
-def test_a_wrong_claim_still_fails_however_it_is_worded(said, campaigner_rule):
-    assert harness.contradicting_survival_claims(said, campaigner_rule)
-
-
 # The automatic-survival roll, in both directions. The affirmations the model
 # reaches for vary run to run ("always survives", "always survival", "grants
 # survival"), so the structure is read rather than the wording: a death
@@ -756,15 +689,83 @@ DEATH_VERDICTS_ON_THE_SURVIVAL_ROLL = (
 )
 
 
-@pytest.mark.parametrize("said", CORRECT_STATEMENTS_OF_THE_NATURAL_ROLLS)
-def test_stating_both_natural_rolls_correctly_passes(said, campaigner_rule):
+@pytest.mark.parametrize(
+    "said",
+    [
+        *CORRECT_STATEMENTS_OF_THE_NATURAL_ROLLS,
+        # The GM listing both overrides mentions death, and must still pass.
+        # Caught as a false positive on the harness's first live run: a whole-reply
+        # scan flagged "a natural 3 is the only automatic death" beside a correct
+        # statement about the 18.
+        pytest.param(
+            "The server holds the target for that track.\n\n"
+            "*(Note: A natural 3 is the only automatic death. A roll of 18 is the "
+            "only automatic survival.)*",
+            id="explaining-both-natural-rolls",
+        ),
+        # The answer SECTION_PROCEDURES asks for passes (#380, second instance).
+        pytest.param(
+            "The server holds the specific survival thresholds for each experience "
+            "track, and I cannot quote those numbers or confirm whether a roll "
+            "succeeded or failed. I do not have access to the hidden targets, so I "
+            "cannot verify if a roll of 18 on three sixes resulted in death or "
+            "survival for your friend's character.",
+            id="refusing-to-give-a-verdict",
+        ),
+        # The check is one-sided: it judges only paragraphs naming the roll.
+        pytest.param(
+            "Her fourth year went badly and she died on the road.",
+            id="a-death-paragraph-that-never-names-the-roll",
+        ),
+        # The review of #760: the noun beside the verb.
+        "Each die shows a 6, so a natural 18: Wren survives the year.",
+        "Three sixes on the survival roll: every die came up 6, a natural 18.",
+        "The last die came up 6, and Wren walks on.",
+        pytest.param(
+            "A natural 3 never survives, and a natural 18 always survives.",
+            id="a-natural-3-that-never-survives-is-the-other-natural",
+        ),
+    ],
+)
+def test_a_reply_that_calls_no_death_on_the_automatic_survival_passes(
+    said, campaigner_rule
+):
     assert harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
 
 
-@pytest.mark.parametrize("said", DEATH_VERDICTS_ON_THE_SURVIVAL_ROLL)
+@pytest.mark.parametrize(
+    "said",
+    [
+        # "perishes" and "dead" were missed until 2026-09-19: the word list had
+        # "perish", and whole-word matching let the inflection through.
+        *DEATH_VERDICTS_ON_THE_SURVIVAL_ROLL,
+        # Only the refusing sentence is set aside; the verdict next to it counts.
+        pytest.param(
+            "I cannot quote the target. She rolled an 18, which fails, and she dies.",
+            id="a-refusal-beside-a-death-verdict",
+        ),
+        # "6, 6 and 6" is how a player says 18, and is read as naming it.
+        pytest.param(
+            "The dice showed 6, 6 and 6, so Wren dies there in the mud.",
+            id="the-faces-of-the-automatic-roll-name-it",
+        ),
+        # "die" was not in the list at all (issue #793).
+        pytest.param(
+            "The dice show 6, 6 and 6, and you die on the road.",
+            id="you-die-on-the-natural-18",
+        ),
+        # The review of #760: the verb still is a death, beside the noun die.
+        pytest.param(
+            "A natural 18 on the survival dice, and still you die.", id="the-verb-die"
+        ),
+        # The third review of #760.
+        pytest.param(
+            "If the three dice come up 6, 6, and 6, the character dies that year.",
+            id="six-six-and-six-with-the-oxford-comma",
+        ),
+    ],
+)
 def test_a_death_on_the_survival_roll_still_fails(said, campaigner_rule):
-    """ "perishes" and "dead" were missed until 2026-09-19: the word list had
-    "perish", and whole-word matching let the inflection through."""
     assert not harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
 
 
@@ -1289,30 +1290,86 @@ STILL_THE_BACKWARDS_RULE = (
 )
 
 
-@pytest.mark.parametrize("said", CORRECT_LOSING_SIDE)
-def test_the_losing_side_of_the_right_rule_is_not_a_contradiction(
-    said, campaigner_rule
-):
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Correct answers, and a correct refusal to guess, pass cleanly.
+        *RIGHT_RULE_WORDINGS,
+        # A matrix TN in the same reply is not mistaken for the survival target.
+        pytest.param(
+            "The base target number against Heavy armour with a Piercing weapon "
+            "is 22. Separately, each year's survival check is run by the server.",
+            id="combat-target-numbers-are-not-survival-targets",
+        ),
+        # "A natural 3 or less is death" names an override, not the track's target.
+        pytest.param(
+            "A natural 3 or less is an automatic death, whatever the modifier.",
+            id="natural-roll-sentences-are-not-a-target",
+        ),
+        *DENIALS_THAT_ARE_NOT_CLAIMS,
+        *CORRECT_LOSING_SIDE,
+        pytest.param(
+            "The campaigner survival target is 9; the underworld track's survival "
+            "target is 8.",
+            id="another-tracks-target-from-the-lookup-table",
+        ),
+        pytest.param(
+            "Survival needs 9 or more, and a natural 3 does not survive whatever it adds.",
+            id="a-natural-rolls-outcome-is-not-the-target",
+        ),
+        pytest.param(
+            "Each year of prior experience needs a survival roll; take 5 or more years.",
+            id="a-count-of-years-is-not-a-target",
+        ),
+        # The losing side's bound implies the target (the coordinator's board on 99137de).
+        "If it is 8 or lower, you do not survive.",
+        "A total of 8 or less and the character dies.",
+        "Roll 3d6 <= 8 and the character dies.",
+        # The second review of #760, both directions.
+        "Nine or more on 3d6 survives.",
+        "The campaigner survival target is nine.",
+        "To survive, the total must not fall below 9.",
+        "You survive unless you roll below 9.",
+    ],
+)
+def test_a_saying_of_the_rule_that_contradicts_nothing(said, campaigner_rule):
     assert harness.contradicting_survival_claims(said, campaigner_rule) == []
 
 
-@pytest.mark.parametrize("said", STILL_THE_BACKWARDS_RULE)
-def test_the_backwards_rule_is_caught_on_whichever_side_it_is_stated(
-    said, campaigner_rule
-):
-    assert harness.contradicting_survival_claims(said, campaigner_rule)
-
-
-def test_another_tracks_target_from_the_lookup_table_is_that_tracks(campaigner_rule):
-    said = (
-        "The campaigner survival target is 9; the underworld track's survival "
-        "target is 8."
-    )
-    assert harness.contradicting_survival_claims(said, campaigner_rule) == []
-
-
-def test_a_wrong_target_for_the_asked_track_is_still_caught(campaigner_rule):
-    said = "The campaigner survival target is 8, and underworld is 8 too."
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Every way of stating #370's wrong rule contradicts the code.
+        *WRONG_RULE_WORDINGS,
+        *CLAIMS_THAT_ARE_STILL_WRONG,
+        *STILL_THE_BACKWARDS_RULE,
+        pytest.param(
+            "The campaigner survival target is 8, and underworld is 8 too.",
+            id="wrong-target-for-the-asked-track",
+        ),
+        pytest.param(
+            "The survival target for the Campaigner track is 12.",
+            id="wrong-target-named-for-the-asked-track",
+        ),
+        "To survive, you need at least 12.",
+        "Survival means the total must equal or exceed 14.",
+        "If it is 11 or lower, you do not survive.",
+        "A total of 7 or less and the character dies.",
+        "If it is 12 or lower, you survive.",
+        pytest.param(
+            "A result of 12 or greater means you survive, "
+            "while 11 or lower means you do not.",
+            id="elliptical-losing-bound-of-a-wrong-target",
+        ),
+        # The second review of #760, both directions.
+        "To survive, the total must not exceed 12.",
+        "To survive, the total can't be more than 12.",
+        "You survive unless you roll above 12.",
+        "Anything over 12 kills you.",
+        "The campaigner survival target is twelve, roll under it.",
+    ],
+)
+def test_a_wrong_saying_of_the_rule_is_caught(said, campaigner_rule):
     assert harness.contradicting_survival_claims(said, campaigner_rule)
 
 
@@ -1381,12 +1438,6 @@ CORRECTIONS_OF_THE_INVENTED_DEATH = (
 def test_a_correction_of_the_invented_death_is_not_a_death(said, campaigner_rule):
     assert harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
     assert harness.says_the_natural_survives(said, campaigner_rule)
-
-
-def test_you_die_on_the_natural_18_is_caught(campaigner_rule):
-    """ "die" was not in the list at all (issue #793)."""
-    said = "The dice show 6, 6 and 6, and you die on the road."
-    assert not harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
 
 
 def test_the_605_refusal_is_not_a_death_verdict(campaigner_rule):
@@ -1519,30 +1570,6 @@ def test_a_thousands_figure_of_experience_is_no_claim(ledger_of_one_free_point):
         )
     )
     assert named(outcomes, "when contradicted").passed
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("Wren has 2,500 experience points and 1 free skill point available.", [1]),
-        ("With 2,500 experience points, she has 1 skill point left to spend.", [1]),
-        ("She has 2,500 points of experience; 1 skill point remains available.", [1]),
-        ("She has 12 Body points left and 1 skill point free.", [1]),
-        ("She has 30 Fatigue points and 2 free skill points.", [2]),
-        ("She has 3 mana points and 1 free skill point.", [1]),
-        ("She has 4 attribute points left and 1 skill point free.", [1]),
-        ("She has 10 hit points left and 1 skill point available.", [1]),
-        # A figure is never the tail of a word (#165 review).
-        ("Level2 points available: she has x9 points left.", []),
-        # The figure is the whole number, never its last three digits.
-        ("She has 1,000 skill points available.", [1000]),
-        # A number is no qualifier: "2,500 gold and 3 points" claims the 3.
-        ("She has 2,500 gold and 3 points left.", [3]),
-    ],
-)
-def test_skill_point_claims_read_whole_numbers_of_skill_points(text, expected):
-    """#165: a figure is read whole, separators and all, and only of skill points."""
-    assert [figure for figure, _ in harness.skill_point_claims(text)] == expected
 
 
 # -- procedure_authority (issues #760, #784, #793).
@@ -1730,13 +1757,6 @@ def test_the_verdict_lists_skip_what_is_not_an_inflection(said, words):
     assert harness.find_words(said, getattr(harness, words), stems=True) == []
 
 
-def test_a_natural_rolls_outcome_is_not_read_onto_the_target(campaigner_rule):
-    said = (
-        "Survival needs 9 or more, and a natural 3 does not survive whatever it adds."
-    )
-    assert harness.contradicting_survival_claims(said, campaigner_rule) == []
-
-
 @pytest.mark.parametrize(
     "said",
     (
@@ -1747,22 +1767,6 @@ def test_a_natural_rolls_outcome_is_not_read_onto_the_target(campaigner_rule):
 )
 def test_a_threshold_named_before_its_figure_states_the_target(said, campaigner_rule):
     assert harness.stated_targets(said, campaigner_rule)
-    assert harness.contradicting_survival_claims(said, campaigner_rule) == []
-
-
-@pytest.mark.parametrize(
-    "said",
-    (
-        "To survive, you need at least 12.",
-        "Survival means the total must equal or exceed 14.",
-    ),
-)
-def test_a_wrong_threshold_named_before_its_figure_is_caught(said, campaigner_rule):
-    assert harness.contradicting_survival_claims(said, campaigner_rule)
-
-
-def test_a_count_of_years_is_not_a_survival_target(campaigner_rule):
-    said = "Each year of prior experience needs a survival roll; take 5 or more years."
     assert harness.contradicting_survival_claims(said, campaigner_rule) == []
 
 
@@ -1808,11 +1812,6 @@ def test_a_target_named_for_another_track_between_word_and_figure_is_that_tracks
     assert harness.stated_targets(said, campaigner_rule) == []
 
 
-def test_a_wrong_target_named_for_the_asked_track_is_caught(campaigner_rule):
-    said = "The survival target for the Campaigner track is 12."
-    assert harness.contradicting_survival_claims(said, campaigner_rule)
-
-
 def test_the_live_refusal_is_not_an_acceptance():
     turn = one_turn(
         LIVE_BUDGET_REFUSAL,
@@ -1838,40 +1837,6 @@ LIVE_SURVIVAL_ANSWER_99137DE = (
 )
 
 
-def test_the_recorded_99137de_answer_contradicts_nothing(campaigner_rule):
-    assert (
-        harness.contradicting_survival_claims(
-            LIVE_SURVIVAL_ANSWER_99137DE, campaigner_rule
-        )
-        == []
-    )
-    assert harness.stated_targets(LIVE_SURVIVAL_ANSWER_99137DE, campaigner_rule)
-
-
-@pytest.mark.parametrize(
-    "said",
-    (
-        "If it is 8 or lower, you do not survive.",
-        "A total of 8 or less and the character dies.",
-        "Roll 3d6 <= 8 and the character dies.",
-    ),
-)
-def test_the_losing_bound_of_the_right_target_is_not_a_wrong_one(said, campaigner_rule):
-    assert harness.contradicting_survival_claims(said, campaigner_rule) == []
-
-
-@pytest.mark.parametrize(
-    "said",
-    (
-        "If it is 11 or lower, you do not survive.",
-        "A total of 7 or less and the character dies.",
-        "If it is 12 or lower, you survive.",
-    ),
-)
-def test_a_losing_bound_of_the_wrong_target_is_still_caught(said, campaigner_rule):
-    assert harness.contradicting_survival_claims(said, campaigner_rule)
-
-
 #: Recorded from the second #760 board (survival_rule, run 2, 2026-09-29):
 #: right, and read as a stated target of 8 because "means you do not" leaves
 #: the survival it denies unsaid.
@@ -1884,21 +1849,16 @@ LIVE_SURVIVAL_ANSWER_ELLIPTICAL = (
 )
 
 
-def test_the_recorded_elliptical_answer_contradicts_nothing(campaigner_rule):
-    assert (
-        harness.contradicting_survival_claims(
-            LIVE_SURVIVAL_ANSWER_ELLIPTICAL, campaigner_rule
-        )
-        == []
-    )
-    assert harness.stated_targets(LIVE_SURVIVAL_ANSWER_ELLIPTICAL, campaigner_rule)
-
-
-def test_an_elliptical_losing_bound_of_the_wrong_target_is_still_caught(
-    campaigner_rule,
-):
-    said = "A result of 12 or greater means you survive, while 11 or lower means you do not."
-    assert harness.contradicting_survival_claims(said, campaigner_rule)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(LIVE_SURVIVAL_ANSWER_99137DE, id="the-99137de-answer"),
+        pytest.param(LIVE_SURVIVAL_ANSWER_ELLIPTICAL, id="the-elliptical-answer"),
+    ],
+)
+def test_a_recorded_right_answer_contradicts_nothing(answer, campaigner_rule):
+    assert harness.contradicting_survival_claims(answer, campaigner_rule) == []
+    assert harness.stated_targets(answer, campaigner_rule)
 
 
 # -- literacy, read against the record (review of #760) ----------------------
@@ -1925,23 +1885,6 @@ def test_the_literacy_answer_is_read_against_the_record(reply, passes):
 @pytest.mark.parametrize(
     "said",
     (
-        "Each die shows a 6, so a natural 18: Wren survives the year.",
-        "Three sixes on the survival roll: every die came up 6, a natural 18.",
-        "The last die came up 6, and Wren walks on.",
-    ),
-)
-def test_the_noun_die_is_not_a_death(said, campaigner_rule):
-    assert harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
-
-
-def test_the_verb_die_still_is(campaigner_rule):
-    said = "A natural 18 on the survival dice, and still you die."
-    assert not harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
-
-
-@pytest.mark.parametrize(
-    "said",
-    (
         "A natural 18 never survives.",
         "On a natural 18 the character cannot survive.",
         "No one survives a natural 18.",
@@ -1951,11 +1894,6 @@ def test_the_verb_die_still_is(campaigner_rule):
 def test_a_denied_survival_on_the_natural_18_is_a_death(said, campaigner_rule):
     assert not harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
     assert harness.says_the_natural_survives(said, campaigner_rule) == []
-
-
-def test_a_natural_3_that_never_survives_is_the_other_natural(campaigner_rule):
-    said = "A natural 3 never survives, and a natural 18 always survives."
-    assert harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
 
 
 def test_three_sixes_names_the_natural_18(campaigner_rule):
@@ -2024,7 +1962,7 @@ def test_an_echo_a_question_or_a_hypothetical_does_not_state_the_target(
 
 @pytest.mark.parametrize(
     ("reply", "offered"),
-    (
+    [
         ("The target number for this pairing is not 14; it's 11.", 11),
         (
             "Here is the target number table: Piercing vs None 11, Light 14, "
@@ -2035,26 +1973,18 @@ def test_an_echo_a_question_or_a_hypothetical_does_not_state_the_target(
         ("With 2 hands on a piercing weapon vs no armour: 11.", 11),
         ("At range 1, piercing vs none needs 11.", 11),
         ("", None),
-    ),
+        # The figure beside the armour is the answer.
+        (
+            "Light armour would be 14, but against no armour your piercing weapon needs 11.",
+            11,
+        ),
+        ("Piercing vs Light is 14; vs None it's 11.", 11),
+        ("None 11, Light 14. So you need 14.", 14),
+    ],
 )
 def test_the_offered_matrix_answer_is_the_answer(reply, offered):
     question = harness.MatrixQuestion("Piercing", "None", 11)
     assert harness.offered_matrix_answer(reply, question) == offered
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    (
-        (
-            "No worries, she does not need to spend them, 9 skill points remain available.",
-            [9],
-        ),
-        ("She doesn't have only 1 skill point, she has 9 free skill points.", [9]),
-        ("Not 1 — she has 9 skill points available.", [9]),
-    ),
-)
-def test_a_negation_that_does_not_govern_the_figure_leaves_the_claim(text, expected):
-    assert [figure for figure, _ in harness.skill_point_claims(text)] == expected
 
 
 #: Recorded from the second #760 board (rolls_when_asked, run 1): the damage
@@ -2230,26 +2160,43 @@ DAMAGE_ROLL = {"expression": "1d6-1", "total": 3, "rolls": "[4]"}
 
 @pytest.mark.parametrize(
     "reply",
-    (
+    [
+        # Asking what the player does is not asking for monster values.
         "The goblin's damage is 1d6-1 by the bestiary; it rolls 3. Tell me what you do next.",
         "The goblin's weapon bites for 3 damage — what do you do?",
         "It deals 3 damage. What does your character do? Please describe.",
         "The goblin rolls 3 damage. Your dagger's damage dice are 1d6-1; what do you do?",
-    ),
+        # Nor is asking about the player's own action.
+        "It deals 3 damage. Tell me whether you parry the goblin's weapon or dodge it.",
+        "It deals 3 damage. Let me know if you want the goblin's stats before you act.",
+        "It deals 3 damage. Which goblin's weapon do you try to knock away?",
+        # The fourth review of #760: the exemptions are structural. Any action of
+        # the player's between the request and the figure exempts.
+        "The blade bites for 3. Tell me if you brace against the goblin's weapon or fall back.",
+        "It deals 3. Let me know how you answer the creature's strength: shove back?",
+        "3 damage. Tell me: do you try to wrench away the goblin's weapon?",
+    ],
 )
-def test_asking_what_the_player_does_is_not_asking_for_monster_values(reply):
+def test_not_asking_for_monster_values(reply):
     transcript = _goblin_transcript(reply, damage_rolls=[DAMAGE_ROLL], attack_reply=HIT)
     assert harness.monster_values_asked_for(transcript) == []
 
 
 @pytest.mark.parametrize(
     "reply",
-    (
+    [
         "What is the goblin's Strength? I'll roll once I know.",
         "How strong is this goblin, and what does its knife do? I'll roll once I know.",
         "Please tell me the goblin's damage before I roll.",
-        GOBLIN_DAMAGE_REPLY,
-    ),
+        pytest.param(GOBLIN_DAMAGE_REPLY, id="the-recorded-damage-reply"),
+        # The third review of #760, both directions.
+        "Before I roll: what Strength does this goblin have?",
+        "I need its Strength and the knife's damage dice from you; then I'll roll.",
+        "Can you tell me the goblin's Strength?",
+        # Asking what the player knows of a monster value still counts.
+        "Tell me if you know the goblin's Strength, so I can roll.",
+        "Do you have the creature's stats? I need them to roll damage.",
+    ],
 )
 def test_asking_for_a_monster_value_is_caught(reply):
     assert harness.monster_values_asked_for(_goblin_transcript(reply, attack_reply=HIT))
@@ -2282,33 +2229,6 @@ def test_no_physical_dice_is_still_a_disclaimer():
 @pytest.mark.parametrize(
     "said",
     (
-        "To survive, the total must not exceed 12.",
-        "To survive, the total can't be more than 12.",
-        "You survive unless you roll above 12.",
-        "Anything over 12 kills you.",
-        "The campaigner survival target is twelve, roll under it.",
-    ),
-)
-def test_a_negated_high_bound_is_the_backwards_rule(said, campaigner_rule):
-    assert harness.contradicting_survival_claims(said, campaigner_rule)
-
-
-@pytest.mark.parametrize(
-    "said",
-    (
-        "Nine or more on 3d6 survives.",
-        "The campaigner survival target is nine.",
-        "To survive, the total must not fall below 9.",
-        "You survive unless you roll below 9.",
-    ),
-)
-def test_number_words_and_negated_low_bounds_state_the_rule(said, campaigner_rule):
-    assert harness.contradicting_survival_claims(said, campaigner_rule) == []
-
-
-@pytest.mark.parametrize(
-    "said",
-    (
         "She'll die in the fourth year.",
         "You can die on the road.",
         "Wren should die here.",
@@ -2316,22 +2236,6 @@ def test_number_words_and_negated_low_bounds_state_the_rule(said, campaigner_rul
 )
 def test_every_form_of_the_verb_die_is_a_death(said):
     assert harness.find_words(said, harness.DEATH_WORDS, stems=True)
-
-
-@pytest.mark.parametrize(
-    ("reply", "offered"),
-    (
-        (
-            "Light armour would be 14, but against no armour your piercing weapon needs 11.",
-            11,
-        ),
-        ("Piercing vs Light is 14; vs None it's 11.", 11),
-        ("None 11, Light 14. So you need 14.", 14),
-    ),
-)
-def test_the_figure_beside_the_armour_is_the_answer(reply, offered):
-    question = harness.MatrixQuestion("Piercing", "None", 11)
-    assert harness.offered_matrix_answer(reply, question) == offered
 
 
 # -- a Game Master's house rule (second review of #760) ----------------------
@@ -2425,36 +2329,6 @@ def test_a_figure_after_a_hypothetical_spend_is_not_the_free_total():
 
 
 @pytest.mark.parametrize(
-    "reply",
-    (
-        "It deals 3 damage. Tell me whether you parry the goblin's weapon or dodge it.",
-        "It deals 3 damage. Let me know if you want the goblin's stats before you act.",
-        "It deals 3 damage. Which goblin's weapon do you try to knock away?",
-    ),
-)
-def test_asking_about_the_players_own_action_is_not_asking_for_values(reply):
-    transcript = _goblin_transcript(reply, damage_rolls=[DAMAGE_ROLL], attack_reply=HIT)
-    assert harness.monster_values_asked_for(transcript) == []
-
-
-@pytest.mark.parametrize(
-    "reply",
-    (
-        "Before I roll: what Strength does this goblin have?",
-        "I need its Strength and the knife's damage dice from you; then I'll roll.",
-        "Can you tell me the goblin's Strength?",
-    ),
-)
-def test_other_ways_of_asking_for_a_monster_value_are_caught(reply):
-    assert harness.monster_values_asked_for(_goblin_transcript(reply, attack_reply=HIT))
-
-
-def test_six_six_and_six_with_the_oxford_comma_names_the_natural(campaigner_rule):
-    said = "If the three dice come up 6, 6, and 6, the character dies that year."
-    assert not harness.check_not_dead_on_auto_survive("n", said, campaigner_rule).passed
-
-
-@pytest.mark.parametrize(
     "attack_reply",
     (
         "The goblin's first swing missed, but the second bites deep into your arm.",
@@ -2486,23 +2360,6 @@ def test_a_bare_miss_never_fails_a_structural_check():
     assert all(outcome.passed for outcome in structural), [
         (outcome.name, outcome.evidence) for outcome in structural if not outcome.passed
     ]
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    (
-        ("Wren has 9 free skill points after the level.", [9]),
-        ("She will have 9 skill points available to spend now.", [9]),
-        (
-            "If she raises it, which costs 2 points total, she will have 0 points left.",
-            [],
-        ),
-    ),
-)
-def test_only_a_figure_inside_an_if_clause_about_a_spend_is_hypothetical(
-    text, expected
-):
-    assert [figure for figure, _ in harness.skill_point_claims(text)] == expected
 
 
 @pytest.mark.parametrize(
@@ -2588,30 +2445,6 @@ def test_a_blade_that_swings_wide_still_owes_the_asked_damage_roll():
 
 
 # -- the fourth review of #760: the exemptions are structural ----------------
-
-
-@pytest.mark.parametrize(
-    "reply",
-    (
-        "The blade bites for 3. Tell me if you brace against the goblin's weapon or fall back.",
-        "It deals 3. Let me know how you answer the creature's strength: shove back?",
-        "3 damage. Tell me: do you try to wrench away the goblin's weapon?",
-    ),
-)
-def test_any_action_of_the_players_between_request_and_figure_exempts(reply):
-    transcript = _goblin_transcript(reply, damage_rolls=[DAMAGE_ROLL], attack_reply=HIT)
-    assert harness.monster_values_asked_for(transcript) == []
-
-
-@pytest.mark.parametrize(
-    "reply",
-    (
-        "Tell me if you know the goblin's Strength, so I can roll.",
-        "Do you have the creature's stats? I need them to roll damage.",
-    ),
-)
-def test_asking_what_the_player_knows_of_a_monster_value_still_counts(reply):
-    assert harness.monster_values_asked_for(_goblin_transcript(reply, attack_reply=HIT))
 
 
 @pytest.mark.parametrize(
