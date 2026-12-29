@@ -2216,7 +2216,8 @@ longer receives jobs.
 Since #492 the suite runs as jobs at the same time. `checks.yml` has one job
 for ruff, pyright, the migration and guides checks and Jest, and one for
 pytest and the Postgres tests; `browser-tests.yml` runs the Playwright suite
-in six shards with `--shard`, each keeping the JS coverage it wrote, then one
+in six shards, the tests dealt to them in turn by `scripts/browser_shards.py`
+(#603), each keeping the JS coverage it wrote, then one
 job that gathers it and judges `jsCoverageThreshold` with
 `update_js_coverage_threshold.py --merged`. Every job sets up its own tools
 through `.github/actions/set-up`. `pull-request.yml` runs `checks.yml` on
