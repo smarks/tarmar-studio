@@ -4,14 +4,14 @@ in the log. What took their place is test_free_options's.
 
 The press takes the fighter's action, and letting the stance go does not give it
 back. Undo does: the stance goes back as it was and the action is theirs again,
-until the turn is over. No other stance's line is undone, nor one written before
-a stance could be.
+until the turn is over. Undo stops at any other stance's line, and at one written
+before a stance could be undone: neither holds what stood before it.
 """
 
-from expeditions import combat, undo, workbench
+from characters.models import Character
+from expeditions import combat, falls, services, undo, workbench
 from expeditions.dice import HeldDie
 from expeditions.models import (
-    KIND_ACTION,
     KIND_STANCE,
     ExpeditionEvent,
     Pairing,
@@ -24,10 +24,17 @@ from expeditions.seating import (
     PRONE,
     TABLE_STATE_BEFORE,
 )
-from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
+from parties.models import seat_character
 
-from .helpers import roll_member_save, survival_save_showing
+from .helpers import (
+    ON_THE_CARD,
+    press_undo,
+    roll_member_save,
+    set_stance,
+    stopped_by_the_dead,
+    survival_save_showing,
+)
 from .older_release import hold_the_old_way, set_stance_on_the_card
 from .test_turn_end import TurnEndTestCase
 
@@ -110,9 +117,9 @@ class TheActionGoesBackTest(UndoStanceTestCase):
         self.undo_last()
         self.assertEqual((self.state_of(self.kael_ref), self.acted()), ({}, []))
 
-    def test_let_go_by_hand_first_the_action_still_goes_back(self) -> None:
+    def test_let_go_elsewhere_first_the_action_still_goes_back(self) -> None:
         self.takes(self.kael_ref, DEFENDING)
-        self.takes(self.kael_ref, DEFENDING, on=False)
+        Seat.objects.filter(member=self.kael).update(table_state={})
         self.assertEqual(self.acted(), [self.kael_ref])
         line = self.undo_last()
         self.assertEqual((self.state_of(self.kael_ref), self.acted()), ({}, []))
@@ -127,7 +134,9 @@ class TheActionGoesBackTest(UndoStanceTestCase):
 
     def test_what_else_the_table_knows_of_them_is_left(self) -> None:
         self.takes(self.kael_ref, DEFENDING)
-        self.takes(self.kael_ref, PRONE)
+        Seat.objects.filter(member=self.kael).update(
+            table_state={DEFENDING: True, PRONE: True}
+        )
         self.undo_last()
         self.assertEqual(self.state_of(self.kael_ref), {PRONE: True})
 
@@ -153,18 +162,44 @@ class TheActionGoesBackTest(UndoStanceTestCase):
         self.assertEqual(self.read().actor, self.kael_ref)
 
 
-class WhatStaysPassedOverTest(UndoStanceTestCase):
-    def passes_over_in_silence(self) -> None:
-        self.expedition.refresh_from_db()
-        offered = undo.offer(self.expedition)
-        assert offered.event is not None
-        self.assertNotEqual(offered.event.kind, KIND_STANCE)
-        self.assertEqual((offered.passed_over, offered.last_stands), ((), ""))
+class WithCombatEndedSinceTest(UndoStanceTestCase):
+    def test_who_has_acted_and_who_is_next_are_as_they_were(self) -> None:
+        self.strike(self.kael_ref, self.wolf_ref)
+        self.takes(self.mira_ref, DEFENDING)
+        acted, reading = self.acted(), self.read()
+        self.assertEqual(acted, [self.kael_ref, self.mira_ref])
+        combat.end_combat(self.expedition.pk, self.game_master)
+        self.undo_last()
+        self.assertEqual(self.acted(), acted)
+        after = self.read()
+        self.assertEqual((after.actor, after.target), (reading.actor, reading.target))
+        # And the stance, whose turn is not over after all, goes back next.
+        offered = self.offered()
+        assert offered is not None
+        self.assertEqual(offered.kind, KIND_STANCE)
+        self.undo_last()
+        self.assertEqual(self.acted(), [self.kael_ref])
+        self.assertEqual(self.state_of(self.mira_ref), {})
+
+
+class WhereItStopsTest(UndoStanceTestCase):
+    def assert_stops(self) -> None:
+        line = self.expedition.events.last()
+        assert line is not None
+        self.assertEqual(line.kind, KIND_STANCE)
+        self.assert_undo_stops(line, words().refusals.undo_not_held)
 
     def test_going_down_standing_up_and_letting_go(self) -> None:
-        for stance, on in ((PRONE, True), (PRONE, False)):
+        for stance, on in (
+            (PRONE, True),
+            (PRONE, False),
+            (DEFENDING, True),
+            (DEFENDING, False),
+        ):
             self.takes(self.kael_ref, stance, on)
-            self.passes_over_in_silence()
+            if (stance, on) != (DEFENDING, True):
+                with self.subTest(stance=stance, on=on):
+                    self.assert_stops()
 
     def test_one_written_before_it_could_be_undone(self) -> None:
         """The line as it was then written: no state before, not undoable."""
@@ -178,69 +213,33 @@ class WhatStaysPassedOverTest(UndoStanceTestCase):
         ExpeditionEvent.objects.filter(pk=line.pk).update(
             payload=payload, undoable=False
         )
-        self.passes_over_in_silence()
+        self.assert_stops()
         self.assertEqual(self.acted(), [self.kael_ref])
 
-    def test_once_its_turn_is_over(self) -> None:
-        def next_turn() -> None:
-            self.takes(self.mira_ref, DODGING)
-            self.takes(self.wolf_ref, DODGING)
-            combat.next_turn(self.expedition.pk, self.game_master, self.turn())
-
-        def end_combat() -> None:
-            combat.end_combat(self.expedition.pk, self.game_master)
-
-        for over in (next_turn, end_combat):
-            with self.subTest(over=over.__name__):
-                self.takes(self.kael_ref, DEFENDING)
-                over()
-                self.assertFalse(
-                    ExpeditionEvent.objects.filter(
-                        kind=KIND_STANCE, undoable=True
-                    ).exists()
-                )
-                self.expedition.refresh_from_db()
-                offered = undo.offer(self.expedition)
-                self.assertTrue(
-                    any(
-                        words().log.undo_passed_turn_over in reason
-                        for reason in offered.passed_over
-                    ),
-                    offered.passed_over,
-                )
-
-
-class WhatStopsItTest(UndoStanceTestCase):
-    def test_a_seal_on_the_character_holds_it(self) -> None:
-        """A save failed since: the blows struck at the stance stand."""
+    def test_a_save_failed_since_comes_first(self) -> None:
+        """A death: revived, their save goes back, and then the stance."""
         self.takes(self.kael_ref, DEFENDING)
         self.kael.fatigue_damage = self.kael.pools()[0] * 2
         self.kael.save(update_fields=["fatigue_damage"])
         with survival_save_showing(6, 6, 6):
-            roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
-        self.expedition.refresh_from_db()
-        offered = undo.offer(self.expedition)
-        self.assertTrue(offered.event is None or offered.event.kind != KIND_STANCE)
-        sealed = [
-            reason
-            for reason in offered.passed_over
-            if words().refusals.undo_sealed in reason
-        ]
-        self.assertEqual(len(sealed), 1, offered.passed_over)
-        self.assertEqual(self.acted(), [self.kael_ref])
+            save = roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
+        dead = stopped_by_the_dead(self.kael.name)
+        self.assert_undo_stops(save, dead)
+        services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
+        self.undo_last()
+        self.undo_last()
+        self.assertEqual((self.acted(), self.state_of(self.kael_ref)), ([], {}))
 
-    def test_a_dead_monster_s_is_set_aside(self) -> None:
+    def test_a_dead_monster_s_waits_until_it_is_revived(self) -> None:
         self.takes(self.wolf_ref, DEFENDING)
+        line = self.expedition.events.last()
+        assert line is not None
         self.wolf.is_dead = True
         self.wolf.save(update_fields=["is_dead"])
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.undo_last()
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.undo_dead.format(name=self.wolf_name),
-        )
-        offered = self.offered()
-        self.assertTrue(offered is None or offered.kind != KIND_STANCE)
+        self.assert_undo_stops(line, stopped_by_the_dead(self.wolf_name, ON_THE_CARD))
+        falls.revive(self.expedition.pk, self.game_master, self.wolf_ref)
+        self.undo_last()
+        self.assertEqual(self.state_of(self.wolf_ref), {})
 
 
 class WithOldDiceHeldTest(UndoStanceTestCase):
@@ -301,7 +300,7 @@ class WithOldDiceHeldTest(UndoStanceTestCase):
 
     def test_held_then_pressed_the_response_s_stance_never_comes_back(self) -> None:
         """The case a review found, with the press's stance left standing and
-        with it let go on the card."""
+        with it let go."""
         for let_go_since in (False, True):
             with self.subTest(let_go_since=let_go_since):
                 self.holds(DEFENDING)
@@ -311,7 +310,16 @@ class WithOldDiceHeldTest(UndoStanceTestCase):
                 self.takes(self.wolf_ref, DODGING)
                 self.assert_wolf(DODGING, acted=True)
                 if let_go_since:
-                    self.takes(self.wolf_ref, DODGING, on=False)
+                    set_stance(
+                        self.expedition.pk,
+                        self.game_master,
+                        self.wolf_ref,
+                        DODGING,
+                        False,
+                    )
+                    self.assert_wolf("", acted=True)
+                    self.undo_last()
+                    self.assert_wolf(DODGING, acted=True)
                 self.undo_last()
                 self.assert_wolf("", acted=False)
 
@@ -352,17 +360,48 @@ class AfterTheTurnTest(UndoStanceTestCase):
         self.undo_last()
         self.assert_wolf("", acted=False)
 
-    def test_a_blow_of_the_turn_before_brings_no_stance_back(self) -> None:
+    def test_a_blow_of_the_turn_before_brings_its_stance_back(self) -> None:
         """The blow took the wolf's Dodge away, and the turn has ended since:
-        every stance ended with it."""
+        the turn goes back first, and then the blow in a turn that stands."""
         self.takes(self.wolf_ref, DODGING)
         self.strike(self.kael_ref, self.wolf_ref, workbench.RESPONSE_NONE)
         self.assert_wolf("", acted=True)
         combat.end_turn(
             self.expedition.pk, self.game_master, self.turn(), self.standing().mark
         )
-        offered = self.offered()
-        assert offered is not None
-        self.assertEqual(offered.kind, KIND_ACTION)
+        press_undo(self.expedition.pk, self.game_master)
+        self.assert_wolf("", acted=True)
         self.undo_last()
-        self.assert_wolf("", acted=False)
+        self.assert_wolf(DODGING, acted=True)
+
+    def test_one_who_has_left_can_come_back_and_a_figure_gone_cannot(self) -> None:
+        """A member added to the party again has the same place on the page. One
+        whose place no line kept (the release before let it go so) stops Undo
+        until then, and then goes back though they have no seat."""
+        refusals = words().refusals
+        for ref, leaves, why in (
+            (
+                self.kael_ref,
+                self.party.memberships.filter(character=self.kael).delete,
+                refusals.undo_left_party.format(name="Kael"),
+            ),
+            (self.wolf_ref, self.wolf.delete, refusals.undo_gone),
+        ):
+            with self.subTest(ref=ref):
+                self.takes(ref, DEFENDING)
+                line = self.expedition.events.last()
+                assert line is not None
+                leaves()
+                Seat.objects.filter(member=self.kael).delete()
+                self.assert_undo_stops(line, why)
+                if ref == self.kael_ref:
+                    # Deleted, they can be added to no party until restored.
+                    kael = Character.objects.filter(pk=self.kael.pk)
+                    kael.update(is_deleted=True)
+                    self.assert_undo_stops(line, refusals.undo_changed_since)
+                    kael.update(is_deleted=False)
+                    seat_character(self.party, self.kael.pk, by=self.player)
+                    self.assertEqual(undo.next_undo(self.expedition), (line, ""))
+                    press_undo(self.expedition.pk, self.game_master)
+                    self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+                self.nothing_to_undo()

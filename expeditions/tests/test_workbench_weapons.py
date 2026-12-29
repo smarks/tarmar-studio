@@ -30,6 +30,7 @@ from expeditions.resolve import PAYLOAD_AIMED, PAYLOAD_LETTER, PAYLOAD_PAIRING
 from expeditions.seating import (
     DEFENDING,
     DODGING,
+    NOBODY,
     PRONE,
     SPARE_WEAPONS,
     WEAPON,
@@ -337,7 +338,7 @@ class MountedOnlyWeaponTest(WeaponsTestCase):
                 with self.subTest(letter=letter, within_reach=within_reach):
                     self.arm(in_hand, within_reach, lying=lying)
                     self.choose(actor=self.kael_ref)
-                    alone = {"actor": self.kael_ref, "target": workbench.NOBODY}
+                    alone = {"actor": self.kael_ref, "target": NOBODY}
                     line = self.offered(self.choose(**alone))[letter]
                     self.assertIn(get_item_name(taken), line)
                     self.choose(**alone, letter=letter)
@@ -604,7 +605,7 @@ class ShortNamesTest(WeaponsTestCase):
     def test_with_nobody_the_target_they_read_the_same(self):
         facing = self.listed(self.facing_the_wolf(range="3"))
         self.choose(actor=self.kael_ref)
-        alone = self.listed(self.choose(actor=self.kael_ref, target=workbench.NOBODY))
+        alone = self.listed(self.choose(actor=self.kael_ref, target=NOBODY))
         self.assertIn(DODGE, alone)
         for letter, said in alone.items():
             with self.subTest(letter=letter):

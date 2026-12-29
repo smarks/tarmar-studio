@@ -10,6 +10,7 @@ test_action_accept.py's.
 
 from unittest import mock
 
+from django.utils import timezone
 from django.utils.html import escape
 from tarmar_engine.state import WeaponState
 
@@ -45,6 +46,7 @@ from expeditions.resolve import (
 from expeditions.seating import (
     DEFENDING,
     DODGING,
+    NOBODY,
     PRONE,
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
@@ -61,6 +63,7 @@ from .helpers import (
     action_shown,
     boxes_in_use,
     pair,
+    press_undo,
     response_wanted,
     set_facts,
     set_stance,
@@ -101,9 +104,8 @@ class ResolveTestCase(HeldDiceTestCase):
         return self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
 
     def undo_last(self):
-        offered = self.shown_undo()
-        assert offered is not None
-        return undo.undo(self.expedition.pk, self.game_master, offered)
+        assert self.shown_undo() is not None
+        return press_undo(self.expedition.pk, self.game_master)
 
 
 class ResolveTest(ResolveTestCase):
@@ -414,10 +416,10 @@ class AResolveMovesOnTest(ResolveTestCase):
         self.assertEqual(last.entry, plain_entry_of(event, ()))
         # A choice for the next actor leaves it shown.
         nxt = read.actor
-        read = self.choose(actor=nxt, target=workbench.NOBODY)
+        read = self.choose(actor=nxt, target=NOBODY)
         self.assertEqual(read.last_blow, last)
         letter = next(option.letter for option in read.options if not option.why_not)
-        read = self.choose(actor=nxt, target=workbench.NOBODY, letter=letter)
+        read = self.choose(actor=nxt, target=NOBODY, letter=letter)
         assert read.actor_box is not None
         name = read.actor_box.card.name
         # Their own action resolved: it is the last blow now.
@@ -447,14 +449,14 @@ class AResolveMovesOnTest(ResolveTestCase):
     def test_an_earlier_action_is_not_shown_once_the_last_is_undone(self):
         self.blow()
         nxt = self.read().actor
-        self.choose(actor=nxt, target=workbench.NOBODY)
+        self.choose(actor=nxt, target=NOBODY)
         read = self.read()
         letter = next(option.letter for option in read.options if not option.why_not)
-        self.choose(actor=nxt, target=workbench.NOBODY, letter=letter)
+        self.choose(actor=nxt, target=NOBODY, letter=letter)
         self.resolve_now()
         self.undo_last()
         read = self.read()
-        self.assertEqual((read.actor, read.target), (nxt, workbench.NOBODY))
+        self.assertEqual((read.actor, read.target), (nxt, NOBODY))
         self.assertIsNone(read.last_blow)
 
     def test_a_new_turn_shows_no_blow(self):
@@ -609,12 +611,14 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
     def test_a_stance_taken_by_hand_over_a_response_s_defend_is_no_action(self):
         """A Prone taken on the card, as it once was, while the response's
         Defend is held records the Defend in its table state; it did not take
-        it, so undoing the blow gives the action back."""
-        self.kael_strikes_the_wolf(DEFENDING)
+        it, so with the blow taken back the action is there again."""
+        blow = self.kael_strikes_the_wolf(DEFENDING)
         set_stance_on_the_card(
             self.expedition.pk, self.game_master, self.wolf_ref, PRONE, True
         )
-        self.undo_last()
+        # Undo stops at the Prone: the blow's line marked, as an undo would.
+        blow.undone_at = timezone.now()
+        blow.save(update_fields=["undone_at"])
         self.choose(actor=self.wolf_ref)
         self.assertEqual(self.read().actor_acted, "")
 
@@ -759,16 +763,16 @@ class OwnActionTest(ResolveTestCase):
     def own(self, ref: str, letter: str) -> workbench.WorkbenchReading:
         """Choose a fighter's own action, Nobody the target."""
         self.choose(actor=ref)
-        self.choose(actor=ref, target=workbench.NOBODY)
-        return self.choose(actor=ref, target=workbench.NOBODY, letter=letter)
+        self.choose(actor=ref, target=NOBODY)
+        return self.choose(actor=ref, target=NOBODY, letter=letter)
 
     def resolve_own(self) -> ExpeditionEvent:
         """Press Accept as a page just drawn would, no die thrown."""
         return self.resolve_now(Named())
 
-    def test_one_that_ended_a_stance_gives_it_back_only_within_its_turn(self):
-        """The next turn lets go of every stance, so an undo after it brings
-        back none. No action the engine has today ends a stance of its own
+    def test_one_that_ended_a_stance_gives_it_back(self):
+        """In its own turn, and after the turn begun since has been taken back.
+        No action the engine has today ends a stance of its own
         accord, so the line is made to say that this one ended a Dodge."""
         made = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         kael = Seat.objects.filter(pk=made.target_id)
@@ -782,10 +786,10 @@ class OwnActionTest(ResolveTestCase):
                 kael.update(table_state={})
                 if turn_later:
                     self.next_turn()
-                undo.undo(self.expedition.pk, self.game_master, event.sequence)
-                self.assertEqual(
-                    kael.get().table_state, {} if turn_later else {DODGING: True}
-                )
+                while event.undone_at is None:
+                    press_undo(self.expedition.pk, self.game_master)
+                    event.refresh_from_db()
+                self.assertEqual(kael.get().table_state, {DODGING: True})
                 kael.update(table_state={})
 
     def test_what_it_did_is_said_without_the_engine_s_asides(self):
@@ -839,7 +843,7 @@ class OwnActionTest(ResolveTestCase):
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         wolf_before = list(Seat.objects.filter(figure=self.wolf).values())
         self.choose(actor=self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         offered = [
             option.letter
             for option in read.options
@@ -849,9 +853,7 @@ class OwnActionTest(ResolveTestCase):
         for letter in offered:
             with self.subTest(letter=letter):
                 kael_before = Seat.objects.filter(member=self.kael).values()[0]
-                read = self.choose(
-                    actor=self.kael_ref, target=workbench.NOBODY, letter=letter
-                )
+                read = self.choose(actor=self.kael_ref, target=NOBODY, letter=letter)
                 self.assertEqual(workbench.action_why_not(read), "")
                 event = self.resolve_own()
                 payload = event.payload
@@ -877,9 +879,7 @@ class OwnActionTest(ResolveTestCase):
                 )
                 # Undone, the workbench is back on Kael, acting alone.
                 read = self.read()
-                self.assertEqual(
-                    (read.actor, read.target), (self.kael_ref, workbench.NOBODY)
-                )
+                self.assertEqual((read.actor, read.target), (self.kael_ref, NOBODY))
         defended = self.own(self.kael_ref, "k")
         self.assertEqual(workbench.action_why_not(defended), "")
         self.resolve_own()
@@ -892,7 +892,7 @@ class OwnActionTest(ResolveTestCase):
         the line keeps, and its undo deletes it while it holds nothing."""
         self.assertIsNone(self.kael_seat())
         read = self.choose(actor=self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         letter = next(option.letter for option in read.options if not option.why_not)
         self.own(self.kael_ref, letter)
         event = self.resolve_own()
@@ -906,7 +906,7 @@ class OwnActionTest(ResolveTestCase):
         """Set against the wolf since, by another tab, the seat holds a
         pairing whose dice may come to depend on it: the undo keeps it."""
         read = self.choose(actor=self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         letter = next(option.letter for option in read.options if not option.why_not)
         self.own(self.kael_ref, letter)
         event = self.resolve_own()
@@ -918,7 +918,7 @@ class OwnActionTest(ResolveTestCase):
         self.chosen()
         self.resolve_now(Named((2,)))
         self.choose(actor=self.wolf_ref)
-        read = self.choose(actor=self.wolf_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.wolf_ref, target=NOBODY)
         self.assertTrue(read.actor_acted)
         self.assertEqual(workbench.action_why_not(read), read.actor_acted)
         with self.assertRaises(ExpeditionRefusal) as refused:

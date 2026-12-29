@@ -171,6 +171,7 @@ def take(
         SETUP_SEATS: [seat.pk] if is_new else [],
         PAYLOAD_CHARACTER: None if character is None else character.pk,
         STANCE_TAKES_ACTION: False,
+        STANCE_SEAT: seat_ref(seat),
     }
     name = seat_name(seat)
     if code == READY_AGAIN:
@@ -179,7 +180,6 @@ def take(
         )
     stance, taken = _STANCE_CHANGES[code]
     payload |= {
-        STANCE_SEAT: seat_ref(seat),
         STANCE_TABLE_STATE: seat.table_state,
         STANCE_CHANGED: stance,
         STANCE_TAKEN: taken,

@@ -18,11 +18,12 @@ from expeditions.models import (
     ExpeditionEvent,
     Seat,
 )
-from expeditions.panels import PANEL_COMBAT
+from expeditions.panels import ACTION_PANELS, PANEL_COMBAT
 from expeditions.seating import (
     DEFENDING,
     DODGING,
     LAST_SHOT_SPENT,
+    NOBODY,
     PRONE,
     SEAT_ID,
     TABLE_STATE_AFTER,
@@ -34,7 +35,14 @@ from expeditions.seating import (
 from expeditions.services import PAYLOAD_CHARACTER, ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
-from .helpers import action_form, action_shown, do_freely
+from .helpers import (
+    ON_THE_CARD,
+    action_form,
+    action_shown,
+    boxes_in_use,
+    do_freely,
+    stopped_by_the_dead,
+)
 from .older_release import make_ready_on_the_card, set_stance_on_the_card
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -55,9 +63,7 @@ STAND_UP = "p"
 class FreeOptionsTestCase(TurnEndTestCase):
     """Kael, then Mira, then the wolf, in the turn's order."""
 
-    def faces(
-        self, actor: str, target: str = workbench.NOBODY
-    ) -> workbench.WorkbenchReading:
+    def faces(self, actor: str, target: str = NOBODY) -> workbench.WorkbenchReading:
         """An actor and whom they face, chosen."""
         self.choose(actor="")
         self.choose(actor=actor)
@@ -68,7 +74,7 @@ class FreeOptionsTestCase(TurnEndTestCase):
         return [option.letter for option in read.options if option.is_free]
 
     def takes_freely(
-        self, actor: str, code: str, target: str = workbench.NOBODY
+        self, actor: str, code: str, target: str = NOBODY
     ) -> ExpeditionEvent:
         """Choose one of them and accept it, as a page just drawn would."""
         self.faces(actor, target)
@@ -133,7 +139,7 @@ class OnlyWhatWouldDoSomethingTest(FreeOptionsTestCase):
             ({LAST_SHOT_SPENT: True}, [GOES_DOWN, READY_AGAIN]),
         ):
             for ref in (self.kael_ref, self.wolf_ref):
-                for target in (workbench.NOBODY, self.mira_ref):
+                for target in (NOBODY, self.mira_ref):
                     with self.subTest(state=state, ref=ref, target=target):
                         self.holds(ref, **state)
                         self.assertEqual(self.free(self.faces(ref, target)), codes)
@@ -189,7 +195,7 @@ class OnlyWhatWouldDoSomethingTest(FreeOptionsTestCase):
                 self.subTest(code=code),
                 self.assertRaises(ExpeditionRefusal) as refused,
             ):
-                self.choose(actor=self.kael_ref, target=workbench.NOBODY, letter=code)
+                self.choose(actor=self.kael_ref, target=NOBODY, letter=code)
             self.assertEqual(
                 str(refused.exception), words().refusals.workbench_option_not_offered
             )
@@ -238,7 +244,7 @@ class OnlyWhatWouldDoSomethingTest(FreeOptionsTestCase):
 
 class ItTakesNoActionTest(FreeOptionsTestCase):
     def test_the_turn_and_the_two_chosen_are_where_they_were(self) -> None:
-        for target in (workbench.NOBODY, self.wolf_ref):
+        for target in (NOBODY, self.wolf_ref):
             with self.subTest(target=target):
                 self.holds(self.kael_ref, **{DEFENDING: True})
                 self.faces(self.kael_ref, target)
@@ -414,9 +420,7 @@ class TheLineAndItsUndoTest(FreeOptionsTestCase):
         """Never both: a fighter holds one stance at a time."""
         self.holds(self.wolf_ref, **{DEFENDING: True})
         line = self.takes_freely(self.wolf_ref, STOP_DEFENDING)
-        self.strike(self.kael_ref, self.wolf_ref)
         self.holds(self.wolf_ref, **{DODGING: True})
-        ExpeditionEvent.objects.filter(kind=KIND_ACTION).update(undoable=False)
         self.assertEqual(self.shown_undo(), line.sequence)
         undone = self.undo_last()
         self.assertEqual(self.state_of(self.wolf_ref), {DODGING: True})
@@ -424,42 +428,31 @@ class TheLineAndItsUndoTest(FreeOptionsTestCase):
             undone.lines, [words().log.undo_left_table.format(name=self.wolf_name)]
         )
 
-    def test_a_stop_is_undone_until_the_turn_ends_and_goes_down_after_it_too(
+    def test_after_the_turn_or_the_fight_has_ended_each_goes_back_in_its_turn(
         self,
     ) -> None:
-        self.holds(self.kael_ref, **{DEFENDING: True})
-        stopped = self.takes_freely(self.kael_ref, STOP_DEFENDING)
-        down = self.takes_freely(self.kael_ref, GOES_DOWN)
-        combat.end_turn(
-            self.expedition.pk, self.game_master, self.turn(), self.standing().mark
-        )
-        for line, undoable in ((stopped, False), (down, True)):
-            line.refresh_from_db()
-            self.assertIs(line.undoable, undoable)
-        self.assertEqual(self.state_of(self.kael_ref), {PRONE: True})
-        self.assertEqual(self.shown_undo(), down.sequence)
-        self.undo_last()
-        # The stance it was taken beside ended with its turn.
-        self.assertEqual(self.state_of(self.kael_ref), {})
+        """The end first, and then what was done before it, the stance as it
+        stood when each was done."""
+        for ends in (
+            lambda: combat.end_turn(
+                self.expedition.pk, self.game_master, self.turn(), self.standing().mark
+            ),
+            lambda: combat.end_combat(self.expedition.pk, self.game_master),
+        ):
+            self.holds(self.kael_ref, **{DEFENDING: True})
+            self.takes_freely(self.kael_ref, GOES_DOWN)
+            self.takes_freely(self.kael_ref, STOP_DEFENDING)
+            ends()
+            for state in (
+                {PRONE: True},
+                {PRONE: True, DEFENDING: True},
+                {DEFENDING: True},
+            ):
+                with self.subTest(state=state):
+                    self.assertEqual(self.undo_last().lines, [])
+                    self.assertEqual(self.state_of(self.kael_ref), state)
 
-    def test_a_defend_held_when_they_went_down_does_not_come_back_next_turn(
-        self,
-    ) -> None:
-        self.holds(self.kael_ref, **{DEFENDING: True})
-        self.takes_freely(self.kael_ref, GOES_DOWN)
-        combat.end_turn(
-            self.expedition.pk, self.game_master, self.turn(), self.standing().mark
-        )
-        self.assertEqual(self.undo_last().lines, [])
-        self.assertEqual(self.state_of(self.kael_ref), {})
-
-    def test_combat_ended_closes_a_goes_down(self) -> None:
-        down = self.takes_freely(self.kael_ref, GOES_DOWN)
-        combat.end_combat(self.expedition.pk, self.game_master)
-        down.refresh_from_db()
-        self.assertFalse(down.undoable)
-
-    def test_one_dead_since_is_set_aside(self) -> None:
+    def test_undo_stops_at_one_dead_since(self) -> None:
         for ref, dies in (
             (self.kael_ref, lambda: self.dies(self.kael)),
             (self.wolf_ref, self.the_wolf_dies),
@@ -467,8 +460,15 @@ class TheLineAndItsUndoTest(FreeOptionsTestCase):
             with self.subTest(ref=ref):
                 line = self.takes_freely(ref, GOES_DOWN)
                 dies()
-                with self.assertRaises(undo.SetAside):
-                    undo.undo(self.expedition.pk, self.game_master, line.sequence)
+                why = (
+                    stopped_by_the_dead("Kael")
+                    if ref == self.kael_ref
+                    else stopped_by_the_dead(self.wolf_name, ON_THE_CARD)
+                )
+                self.assertEqual(undo.next_undo(self.expedition), (line, why))
+                with self.assertRaises(ExpeditionRefusal) as refused:
+                    self.undo_last()
+                self.assertEqual(str(refused.exception), why)
                 self.assertEqual(self.state_of(ref), {PRONE: True})
 
     def the_wolf_dies(self) -> None:
@@ -554,9 +554,7 @@ class TwoAtOnceTest(FreeOptionsTestCase):
 
     def test_pressed_twice_it_is_done_once(self) -> None:
         self.faces(self.kael_ref)
-        read = self.choose(
-            actor=self.kael_ref, target=workbench.NOBODY, letter=GOES_DOWN
-        )
+        read = self.choose(actor=self.kael_ref, target=NOBODY, letter=GOES_DOWN)
         thrown = action_due.reading(self.expedition, read)
         assert thrown is not None
         shown = action_shown(read, thrown)
@@ -564,6 +562,67 @@ class TwoAtOnceTest(FreeOptionsTestCase):
         with self.assertRaises(MovedOn):
             action_due.accept(self.expedition.pk, self.game_master, shown, {})
         self.assertEqual(self.kinds().count(KIND_STANCE), 1)
+
+    def test_a_press_from_a_page_of_another_turn_is_refused_in_words(self) -> None:
+        """With the workbench as the next turn found it, and with the same
+        choice made in the new turn on another page."""
+        kinds = {
+            GOES_DOWN: {},
+            STOP_DEFENDING: {DEFENDING: True},
+            STOP_DODGING: {DODGING: True},
+            READY_AGAIN: {LAST_SHOT_SPENT: True},
+        }
+        for code, state in kinds.items():
+            self.holds(self.kael_ref, **state)
+            self.faces(self.kael_ref)
+            self.choose(actor=self.kael_ref, target=NOBODY, letter=code)
+            behind = form_fields(boxes_in_use(action_form(self.bench_in(self.page()))))
+            combat.end_turn(
+                self.expedition.pk, self.game_master, self.turn(), self.standing().mark
+            )
+            # A stance taken last turn is over by itself.
+            self.holds(self.kael_ref, **state)
+            lines = self.kinds()
+            for again in (False, True):
+                if again:
+                    self.faces(self.kael_ref)
+                    self.choose(actor=self.kael_ref, target=NOBODY, letter=code)
+                with self.subTest(code=code, again=again):
+                    self.assert_refused(
+                        self.post_json(self.url("action_accept"), behind),
+                        words().action_panel.no_rolls_moved_on
+                        if again
+                        else words().refusals.workbench_moved_on,
+                        ACTION_PANELS,
+                    )
+                    self.assertEqual(self.state_of(self.kael_ref), state)
+                    self.assertEqual(self.kinds(), lines)
+
+
+class EveryLineOfThisReleaseTest(FreeOptionsTestCase):
+    def test_every_stance_line_goes_back_by_the_one_path(self) -> None:
+        """Whoever does it, seated already or not: none of its lines lacks
+        what Undo needs, and none is read as an old card's."""
+        codes = {
+            GOES_DOWN: {},
+            STOP_DEFENDING: {DEFENDING: True},
+            STOP_DODGING: {DODGING: True},
+            READY_AGAIN: {LAST_SHOT_SPENT: True},
+        }
+        guard = self.a_person("guard")
+        for ref in (self.kael_ref, self.wolf_ref, combat.figure_ref(guard.pk)):
+            for code, state in codes.items():
+                with self.subTest(ref=ref, code=code):
+                    self.holds(ref, **state)
+                    if not state:
+                        Seat.objects.filter(expedition=self.expedition).delete()
+                    line = self.takes_freely(ref, code)
+                    self.assertIn(line.kind, (KIND_STANCE, KIND_READIED))
+                    self.assertIn(TABLE_STATE_AFTER, line.payload)
+                    self.assertEqual(undo.next_undo(self.expedition), (line, ""))
+                    self.assertEqual(self.undo_last().lines, [])
+                    self.assertEqual(self.state_of(ref), state)
+                    self.assertIs(self.seat_of(ref) is None, not state)
 
 
 class LinesOfTheReleaseBeforeTest(FreeOptionsTestCase):
@@ -580,7 +639,7 @@ class LinesOfTheReleaseBeforeTest(FreeOptionsTestCase):
         self.undo_last()
         self.assertEqual(self.state_of(self.kael_ref), state)
 
-    def test_the_rest_read_as_they_did_and_are_passed_over(self) -> None:
+    def test_the_rest_read_as_they_did_and_undo_stops_at_them(self) -> None:
         for stance, taken, held in (
             (PRONE, True, {}),
             (PRONE, False, {PRONE: True}),
@@ -589,11 +648,13 @@ class LinesOfTheReleaseBeforeTest(FreeOptionsTestCase):
         ):
             with self.subTest(stance=stance, taken=taken):
                 self.holds(self.kael_ref, **held)
-                before = self.shown_undo()
                 line = set_stance_on_the_card(
                     self.expedition.pk, self.game_master, self.kael_ref, stance, taken
                 )
                 assert line is not None
-                self.assertEqual(self.shown_undo(), before)
+                self.assertEqual(
+                    undo.next_undo(self.expedition),
+                    (line, words().refusals.undo_not_held),
+                )
                 self.assertEqual(self.marks()[self.kael_ref][1], "")
                 self.assertIn(escape(line.message), self.page())

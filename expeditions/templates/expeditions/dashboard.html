@@ -21,10 +21,7 @@
         {# data-expedition-name: repainted when the name is saved (static/js/expedition.js). #}
         <h1 data-expedition-name>{{ expedition.name }}</h1>
         <div class="expedition-facts" id="expedition-facts">
-            {% if party %}
-            <p class="party-meta expedition-fact" id="expedition-party-line">{{ party_line }}</p>
-            {% endif %}
-            {# Drawn again with every panel a change draws (expeditions.panels.drawn), so the day, the terrain and the turn are the records' own. #}
+            {# Drawn again with every panel a change draws (expeditions.panels.drawn), so the party, the day, the terrain and the turn are the records' own. #}
             <div class="expedition-facts-drawn" data-expedition-panel="top-bar">
                 {% include "expeditions/_top_bar_facts.html" %}
             </div>
@@ -40,7 +37,7 @@
                     {% if can_change %}
                     <div class="expedition-field" data-field="name">
                         <label class="party-field-label" for="expedition-name">{{ create_words.name_label }} <span class="field-required" title="{{ create_words.required_mark }}">*</span></label>
-                        <input type="text" id="expedition-name" class="autosave" maxlength="{{ name_max_length }}" value="{{ expedition.name }}" required aria-describedby="expedition-name-note">
+                        <input type="text" id="expedition-name" class="autosave" data-keeps-refused-text maxlength="{{ name_max_length }}" value="{{ expedition.name }}" required aria-describedby="expedition-name-note">
                     </div>
                     <p class="expedition-saves-note" id="expedition-name-note">{{ words.saves_note }} {{ create_words.name_note }}</p>
                     {% endif %}
@@ -75,29 +72,9 @@
     <p class="expedition-notice" id="expedition-ended-notice">{{ words.ended_notice }}</p>
     {% endif %}
 
-    {% if disbanded_party %}
-    <div class="expedition-notice" id="expedition-party-disbanded">
-        <p>{% filled words.party_disbanded_notice party=disbanded_party.name %}</p>
-        <form method="post" action="{% url 'parties:restore' disbanded_party.pk %}">
-            {% csrf_token %}
-            <button type="submit" class="button">{{ words.restore_party_button }}</button>
-        </form>
+    <div data-expedition-panel="party-gone">
+        {% include "expeditions/_party_gone.html" %}
     </div>
-    {% elif not expedition.party %}
-    <div class="expedition-notice" id="expedition-no-party">
-        <p>{{ no_party_notice }}</p>
-        {% if party_picker %}
-        {# Asked first, naming the party chosen in the list (static/js/expedition.js fills {party}): one press ties the expedition to a real party, and there is no way back. #}
-        <form method="post" action="{% url 'expeditions:party_choose' expedition.pk %}" class="expedition-choose-party"
-              data-expedition-choose-party data-expedition-confirm-sentence="{{ words.choose_party_confirm }}" data-expedition-confirm-label="{{ words.choose_party_button }}">
-            {% csrf_token %}
-            <span class="party-field-label" id="expedition-party-label">{{ words.choose_party_label }}</span>
-            {% include "_picker.html" with picker=party_picker %}
-            <button type="submit" class="button">{{ words.choose_party_button }}</button>
-        </form>
-        {% endif %}
-    </div>
-    {% endif %}
 
     {# What a change did, said once for a screen reader: the log line it wrote (static/js/expedition.js fills it). #}
     <p class="sr-only" role="status" aria-live="polite" id="expedition-status" data-expedition-status></p>

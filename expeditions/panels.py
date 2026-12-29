@@ -23,6 +23,11 @@ PANEL_SAVES = "saves"
 #: count, the terrain and the turn of a fight that is on.
 PANEL_TOP_BAR = "top-bar"
 
+#: That the expedition's party is gone or disbanded, with the way to another
+#: (issue #592); empty while it has one. Only an undo draws it again: choosing
+#: a party, or restoring one, loads the page.
+PANEL_PARTY_GONE = "party-gone"
+
 #: The panels whose records the top bar repeats: the day count and the
 #: terrain are the days panel's, the turn is the combat panel's.
 TOP_BAR_REPEATS = frozenset({PANEL_DAYS, PANEL_COMBAT})
@@ -86,8 +91,9 @@ ACTION_PANELS = drawn(PANEL_PARTY, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
 TURN_PANELS = ACTION_PANELS
 
 #: An undo may put back anything the dashboard changed: every panel a change
-#: draws.
+#: draws, and the notice of a party gone, which a party chosen had put away.
 UNDO_PANELS = drawn(
+    PANEL_PARTY_GONE,
     PANEL_PARTY,
     PANEL_ENCOUNTERS,
     PANEL_MONSTERS,

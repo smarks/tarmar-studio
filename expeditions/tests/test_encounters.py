@@ -69,6 +69,7 @@ from expeditions.models import (
     Expedition,
     ExpeditionFigure,
 )
+from expeditions.payload_keys import KEPT, UNDO_KNOWS_IT
 from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
@@ -662,7 +663,7 @@ class ClearTest(ExpeditionTestCase):
         # The rows are kept, and so is every line about them.
         self.assertEqual(encounter.figures.count(), 2)
         self.assertEqual(event.kind, KIND_ENCOUNTER_CLEARED)
-        self.assertFalse(event.undoable)
+        self.assertTrue(event.undoable)
         self.assertEqual(
             self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED, KIND_ENCOUNTER_CLEARED]
         )
@@ -751,6 +752,7 @@ class RenameTest(FigureTestCase):
                 PAYLOAD_FIGURE: self.wolf.pk,
                 PAYLOAD_BEFORE: before,
                 PAYLOAD_AFTER: "Old One-Eye",
+                UNDO_KNOWS_IT: True,
             },
         )
         self.assertEqual(
@@ -1071,7 +1073,12 @@ class RemoveTest(FigureTestCase):
         self.assertTrue(ExpeditionFigure.objects.filter(pk=self.mate.pk).exists())
         self.assertEqual(event.kind, KIND_FIGURE_REMOVED)
         self.assertEqual(
-            event.payload, {PAYLOAD_FIGURE: self.wolf.pk, PAYLOAD_CLOSED: []}
+            {name: event.payload[name] for name in event.payload if name != KEPT},
+            {
+                PAYLOAD_FIGURE: self.wolf.pk,
+                PAYLOAD_ENCOUNTER: self.wolf.encounter_id,
+                PAYLOAD_CLOSED: [],
+            },
         )
         self.assertEqual(event.message, words().log.figure_removed.format(name=name))
         # The beast it was copied from is the bestiary's, and stays.

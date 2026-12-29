@@ -29,7 +29,7 @@ from expeditions.resolve import (
     ROLL_STATED,
     ROLLS,
 )
-from expeditions.seating import OFF_BALANCE, WEAPON, seated
+from expeditions.seating import NOBODY, OFF_BALANCE, WEAPON, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
@@ -457,7 +457,7 @@ class AMemberSOwnOptionsTest(StatedTestCase):
         read = workbench.reading(self.expedition, self.game_master)
         for given in (
             {workbench.ACTOR: ref},
-            {workbench.TARGET: workbench.NOBODY},
+            {workbench.TARGET: NOBODY},
             {workbench.LETTER: letter},
         ):
             read = workbench.choose(

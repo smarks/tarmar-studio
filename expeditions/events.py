@@ -21,7 +21,7 @@ from .models import (
     Expedition,
     ExpeditionEvent,
 )
-from .wording import words
+from .wording import of_turn, words
 
 #: The wording file's table of the log's sentences (``ExpeditionsWording.log``).
 LOG_TABLE = "log"
@@ -71,8 +71,9 @@ def record_event(
         payload: What changed, field by field, for a later undo.
         lines: What the log shows under the line, each as the server wrote
             it: the rolls that led to an encounter, a figure's new numbers.
-        final: True for a line of a kind that can be undone which this once
-            cannot: a survival save that was failed, which is a death.
+        final: True for a line the release before must not undo, though its
+            kind is one it does (``ExpeditionEvent.undoable``): a survival save
+            that was failed, or a stance that took no action.
         within: A configured sentence the line is said within, at its
             ``{line}``: an encounter's, that numbers were varied.
         **fields: What fills the kind's sentence.
@@ -87,7 +88,12 @@ def record_event(
     """
     if kind not in EVENT_KINDS:
         raise ValueError(f"Unknown event kind: {kind}")
-    message = kind_sentence(kind).format(**fields)
+    turn = fields.get("turn")
+    message = (
+        of_turn(words().log, kind, turn, **fields)
+        if isinstance(turn, int)
+        else kind_sentence(kind).format(**fields)
+    )
     if within:
         message = within.format(line=message)
 

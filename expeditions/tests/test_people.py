@@ -49,10 +49,10 @@ from expeditions.models import (
     Encounter,
     ExpeditionFigure,
 )
-from expeditions.panels import drawn
+from expeditions.panels import HAPPENED_PANELS
 from expeditions.seating import figure_ref
 from expeditions.services import TAKEN_AT, TAKEN_CHARACTER
-from expeditions.views import CARD_CHANGE_PANELS, PANEL_COMBAT
+from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 from parties.models import PartyMembership, seat_character
 
@@ -393,7 +393,7 @@ class PersonFigureTest(PeopleTestCase):
             f"{condition.fatigue - 1}/{condition.fatigue_maximum}",
             answer["cards"][figure_card_name(self.person.pk)],
         )
-        self.assertEqual(list(answer["panels"]), list(drawn(PANEL_COMBAT)))
+        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
         # No log line is written, and none is said.
         self.assertNotIn("said", answer)
         self.assertEqual(self.kinds(), kinds)
@@ -899,9 +899,9 @@ class PersonInThePartyTest(PeopleTestCase):
 
     def test_from_their_row_a_death_and_a_revive(self):
         self.assert_draws_both(
-            self.member("member_mark_dead", {"cause": "A fall"}), dead=1
+            self.member("member_mark_dead", self.in_its_turn(cause="A fall")), dead=1
         )
-        self.assert_draws_both(self.member("member_revive"))
+        self.assert_draws_both(self.member("member_revive", self.in_its_turn()))
 
     def test_from_their_row_their_pools(self):
         maximum = self.maximum_fatigue()
@@ -987,7 +987,8 @@ class DeletedDeadTest(PeopleTestCase):
         self.assertIn(words().combat_panel.dead, card)
         self.assertIn("/combat/revive/", card)
         response = self.post_json(
-            self.url("fighter_revive"), {"fighter": figure_ref(self.person.pk)}
+            self.url("fighter_revive"),
+            self.in_its_turn(fighter=figure_ref(self.person.pk)),
         )
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(self.dead(), 0)

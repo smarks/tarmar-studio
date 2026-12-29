@@ -118,9 +118,18 @@ nothing_seen = "The page did not say what it was showing when this was pressed, 
 # since before it went: the dice box that the Action Resolution panel replaced,
 # or a stance or "Ready to shoot again" on a fighter's card.
 page_from_before = "The dashboard has been updated since this page was opened, so nothing was changed. Reload the page and try again."
+# End combat, Unpair, Mark dead or Revive pressed on a page drawn in another turn.
+# {turn}: the turn it is now.
+pressed_in_another_turn = "It is turn {turn} now: the turn moved on since this page was drawn. Nothing was changed."
+# And when no turn has begun now. A key that ends in _before_first says what the
+# key it is named after says, in place of "turn 0", which nobody at a table
+# counts: from a fight's first initiative until its first Next turn, and once
+# combat has ended.
+pressed_in_another_turn_before_first = "The turn this page shows was taken back, or combat ended, since it was drawn. Nothing was changed."
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
 # turn it is now.
 turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun."
+turn_moved_on_before_first = "The turn this page shows was taken back, or combat ended, since it was drawn. No turn was begun."
 # Next turn pressed on a page drawn before somebody could act after all: stood
 # up, joined, freed from a battle, or their action undone. {still_open}: who,
 # in the workbench's not_acted and owes_initiative.
@@ -151,26 +160,55 @@ no_attack_to_resolve = "{attacker} has no attack at {target} to resolve"
 not_on_the_menu = "{attacker} has no such option against {target} now"
 # Undo with nothing left to undo.
 undo_nothing = "There is nothing to undo"
-# The newest line that could be undone touches a character sealed since: a
-# survival save, a death, a revive, or a fight closed with its line in their
-# history. Said too of each such line Undo passes over (undo_passes_over).
-undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history, which stands even if a save closed it and has been taken back. Set Fatigue and Body by hand where they are wrong, and remove from the party any character it created."
-# Mark dead for a monster dead already, and Revive for one that is not.
+# Mark dead for a fighter dead already, and Revive for one that is not. {name}:
+# who.
 already_dead = "{name} is dead already"
 not_dead = "{name} is not dead"
-# {name}: a character an undo would write to, dead now.
-undo_dead = "{name} has died since; only a revive brings them back. Undo will pass over this line now."
+# Why Undo is stopped at the log's last entry, and what to do next: said beside
+# where the button stood (undo_cannot), and to a press from a page drawn before.
+# The entry is about somebody who is dead: its own death, a failed survival
+# save, or a line whose undo would write to them. {name}: who. {revive}: where
+# they can be revived, one of the three under it.
+undo_dead = "{name} is dead, and Undo brings nobody back. If that is wrong, {revive}: Undo can then go on."
+# A monster, which has a card and no sheet.
+undo_revive_card = "press Revive on {name}'s card"
+# A character with no card here now: one who has left the party, say.
+undo_revive_sheet = "revive them on their own sheet"
+# A character with both.
+undo_revive_either = "press Revive on {name}'s card, or revive them on their own sheet"
 # What the line left is no longer what the record holds.
-undo_changed_since = "This cannot be undone: what it changed has been changed again since, somewhere else. Set it by hand. Undo will pass over this line now."
+undo_changed_since = "What it changed has been changed again since, on another page or a character's sheet. Put that back there and Undo can go on, or leave it and set by hand what should change: what is done from now on can still be undone."
+# The line removed a member who has been added to the party again since, on its own
+# page. {name}: who.
+undo_back_in_party = "{name} is in the party again, added on the party's own page. Take them off it again on that page and Undo can go on, or leave them in it and set by hand what should change: what is done from now on can still be undone."
+# What the line made or changed is gone, and nothing brings it back: a figure, a party or
+# a character whose record is deleted.
+undo_gone = "What it made or changed is gone for good, so neither it nor anything older can be taken back. Set by hand what should change: what is done from now on can still be undone."
+# The line is about a member who has left the party on its own page since.
+# {name}: who.
+undo_left_party = "{name} is no longer in the party. Add them to it again and Undo can go on, or leave them out and set by hand what should change: what is done from now on can still be undone."
+# The line does not hold what stood before it: it was written before Undo could
+# take back lines like it, as a stance's was while a fighter's card had a button
+# for each.
+undo_not_held = "The log does not hold what stood before it, so neither it nor anything older can be taken back. Set by hand what should change: what is done from now on can still be undone."
+# Undo of a figure renamed or removed, or of an encounter cleared, when another
+# figure standing here has the name one of them would have again.
+# {name}: that name.
+undo_name_taken = "Another figure here is named {name} now, and no two can have one name. Set by hand what should change: what is done from now on can still be undone."
 # Undo of a figure's pools from an old line that names only the figure, which
 # is gone, or whose character is.
-undo_nobody_named = "This cannot be undone: the log does not say whose record it changed, and that can no longer be found out. Set their Fatigue and Body by hand if need be. Undo will pass over this line now."
-# Undo of "ready to shoot again" once a turn has begun after it: the turn
-# reloaded and gave back last shots by what stood then, which nothing can now
-# replay. {name}: the fighter.
-undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
+undo_nobody_named = "The log does not say whose record it changed, and that can no longer be found out. Set their Fatigue and Body by hand if need be: what is done from now on can still be undone."
+# Undo of combat ended, or of a fight closed, while somebody seated since holds a
+# stance, has a weapon on the ground or has a fight open that no entry of the log
+# accounts for. {name}: who.
+undo_seat_in_the_way = "{name}'s new place at the table holds a stance, a weapon on the ground or an open fight, which putting the old fight back would lose. Set by hand what should change: what is done from now on can still be undone."
+# Undo of a turn begun, from a page that did not ask first. {turn}: the turn it
+# would go back into.
+undo_turn_not_asked = "Undo would now go back into turn {turn}, and this page had not asked you about that. Nothing was undone. Press Undo again to be asked."
+undo_turn_not_asked_before_first = "Undo would now go back to before turn 1, and this page had not asked you about that. Nothing was undone. Press Undo again to be asked."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
+initiative_already_rolled_before_first = "Initiative is already rolled."
 # Initiative is rolled only once there is a fight to order: one of the party
 # and one figure set against them, each able to act. Shown where the rolls
 # would stand, and the answer to a press.
@@ -184,6 +222,7 @@ initiative_fighters_moved_on = "Who has yet to roll for initiative has changed s
 initiative_order_moved_on = "The initiative order has changed since this page was drawn. Nothing was set."
 # {turn}: the turn the table is in.
 initiative_set_before_roll = "No initiative has been rolled for turn {turn}, so there is no total to set."
+initiative_set_before_roll_before_first = "No initiative has been rolled yet, so there is no total to set."
 initiative_not_in_order = "That fighter has not rolled for initiative this turn."
 # Setting the initiative of a fighter who has fallen since they rolled: the
 # engine orders only those who can act. {state}: unconscious or dead.
@@ -259,7 +298,7 @@ no_party_ended_notice = "This expedition's party no longer exists."
 choose_party_label = "Party"
 choose_party_button = "Use this party"
 # Asked before the party is taken. {party}: the party chosen in the list.
-choose_party_confirm = "Use {party} for this expedition? Members added or removed here are added to or removed from {party} itself, and the choice is not undone here."
+choose_party_confirm = "Use {party} for this expedition? Members added or removed here are added to or removed from {party} itself."
 # {party}: the disbanded party's name.
 party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
@@ -300,9 +339,9 @@ terrain = "Terrain: {terrain}"
 # In its place while the expedition has no terrain.
 no_terrain = "No terrain set"
 # Shown only while a fight is on, and never once the expedition has ended.
-# {turn}: the turn the table is in, 0 from the fight's first initiative until
-# its first Next turn.
+# {turn}: the turn the table is in.
 in_combat = "In combat: turn {turn}"
+in_combat_before_first = "In combat: before turn 1"
 # The button that opens and closes the menu. The mark that says it opens
 # something is drawn beside these words by the page, so a screen reader reads
 # the words alone.
@@ -476,17 +515,20 @@ tables_die = "{die}: {face}"
 
 [combat_panel]
 heading = "Combat"
-# {turn}: the turn the table is in; 0 before the first.
+# {turn}: the turn the table is in.
 turn = "Turn {turn}"
+turn_before_first = "Before turn 1"
 next_turn_button = "Next turn"
 # Over the turn's movement order. {turn}: the turn it was rolled for.
 initiative_heading = "Initiative, turn {turn}"
+initiative_heading_before_first = "Initiative, before turn 1"
 # One fighter in the order. {name}: the fighter. {total}: what they rolled, all told.
 initiative_entry = "{name} {total}"
 # Between the fighters in that order, on the panel and in the log.
 initiative_joiner = ", "
 # {turn}: the turn the table is in.
 initiative_none = "No initiative has been rolled for turn {turn}."
+initiative_none_before_first = "No initiative has been rolled yet."
 # Under it all, and what a screen reader hears of Next turn. {next_turn}:
 # next_turn_button. {end_turn}: the workbench's end_turn_button. {accept_all}:
 # the button of that name ([roll] below).
@@ -644,7 +686,7 @@ distance_note = "{target} → {attacker} is set at a different distance. The nex
 # After an option's details, what it costs. {cost}: in the engine's words.
 option_cost = "Costs {cost}."
 end_combat_button = "End combat"
-end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
+end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, and the table is cleared. Undo can put the fight back, once anything done at the table since has been taken back."
 # Said when a page drawn before the fight ended asks to end it: nobody is
 # seated, no turn is counted and no initiative is rolled. The page has no End
 # combat then.
@@ -717,6 +759,9 @@ ready_last_shot = "Gives back the last shot."
 [action_panel]
 # A press from a page that shows other dice than are there now.
 moved_on = "These rolls have changed. Here they are now. Nothing was recorded."
+# And for one that rolls nothing (a stance, say), from a page of another turn or
+# of a table changed since.
+no_rolls_moved_on = "The turn or the table has changed since this page was drawn. Here it is now. Nothing was recorded."
 # A press from a page whose dice are the same but do something else now: a
 # fighter was hurt, healed or changed meanwhile, or Accept was pressed while a
 # number just typed was still on its way.
@@ -1018,10 +1063,20 @@ undone = "Undone: {line}"
 # Under an undo's line, for each figure a blow was handed back to: the pools
 # as they now stand.
 undo_pools_now = "{name} now has Fatigue {fatigue} and Body {body}"
+# Under the undo of an action that rolled dice, and of an initiative roll: neither
+# comes back with the numbers it had.
+undo_action_new_dice = "Taken again, the action gets new dice"
+undo_initiative_new_dice = "Rolled again, initiative gets new dice"
 # And for one whose stance or weapon has changed since the line being undone;
 # and under the line of old held dice let go, for a target whose stance has
 # changed since the dice were held.
 undo_left_table = "{name}'s stance or weapon has changed since, and is left as it is"
+# Under the undo of a member added who has given up that place since, on the
+# party's own page, and may have been added again there.
+undo_place_given_up = "The place in the party this line made was given up since, on the party's own page, so the party is left as it is"
+# Under an undo that puts places at the combat table back, when an attack from
+# or on one of them was set up with somebody who has left the table since.
+undo_attacks_not_put_back = "An attack set up with somebody who has left the table since is not put back"
 # For a pairing the combat workbench set up for a blow, which holds other
 # facts since, and is left at the table: under an undo of the blow, or under
 # the line of old held dice let go.
@@ -1029,10 +1084,28 @@ undo_pairing_left = "{attacker} against {target} has changed since, and is left 
 # Above the log. The button, what it would undo, and why it cannot.
 undo_button = "Undo"
 undo_would = "Undo would take back: {line}"
-# Under that, over a list of the other lines the same press takes back:
-# survival saves accepted together.
-undo_with_it = "The same press also takes back:"
-undo_cannot = "Undo is stopped here. {reason}"
+# In their place while the log's last entry cannot be taken back. {line}: that
+# entry. {reason}: why, and what to do next: one of [refusals]'s undo_ sentences,
+# or in_a_live_fight.
+undo_cannot = "Undo is stopped at: {line}. {reason}"
+# In the log, in brackets after the entry Undo would take back, which is bold;
+# or after the one it is stopped at, with the reason under it where the one above
+# the log stands further off.
+undo_next_mark = "Undo takes this back"
+undo_stopped_mark = "Undo is stopped here"
+# Beside either sentence above the log, a link to that entry, where it is not the
+# newest line.
+undo_show = "Show it in the log"
+# On that entry when it is older than every line the log shows.
+undo_older = "Older than the lines above: shown because it is Undo's next entry"
+# Under the undo of a turn begun, combat ended or a fight closed: what had been
+# set up at the table since, which went with it.
+undo_attacks_let_go = "The attacks set up or changed since were let go"
+undo_choices_let_go = "What was chosen on a workbench since was let go"
+# Asked before Undo takes back a turn begun. {turn}: that turn. {into}: the turn
+# before it.
+undo_turn_confirm = "Go back into turn {into}? The start of turn {turn} is taken back, and the table stands again as turn {into} left it: who had acted, initiative, stances, reloads and last shots, attacks, and each workbench. Attacks and choices set up since are let go."
+undo_turn_confirm_before_first = "Go back to before turn 1? The start of turn 1 is taken back, and the table stands again as it was left then: who had acted, initiative, stances, reloads and last shots, attacks, and each workbench. Attacks and choices set up since are let go."
 # Asked before Undo takes back a line that stood figures. {line}: the line.
 # {count}: how many of its figures are still on the dashboard. The second
 # when any of them is a person.
@@ -1040,45 +1113,26 @@ undo_stood_confirm = "Undo \"{line}\"? The figures it stood that are still on th
 undo_stood_confirm_people = "Undo \"{line}\"? The figures it stood that are still on the dashboard ({count}) are taken off it. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted."
 # After a line that has been undone.
 undone_mark = "undone"
-# After a line of a kind Undo takes back that it will not take back: a
-# survival save that was failed, or a line set aside because what it changed
-# has been changed again since.
-final_mark = "cannot be undone"
-# Above the log when its newest line is such a line. {last}: that line.
-# {line}: the older line Undo would take back in its place.
-undo_last_stands = "The last line cannot be taken back: {last}"
-undo_last_stands_instead = "The last line cannot be taken back: {last}. Undo would take back an earlier one: {line}"
-# Under what Undo would take back, for the lines that still stand and that Undo
-# passes over to reach it, and why (issue #575). {line}: the line, as
-# the log names it. {reason}: one of the undo_passed_ words below, or
-# undo_sealed; left out where that is said as why Undo is stopped.
-undo_passes_over = "Undo passes over a line that still stands: {line}. {reason}"
-# The same when it passes over several for one reason. {count}: how many.
-# {line}: the newest of them.
-undo_passes_over_several = "Undo passes over {count} lines that still stand, the newest of them: {line}. {reason}"
-# Said of the last line alone, which undo_last_stands has just named.
-undo_last_stands_why = "Why that line stands: {reason}"
-# Why it is passed over: it is a survival save that was failed; it set the
-# initiative of a turn that is over, or took a fighter's action in one; or it
-# was set aside, which the log keeps without saying what stood in the way, so
-# these words claim no more than that.
-undo_passed_failed_save = "A failed survival save is a death, and only Revive reverses one."
-undo_passed_turn_over = "It counted only in its own turn, which is over."
-undo_passed_set_aside = "Undo was tried on it and could not take it back, or it was written before Undo could take back lines of its kind. Set by hand what should change."
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
 # the combat panel's closed_ words.
 fight_closed = "{name}'s fight is closed: {reason}"
+# The place at the combat table of one who had left on another page, let go with
+# no fight open. {name}, {reason}: as above.
+left_table = "{name}'s place on the combat table is let go: {reason}"
 # {turn}: the turn the fight ended in.
 combat_ended = "Combat ended in turn {turn}"
+combat_ended_before_first = "Combat ended before turn 1"
 # {turn}: the turn it was rolled for. {order}: the fighters, first to move first.
 # {joined}: initiative_joined, when only some rolled then, or nothing.
 initiative_rolled = "Initiative for turn {turn}{joined}, in the order they move: {order}"
+initiative_rolled_before_first = "Initiative before turn 1{joined}, in the order they move: {order}"
 # {names}: those whose rolls the line holds, when others at the table had
 # rolled for the turn already or have yet to.
 initiative_joined = ", rolled by {names}"
 # A total set by hand. {name}: the fighter. {turn}: the turn. {total}: the
 # total set. {before}: what they had. {order}: everyone, first to move first.
 initiative_set = "The {game_master} set {name}'s initiative for turn {turn} to {total}, from {before}. In the order they move: {order}"
+initiative_set_before_first = "The {game_master} set {name}'s initiative before turn 1 to {total}, from {before}. In the order they move: {order}"
 # An action resolved here. {option}: what the rules call it (ATTACK, CHARGE
 # ATTACK, MISSILE ATTACK, READY WEAPON). {against}: the words below for an
 # action aimed at somebody, else nothing. Under the line, the rules' own.
@@ -1123,11 +1177,12 @@ save_made_outcome = "made"
 save_failed_outcome = "failed, and dies"
 # The line a character's history gains when Undo takes back a save.
 save_taken_back = "taken back by the {game_master} on the adventure dashboard"
-# Under an undo's line, for each other save accepted by the same Accept all:
-# one taken back with it, and one that is not, since something has changed it
-# since. {line}: that save's line. {reason}: why not.
-saves_undone_with = "Taken back with it: {line}"
-save_not_undone_with = "Left as it is: {line}. {reason}"
+# The line a character's history gains when Undo opens a fight again that a
+# figure or a member removed, an encounter cleared, a survival save or combat
+# ended had closed, or their leaving on another page; or Revive one that a death
+# had; or Reopen one that the expedition's end had.
+# {expedition}: its name.
+fight_open_again = "the fight in {expedition} is open again: the {game_master} took back what had closed it"
 # After a monster's name when the Game Master marks it dead. {cause}: his words.
 marked_dead = "marked dead: {cause}"
 # The words in it the log colours. A character's line is their sheet's own.
@@ -1229,6 +1284,7 @@ acted_nothing_left = "There is nothing to change for {name}."
 turn_over = "Everyone in the turn's order has acted this turn or cannot act: {next_turn} begins the next turn."
 # In place of the workbench's choices once the turn is over. {turn}: it.
 turn_over_heading = "Turn {turn} is over"
+turn_over_heading_before_first = "Turn 1 can begin"
 turn_over_note = "Nobody is left to act this turn."
 # The line that the choices are folded under then, for what uses no action.
 turn_over_change = "Change a fighter who has acted"
@@ -1329,3 +1385,6 @@ last_own_heading = "Last resolved: {actor}'s own action."
 outcome_would_take = "{name} would take {fatigue} Fatigue and {body} Body."
 outcome_took = "{name} took {fatigue} Fatigue and {body} Body."
 outcome_unhurt = "Nobody is hurt."
+# Under what a severe critical did, on the Action Resolution panel before it is
+# accepted and under the action last resolved: the rules set no cost.
+bleeding_to_settle = "What the bleeding costs is the {game_master}'s to decide."

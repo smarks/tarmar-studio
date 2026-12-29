@@ -22,7 +22,7 @@ from expeditions import action_due, combat, workbench
 from expeditions.dice import HeldDie
 from expeditions.models import ARC_REAR, Pairing, Seat
 from expeditions.resolve import PAYLOAD_SETUP
-from expeditions.seating import DEFENDING, DODGING, seated
+from expeditions.seating import DEFENDING, DODGING, NOBODY, PRONE, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
@@ -306,7 +306,7 @@ class AResponseChosenTest(TheLastActIsShownTestCase):
         self.attack_chosen()
         self.answers(workbench.RESPONSE_NONE)
         for change in (self.takes, self.lets_go):
-            change(combat.PRONE)
+            change(PRONE)
             self.assertEqual(self.draft().response, workbench.RESPONSE_NONE)
         self.assertEqual(self.read().response, workbench.RESPONSE_NONE)
 
@@ -363,11 +363,9 @@ class EveryWayAStanceChangesTest(TheLastActIsShownTestCase):
         """The wolf, set against nobody, takes Dodge as its own action."""
         self.the_second_answers(workbench.RESPONSE_NONE)
         self.choose(actor=self.wolf_ref)
-        read = self.choose(actor=self.wolf_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.wolf_ref, target=NOBODY)
         for option in read.shown_options:
-            read = self.choose(
-                actor=self.wolf_ref, target=workbench.NOBODY, letter=option.letter
-            )
+            read = self.choose(actor=self.wolf_ref, target=NOBODY, letter=option.letter)
             self.resolve_now()
             if any(self.wolf_stance()):
                 break

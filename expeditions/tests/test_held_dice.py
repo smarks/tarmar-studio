@@ -488,7 +488,7 @@ class ActionDicePanelTest(HeldDicePanelTestCase):
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         self.held_the_old_way()
         pairing = Pairing.objects.get()
-        answer = self.client.post(self.url("unpair", pairing.pk))
+        answer = self.post_json(self.url("unpair", pairing.pk), self.in_its_turn())
         self.assertEqual(answer.status_code, 200)
         self.assertEqual(len(self.set_aside()), 1)
         self.assertFalse(Pairing.objects.exists())

@@ -19,7 +19,7 @@ from expeditions.models import (
     Workbench,
 )
 from expeditions.panels import TURN_PANELS
-from expeditions.seating import DEFENDING, figure_ref, seat_ref
+from expeditions.seating import DEFENDING, NOBODY, figure_ref, seat_ref
 from expeditions.services import ExpeditionRefusal, MovedOn, live_fights
 from expeditions.wording import words
 from parties.models import PartyMembership
@@ -519,7 +519,5 @@ class NextTurnFromThePageTest(WorkbenchPanelTestCase):
         self.assertRegex(bench, rf'<option value="{order[0][initiative.REF]}" selected')
         self.assertEqual(self.form(bench)["target"], "")
         # The page just drawn is not stale: its next choice is taken.
-        chosen = self.post(
-            "workbench_choose", {**self.form(bench), "target": workbench.NOBODY}
-        )
+        chosen = self.post("workbench_choose", {**self.form(bench), "target": NOBODY})
         self.assertEqual(chosen.status_code, 200)

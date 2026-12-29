@@ -42,7 +42,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, TypeGuard
 
 import tarmar_rules
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from tarmar_engine import combat_math, hexes, weapons
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import BattleState, CombatantState, WeaponState
@@ -61,18 +61,26 @@ from . import initiative
 from .dice import Owed
 from .encounters import standing_figure
 from .events import record_event
+from .kept import (
+    attack_rows,
+    dice_rows,
+    keep,
+    put_back_dice,
+    table_rows,
+    workbench_rows,
+)
 from .models import (
     ARC_FRONT,
     ARC_REAR,
     ARC_SIDE,
     ARCS,
+    EVENT_SEQUENCE,
     KIND_COMBAT_ENDED,
     KIND_DICE_SET_ASIDE,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
     KIND_TURN,
     MAX_RANGE_HEXES,
-    ONE_TURN_KINDS,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -81,14 +89,14 @@ from .models import (
     Workbench,
 )
 from .panels import TURN_PANELS
-from .payload_keys import SEATS
+from .payload_keys import KEPT, SEATS
 from .seating import (
     ACTION_STANCES,
     DEFENDING,
     DODGING,
     FIGURE_REF,
     MEMBER_REF,
-    PRONE,
+    NOBODY,
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
     TABLE_STATE_FLAGS,
@@ -115,6 +123,7 @@ from .services import (
     MovedOn,
     NotAMember,
     Unchanged,
+    characters_of,
     leave_table,
     live_fights,
     lock_everybody,
@@ -135,7 +144,7 @@ from .table import (
     lay_alone,
     lay_out,
 )
-from .wording import words
+from .wording import of_turn, words
 
 #: How the page names a fighter: a party member by their character, anyone
 #: else by their figure on the dashboard.
@@ -260,10 +269,13 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
     their character), and the dashboard hears nothing. So every change to
     the table calls this first, with the expedition's row locked, and they
     leave it (:func:`expeditions.services.leave_table`), the fight of each
-    closed with its line in their history and in the log. One with no seat
-    may still have a response chosen for them on a workbench, and leaves the
-    same way; and one who left and is back in the party leaves the seat they
-    had before (:func:`expeditions.services.saved_seats_at_the_table`).
+    closed with its line in their history and in the log. A place with no fight
+    open has a line too where the log is about it, for Undo to put back
+    (:func:`expeditions.services.close_fights`). One with no seat may still have a
+    response chosen for them on a workbench, or dice thrown for an action of
+    theirs or at them, and leaves the same way; and one who left and is back in
+    the party leaves the seat they had before
+    (:func:`expeditions.services.saved_seats_at_the_table`).
     Drawing the page never calls it, and shows only those still here: a mark
     read there of what this changes must read as if they had left already
     (:func:`expeditions.workbench.page_mark`), or every change sent from
@@ -278,9 +290,10 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
     kept = {seat.pk for seat in here}
     left = {seat_ref(seat) for seat in expedition.seats.all() if seat.pk not in kept}
     answered = Workbench.objects.filter(expedition=expedition).exclude(response="")
-    left |= set(answered.values_list("target", flat=True)) - {
-        seat_ref(seat) for seat in here
-    }
+    named = {*answered.values_list("target", flat=True)}.union(
+        *expedition.actions_due.values_list("actor", "target")
+    )
+    left |= named - {seat_ref(seat) for seat in here} - {NOBODY}
     leave_table(expedition, actor, left, reason=words().combat_panel.closed_left)
 
 
@@ -812,7 +825,7 @@ def set_initiative(
         )
         if order is None:
             raise ExpeditionRefusal(
-                refusals.initiative_set_before_roll.format(turn=expedition.turn)
+                of_turn(refusals, "initiative_set_before_roll", expedition.turn)
             )
         entry = next((one for one in order if one[initiative.REF] == fighter), None)
         if entry is None:
@@ -871,28 +884,13 @@ def set_initiative(
         )
 
 
-def close_the_turn_s_lines(expedition: Expedition, *, table_cleared: bool) -> None:
-    """The turn is over, by the next begun or by End combat: Undo passes over
-    the lines that mattered only in it (:data:`expeditions.models
-    .ONE_TURN_KINDS`) from here, rather than offering one it would refuse or
-    one whose undo would change nothing. Its initiative was played on, and
-    the action a stance took in it is nobody's to have back.
-
-    A fighter gone down is down still in the next turn, so that line stays one
-    Undo takes back, until the table is cleared.
-
-    Args:
-        expedition: The expedition, its row locked.
-        table_cleared: Whether combat ended, and every seat's state with it.
-    """
-    over = [
-        line.pk
-        for line in expedition.events.filter(
-            kind__in=ONE_TURN_KINDS, undoable=True, undone_at__isnull=True
-        )
-        if table_cleared or line.payload.get(STANCE_CHANGED) != PRONE
-    ]
-    expedition.events.filter(pk__in=over).update(undoable=False)
+#: What End combat's line keeps beside the rows of the table: the turn it
+#: ended in (a turn's line keeps which it began under the same key) and that
+#: turn's initiative.
+PAYLOAD_TURN = "turn"
+PAYLOAD_INITIATIVE_LEFT = "initiative"
+#: Who had a seat as a turn ended, by primary key: Undo takes away the others.
+PAYLOAD_SEATED = "seated"
 
 
 def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
@@ -964,6 +962,44 @@ def end_turn(
 
 
 @contextmanager
+def in_the_turn_shown(
+    expedition_id: int, actor: Any, seen: object
+) -> Iterator[Expedition]:
+    """The expedition with its row locked, for a press that takes no other mark
+    of what its page showed: held to being in the turn that page did.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The Game Master pressing.
+        seen: The turn the page showed.
+
+    Raises:
+        ExpeditionRefusal: The page did not say which turn it showed.
+        MovedOn: The turn is no longer that one.
+    """
+    with locked(expedition_id, actor) as expedition:
+        refuse_unless_seen(
+            seen,
+            expedition.turn,
+            of_turn(words().refusals, "pressed_in_another_turn", expedition.turn),
+            TURN_PANELS,
+        )
+        yield expedition
+
+
+def end_combat_shown(
+    expedition_id: int, actor: Any, seen: object
+) -> ExpeditionEvent | None:
+    """:func:`end_combat`, for a press: held to the turn its page showed, but
+    where the fight has ended already and there is nothing to end."""
+    with locked(expedition_id, actor) as expedition:
+        if not fight_to_end(expedition, seats_at_the_table(expedition)):
+            return None
+        with in_the_turn_shown(expedition_id, actor, seen):
+            return end_combat(expedition_id, actor)
+
+
+@contextmanager
 def _turn_shown(expedition_id: int, actor: Any, seen: object) -> Iterator[Expedition]:
     """The expedition with its row locked, held to being in the turn the page
     showed, with whoever has left the table taken off it."""
@@ -971,11 +1007,24 @@ def _turn_shown(expedition_id: int, actor: Any, seen: object) -> Iterator[Expedi
         refuse_unless_seen(
             seen,
             expedition.turn,
-            words().refusals.turn_moved_on.format(turn=expedition.turn),
+            of_turn(words().refusals, "turn_moved_on", expedition.turn),
             TURN_PANELS,
         )
         clear_departed(expedition, actor)
         yield expedition
+
+
+def _undone_in_this_fight(expedition: Expedition, kind: str) -> QuerySet:
+    """The lines of one kind Undo has taken back since combat last ended."""
+    ended = (
+        expedition.events.filter(kind=KIND_COMBAT_ENDED, undone_at__isnull=True)
+        .order_by(f"-{EVENT_SEQUENCE}")
+        .values_list(EVENT_SEQUENCE, flat=True)
+        .first()
+    ) or 0
+    return expedition.events.filter(
+        kind=kind, undone_at__isnull=False, **{f"{EVENT_SEQUENCE}__gt": ended}
+    )
 
 
 def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
@@ -997,14 +1046,22 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     while those rolls are owed, then on the first fighter who can act
     (:func:`expeditions.workbench.begin_turn`).
 
-    A turn begun stands: Undo passes over its line, and reaches the lines
-    before it.
+    Undo can take the turn back, and asks first (:mod:`expeditions.undo`). So
+    the line keeps the attacks, the workbenches and the dice thrown for actions
+    not taken as the turn before left them; and a turn begun again after an undo
+    has the dice it had (:func:`expeditions.kept.put_back_dice`).
 
     Returns:
         The turn's log line, naming the turn begun.
     """
     from . import workbench
 
+    seated = list(expedition.seats.order_by("pk").values_list("pk", flat=True))
+    table = [
+        *attack_rows(expedition.pairings.all()),
+        *workbench_rows(expedition),
+        *dice_rows(expedition),
+    ]
     # A seat that keeps nothing has nothing for a turn to change: no
     # stance, no crossbow being loaded, no last shot spent. What the
     # turn changed is kept on its line, so an undo of an earlier action
@@ -1026,12 +1083,23 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     # the turn's start: the workbench's drafts let go of theirs.
     Workbench.objects.filter(expedition=expedition).update(response="")
     expedition.actions_due.all().delete()
-    close_the_turn_s_lines(expedition, table_cleared=False)
+    here = [seat_ref(seat) for seat in seats_at_the_table(expedition)]
+    put_back_dice(
+        _undone_in_this_fight(expedition, KIND_TURN).filter(
+            **{f"payload__{PAYLOAD_TURN}": expedition.turn}
+        ),
+        here,
+    )
     begun = record_event(
         expedition,
         KIND_TURN,
         actor=actor,
-        payload={"turn": expedition.turn, TURN_TABLE_STATES: changed},
+        payload={
+            PAYLOAD_TURN: expedition.turn,
+            TURN_TABLE_STATES: changed,
+            PAYLOAD_SEATED: seated,
+            KEPT: keep(table=table),
+        },
         turn=expedition.turn,
     )
     workbench.begin_turn(expedition, actor)
@@ -1070,8 +1138,8 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     their wounds stay as they are. The initiative rolled is let go, and so
     is every choice on the combat workbench.
 
-    A history line cannot be taken back, so this is not undone, and no
-    action before it that touched one of those characters is.
+    The line keeps all of it, for Undo to put back (:mod:`expeditions.kept`). A
+    history line is never erased: one after it says the fight is open again.
 
     With nothing at the table to end (:func:`fight_to_end`), nothing is
     changed: a press from a page drawn before the fight ended leaves the
@@ -1086,22 +1154,30 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         if not fight_to_end(expedition, seats_at_the_table(expedition)):
             return None
         clear_departed(expedition, actor)
+        here = [seat_ref(seat) for seat in seats_at_the_table(expedition)]
+        table = [
+            *table_rows(expedition, expedition.seats.all(), here),
+            *workbench_rows(expedition),
+        ]
         # Whatever was chosen on the workbench was chosen for this fight.
         Workbench.objects.filter(expedition=expedition).delete()
         expedition.actions_due.all().delete()
-        turn = expedition.turn
-        closed = leave_table(
-            expedition, actor, [seat_ref(seat) for seat in expedition.seats.all()]
-        )
+        turn, order = expedition.turn, expedition.initiative
+        closed = leave_table(expedition, actor, here)
+        put_back_dice(_undone_in_this_fight(expedition, KIND_COMBAT_ENDED), here)
         expedition.turn = 0
         expedition.initiative = {}
         expedition.save(update_fields=["turn", "initiative", "updated_at"])
-        close_the_turn_s_lines(expedition, table_cleared=True)
         return record_event(
             expedition,
             KIND_COMBAT_ENDED,
             actor=actor,
-            payload={PAYLOAD_CLOSED: closed, "turn": turn},
+            payload={
+                PAYLOAD_CLOSED: characters_of(closed),
+                PAYLOAD_TURN: turn,
+                PAYLOAD_INITIATIVE_LEFT: order,
+                KEPT: keep(table=table, closed=closed),
+            },
             turn=turn,
         )
 

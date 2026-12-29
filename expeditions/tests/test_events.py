@@ -21,25 +21,34 @@ from expeditions.models import (
     KIND_DAMAGE_SET,
     KIND_DAYS,
     KIND_DEATH,
+    KIND_ENCOUNTER_CLEARED,
     KIND_ENCOUNTER_ROLLED,
+    KIND_ENDED,
     KIND_FIGHT_CLOSED,
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REFINED,
+    KIND_FIGURE_REMOVED,
+    KIND_FIGURE_RENAMED,
     KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
+    KIND_LEFT_TABLE,
     KIND_MEMBER_ADDED,
+    KIND_MEMBER_REMOVED,
+    KIND_PARTY_CHOSEN,
     KIND_PEOPLE_ADDED,
     KIND_PERSON_TABLES_ROLLED,
     KIND_POOLS,
     KIND_READIED,
     KIND_RENAMED,
+    KIND_REOPENED,
     KIND_REVIVE,
     KIND_SENTENCE_TABLES,
     KIND_STANCE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
     KIND_TERRAIN_SET,
+    KIND_TURN,
     RETIRED_KINDS,
     UNDOABLE_KINDS,
     ExpeditionEvent,
@@ -184,6 +193,28 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # hand, which holds what each figure's seat and record held
                 # before and after, as an action does.
                 KIND_DAMAGE_SET,
+                # What was taken off the dashboard, which each keeps whole
+                # (issue #592).
+                KIND_FIGURE_REMOVED,
+                KIND_ENCOUNTER_CLEARED,
+                # A place in the party, the party itself, and names, which
+                # each line names (issue #592).
+                KIND_MEMBER_ADDED,
+                KIND_MEMBER_REMOVED,
+                KIND_PARTY_CHOSEN,
+                KIND_RENAMED,
+                KIND_FIGURE_RENAMED,
+                # Combat ended, and the fight closed of one who had left: each
+                # keeps the places at the table it took away.
+                KIND_COMBAT_ENDED,
+                KIND_FIGHT_CLOSED,
+                # And the place of one with no fight open.
+                KIND_LEFT_TABLE,
+                # A turn begun, which keeps the table as the turn before left
+                # it (issue #592).
+                KIND_TURN,
+                # A death: Undo stops at one, and Revive takes its line back.
+                KIND_DEATH,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -233,26 +264,21 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 )
                 self.assertEqual(event.undoable, kind in UNDOABLE_KINDS)
                 # Any line may be written as one that cannot be undone this
-                # once (a survival save that was failed is a death), and
+                # once (a death, for an older release after a rollback), and
                 # nothing can be made undoable that is not.
                 final = record_event(
                     self.expedition, kind, actor=self.game_master, final=True, **blanks
                 )
                 self.assertFalse(final.undoable)
-        # Named, so a kind added to the undoable ones by mistake is seen: a
-        # death is reversed only by a revive, and a name is put back by
-        # typing it. (A survival save that was made may be taken back since
-        # slice 9; one that was failed is written as final.)
+        # Named, so a kind added to the undoable ones by mistake is seen.
         self.assertIn(KIND_SURVIVAL_SAVE, UNDOABLE_KINDS)
         self.assertFalse(
             UNDOABLE_KINDS
             & {
-                KIND_DEATH,
                 KIND_REVIVE,
-                KIND_RENAMED,
-                # A fight closed has written a history line nothing takes back.
-                KIND_FIGHT_CLOSED,
-                KIND_COMBAT_ENDED,
+                # Reopen is the way back from the end.
+                KIND_ENDED,
+                KIND_REOPENED,
             }
         )
 

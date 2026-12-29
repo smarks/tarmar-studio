@@ -1,5 +1,6 @@
 """What the dashboard's services do, and for whom (issue #427)."""
 
+import functools
 import inspect
 from unittest.mock import patch
 
@@ -46,6 +47,7 @@ from expeditions.models import (
     Expedition,
 )
 from expeditions.panels import PANEL_COMBAT, PANEL_LOG
+from expeditions.payload_keys import PLACE, UNDO_KNOWS_IT
 from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
@@ -189,6 +191,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
             ),
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
+            "end_combat_shown": lambda: combat.end_combat_shown(
+                self.expedition.pk, self.player, 0
+            ),
+            "in_the_turn_shown": lambda: combat.in_the_turn_shown(
+                self.expedition.pk, self.player, 0
+            ).__enter__(),
             "choose": lambda: workbench.choose(
                 self.expedition.pk, self.player, "", {"actor": "member-1"}
             ),
@@ -347,8 +355,10 @@ class RosterTest(ExpeditionTestCase):
         membership = self.party.memberships.get(character=tarn)
         self.assertEqual(membership.added_by, self.game_master)
         event = self.expedition.events.get(kind=KIND_MEMBER_ADDED)
-        self.assertEqual(event.payload, {PAYLOAD_CHARACTER: tarn.pk})
-        self.assertFalse(event.undoable)
+        self.assertEqual(
+            event.payload, {PAYLOAD_CHARACTER: tarn.pk, PLACE: membership.pk}
+        )
+        self.assertTrue(event.undoable)
 
     def test_adding_follows_the_party_page_s_rule(self):
         """An incomplete character cannot join a party (issue #571), here as
@@ -660,7 +670,8 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
             event.message,
             words().log.survival_save.format(name="Kael", note=self.save_line()),
         )
-        # Failed, it is a death: the line is one that cannot be undone.
+        # Failed, it is a death: written so that an older release, after a
+        # rollback, does not try to undo it.
         self.assertFalse(event.undoable)
         self.assertFalse(event.payload[PAYLOAD_SAVED])
 
@@ -700,8 +711,19 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
         self.assertFalse(event.undoable)
 
     def test_the_living_are_not_revived(self):
-        with self.assertRaises(CharacterChangeError):
-            services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
+        """Nor the dead killed again; and the page is told who."""
+        refusals = words().refusals
+        for press, said in (
+            (services.revive_member, refusals.not_dead),
+            (
+                functools.partial(services.mark_member_dead, cause="a fall"),
+                refusals.already_dead,
+            ),
+        ):
+            with self.assertRaises(services.ExpeditionRefusal) as refused:
+                press(self.expedition.pk, self.game_master, self.kael.pk)
+            self.assertEqual(str(refused.exception), said.format(name="Kael"))
+            Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
 
 
 class LifecycleTest(ExpeditionTestCase):
@@ -1160,13 +1182,17 @@ class FieldsTest(ExpeditionTestCase):
         self.assertEqual(event.kind, KIND_RENAMED)
         self.assertEqual(
             event.payload,
-            {PAYLOAD_BEFORE: "Into the Hills", PAYLOAD_AFTER: "Over the Pass"},
+            {
+                PAYLOAD_BEFORE: "Into the Hills",
+                PAYLOAD_AFTER: "Over the Pass",
+                UNDO_KNOWS_IT: True,
+            },
         )
         self.assertEqual(
             event.message,
             words().log.renamed.format(before="Into the Hills", after="Over the Pass"),
         )
-        self.assertFalse(event.undoable)
+        self.assertTrue(event.undoable)
         self.assertEqual(event.created_by, self.game_master)
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_RENAMED])
 
@@ -1267,6 +1293,8 @@ class ReopenTest(ExpeditionTestCase):
         self.assertFalse(event.undoable)
         # The log keeps the end and gains the reopening.
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_ENDED, KIND_REOPENED])
+        # And marks it undone, as any line taken back is.
+        self.assertIsNotNone(self.expedition.events.get(kind=KIND_ENDED).undone_at)
         day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         services.set_member_pools(
             self.expedition.pk, self.game_master, self.kael.pk, fatigue=5

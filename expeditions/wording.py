@@ -79,7 +79,10 @@ class RefusalWords:
     acts_while_down: str = sentence("name")
     stated_not_a_number: str = sentence()
     held_faces_do_not_fit: str = sentence()
+    pressed_in_another_turn: str = sentence("turn")
+    pressed_in_another_turn_before_first: str = sentence()
     turn_moved_on: str = sentence("turn")
+    turn_moved_on_before_first: str = sentence()
     turn_not_over: str = sentence("still_open", required=("still_open",))
     end_turn_moved_on: str = sentence()
     nothing_seen: str = sentence()
@@ -92,19 +95,30 @@ class RefusalWords:
     no_attack_to_resolve: str = sentence("attacker", "target")
     not_on_the_menu: str = sentence("attacker", "target")
     undo_nothing: str = sentence()
-    undo_sealed: str = sentence()
-    undo_dead: str = sentence("name")
+    undo_dead: str = sentence("name", "revive", required=("revive",))
+    undo_revive_card: str = sentence("name")
+    undo_revive_sheet: str = sentence()
+    undo_revive_either: str = sentence("name")
     already_dead: str = sentence("name")
     not_dead: str = sentence("name")
     undo_changed_since: str = sentence()
+    undo_back_in_party: str = sentence("name")
+    undo_gone: str = sentence()
+    undo_left_party: str = sentence("name")
+    undo_not_held: str = sentence()
+    undo_name_taken: str = sentence("name")
     undo_nobody_named: str = sentence()
-    undo_readied_turn_passed: str = sentence("name")
+    undo_seat_in_the_way: str = sentence("name")
+    undo_turn_not_asked: str = sentence("turn")
+    undo_turn_not_asked_before_first: str = sentence()
     initiative_already_rolled: str = sentence("turn")
+    initiative_already_rolled_before_first: str = sentence()
     initiative_no_party: str = sentence()
     initiative_no_foe: str = sentence()
     initiative_fighters_moved_on: str = sentence()
     initiative_order_moved_on: str = sentence()
     initiative_set_before_roll: str = sentence("turn")
+    initiative_set_before_roll_before_first: str = sentence()
     initiative_not_in_order: str = sentence()
     initiative_set_fallen: str = sentence("name", "state")
     roll_of_a_set_refused: str = sentence("name", "reason", required=("reason",))
@@ -196,6 +210,7 @@ class TopBarWords:
     terrain: str = sentence("terrain")
     no_terrain: str = sentence()
     in_combat: str = sentence("turn")
+    in_combat_before_first: str = sentence()
     menu_button: str = sentence()
     field_zone: str = sentence()
     stage_zone: str = sentence()
@@ -320,11 +335,14 @@ class CombatPanelWords:
 
     heading: str = sentence()
     turn: str = sentence("turn")
+    turn_before_first: str = sentence()
     next_turn_button: str = sentence()
     initiative_heading: str = sentence("turn")
+    initiative_heading_before_first: str = sentence()
     initiative_entry: str = sentence("name", "total")
     initiative_joiner: str = sentence()
     initiative_none: str = sentence("turn")
+    initiative_none_before_first: str = sentence()
     initiative_note: str = sentence("next_turn", "end_turn", "accept_all")
     initiative_waiting: str = sentence()
     initiative_others: str = sentence("others", "count", required=("others", "count"))
@@ -463,6 +481,7 @@ class ActionPanelWords:
     (:mod:`expeditions.action_due`)."""
 
     moved_on: str = sentence()
+    no_rolls_moved_on: str = sentence()
     result_moved_on: str = sentence()
     number_changed: str = sentence()
     still_to_roll: str = sentence()
@@ -640,32 +659,36 @@ class LogWords:
     readied: str = sentence("name")
     turn: str = sentence("turn")
     fight_closed: str = sentence("name", "reason")
+    left_table: str = sentence("name", "reason")
     undone: str = sentence("line")
     undo_pools_now: str = sentence("name", "fatigue", "body")
+    undo_action_new_dice: str = sentence()
+    undo_initiative_new_dice: str = sentence()
     undo_left_table: str = sentence("name")
+    undo_place_given_up: str = sentence()
+    undo_attacks_not_put_back: str = sentence()
     undo_pairing_left: str = sentence("attacker", "target")
     undo_button: str = sentence()
     undo_would: str = sentence("line")
-    undo_with_it: str = sentence()
-    undo_cannot: str = sentence("reason")
+    undo_cannot: str = sentence("line", "reason", required=("reason",))
+    undo_next_mark: str = sentence()
+    undo_stopped_mark: str = sentence()
+    undo_show: str = sentence()
+    undo_older: str = sentence()
+    undo_attacks_let_go: str = sentence()
+    undo_choices_let_go: str = sentence()
+    undo_turn_confirm: str = sentence("turn", "into")
+    undo_turn_confirm_before_first: str = sentence()
     undo_stood_confirm: str = sentence("line", "count")
     undo_stood_confirm_people: str = sentence("line", "count")
     undone_mark: str = sentence()
-    final_mark: str = sentence()
-    undo_last_stands: str = sentence("last")
-    undo_last_stands_instead: str = sentence("last", "line")
-    undo_passes_over: str = sentence("line", "reason", required=("line", "reason"))
-    undo_passes_over_several: str = sentence(
-        "count", "line", "reason", required=("line", "reason")
-    )
-    undo_last_stands_why: str = sentence("reason", required=("reason",))
-    undo_passed_failed_save: str = sentence()
-    undo_passed_turn_over: str = sentence()
-    undo_passed_set_aside: str = sentence()
     combat_ended: str = sentence("turn")
+    combat_ended_before_first: str = sentence()
     initiative_rolled: str = sentence("turn", "order", "joined")
+    initiative_rolled_before_first: str = sentence("order", "joined")
     initiative_joined: str = sentence("names", required=("names",))
     initiative_set: str = sentence("name", "turn", "total", "before", "order")
+    initiative_set_before_first: str = sentence("name", "total", "before", "order")
     action: str = sentence("attacker", "option", "where", "against", "stated")
     action_stated: str = sentence()
     stated_faces: str = sentence("total", "again")
@@ -677,8 +700,7 @@ class LogWords:
     save_made_outcome: str = sentence()
     save_failed_outcome: str = sentence()
     save_taken_back: str = sentence()
-    saves_undone_with: str = sentence("line")
-    save_not_undone_with: str = sentence("line", "reason")
+    fight_open_again: str = sentence("expedition")
     marked_dead: str = sentence("cause")
     marked_dead_outcome: str = sentence()
     monster_revived: str = sentence()
@@ -737,6 +759,7 @@ class WorkbenchWords:
     acted_nothing_left: str = sentence("name")
     turn_over: str = sentence("next_turn")
     turn_over_heading: str = sentence("turn")
+    turn_over_heading_before_first: str = sentence()
     turn_over_note: str = sentence()
     turn_over_change: str = sentence()
     turn_over_idle: str = sentence()
@@ -793,6 +816,7 @@ class WorkbenchWords:
     outcome_would_take: str = sentence("name", "fatigue", "body")
     outcome_took: str = sentence("name", "fatigue", "body")
     outcome_unhurt: str = sentence()
+    bleeding_to_settle: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -855,6 +879,24 @@ def load_expeditions_wording(path: Path) -> ExpeditionsWording:
 def words() -> ExpeditionsWording:
     """The loaded words (``settings.EXPEDITIONS_WORDING``)."""
     return settings.EXPEDITIONS_WORDING
+
+
+#: What ends the key of a sentence that names no turn, said in place of the one it
+#: is named after while a fight's first turn has not begun (turn 0 on the record).
+BEFORE_FIRST = "_before_first"
+
+
+def of_turn(table: object, key: str, turn: int, /, **fields: object) -> str:
+    """A sentence about a turn, filled; before the first, the one that names none.
+
+    Args:
+        table: The words it is one of, e.g. ``words().log``.
+        key: Its key there.
+        turn: The turn it is about; 0 before a fight's first.
+        **fields: What else fills it.
+    """
+    said = getattr(table, key if turn else key + BEFORE_FIRST)
+    return said.format(**{"turn": turn, **fields})
 
 
 #: How many characters the Add a character search shows at once when

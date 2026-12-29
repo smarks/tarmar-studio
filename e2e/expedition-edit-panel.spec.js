@@ -90,6 +90,27 @@ test.describe('The adventure dashboard: the edit panel', () => {
         await expect(memberRow(page, renamed)).toBeVisible();
     });
 
+    test('a change made in the panel leaves the log scrolled where it was', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member } = await dashboardWithAMember(page);
+        // Low enough for its first two lines to scroll, however it is drawn again.
+        await page.addStyleTag({ content: '#expedition-log { max-height: 2rem !important; }' });
+        const log = page.locator('#expedition-log');
+        const scrolledTo = () => log.evaluate((list) => list.scrollTop);
+        await log.evaluate((list) => { list.scrollTop = 12; });
+        expect(await scrolledTo()).toBe(12);
+        await log.evaluate((list) => { list.firstElementChild.dataset.drawnBefore = ''; });
+
+        const sheet = await openPanel(page, member);
+        const renamed = uniqueName('E2E Renamed');
+        await sheet.locator(SHEET_NAME).fill(renamed);
+        await untilAnswered(page, POSTS.fieldSave, () => page.click(CLOSE));
+
+        await expect(memberRow(page, renamed)).toBeVisible();
+        await expect(log.locator('[data-drawn-before]')).toHaveCount(0);
+        expect(await scrolledTo()).toBe(12);
+    });
+
     test('Close waits for a save still on its way, and stays open when one is refused', async ({ page }) => {
         test.setTimeout(90000);
         const { member, path } = await dashboardWithAMember(page);

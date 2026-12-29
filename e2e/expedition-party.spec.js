@@ -534,6 +534,72 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await expect(page.locator(LOG_ENTRY)).toHaveCount(3);
     });
 
+    test('a member removed comes back by Undo as they were, and one added is taken out again', async ({ page }) => {
+        test.setTimeout(120000);
+        const member = uniqueName('E2E Undone Member');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        const dashboard = await startExpedition(page, named('E2E Roster Undone'));
+        await addMember(page, member);
+        await setFatigue(page, member, 5);
+        const row = memberRow(page, member);
+        const wounded = await fatigueOf(row);
+
+        await row.locator('form[action$="/remove/"] button').click();
+        await untilPainted(page, EXPEDITION_POSTS.remove, () => page.click(CONFIRM_YES));
+        await expect(row).toHaveCount(0);
+        await expect(page.locator('#expedition-undo-would')).toContainText(member);
+
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(row).toBeVisible();
+        expect(await fatigueOf(row)).toEqual(wounded);
+        // In the party itself, as its own page has it.
+        await page.click('#expedition-party-line a');
+        await page.waitForURL(/\/tarmar\/parties\/\d+\//);
+        await expect(page.locator('.party-member', { hasText: member })).toBeVisible();
+
+        // Then the wound, then the member added.
+        await page.goto(dashboard);
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(row).toBeVisible();
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(row).toHaveCount(0);
+        await page.reload();
+        await expect(page.locator('#expedition-no-members')).toBeVisible();
+    });
+
+    test('a party chosen is let go by Undo, and another can be chosen where the page stands', async ({ page }) => {
+        test.setTimeout(120000);
+        const expeditionName = named('E2E Party Undone');
+        const other = uniqueName('E2E Party Chosen');
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, expeditionName);
+        inTheDatabase(`
+from django.contrib.auth import get_user_model
+from parties.models import Party
+Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
+Party.objects.create(name=${JSON.stringify(other)}, owner=get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)}))
+`);
+        const partyLine = page.locator('#expedition-party-line a');
+        const notice = page.locator('#expedition-no-party');
+        const choose = async () => {
+            await choosePartyNamed(page, other);
+            await page.click('.expedition-choose-party button[type="submit"]');
+            await page.click(CONFIRM_YES);
+            await expect(partyLine).toHaveText(other);
+            await expect(notice).toHaveCount(0);
+        };
+        await page.goto(dashboard);
+        await choose();
+
+        // No reload: the notice, its search and the bar are drawn by the answer.
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(notice).toBeVisible();
+        await expect(partyLine).toHaveCount(0);
+        await expect(page.locator(SEARCH)).toHaveCount(0);
+        await choose();
+    });
+
     test('on a phone the page keeps to the screen and a thumb can hit its controls', async ({ page }) => {
         test.setTimeout(120000);
         const member = uniqueName('E2E Phone Member');

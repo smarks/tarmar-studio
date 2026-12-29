@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from typing import Any
 from unittest import mock
 
-from django.utils import timezone
 from django.utils.html import escape
 from tarmar_engine import hexes
 
@@ -26,7 +25,8 @@ from expeditions.combat_views import (
     ARRANGED_PANELS,
     UNDO_PANELS,
 )
-from expeditions.log_entries import entry_of
+from expeditions.events import LOG_LINES_SHOWN, last_sequence
+from expeditions.log_entries import entry_of, heading_of
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
@@ -42,7 +42,7 @@ from expeditions.models import (
 )
 from expeditions.panels import PANEL_PARTY, PANEL_SAVES, TURN_PANELS
 from expeditions.saves_waiting import WAITING_PLACES
-from expeditions.seating import DEFENDING, PRONE
+from expeditions.seating import DEFENDING, NOBODY, PRONE
 from expeditions.undo import offer
 from expeditions.views import (
     CARD_CHANGE_PANELS,
@@ -57,15 +57,18 @@ from expeditions.workbench import RESPONSE_NONE
 from parties.models import PartyMembership
 
 from .helpers import (
+    ON_THE_CARD,
     action_form,
     as_sent,
+    begin_next_turn,
     boxes_in_use,
     pair,
+    press_undo,
     set_stance,
+    stopped_by_the_dead,
     survival_save_showing,
     without_colour,
 )
-from .older_release import set_stance_on_the_card
 from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -170,7 +173,7 @@ class ThePanelTest(CombatPanelTestCase):
                 )
         said = words().combat_panel
         self.assertIn(escape(said.none), panel)
-        self.assertIn(escape(said.turn.format(turn=0)), panel)
+        self.assertIn(escape(said.turn_before_first), panel)
         # The note names the buttons by their configured words (#519).
         self.assertIn(
             escape(
@@ -530,12 +533,14 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         elsewhere = pair(other.pk, self.kael_ref, figure_ref(theirs.pk))
         for pairing_id in (elsewhere.pk, 999_999, 10**30):
             with self.subTest(pairing=pairing_id):
-                response = self.post_json(self.url("unpair", pairing_id), {})
+                response = self.post_json(
+                    self.url("unpair", pairing_id), self.in_its_turn()
+                )
                 self.assertEqual(response.status_code, 404)
                 self.assertEqual(response.json()["error"], words().refusals.not_found)
         self.assertTrue(Pairing.objects.filter(pk=elsewhere.pk).exists())
 
-        response = self.post_json(self.url("unpair", pairing.pk), {})
+        response = self.post_json(self.url("unpair", pairing.pk), self.in_its_turn())
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
@@ -713,7 +718,7 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         the stance and the line above the choices, the workbench moved on to
         the next actor (issue #520)."""
         bench = self.choose(self.bench(), actor=self.wolf_ref)
-        bench = self.choose(bench, target=workbench.NOBODY)
+        bench = self.choose(bench, target=NOBODY)
         bench = self.choose(bench, letter="k")
         # No die to come: Accept alone, and it is on (#581, #594).
         form = action_form(bench)
@@ -791,19 +796,19 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
     def test_ending_combat_with_no_fight_at_the_table_changes_and_logs_nothing(self):
         Seat.objects.all().delete()
         lines_before = self.expedition.events.count()
-        response = self.post_json(self.url("end_combat"), {})
+        response = self.post_json(self.url("end_combat"), self.in_its_turn())
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(answer["said"], words().combat_panel.no_combat_to_end)
-        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(tuple(answer["panels"]), TURN_PANELS)
         self.assertEqual(self.expedition.events.count(), lines_before)
 
     def test_ending_combat_answers_with_the_table_cleared(self):
-        response = self.post_json(self.url("end_combat"), {})
+        response = self.post_json(self.url("end_combat"), self.in_its_turn())
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
-        self.assertEqual(answer["said"], words().log.combat_ended.format(turn=0))
+        self.assertEqual(answer["said"], words().log.combat_ended_before_first)
         self.assertNotIn("data-pairing-id", answer["panels"][PANEL_COMBAT])
         self.assertEqual(Pairing.objects.count(), 0)
 
@@ -839,8 +844,11 @@ class UndoEndpointTest(CombatPanelTestCase):
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
         # The answer to a change draws the log again, the question with it:
-        # here a turn begun, a line Undo does not take back.
-        answer = self.post_next_turn("0").json()
+        # here a day added, and taken back.
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        answer = self.post_json(self.url("undo"), {"sequence": event.sequence}).json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
             answer["panels"][PANEL_LOG],
@@ -866,23 +874,15 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertIn(escape(words().log.undone_mark), undone)
         self.assertIn('id="expedition-days-count"', answer["panels"]["days"])
 
-    def test_the_undo_form_names_the_line_offered_and_not_the_newest(self):
-        """The newest line is often one Undo does not take back (a member
-        added, a turn begun, one of the release before). The form's hidden number is
-        the offered line's: sent the newest line's instead, nothing is
-        undone."""
+    def test_the_undo_form_names_the_last_entry_and_not_a_line_that_reports(self):
+        """The newest line may be a report (here an undo's own), which is no
+        step of Undo's. The form's hidden number is the last entry's: sent the
+        newest line's instead, nothing is undone."""
         offered = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
-        newest = set_stance_on_the_card(
-            self.expedition.pk,
-            self.game_master,
-            member_ref(self.kael.pk),
-            PRONE,
-            True,
-        )
-        assert newest is not None
-        self.assertGreater(newest.sequence, offered.sequence)
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
+        newest = press_undo(self.expedition.pk, self.game_master)
         form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
         self.assertEqual(form_fields(form), {"sequence": str(offered.sequence)})
         self.assert_refused(
@@ -897,8 +897,10 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertIsNotNone(offered.undone_at)
 
     def test_with_nothing_to_undo_there_is_no_button_and_a_post_is_refused(self):
-        self.expedition.events.update(undoable=False)
-        self.assertNotIn(self.url("undo"), self.log())
+        self.nothing_to_undo()
+        log = self.log()
+        self.assertNotIn(self.url("undo"), log)
+        self.assertNotIn("expedition-undo-stopped", log)
         response = self.post_json(self.url("undo"), {"sequence": "1"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], words().refusals.undo_nothing)
@@ -963,25 +965,169 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
 
-    def test_stopped_by_a_seal_the_log_says_why(self):
-        self.expedition.events.update(undoable=False)
-        services.set_member_pools(
+    def test_a_press_from_a_page_of_another_turn_is_refused(self):
+        """End combat, Unpair, and a death marked or taken back, on the table's
+        cards and on the party's: each says which turn its page was drawn in."""
+        pairing = self.kael_at_the_wolf()
+        guard = self.a_person("guard")
+        for dead in (guard.character_id, self.mira.pk):
+            Character.objects.filter(pk=dead).update(is_alive=False)
+        ref = figure_ref(guard.pk)
+        page, forms = self.content(), {}
+        for name, args, body in (
+            ("end_combat", (), {}),
+            ("unpair", (pairing.pk,), {}),
+            ("fighter_mark_dead", (), {"fighter": self.wolf_ref, "cause": ""}),
+            ("fighter_revive", (), {"fighter": ref}),
+            ("member_mark_dead", (self.kael.pk,), {"cause": ""}),
+            ("member_revive", (self.mira.pk,), {}),
+        ):
+            url = self.url(name, *args)
+            drawn = [
+                fields
+                for form in re.findall(rf'<form[^>]*"{url}".*?</form>', page, re.S)
+                if (fields := form_fields(form)).get("fighter") == body.get("fighter")
+            ]
+            self.assertEqual(drawn, [{"turn": "0", **body}], name)
+            forms[url] = drawn[0] | ({"cause": "a fall"} if "cause" in body else {})
+        begin_next_turn(self.expedition.pk, self.game_master, 0)
+        lines = self.kinds()
+        refusals = words().refusals
+        moved_on = refusals.pressed_in_another_turn.format(turn=1)
+        for url, sent in forms.items():
+            unsaid = {name: value for name, value in sent.items() if name != "turn"}
+            for body, why, redraw in (
+                (sent, moved_on, TURN_PANELS),
+                ({**sent, "turn": "soon"}, moved_on, TURN_PANELS),
+                (unsaid, refusals.nothing_seen, None),
+            ):
+                with self.subTest(url=url, body=body):
+                    self.assert_refused(self.post_json(url, body), why, redraw)
+        self.assertEqual(self.kinds(), lines)
+        self.assertTrue(Pairing.objects.filter(pk=pairing.pk).exists())
+        # Drawn again they are taken, End combat last.
+        for url, sent in reversed(forms.items()):
+            with self.subTest(url=url):
+                response = self.post_json(url, {**sent, "turn": "1"})
+                self.assertEqual(response.status_code, 200, response.content)
+
+    def assert_one_marked(self, log: str, event: Any, kind: str) -> str:
+        """The one entry the list marks for Undo, as ``next`` or ``stopped``."""
+        marked = re.findall(
+            r'<li class="[^"]*expedition-log-(?:next|stopped)[^"]*".*?</li>'
+            r"(?=\s*(?:<li class=|</ol>))",
+            log,
+            re.S,
+        )
+        self.assertEqual(len(marked), 1)
+        self.assertIn(f"expedition-log-{kind}", marked[0])
+        self.assertIn(f'data-event-sequence="{event.sequence}"', marked[0])
+        self.assertIn('id="expedition-log-undo-entry" tabindex="-1"', marked[0])
+        return marked[0]
+
+    def test_the_entry_undo_takes_back_is_marked_in_the_log(self):
+        """In words too, and again in the answer to every change; the link to it
+        is there when it is not the newest line."""
+        said = words().log
+        first = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        log = self.log()
+        self.assertIn(
+            f"({said.undo_next_mark})", self.assert_one_marked(log, first, "next")
+        )
+        self.assertNotIn(said.undo_show, log)
+        second = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        self.assert_one_marked(self.log(), second, "next")
+        answer = self.post_json(self.url("undo"), {"sequence": second.sequence}).json()
+        log = answer["panels"][PANEL_LOG]
+        self.assert_one_marked(log, first, "next")
+        self.assertIn(
+            f'<a href="#expedition-log-undo-entry" class="expedition-undo-show">'
+            f"{said.undo_show}</a>",
+            log,
+        )
+
+    def test_the_entry_undo_is_stopped_at_carries_the_stop_and_the_reason(self):
+        death = services.mark_member_dead(
+            self.expedition.pk, self.game_master, self.kael.pk, "a fall"
+        )
+        said = words().log
+        log = self.log()
+        marked = self.assert_one_marked(log, death, "stopped")
+        self.assertIn(f"({said.undo_stopped_mark})", marked)
+        # Right under the reason, which is not said twice.
+        reason = escape(stopped_by_the_dead("Kael"))
+        self.assertNotIn(reason, marked)
+        self.assertEqual(log.count(reason), 1)
+        self.assertNotIn(said.undo_next_mark, marked)
+        self.assertNotIn(said.undo_show, log)
+        # Under newer lines it has the reason too, and there is a link to it.
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
+        press_undo(self.expedition.pk, self.game_master)
+        log = self.log()
+        self.assertIn(reason, self.assert_one_marked(log, death, "stopped"))
+        self.assertEqual(log.count(reason), 2)
+        self.assertIn(said.undo_show, log)
+
+    def test_an_entry_pushed_off_the_list_is_drawn_after_it(self):
+        """By newer lines that are all reports: the last of the list, once."""
+        entry = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        said = words().log
+        for lines, older in ((LOG_LINES_SHOWN - 1, False), (1, True)):
+            newest = last_sequence(self.expedition)
+            ExpeditionEvent.objects.bulk_create(
+                ExpeditionEvent(
+                    expedition=self.expedition,
+                    sequence=newest + number,
+                    kind="undone",
+                    message=f"line {newest + number}",
+                )
+                for number in range(1, lines + 1)
+            )
+            with self.subTest(older=older):
+                log = self.log()
+                marked = self.assert_one_marked(log, entry, "next")
+                self.assertEqual(escape(said.undo_older) in marked, older)
+                self.assertTrue(log.split("</ol>")[0].rstrip().endswith(marked))
+                self.assertEqual(log.count("<li class="), LOG_LINES_SHOWN + older)
+                self.assertIn(said.undo_show, log)
+
+    def test_stopped_at_a_death_the_log_says_so_and_revive_lets_it_go_on(self):
+        pools = services.set_member_pools(
             self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
         )
-        services.mark_member_dead(
+        death = services.mark_member_dead(
             self.expedition.pk, self.game_master, self.kael.pk, "a fall"
         )
         log = self.log()
         self.assertNotIn(self.url("undo"), log)
         said = words()
+        why_not = stopped_by_the_dead("Kael")
         self.assertIn(
-            escape(said.log.undo_cannot.format(reason=said.refusals.undo_sealed)), log
+            escape(said.log.undo_cannot.format(line=heading_of(death), reason=why_not)),
+            found(r'<p[^>]*id="expedition-undo-stopped".*?</p>', log),
         )
+        self.assert_refused(
+            self.post_json(self.url("undo"), {"sequence": death.sequence}), why_not
+        )
+        services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
+        log = self.log()
+        self.assertNotIn("expedition-undo-stopped", log)
+        form = found(r'<form[^>]*class="expedition-undo".*?</form>', log)
+        self.assertEqual(form_fields(form), {"sequence": str(pools.sequence)})
 
     def test_an_ended_expedition_offers_no_undo(self):
         day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         services.end_expedition(self.expedition.pk, self.game_master)
-        self.assertNotIn(self.url("undo"), self.log())
+        log = self.log()
+        self.assertNotIn(self.url("undo"), log)
+        for mark in ("expedition-log-undo-entry", "expedition-undo-stopped"):
+            self.assertNotIn(mark, log)
 
 
 class ActionDiceEndpointTest(CombatPanelTestCase):
@@ -1138,7 +1284,9 @@ class ActionDiceEndpointTest(CombatPanelTestCase):
         """The wolf's stance taken meanwhile; the bench then drawn, its dice
         asked for as the page's script asks."""
         set_stance(self.expedition.pk, self.game_master, self.wolf_ref, stance, True)
-        return self.answered(self.post_json(self.url("action_throw"), {}))
+        return self.answered(
+            self.post_json(self.url("action_throw"), self.sent(self.bench()))
+        )
 
     def test_a_stance_that_is_the_choice_wanting_throws_the_dice(self):
         bench = self.priced(self.mine)
@@ -1147,6 +1295,24 @@ class ActionDiceEndpointTest(CombatPanelTestCase):
         bench = self.take_a_stance(DEFENDING)
         self.assertNotIn("data-action-waiting", bench)
         self.assertEqual(self.sent(bench)["total:1-attack-1"], "2")
+
+    def test_dice_asked_for_from_a_page_left_behind_are_not_thrown(self):
+        """Roll the dice, pressed on a page of the turn before or before a
+        choice: the panels are drawn again and no die is thrown."""
+        before = self.sent(self.priced(self.mine))
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
+        for moves_on in (None, lambda: self.post_next_turn("0")):
+            if moves_on:
+                before = self.sent(self.bench())
+                self.assertEqual(moves_on().status_code, 200)
+            ActionDue.objects.all().delete()
+            with self.subTest(turn=moves_on is not None):
+                self.assert_refused(
+                    self.post_json(self.url("action_throw"), before),
+                    words().refusals.workbench_moved_on,
+                    ACTION_PANELS,
+                )
+                self.assertFalse(ActionDue.objects.exists())
 
     def test_an_accept_is_refused_once_a_stance_changed_the_table(self):
         shown = self.sent(self.chosen())
@@ -1256,7 +1422,9 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
             )
             self.assertEqual(self.saves_shown(), {})
             answer = self.assert_newly_due(
-                self.post_json(self.url("member_revive", self.kael.pk), {}),
+                self.post_json(
+                    self.url("member_revive", self.kael.pk), self.in_its_turn()
+                ),
                 self.kael_ref,
                 "Kael",
             )
@@ -1270,7 +1438,9 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
             )
             self.assertEqual(self.saves_shown(), {})
             self.assert_newly_due(
-                self.post_json(self.url("fighter_revive"), {"fighter": self.wolf_ref}),
+                self.post_json(
+                    self.url("fighter_revive"), self.in_its_turn(fighter=self.wolf_ref)
+                ),
                 self.wolf_ref,
                 self.wolf.display_name,
             )
@@ -1515,20 +1685,8 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         )
         self.assertEqual(self.saves(), 2)
 
-    def test_a_failed_save_is_marked_in_the_log_and_undo_says_it_stands(self):
-        """Failed, the save is the newest line and cannot be taken back.
-        The log marks it, and Undo's offer says so, naming the older line
-        it would take in its place: without that the older line read as
-        the last thing that happened."""
-        said = words().log
-        (mate,) = self.stand()
-        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
-            undone_at=timezone.now()
-        )
-        # Another figure's: a save made since stops the undo of a figure's own.
-        older = encounters.set_figure_pools(
-            self.expedition.pk, self.game_master, mate.pk, body=1
-        )
+    def test_a_failed_save_is_where_the_log_says_undo_is_stopped(self):
+        said = words()
         self.the_wolf_dying()
         with mock.patch.object(Roller, "roll", autospec=True) as rolled:
             rolled.side_effect = lambda roller, specification, **asked: Named(
@@ -1538,58 +1696,28 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
                 self.url("fighter_save"), self.as_drawn(self.wolf_ref)
             ).json()
         failed = self.expedition.events.get(kind="survival_save")
-        self.assertTrue(failed.is_final)
         log = answer["panels"][PANEL_LOG]
-        entry = found(
-            rf'<li class="expedition-log-entry[^"]*"[^>]*data-event-sequence="{failed.sequence}".*?</li>',
-            log,
-        )
-        self.assertIn('class="expedition-log-entry expedition-log-final"', entry)
-        self.assertIn(
-            f'<span class="expedition-log-final-mark">({escape(said.final_mark)})</span>',
-            entry,
-        )
-        # No other line is marked: the pools set can still be undone.
-        self.assertEqual(log.count("expedition-log-final-mark"), 1)
-        offered = found(r'<span[^>]*id="expedition-undo-would".*?</span>', log)
-        self.assertIn(
-            escape(
-                said.undo_last_stands_instead.format(
-                    last=failed.message, line=older.message
-                )
-            ),
-            offered,
-        )
-        self.assertNotIn(escape(said.undo_would.format(line=older.message)), offered)
-        # The form still names the older line, which is the one it takes.
-        form = found(r'<form[^>]*class="expedition-undo".*?</form>', log)
-        self.assertEqual(form_fields(form), {"sequence": str(older.sequence)})
-        # With nothing older to take, it says only that the last line stands.
-        undone = self.post_json(self.url("undo"), form_fields(form)).json()
-        log = undone["panels"][PANEL_LOG]
         self.assertNotIn('class="expedition-undo"', log)
         self.assertIn(
-            f'<p class="expedition-saves-note" id="expedition-undo-last-stands">{escape(said.undo_last_stands.format(last=failed.message))}</p>',
-            log,
+            escape(
+                said.log.undo_cannot.format(
+                    line=failed.message,
+                    reason=stopped_by_the_dead(self.wolf.display_name, ON_THE_CARD),
+                )
+            ),
+            found(r'<p[^>]*id="expedition-undo-stopped".*?</p>', log),
         )
 
-    def test_a_made_save_and_any_line_undo_would_take_are_not_marked(self):
+    def test_a_made_save_is_offered_as_any_line_is(self):
         self.made()
         self.the_wolf_dying()
         answer = self.post_json(
             self.url("fighter_save"), self.as_drawn(self.wolf_ref)
         ).json()
         log = answer["panels"][PANEL_LOG]
-        self.assertNotIn("expedition-log-final", log)
-        self.assertNotIn("expedition-undo-last-stands", log)
+        self.assertNotIn("expedition-undo-stopped", log)
         made = self.expedition.events.get(kind="survival_save")
-        self.assertFalse(made.is_final)
         self.assertIn(escape(words().log.undo_would.format(line=made.message)), log)
-        # Undone, it is marked as undone and not as final.
-        log = self.post_json(self.url("undo"), {"sequence": made.sequence}).json()[
-            "panels"
-        ][PANEL_LOG]
-        self.assertNotIn("expedition-log-final", log)
 
     def test_a_monster_s_cause_of_death_is_held_to_the_length_a_record_holds(self):
         """The same limit and the same sentence as a member's, which is the
@@ -1603,7 +1731,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
                 self.assert_refused(
                     self.post_json(
                         self.url("fighter_mark_dead"),
-                        {"fighter": fighter, "cause": too_long},
+                        self.in_its_turn(fighter=fighter, cause=too_long),
                     ),
                     refusal,
                 )
@@ -1613,7 +1741,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         at_the_limit = "y" * MAX_DEATH_CAUSE_LENGTH
         response = self.post_json(
             self.url("fighter_mark_dead"),
-            {"fighter": self.wolf_ref, "cause": f"  {at_the_limit}  "},
+            self.in_its_turn(fighter=self.wolf_ref, cause=f"  {at_the_limit}  "),
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn(at_the_limit, response.json()["said"])
@@ -1638,7 +1766,9 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         card = self.monsters_card(content)
         self.assertNotIn("expedition-figure-fallen", card)
         dead = found(r'<form[^>]*/combat/mark-dead/".*?</form>', card)
-        self.assertEqual(form_fields(dead), {"fighter": self.wolf_ref, "cause": ""})
+        self.assertEqual(
+            form_fields(dead), self.in_its_turn(fighter=self.wolf_ref, cause="")
+        )
         self.assertIn("required", dead)
         self.assertNotIn("/combat/revive/", card)
 
@@ -1709,7 +1839,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         monsters = self.monsters_card(answer["panels"]["monsters"])
         self.assertIn(escape(said.combat_panel.dead), monsters)
         revive = found(r'<form[^>]*/combat/revive/".*?</form>', monsters)
-        self.assertEqual(form_fields(revive), {"fighter": self.wolf_ref})
+        self.assertEqual(form_fields(revive), self.in_its_turn(fighter=self.wolf_ref))
         self.assertIn(
             escape(said.party_panel.revive_confirm.format(name=self.wolf.display_name)),
             revive,
@@ -1719,13 +1849,15 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
     def test_mark_dead_and_revive_answer_with_their_lines(self):
         dead = self.post_json(
             self.url("fighter_mark_dead"),
-            {"fighter": self.wolf_ref, "cause": "the rockfall"},
+            self.in_its_turn(fighter=self.wolf_ref, cause="the rockfall"),
         )
         self.assertEqual(dead.status_code, 200)
         self.assertEqual(tuple(dead.json()["panels"]), ACTION_PANELS)
         self.assertIn("the rockfall", dead.json()["said"])
         self.assertTrue(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
-        back = self.post_json(self.url("fighter_revive"), {"fighter": self.wolf_ref})
+        back = self.post_json(
+            self.url("fighter_revive"), self.in_its_turn(fighter=self.wolf_ref)
+        )
         self.assertEqual(back.status_code, 200)
         self.assertEqual(tuple(back.json()["panels"]), ACTION_PANELS)
         self.assertFalse(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
@@ -1737,7 +1869,8 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         dead = found(r'<form[^>]*/combat/mark-dead/".*?</form>', card)
         self.assertEqual(form_fields(dead)["fighter"], ref)
         response = self.post_json(
-            self.url("fighter_mark_dead"), {"fighter": ref, "cause": "an arrow"}
+            self.url("fighter_mark_dead"),
+            self.in_its_turn(fighter=ref, cause="an arrow"),
         )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Character.objects.get(pk=guard.character_id).is_alive)
@@ -1767,7 +1900,7 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
             ("fighter_revive", {}, refusals.unknown_fighter),
         ):
             with self.subTest(url=url, body=body):
-                response = self.post_json(self.url(url), body)
+                response = self.post_json(self.url(url), self.in_its_turn(**body))
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], refusal)
         for url in (

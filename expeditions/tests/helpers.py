@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import escape
 
 from battle.models import Battle
@@ -61,6 +62,7 @@ from expeditions.figures import (
     block_mark,
 )
 from expeditions.models import (
+    HELD_FOR_UNDO,
     KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
     Encounter,
@@ -182,6 +184,21 @@ def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
     return given
 
 
+#: Where Undo says somebody dead can be revived: a monster on its card, one who
+#: has left the party on their sheet, any other character on either.
+ON_THE_CARD = "undo_revive_card"
+ON_THE_SHEET = "undo_revive_sheet"
+ON_EITHER = "undo_revive_either"
+
+
+def stopped_by_the_dead(name: str, where: str = ON_EITHER) -> str:
+    """What Undo says at a line about somebody who is dead."""
+    refusals = words().refusals
+    return refusals.undo_dead.format(
+        name=name, revive=getattr(refusals, where).format(name=name)
+    )
+
+
 class _MiddleFaces(RollerDraws):
     """Draws whose every die lands on its middle face."""
 
@@ -255,6 +272,33 @@ def line_of_a_vary(
         },
         undoable=True,
         created_by=actor,
+    )
+
+
+def keeping_nothing(line: ExpeditionEvent) -> ExpeditionEvent:
+    """A line of a kind Undo has taken back since #592, as it was written
+    before: without the key that tells one it can take back. Nothing writes one
+    now, and Undo stops at those on record."""
+    del line.payload[HELD_FOR_UNDO[line.kind]]
+    line.undoable = False
+    line.save(update_fields=["payload", "undoable"])
+    return line
+
+
+def press_undo(expedition_id: int, game_master: Any) -> ExpeditionEvent:
+    """Undo, as a page just drawn asks for it: naming the line it says Undo
+    would take back and, for a turn begun, the turn its question names.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        game_master: Who presses it.
+    """
+    offered = undo.offer(Expedition.objects.get(pk=expedition_id))
+    return undo.undo(
+        expedition_id,
+        game_master,
+        offered.event.sequence if offered.event is not None else None,
+        offered.into,
     )
 
 
@@ -337,6 +381,32 @@ class ExpeditionTestCase(BaseTestCase):
             self.assertEqual(tuple(answer["panels"]), redraw)
         return answer
 
+    def nothing_to_undo(self) -> None:
+        """Every line so far taken back, so that Undo has none of them left."""
+        self.expedition.events.filter(undone_at__isnull=True).update(
+            undone_at=timezone.now()
+        )
+
+    def assert_undo_stops(self, line: ExpeditionEvent, said: str) -> None:
+        """Undo is stopped at a line: the page says so before a press, asks
+        nothing, and a press is refused in the same words with nothing written
+        and nothing marked, so that Undo is there still."""
+        line.refresh_from_db()
+        marks = (line.undoable, line.payload)
+        kinds_before = self.kinds()
+        for _press in range(2):
+            offered = undo.offer(Expedition.objects.get(pk=self.expedition.pk))
+            self.assertEqual(
+                (offered.event, offered.why_not, offered.question), (line, said, "")
+            )
+            with self.assertRaises(services.ExpeditionRefusal) as refused:
+                press_undo(self.expedition.pk, self.game_master)
+            self.assertEqual(str(refused.exception), said)
+        line.refresh_from_db()
+        self.assertIsNone(line.undone_at)
+        self.assertEqual((line.undoable, line.payload), marks)
+        self.assertEqual(self.kinds(), kinds_before)
+
     def shown_undo(self) -> int | None:
         """The line Undo would take back now, as the page names it: what an
         undo is asked from (``sequence``). ``None`` when it offers none."""
@@ -402,6 +472,12 @@ class ExpeditionTestCase(BaseTestCase):
         assert offered is not None
         self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
         undo.undo(self.expedition.pk, self.game_master, offered.sequence)
+
+    def in_its_turn(self, **body: Any) -> dict[str, Any]:
+        """What a control sends that says which turn its page was drawn in, as
+        End combat, Unpair, Mark dead and Revive do, drawn now."""
+        turn = Expedition.objects.get(pk=self.expedition.pk).turn
+        return {"turn": str(turn), **body}
 
     def post_next_turn(self, turn: object) -> Any:
         """Begin the next turn over the wire, as :func:`begin_next_turn`

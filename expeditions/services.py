@@ -44,6 +44,7 @@ from .models import (
     KIND_DEATH,
     KIND_ENDED,
     KIND_FIGHT_CLOSED,
+    KIND_LEFT_TABLE,
     KIND_MEMBER_ADDED,
     KIND_MEMBER_REMOVED,
     KIND_PARTY_CHOSEN,
@@ -54,6 +55,7 @@ from .models import (
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
     KIND_TURN,
+    KIND_UNDONE,
     MAX_DAYS_IN_WILDERNESS,
     Expedition,
     ExpeditionEvent,
@@ -61,7 +63,14 @@ from .models import (
     Pairing,
     Seat,
 )
-from .seating import let_go_of_responses, member_ref, seat_ref
+from .payload_keys import KEPT, PARTY, PAYLOAD_UNDONE, PLACE, UNDO_KNOWS_IT
+from .seating import (
+    SEAT_ID,
+    TURN_TABLE_STATES,
+    let_go_of_responses,
+    member_ref,
+    seat_ref,
+)
 from .wording import words
 
 #: The damage columns a pool set's payload records, before and after.
@@ -77,9 +86,10 @@ class ExpeditionRefusal(Exception):
     """A request the dashboard refuses, in words its asker may read."""
 
 
-#: What an expedition keeps of each character its delete took
-#: (``Expedition.characters_deleted_with_it``): which, and the moment the
-#: character's record says it was deleted.
+#: What is kept of each character a change deleted (:func:`retired_rows`), by
+#: an expedition deleted (``Expedition.characters_deleted_with_it``) and by a
+#: line of the log: which, and the moment the character's record says it was
+#: deleted.
 TAKEN_CHARACTER = "character"
 TAKEN_AT = "deleted_at"
 
@@ -89,19 +99,18 @@ STARTED_FATIGUE = "fatigue"
 STARTED_BODY = "body"
 #: In an event's payload: the characters whose fight the change closed.
 PAYLOAD_CLOSED = "fights_closed"
+#: On a line Undo has taken back: those of them whose fights it opened again.
+PAYLOAD_REOPENED = "fights_reopened"
 #: On a line about one figure standing on the dashboard: which.
 PAYLOAD_FIGURE = "figure_id"
 #: On a survival save's line: whether the save was made. One that was not is
-#: a death, and its line cannot be undone.
+#: a death, where Undo stops (:mod:`expeditions.deaths`).
 PAYLOAD_SAVED = "saved"
 #: On a character's survival save's line, beside what the record held of the
 #: last save's pools before and after: when that save was. ``None`` for none,
 #: and for one of no known time; a line older than this keeps neither.
 PAYLOAD_SAVED_AT_BEFORE = "saved_at_before"
 PAYLOAD_SAVED_AT_AFTER = "saved_at_after"
-#: On a line of several saves accepted together: a mark they share, so that
-#: Undo takes them back together (:mod:`expeditions.undo`).
-PAYLOAD_SAVED_TOGETHER = "saved_together"
 #: On a line that moved somebody's pools: the last survival save their record
 #: held before the change, and after it (:func:`save_on_record`), for Undo to
 #: put back. A line older than this keeps neither.
@@ -467,7 +476,11 @@ def choose_party(expedition_id: int, actor: Any, party_id: int) -> ExpeditionEve
         expedition.party = party
         expedition.save(update_fields=["party", "updated_at"])
         return record_event(
-            expedition, KIND_PARTY_CHOSEN, actor=actor, party=party.name
+            expedition,
+            KIND_PARTY_CHOSEN,
+            actor=actor,
+            payload={PARTY: party.pk},
+            party=party.name,
         )
 
 
@@ -478,30 +491,56 @@ def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     one line in its character's history. The turn and the initiative stay as
     they were left, so a fight under way goes on if the expedition is
     reopened; until then none is on
-    (:func:`expeditions.initiative.fight_is_on`).
+    (:func:`expeditions.initiative.fight_is_on`). The line keeps the fights
+    closed, for :func:`reopen_expedition` to open again.
     """
+    # kept.py reads this module as it loads, so it is read here, and wherever
+    # else below needs it.
+    from .kept import keep
+
     with locked(expedition_id, actor) as expedition:
         lock_everybody(expedition)
         closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.ended_at = timezone.now()
         expedition.save(update_fields=["ended_at", "updated_at"])
         return record_event(
-            expedition, KIND_ENDED, actor=actor, payload={PAYLOAD_CLOSED: closed}
+            expedition,
+            KIND_ENDED,
+            actor=actor,
+            payload={
+                PAYLOAD_CLOSED: characters_of(closed),
+                KEPT: keep(closed=closed),
+            },
         )
 
 
 def reopen_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     """Reopen an expedition that was ended, so it takes changes again.
 
-    The way back from End. Nothing of the record is changed but the end
-    itself: the log keeps the line that ended it and gains one for this.
+    The way back from End, which it undoes: the fights that End closed are
+    open again (:func:`expeditions.kept.restore_kept`), but for one whose
+    character has died, been deleted or lost their seat since. The log keeps
+    the line that ended it, marked undone, and gains one for this. An End from
+    before its line kept the fights (#592) is left as it stands.
 
     Raises:
         ExpeditionRefusal: The expedition is under way already.
     """
+    from .kept import characters_kept, restore_kept
+
     with locked(expedition_id, actor, under_way=False) as expedition:
         if expedition.is_under_way:
             raise ExpeditionRefusal(words().refusals.not_ended)
+        ended = (
+            expedition.events.filter(kind=KIND_ENDED)
+            .order_by(f"-{EVENT_SEQUENCE}")
+            .first()
+        )
+        if ended is not None and KEPT in ended.payload:
+            lock_everybody(expedition, characters_kept(ended))
+            restore_kept(expedition, actor, ended)
+            ended.undone_at = timezone.now()
+            ended.save(update_fields=["undone_at"])
         expedition.ended_at = None
         expedition.save(update_fields=["ended_at", "updated_at"])
         return record_event(expedition, KIND_REOPENED, actor=actor)
@@ -578,7 +617,64 @@ def retire_people(figures: Iterable[ExpeditionFigure]) -> dict[int, datetime]:
     return retired
 
 
-def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> int | None:
+def retired_rows(retired: Mapping[int, datetime]) -> list[dict[str, Any]]:
+    """Which characters a change deleted, and the moment each one's record
+    says it was, as the change keeps them for :func:`restore_retired`."""
+    return [
+        {TAKEN_CHARACTER: character_id, TAKEN_AT: deleted_at.isoformat()}
+        for character_id, deleted_at in retired.items()
+    ]
+
+
+def restore_retired(rows: Iterable[Mapping[str, Any]]) -> None:
+    """Bring back the characters a change deleted (:func:`retire_generated`),
+    when that change is taken back.
+
+    Only a character still deleted by that change: one whose record says it
+    was deleted at the very moment the change wrote. A character brought back
+    on its own sheet since, and deleted again there, was deleted by
+    somebody's own hand and stays so.
+
+    Args:
+        rows: What the change kept of them (:func:`retired_rows`).
+    """
+    taken = {row[TAKEN_CHARACTER]: row[TAKEN_AT] for row in rows}
+    still_as_taken = [
+        character.pk
+        for character in Character.objects.locked().filter(
+            pk__in=list(taken), is_deleted=True
+        )
+        if character.deleted_at is not None
+        and character.deleted_at.isoformat() == taken[character.pk]
+    ]
+    character_services.restore_deleted_all(
+        Character.objects.filter(pk__in=still_as_taken)
+    )
+
+
+@dataclass(frozen=True)
+class ClosedFight:
+    """A fight :func:`close_fight` closed, with what opens it again.
+
+    Attributes:
+        character_id: Whose fight it was.
+        seat_id: Their seat at the table.
+        started_pools: The pools the fight found (``Seat.started_pools``).
+        in_history: Whether the close wrote a line in their history.
+    """
+
+    character_id: int
+    seat_id: int
+    started_pools: dict[str, int]
+    in_history: bool
+
+
+def characters_of(closed: Iterable[ClosedFight]) -> list[int]:
+    """Whose fights were closed, as a line keeps them (:data:`PAYLOAD_CLOSED`)."""
+    return [fight.character_id for fight in closed]
+
+
+def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> ClosedFight | None:
     """Close the fight this table opened for a seat's character.
 
     A fight opens for a character the first time an action here hurts them
@@ -591,7 +687,7 @@ def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> int | None:
     own lines for the death.
 
     Returns:
-        The character whose fight was open, or ``None`` when none was.
+        The fight closed, or ``None`` when none was open.
     """
     started = seat.started_pools
     if started is None:
@@ -600,8 +696,9 @@ def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> int | None:
     seat.save(update_fields=["started_pools"])
     character = seat.figure.character if seat.figure is not None else seat.member
     assert character is not None, "a fight opens only for a character"
+    recorded = None
     if not character.is_deleted:
-        character_services.record_fight(
+        recorded = character_services.record_fight(
             character_services.FightReport(
                 character_id=character.pk,
                 fight=expedition.name,
@@ -612,7 +709,30 @@ def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> int | None:
                 author=actor.username,
             )
         )
-    return character.pk
+    return ClosedFight(character.pk, seat.pk, started, recorded is not None)
+
+
+def _is_in_the_log(expedition: Expedition, seat: Seat) -> bool:
+    """Whether a line that stands says what a seat did, or was done to it: an
+    action of its fighter's or at them, something that took no action, or a turn
+    begun that changed it. Undo needs the seat to take such a line back."""
+    from .combat import STANCE_SEAT
+    from .resolve import PAYLOAD_SEATS, SEAT
+
+    return expedition.events.filter(
+        Q(**{f"payload__{PAYLOAD_SEATS}__0__{SEAT}": seat.pk})
+        | Q(**{f"payload__{PAYLOAD_SEATS}__1__{SEAT}": seat.pk})
+        | Q(**{f"payload__{SEAT_ID}": seat.pk})
+        # One written while the fighters' cards had buttons names only who: this
+        # seat's, unless they had another then.
+        | Q(
+            **{f"payload__{STANCE_SEAT}": seat_ref(seat)},
+            created_at__gte=seat.created_at,
+        )
+        & ~Q(**{"payload__has_key": SEAT_ID})
+        | Q(**{f"payload__{TURN_TABLE_STATES}__has_key": str(seat.pk)}),
+        undone_at__isnull=True,
+    ).exists()
 
 
 def close_fights(
@@ -621,7 +741,7 @@ def close_fights(
     seats: Iterable[Seat],
     *,
     reason: str = "",
-) -> list[int]:
+) -> list[ClosedFight]:
     """Close every open fight among some seats (:func:`close_fight`).
 
     Args:
@@ -629,29 +749,50 @@ def close_fights(
         actor: The account whose change closes them.
         seats: The seats to close.
         reason: Why, in the log's words; each fight closed then writes a
-            line of its own. Left empty by a caller whose own line says it.
+            line of its own, which keeps the fighter's place at the table for
+            Undo to put back: the caller takes it away next
+            (:func:`leave_table`). So does each place with no fight open that a
+            line which stands is about (:func:`_is_in_the_log`): with no line to
+            bring it back, Undo could never go past that one. Left empty by a
+            caller whose own line says it.
 
     Returns:
-        The characters whose fights were closed, in the seats' order.
+        The fights closed, in the seats' order.
     """
-    closed = []
+    from .kept import keep, table_rows
+
+    closed: list[ClosedFight] = []
+    logged: list[int] = []
     for seat in seats:
         name = seat.figure.display_name if seat.figure is not None else None
         if name is None and seat.member is not None:
             name = seat.member.name
-        character_id = close_fight(expedition, seat, actor)
-        if character_id is None:
-            continue
-        closed.append(character_id)
-        if reason:
+        fight = close_fight(expedition, seat, actor)
+        its_own = [] if fight is None else [fight]
+        closed.extend(its_own)
+        if reason and (its_own or _is_in_the_log(expedition, seat)):
             record_event(
                 expedition,
-                KIND_FIGHT_CLOSED,
+                KIND_FIGHT_CLOSED if its_own else KIND_LEFT_TABLE,
                 actor=actor,
-                payload={PAYLOAD_CLOSED: [character_id]},
+                # The release before knows no such kind of line to undo.
+                final=not its_own,
+                payload={
+                    PAYLOAD_CLOSED: characters_of(its_own),
+                    KEPT: keep(
+                        # An attack between two who leave together is the first
+                        # one's to keep, whose line is undone last, when both
+                        # are back.
+                        table=table_rows(
+                            expedition, [seat], [seat_ref(seat)], but_with=logged
+                        ),
+                        closed=its_own,
+                    ),
+                },
                 name=name,
                 reason=reason,
             )
+            logged.append(seat.pk)
     return closed
 
 
@@ -661,7 +802,7 @@ def leave_table(
     fighters: Collection[str],
     *,
     reason: str = "",
-) -> list[int]:
+) -> list[ClosedFight]:
     """Take some fighters from the combat table: the one way anyone leaves
     it. Their open fights close, their seats go, with their pairings and the
     stances they held, and every combat workbench aimed at one of them lets
@@ -680,7 +821,7 @@ def leave_table(
         reason: Why their fights close (:func:`close_fights`).
 
     Returns:
-        The characters whose fights were closed, in the seats' order.
+        The fights closed, in the seats' order.
     """
     seats = [
         seat
@@ -719,10 +860,7 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
         expedition.is_deleted = True
         expedition.deleted_at = timezone.now()
         retired = retire_people(standing_figures(expedition))
-        expedition.characters_deleted_with_it = [
-            {TAKEN_CHARACTER: character_id, TAKEN_AT: deleted_at.isoformat()}
-            for character_id, deleted_at in retired.items()
-        ]
+        expedition.characters_deleted_with_it = retired_rows(retired)
         expedition.save(
             update_fields=[
                 "is_deleted",
@@ -735,29 +873,10 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
 
 def restore_expedition(expedition_id: int, actor: Any) -> None:
     """Bring a deleted expedition back as it was: with the people its
-    delete took with it restored too.
-
-    Only a character still deleted by that delete: one whose record says it
-    was deleted at the very moment the expedition's delete wrote. A
-    character brought back on its own sheet since, and deleted again there,
-    was deleted by somebody's own hand and stays so.
+    delete took with it restored too (:func:`restore_retired`).
     """
     with locked(expedition_id, actor, under_way=False, is_deleted=True) as expedition:
-        taken = {
-            entry[TAKEN_CHARACTER]: entry[TAKEN_AT]
-            for entry in expedition.characters_deleted_with_it or []
-        }
-        still_as_taken = [
-            character.pk
-            for character in Character.objects.locked().filter(
-                pk__in=list(taken), is_deleted=True
-            )
-            if character.deleted_at is not None
-            and character.deleted_at.isoformat() == taken[character.pk]
-        ]
-        character_services.restore_deleted_all(
-            Character.objects.filter(pk__in=still_as_taken)
-        )
+        restore_retired(expedition.characters_deleted_with_it or [])
         expedition.is_deleted = False
         expedition.deleted_at = None
         expedition.characters_deleted_with_it = None
@@ -809,11 +928,12 @@ def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionE
             raise ExpeditionRefusal(
                 words().refusals.already_member.format(name=character.name)
             )
+        place = party.memberships.get(character=character)
         return record_event(
             expedition,
             KIND_MEMBER_ADDED,
             actor=actor,
-            payload={PAYLOAD_CHARACTER: character.pk},
+            payload={PAYLOAD_CHARACTER: character.pk, PLACE: place.pk},
             name=character.name,
         )
 
@@ -822,11 +942,15 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
     """Take a character off the expedition's party: a real party change.
 
     A soft-deleted member's row is removed too, so the roster can be cleared
-    of it.
+    of it. The line keeps the member's place in the party and at the combat
+    table, and the fight that closed, for Undo to put back
+    (:mod:`expeditions.kept`).
 
     Raises:
         NotAMember: The character is not on the party's roster.
     """
+    from .kept import keep, place_rows, table_rows
+
     with locked(expedition_id, actor) as expedition:
         party = live_party(expedition)
         membership = (
@@ -839,19 +963,33 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
         if membership is None:
             raise NotAMember
         name = membership.character.name
+        places = place_rows(membership)
+        table = table_rows(
+            expedition,
+            expedition.seats.filter(member_id=character_id),
+            [member_ref(character_id)],
+        )
         closed = take_off_roster(expedition, actor, membership)
         return record_event(
             expedition,
             KIND_MEMBER_REMOVED,
             actor=actor,
-            payload={PAYLOAD_CHARACTER: character_id, PAYLOAD_CLOSED: closed},
+            payload={
+                PAYLOAD_CHARACTER: character_id,
+                PAYLOAD_CLOSED: characters_of(closed),
+                KEPT: keep(places=places, table=table, closed=closed),
+            },
             name=name,
         )
 
 
 def take_off_roster(
-    expedition: Expedition, actor: Any, membership: PartyMembership
-) -> list[int]:
+    expedition: Expedition,
+    actor: Any,
+    membership: PartyMembership,
+    *,
+    reason: str = "",
+) -> list[ClosedFight]:
     """Take a member off the party's roster: their fight closes as they
     leave, and their place at the table goes with them.
 
@@ -859,11 +997,14 @@ def take_off_roster(
         expedition: The expedition, its row locked by the caller.
         actor: The account making the change.
         membership: The member's row in the expedition's party.
+        reason: Why their fight closes (:func:`close_fights`).
 
     Returns:
-        The characters whose fights were closed (:func:`leave_table`).
+        The fights closed (:func:`leave_table`).
     """
-    closed = leave_table(expedition, actor, [member_ref(membership.character_id)])
+    closed = leave_table(
+        expedition, actor, [member_ref(membership.character_id)], reason=reason
+    )
     membership.delete()
     return closed
 
@@ -935,7 +1076,7 @@ def set_member_pools(
 
 def _close_member_s_fight(
     expedition: Expedition, actor: Any, character_id: int
-) -> list[int]:
+) -> list[ClosedFight]:
     """Close a member's open fight, if this table opened one for them."""
     return close_fights(
         expedition,
@@ -967,8 +1108,8 @@ def save_for_character(
     person who is one of the party too has two.
 
     The line keeps what the save left on the record and what was there
-    before, so a save that was made can be taken back. One that was failed
-    is written as a line that cannot be undone.
+    before, and the fights closed, so that Undo can take the save back; one
+    that was failed, once they have been revived (:mod:`expeditions.deaths`).
 
     Args:
         expedition: The expedition, its row locked.
@@ -1011,6 +1152,8 @@ def save_for_character(
     )
     survived = result.character.is_alive
     (saved_before,) = before
+    from .kept import keep
+
     return record_event(
         expedition,
         KIND_SURVIVAL_SAVE,
@@ -1019,7 +1162,8 @@ def save_for_character(
         payload={
             **payload,
             PAYLOAD_CHARACTER: character.pk,
-            PAYLOAD_CLOSED: closed,
+            PAYLOAD_CLOSED: characters_of(closed),
+            KEPT: keep(closed=closed),
             PAYLOAD_SAVED: survived,
             **save_made(saved_before, result.character),
         },
@@ -1101,15 +1245,21 @@ def mark_member_dead(
 
     Raises:
         NotAMember: The character is not a current member.
-        ExpeditionRefusal: No cause was given.
-        CharacterChangeError: The character is already dead, or the cause is
-            too long.
+        ExpeditionRefusal: No cause was given, or the character is dead
+            already.
+        CharacterChangeError: The cause is too long.
     """
+    from .kept import keep
+
     cause = cause.strip()
     if not cause:
         raise ExpeditionRefusal(words().refusals.cause_required)
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
+        if not character.is_alive:
+            raise ExpeditionRefusal(
+                words().refusals.already_dead.format(name=character.name)
+            )
         # The dead take no fight line, so the fight closes while they live.
         closed = _close_member_s_fight(expedition, actor, character.pk)
         result = character_services.mark_dead(
@@ -1122,14 +1272,20 @@ def mark_member_dead(
             expedition,
             KIND_DEATH,
             actor=actor,
-            payload={PAYLOAD_CHARACTER: character.pk, PAYLOAD_CLOSED: closed},
+            final=True,
+            payload={
+                PAYLOAD_CHARACTER: character.pk,
+                PAYLOAD_CLOSED: characters_of(closed),
+                KEPT: keep(closed=closed),
+            },
             name=character.name,
             note=result.note,
         )
 
 
 def revive_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionEvent:
-    """Bring a dead member back to life.
+    """Bring a dead member back to life, which takes back the line of their
+    death (:func:`expeditions.deaths.take_back_death`).
 
     :func:`characters.services.revive` asks nobody who is asking (the
     sheet's view makes that check), so the gate on ``actor`` at the top of
@@ -1138,11 +1294,18 @@ def revive_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
     Raises:
         PermissionDenied: ``actor`` is not a Game Master or an admin.
         NotAMember: The character is not a current member.
-        CharacterChangeError: The character is alive.
+        ExpeditionRefusal: The character is alive.
     """
+    from .deaths import take_back_death
+
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
+        if character.is_alive:
+            raise ExpeditionRefusal(
+                words().refusals.not_dead.format(name=character.name)
+            )
         result = character_services.revive(character.pk, actor=actor)
+        take_back_death(expedition, actor, character_id=character.pk)
         return record_event(
             expedition,
             KIND_REVIVE,
@@ -1202,13 +1365,45 @@ TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
 
 def turn_began(expedition: Expedition) -> int:
     """Where the turn the table is in began in the log: the sequence of the
-    newest turn begun or combat ended, or 0 when there is neither."""
+    newest turn begun or combat ended, or 0 when there is neither. One undone
+    began nothing: the table is in the turn before it again."""
     return (
-        expedition.events.filter(kind__in=TURN_BOUNDARIES)
+        expedition.events.filter(kind__in=TURN_BOUNDARIES, undone_at__isnull=True)
         .order_by(f"-{EVENT_SEQUENCE}")
         .values_list(EVENT_SEQUENCE, flat=True)
         .first()
     ) or 0
+
+
+def lines_of_this_turn(expedition: Expedition) -> QuerySet[ExpeditionEvent]:
+    """The lines written in the turn the table is in, undone ones too.
+
+    Once Undo has gone back into a turn, what was written in the one it took
+    back stands after :func:`turn_began` and is not of this turn: all of it
+    lies between that turn's line and the undo's. The undos' lines are read at
+    once, however many turns have been taken back.
+    """
+    lines = expedition.events.filter(
+        **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)}
+    )
+    taken_back = set(
+        lines.filter(kind__in=TURN_BOUNDARIES, undone_at__isnull=False).values_list(
+            EVENT_SEQUENCE, flat=True
+        )
+    )
+    if not taken_back:
+        return lines
+    undos = lines.filter(kind=KIND_UNDONE).values_list("payload", EVENT_SEQUENCE)
+    for payload, undone_by in undos:
+        boundary = payload.get(PAYLOAD_UNDONE)
+        if boundary in taken_back:
+            lines = lines.exclude(
+                **{
+                    f"{EVENT_SEQUENCE}__gte": boundary,
+                    f"{EVENT_SEQUENCE}__lte": undone_by,
+                }
+            )
+    return lines
 
 
 @dataclass(frozen=True)
@@ -1378,7 +1573,11 @@ def update_field(
                 expedition,
                 KIND_RENAMED,
                 actor=actor,
-                payload={PAYLOAD_BEFORE: before, PAYLOAD_AFTER: after},
+                payload={
+                    PAYLOAD_BEFORE: before,
+                    PAYLOAD_AFTER: after,
+                    UNDO_KNOWS_IT: True,
+                },
                 before=before,
                 after=after,
             )

@@ -37,7 +37,7 @@ from expeditions.models import (
     Workbench,
 )
 from expeditions.panels import ARRANGED_PANELS
-from expeditions.seating import DEFENDING, member_ref
+from expeditions.seating import DEFENDING, NOBODY, PRONE, member_ref
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import Party, PartyMembership, seat_character
@@ -210,10 +210,10 @@ class EveryOtherPressAfterAFighterHasLeftTest(MiraIsTheTargetTestCase):
         # Kael's last shot spent, which the workbench offers to put right.
         self.seat(member=self.kael, last_shot_spent=True)
         self.choose(actor=self.kael_ref)
-        self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        self.choose(actor=self.kael_ref, target=NOBODY)
         self.choose(
             actor=self.kael_ref,
-            target=workbench.NOBODY,
+            target=NOBODY,
             letter=free_options.READY_AGAIN,
         )
         self.resolve_now()
@@ -368,7 +368,7 @@ class OnlyFightersLeaveTest(MiraIsTheTargetTestCase):
         """What such a draft names is nobody to take off the table; Mira,
         chosen with a response, is once she has left."""
         self.choose(actor=self.kael_ref)
-        for target in ("", workbench.NOBODY):
+        for target in ("", NOBODY):
             with self.subTest(target=target):
                 self.choose(actor=self.kael_ref, target=target)
                 self.assertEqual(self.draft().target, target)
@@ -425,8 +425,8 @@ class AResponseGoesWithWhoeverLeavesTest(MiraIsTheTargetTestCase):
 
     def left_and_heard_of(self) -> None:
         self.leaves_on_the_party_page()
-        self.takes(combat.PRONE)
-        self.lets_go(combat.PRONE)
+        self.takes(PRONE)
+        self.lets_go(PRONE)
 
     def test_a_member_removed_or_gone_and_back_has_no_response_shown(self):
         for leave in (self.removed, self.left_and_heard_of):

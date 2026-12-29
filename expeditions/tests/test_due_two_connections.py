@@ -20,11 +20,20 @@ from battle.services import _write_back
 from characters import services as character_services
 from characters.models import Character
 from common.test_helpers import FacesRoller
-from expeditions import action_due, due, initiative, services, undo, workbench
+from expeditions import (
+    action_due,
+    due,
+    encounters,
+    initiative,
+    services,
+    undo,
+    workbench,
+)
 from expeditions.models import (
     KIND_ACTION,
     KIND_INITIATIVE_ROLLED,
     KIND_SURVIVAL_SAVE,
+    KIND_UNDONE,
     ActionDue,
     Expedition,
     ExpeditionEvent,
@@ -34,7 +43,7 @@ from expeditions.models import (
 from expeditions.services import STARTED_BODY, STARTED_FATIGUE, MovedOn
 from expeditions.wording import words
 from gm.models import GMSession
-from parties.models import Party, PartyMembership
+from parties.models import Party, PartyMembership, seat_character
 
 from .helpers import begin_next_turn
 from .test_held_dice import HeldDiceTestCase
@@ -241,6 +250,54 @@ class TwoConnectionsTest(TransactionTestCase):
         self.assertEqual(second.initiative, drawn[0].initiative)
         self.assertEqual(RollDue.objects.count(), 3)
 
+    def test_two_presses_of_undo_at_once_take_back_one_line(self) -> None:
+        """Both pages offered the newest line; the older is not taken too."""
+        table = self.table
+        older, newer = (
+            encounters.remove_figure(table.expedition.pk, table.game_master, figure.pk)
+            for figure in table.stand(2)
+        )
+
+        def press() -> Any:
+            return undo.undo(table.expedition.pk, table.game_master, newer.sequence)
+
+        refused = self.while_held(press, press)
+        self.assertIsInstance(refused, MovedOn)
+        for line in (older, newer):
+            line.refresh_from_db()
+        self.assertIsNotNone(newer.undone_at)
+        self.assertEqual((older.undone_at, older.undoable), (None, True))
+        self.assertEqual(table.expedition.events.filter(kind=KIND_UNDONE).count(), 1)
+
+    def put_back_and_add(self) -> tuple[Callable[[], Any], Callable[[], Any]]:
+        """Kael removed on the dashboard: the undo of that, and an add of him
+        on the party's own page."""
+        table = self.table
+        line = services.remove_member(
+            table.expedition.pk, table.game_master, table.kael.pk
+        )
+        return (
+            lambda: undo.undo(table.expedition.pk, table.game_master, line.sequence),
+            lambda: seat_character(table.party, table.kael.pk, by=table.player),
+        )
+
+    def test_a_member_put_back_while_the_party_s_page_adds_them_is_in_once(
+        self,
+    ) -> None:
+        put_back, add = self.put_back_and_add()
+        _kael, added = self.while_held(put_back, add)
+        self.assertFalse(added)
+        self.assertEqual(self.table.party.memberships.count(), 2)
+
+    def test_a_member_added_on_the_party_s_page_while_undo_waits_stays(self) -> None:
+        put_back, add = self.put_back_and_add()
+        refused = self.while_held(add, put_back)
+        self.assertIsInstance(refused, services.ExpeditionRefusal)
+        self.assertEqual(
+            str(refused), words().refusals.undo_back_in_party.format(name="Kael")
+        )
+        self.assertEqual(self.table.party.memberships.count(), 2)
+
     def initiative_owed(self) -> list[due.RollShown]:
         """Next turn pressed: the rolls owed as a page then shows them."""
         begin_next_turn(self.table.expedition.pk, self.table.game_master, 0)
@@ -401,9 +458,10 @@ class TwoConnectionsTest(TransactionTestCase):
         )
 
     def test_two_expeditions_that_share_two_characters_do_not_deadlock(self) -> None:
-        """One undoes its set while the other accepts its own: they meet on
-        the character both take first. Had the undo begun with the newest
-        save, it would hold the one the other wants next."""
+        """One undoes the newest save of its set while the other accepts its
+        own: they meet on the character both take first. Had the undo locked
+        that save's character alone, it would hold the one the other wants
+        next."""
         other = self.both_dying_in_another_expedition()
         first_set = self.accept_all_saves(self.table.fresh())()
         begin_next_turn(other.pk, self.table.game_master, 0)
@@ -416,7 +474,8 @@ class TwoConnectionsTest(TransactionTestCase):
             then=accept,
         )
         # The other's saves are the newer, so the undo finds the record changed.
-        self.assertIsInstance(undone, undo.SetAside)
+        self.assertIsInstance(undone, services.ExpeditionRefusal)
+        self.assertEqual(str(undone), words().refusals.undo_changed_since)
         self.assertEqual(other.events.filter(kind=KIND_SURVIVAL_SAVE).count(), 2)
 
     def test_a_change_to_several_characters_takes_the_lowest_first(self) -> None:

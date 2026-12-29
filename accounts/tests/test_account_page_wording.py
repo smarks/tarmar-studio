@@ -152,6 +152,14 @@ ALLOWED_DUMPS = {
         "characters/models.py",
         "self.__dict__.pop(attribute, None)",
     ): "a character dropping its own cached values after a save; it reads nothing",
+    (
+        "expeditions/kept.py",
+        "kept = serializers.serialize(ROW_FORMAT, rows)",
+    ): (
+        "an expedition's figures, seats and pairings, and a place in its "
+        "party, none of which has a column of an account's: a place names who "
+        "added it by key (expeditions/tests/test_kept.py holds it to those four)"
+    ),
 }
 
 

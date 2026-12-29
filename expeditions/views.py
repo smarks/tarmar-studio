@@ -19,7 +19,8 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from http import HTTPStatus
 from typing import Any
 
@@ -69,6 +70,7 @@ from .cards import CardFinder, member_cards
 from .combat import (
     arc_choices,
     combat_table,
+    in_the_turn_shown,
 )
 from .due import bench_drawn, take_the_others_initiative
 from .encounters import (
@@ -93,7 +95,6 @@ from .models import (
 )
 from .new_character import create_character
 from .panels import (
-    ARRANGED_PANELS,
     DAYS_PANELS,
     HAPPENED_PANELS,
     PANEL_COMBAT,
@@ -102,6 +103,7 @@ from .panels import (
     PANEL_LOG,
     PANEL_MONSTERS,
     PANEL_PARTY,
+    PANEL_PARTY_GONE,
     PANEL_SAVES,
     PANEL_TOP_BAR,
     drawn,
@@ -153,6 +155,7 @@ PANEL_TEMPLATES = {
     PANEL_COMBAT: "expeditions/_combat_panel.html",
     PANEL_SAVES: "expeditions/_saves_panel.html",
     PANEL_TOP_BAR: "expeditions/_top_bar_facts.html",
+    PANEL_PARTY_GONE: "expeditions/_party_gone.html",
 }
 #: The panels each kind of change draws again: its own and the log, and no
 #: other, so a figure being typed in another panel is never drawn over.
@@ -170,6 +173,9 @@ DAYS_STOOD_PANELS = drawn(PANEL_DAYS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
 #: A terrain set: the days panel says how days are now checked, and the
 #: encounters panel's terrain starts at it.
 TERRAIN_CHANGE_PANELS = drawn(PANEL_DAYS, PANEL_ENCOUNTERS, PANEL_LOG)
+#: The turn the page showed, as a press at the table or on a death sends it.
+TURN = "turn"
+
 #: What the days endpoint reads off its body: one step, the count outright, or
 #: the terrain the party is in.
 DAYS_STEP = "step"
@@ -604,7 +610,10 @@ def set_answer(
 
 
 def panels_answer(
-    request: HttpRequest, pk: int, event: ExpeditionEvent, names: tuple[str, ...]
+    request: HttpRequest,
+    pk: int,
+    event: ExpeditionEvent,
+    names: tuple[str, ...],
 ) -> JsonResponse:
     """The answer to a change: the panels it touched, drawn again from the
     records. One that draws the combat panel may have left only those outside
@@ -718,15 +727,16 @@ def sheet_changed_answer(
     card_context: CardFinder,
 ) -> JsonResponse:
     """The answer to a character's sheet saved in the dashboard's edit panel
-    (#427, #576): their cards and the combat panel, drawn again.
+    (#427, #576): their cards, the combat panel and the log, drawn again.
 
     The sheet saves through its own endpoints, which know nothing of the
     expedition, so the dashboard says so here and is answered with what the
     save may have changed: the card (pools, the weapon in hand) and every
-    combat row, whose numbers come from the sheet. No log line is written, so
-    the log is not sent, unless healing somebody left only those outside the
-    party owing a roll for initiative, whose line is then said
-    (:func:`_with_the_others_initiative`).
+    combat row, whose numbers come from the sheet. The log goes with them, since
+    whether Undo is stopped, and why, is read from the sheet too: one revived
+    there is no longer in its way (:mod:`expeditions.undo`). No line is written,
+    unless healing somebody left only those outside the party owing a roll for
+    initiative, whose line is then said (:func:`_with_the_others_initiative`).
 
     Args:
         request: The request, for who is looking.
@@ -747,7 +757,7 @@ def sheet_changed_answer(
             "success": True,
             "cards": cards,
             **({"said": said} if said else {}),
-            **_rendered(request, context, HAPPENED_PANELS if said else ARRANGED_PANELS),
+            **_rendered(request, context, HAPPENED_PANELS),
         }
     )
 
@@ -782,9 +792,23 @@ def _read_again(request: HttpRequest, pk: int) -> dict[str, Any]:
     the record, with when (:data:`READ_AT`), taken before anything is read: so
     of two answers the one read later has all that the other's change did, and
     the page never draws the other over it."""
+    read = _expedition_read(pk)
+    return {**dashboard_context(request, read["expedition"]), **read}
+
+
+def _expedition_read(pk: int) -> dict[str, Any]:
+    """The expedition as an answer's context holds it, and when it was read
+    (:func:`_read_again`)."""
     read_at = time.time_ns() // 1000
     expedition = Expedition.objects.select_related("party").get(pk=pk)
-    return {**dashboard_context(request, expedition), READ_AT: read_at}
+    return {"expedition": expedition, READ_AT: read_at}
+
+
+def _name_as_read(context: dict[str, Any]) -> dict[str, Any]:
+    """The expedition's name, which the page shows in its heading, its name box
+    and its title and no panel draws, and when it was read: every answer
+    carries both, so the page keeps the name that was read last."""
+    return {services.FIELD_NAME: context["expedition"].name, READ_AT: context[READ_AT]}
 
 
 def _rendered(
@@ -794,7 +818,8 @@ def _rendered(
     read: the named panels' markup by name (``panels``), and, with the survival
     saves among them, every line that leads to them, by its place
     (``saves_waiting``), and who owes one that the page was not showing, in
-    words for its live status (``saves_due``); and when it was all read.
+    words for its live status (``saves_due``); and the expedition's name, and
+    when it was all read (:func:`_name_as_read`).
 
     Every panel an answer carries is drawn here and nowhere else, so this is
     where the top bar and the survival saves are added to the panels they are
@@ -808,7 +833,7 @@ def _rendered(
     """
     again = drawn(*names)
     answer: dict[str, Any] = {
-        READ_AT: context[READ_AT],
+        **_name_as_read(context),
         "panels": {
             name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
             for name in again
@@ -934,6 +959,14 @@ def moved_on_answer(
     )
 
 
+def in_its_turn(
+    request: HttpRequest, pk: int, data: Mapping[str, Any]
+) -> AbstractContextManager[Expedition]:
+    """What a press is made within when the turn is all its page says of what it
+    showed (:data:`TURN`, :func:`expeditions.combat.in_the_turn_shown`)."""
+    return in_the_turn_shown(pk, request.user, whole_number(data.get(TURN)))
+
+
 @game_master_endpoint
 def member_mark_dead(
     request: HttpRequest, pk: int, character_id: int
@@ -943,16 +976,21 @@ def member_mark_dead(
     if error:
         return error
     cause = data.get("cause")
-    event = services.mark_member_dead(
-        pk, request.user, character_id, cause if isinstance(cause, str) else ""
-    )
+    with in_its_turn(request, pk, data):
+        event = services.mark_member_dead(
+            pk, request.user, character_id, cause if isinstance(cause, str) else ""
+        )
     return member_card_answer(request, pk, event, character_id)
 
 
 @game_master_endpoint
 def member_revive(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
     """Bring a dead member back to life."""
-    event = services.revive_member(pk, request.user, character_id)
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    with in_its_turn(request, pk, data):
+        event = services.revive_member(pk, request.user, character_id)
     return member_card_answer(request, pk, event, character_id)
 
 
@@ -1071,6 +1109,10 @@ def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
     ``error`` shown beside the box. A rename also carries the log line it
     wrote (``said``) and the log drawn again; no other panel, so nothing a
     Game Master is in the middle of is drawn over by a save he has left.
+
+    Every answer to a save taken carries the expedition's name and when it was
+    read (:func:`_name_as_read`), one that wrote no line as well, so the page
+    can tell a late answer from the newest.
     """
     data, error = _parse_json_body(request)
     if error:
@@ -1086,7 +1128,9 @@ def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
         pk, request.user, field if isinstance(field, str) else "", value, was=was
     )
     answer: dict[str, Any] = {"success": True, "value": saved.value}
-    if saved.event is not None:
+    if saved.event is None:
+        answer.update(_name_as_read(_expedition_read(pk)))
+    else:
         answer["said"] = heading_of(saved.event)
         answer.update(_panels(request, pk, (PANEL_LOG,)))
     return JsonResponse(answer)
@@ -1142,7 +1186,8 @@ def member_sheet_changed(
     request: HttpRequest, pk: int, character_id: int
 ) -> HttpResponseBase:
     """A member's sheet was saved in the dashboard's edit panel (#427): their
-    card and the combat panel, drawn again (:func:`sheet_changed_answer`).
+    card, the combat panel and the log, drawn again
+    (:func:`sheet_changed_answer`).
 
     A member whose character was deleted from the panel is still on the
     roster, and their card is drawn as the dashboard draws it after a delete.

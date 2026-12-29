@@ -367,12 +367,12 @@ character.save(update_fields=["fatigue_damage"])
             expect(impossible, `${viewport.name}, impossible:\n${describe(impossible)}`).toEqual([]);
         }
 
-        // Both made in one press: Undo says whom it takes back.
+        // Both made: Undo offers the last of them.
         for (const ref of [memberRef, beastRef]) {
             await total(ref).fill(String((await savesOf(page, ref)).lives.total));
         }
         await acceptEverySave(page);
-        await expect(page.locator('#expedition-undo-with-it')).toBeVisible();
+        await expect(page.locator('#expedition-undo-would')).toBeVisible();
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             const accepted = await violations(page);

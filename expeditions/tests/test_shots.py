@@ -13,6 +13,7 @@ import itertools
 from collections.abc import Callable
 
 from django.test import SimpleTestCase
+from django.utils import timezone
 from django.utils.html import escape
 from tarmar_engine import hexes, weapons
 from tarmar_engine.state import BattleState, CombatantState
@@ -37,7 +38,6 @@ from expeditions.combat import (
     lay_pairing,
     read_exchange,
 )
-from expeditions.log_entries import heading_of
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
@@ -54,6 +54,7 @@ from expeditions.seating import (
     DEFENDING,
     LAST_SHOT_SPENT,
     PRONE,
+    TABLE_STATE_BEFORE,
     WEAPON,
     seated,
     weapon_kept,
@@ -65,6 +66,7 @@ from .helpers import (
     begin_next_turn,
     do_freely,
     pair,
+    press_undo,
     set_facts,
     set_stance,
 )
@@ -368,30 +370,41 @@ class ACrossbowTest(CrossbowTestCase):
         self.assertEqual(self.kael_seat().table_state, {})
         self.assertTrue(resolvable(read_exchange(self.fresh(self.shooting))))
 
-    def test_undo_after_a_turn_hands_back_a_loaded_crossbow(self):
-        """The turn's step follows from the shot, so it goes with it."""
+    def test_the_turn_taken_back_the_reload_is_where_it_was(self):
         self.act(A_MISS, self.shooting)
+        before = self.kael_seat().table_state
         self.next_turn()
         self.assertEqual(self.reload_left(), self.cycle - 1)
-        undone = undo.undo(self.expedition.pk, self.game_master, self.shown_undo_now())
+        undone = press_undo(self.expedition.pk, self.game_master)
+        self.assertEqual(undone.lines, [])
+        self.assertEqual(self.reload_left(), self.cycle)
+        self.assertEqual(self.kael_seat().table_state, before)
+        # And the shot itself goes with the next press: loaded, to shoot again.
+        press_undo(self.expedition.pk, self.game_master)
         self.assertEqual(self.kael_seat().table_state, {})
         self.assertTrue(resolvable(read_exchange(self.fresh(self.shooting))))
-        left = words().log.undo_left_table.format(name="Kael")
-        self.assertNotIn(left, undone.lines)
 
-    def test_a_weapon_changed_since_by_something_else_is_left_and_said(self):
-        """After the turn, the seat's weapon is set otherwise than any turn
-        made it (here by hand, as another page would): the undo leaves it,
-        and its line says so."""
+    def test_the_turn_that_loaded_it_taken_back_it_is_not_loaded(self):
+        self.act(A_MISS, self.shooting)
+        for _turn in range(self.cycle):
+            self.next_turn()
+        self.assertEqual(self.kael_seat().table_state, {})
+        press_undo(self.expedition.pk, self.game_master)
+        self.assertEqual(self.reload_left(), 1)
+        self.assertNotIn(MISSILE_ATTACK, offered(self.shooting))
+
+    def test_the_turn_taken_back_a_reload_set_since_is_left_and_said(self):
         self.act(A_MISS, self.shooting)
         self.next_turn()
         seat = self.kael_seat()
         changed = {**seat.table_state[WEAPON], "reload_turns_left": 0, "stressed": True}
         seat.table_state = {WEAPON: changed}
         seat.save(update_fields=["table_state"])
-        undone = undo.undo(self.expedition.pk, self.game_master, self.shown_undo_now())
+        undone = press_undo(self.expedition.pk, self.game_master)
+        self.assertEqual(
+            undone.lines, [words().log.undo_left_table.format(name="Kael")]
+        )
         self.assertEqual(self.kael_seat().table_state, {WEAPON: changed})
-        self.assertIn(words().log.undo_left_table.format(name="Kael"), undone.lines)
 
 
 class ACrossbowStatedTest(StatedTestCase):
@@ -492,51 +505,41 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         self.assertEqual(self.reload_left(), self.cycle)
         self.assertFalse(resolvable(read_exchange(self.fresh(self.shooting))))
 
-    def test_once_a_turn_has_begun_the_word_is_set_aside_and_stands(self):
-        """The turn would have brought the reload on by one had the word not
-        loaded it: Undo cannot say by how much, so it takes nothing back."""
+    def test_after_a_turn_has_begun_the_word_goes_back_once_the_turn_has(self):
         self.act(A_MISS, self.shooting)
-        line = self.make_ready()
+        before = self.kael_seat().table_state
+        self.make_ready()
         self.next_turn()
-        with self.assertRaises(undo.SetAside) as refused:
-            undo.undo(self.expedition.pk, self.game_master, line.sequence)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.undo_readied_turn_passed.format(name="Kael"),
-        )
-        self.assertEqual(self.kael_seat().table_state, {})
-        line.refresh_from_db()
-        self.assertFalse(line.undoable)
-        self.assertIsNone(line.undone_at)
-        # Undo's note on it (#575) claims no change and no death: neither was.
-        said = words().log
-        self.assertIn(
-            said.undo_passes_over.format(
-                line=heading_of(line), reason=said.undo_passed_set_aside
-            ),
-            undo.offer(self.expedition).passed_over,
-        )
+        for _step in ("the turn", "the word"):
+            self.assertEqual(self.kael_seat().table_state, {})
+            press_undo(self.expedition.pk, self.game_master)
+        self.assertEqual(self.kael_seat().table_state, before)
 
     def test_undo_after_the_reload_changed_since_leaves_it_and_says_so(self):
         self.act(A_MISS, self.shooting)
         line = self.make_ready()
         self.act(A_MISS, self.shooting)
-        # The newer shot is set aside, so Undo reaches the word.
+        # The newer shot marked as taken back, its reload left, which no undo
+        # of this release does.
         type(line).objects.filter(expedition=self.expedition).exclude(
             pk=line.pk
-        ).update(undoable=False)
+        ).update(undone_at=timezone.now())
         undone = undo.undo(self.expedition.pk, self.game_master, line.sequence)
         self.assertEqual(
             undone.lines, [words().log.undo_left_table.format(name="Kael")]
         )
         self.assertEqual(self.reload_left(), self.cycle)
 
-    def test_undo_once_the_table_is_cleared_sets_the_line_aside(self):
+    def test_undo_goes_past_the_word_when_their_seat_is_gone(self):
         self.act(A_MISS, self.shooting)
         line = self.make_ready()
         self.kael_seat().delete()
-        with self.assertRaises(undo.SetAside):
-            undo.undo(self.expedition.pk, self.game_master, line.sequence)
+        self.assertEqual(undo.next_undo(self.expedition), (line, ""))
+        undo.undo(self.expedition.pk, self.game_master, line.sequence)
+        # A place of its own again, for the reload the word had taken away.
+        before = line.payload[TABLE_STATE_BEFORE]
+        self.assertTrue(before)
+        self.assertEqual(self.kael_seat().table_state, before)
 
 
 class OneLastShotTest(ShotsTestCase):
@@ -666,19 +669,28 @@ class OneLastShotTest(ShotsTestCase):
         self.assertNotIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
         self.assertIn(ONE_LAST_SHOT, self.offered(self.at_kael))
 
-    def test_the_word_stands_once_a_turn_has_begun_disengaged(self):
-        """Made ready, then stepped away: the turn begun disengaged gives the
-        last shot back by the rules. Undo would spend it again, so the line
-        is set aside and the archer keeps it."""
+    def test_the_turn_taken_back_the_last_shot_is_spent_again(self):
+        """The turn begun disengaged gave it back by the rules."""
         self.last_shot()
-        line = self.make_ready()
+        self.assertIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
         self.at_range(self.at_kael, 3)
         self.next_turn()
-        with self.assertRaises(undo.SetAside):
-            undo.undo(self.expedition.pk, self.game_master, line.sequence)
         self.assertNotIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
-        self.at_range(self.at_kael, None)
-        self.assertIn(ONE_LAST_SHOT, self.offered(self.at_kael))
+        press_undo(self.expedition.pk, self.game_master)
+        self.assertIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
+
+    def test_after_a_turn_begun_disengaged_the_word_goes_back_after_it(self):
+        """Made ready, then stepped away: the turn begun disengaged gives the
+        last shot back by the rules, and goes back before the word does."""
+        self.last_shot()
+        spent = self.archer_seat().table_state
+        self.make_ready()
+        self.at_range(self.at_kael, 3)
+        self.next_turn()
+        press_undo(self.expedition.pk, self.game_master)
+        self.assertNotIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
+        press_undo(self.expedition.pk, self.game_master)
+        self.assertEqual(self.archer_seat().table_state, spent)
 
     def test_the_word_is_not_offered_for_one_out_of_the_fight(self):
         self.last_shot()

@@ -1432,12 +1432,14 @@ def _add_damage(damage: int, lost: int) -> int:
 
 
 def _fight_line(report: FightReport) -> str:
-    """How the fight's history line names the moment it was written."""
+    """How the fight's history line names the moment it was written: by its
+    turn, or, with none begun (turn 0), as before the first."""
+    moment = f"turn {report.turn}" if report.turn else "before turn 1"
     if report.died:
-        return f"killed in {report.fight}, turn {report.turn}"
+        return f"killed in {report.fight}, {moment}"
     if report.closes == FIGHT_RESTARTED:
         return f"{report.fight} restarted"
-    return f"at the end of {report.fight}, turn {report.turn}"
+    return f"at the end of {report.fight}, {moment}"
 
 
 def apply_fight_report(
@@ -1512,6 +1514,10 @@ def apply_fight_report(
     return old, f"{after.summary}{mana}, {_fight_line(report)}"
 
 
+#: What the history calls a change to the pools a character has now.
+CURRENT_POOLS_NOTE = "current pools"
+
+
 def record_fight(report: FightReport) -> ChangeResult | None:
     """Write one fight report to the character's record (#750, #751).
 
@@ -1557,10 +1563,36 @@ def record_fight(report: FightReport) -> ChangeResult | None:
             change.discard()
             return None
         if line is not None:
-            change.note("current pools", *line)
+            change.note(CURRENT_POOLS_NOTE, *line)
         if was[-1] and not character.is_alive:
             change.note("is_alive", True, False)
     return ChangeResult(change.character, line[1] if line else "")
+
+
+def take_back_fight_line(character_id: int, *, note: str, author: str) -> ChangeResult:
+    """Say in a character's history that the close of a fight was taken back.
+
+    For the adventure dashboard, whose Undo takes back a change that closed
+    one (tarmar-studio #592). The line the close wrote
+    (:func:`record_fight`) stays, since the history is only ever added to,
+    and this one after it says that the fight goes on. The record's pools
+    are what the fight left them, and are not touched.
+
+    Args:
+        character_id: The character's primary key.
+        note: The history line's words, the caller's.
+        author: Whom the history names.
+
+    Raises:
+        Character.DoesNotExist: The character is gone or deleted.
+        CharacterChangeError: The character is dead: a fight closed before a
+            death stays closed.
+    """
+    with changing(character_id, by=author, mark_played=False) as change:
+        condition = change.character.condition
+        pools = condition.pools if condition is not None else ""
+        change.note(CURRENT_POOLS_NOTE, pools, note)
+    return ChangeResult(change.character, note)
 
 
 #: What the record keeps of each pool a Game Master sets (#751): the amount
@@ -1697,7 +1729,7 @@ def set_current_pools(
         )
         if character.condition is not None:
             put_back_last_save(character, character.condition.pools, saves_put_back)
-        change.note("current pools", "; ".join(was), note)
+        change.note(CURRENT_POOLS_NOTE, "; ".join(was), note)
     return ChangeResult(change.character, note)
 
 

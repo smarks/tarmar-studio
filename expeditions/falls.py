@@ -46,9 +46,11 @@ from characters.models import Character
 from characters.services import SurvivalSaveOwed
 
 from .combat import ATTACKER_ID, fighter_named
+from .deaths import take_back_death
 from .dice import HeldDice, HeldDie
 from .encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS
 from .events import record_event
+from .kept import keep
 from .models import (
     EVENT_SEQUENCE,
     KIND_DEATH,
@@ -60,6 +62,7 @@ from .models import (
     Seat,
 )
 from .panels import TURN_PANELS
+from .payload_keys import KEPT
 from .resolve import as_accepted, engine_lines, rolls_kept
 from .seating import (
     NotSeated,
@@ -73,10 +76,10 @@ from .services import (
     PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
     PAYLOAD_SAVED,
-    PAYLOAD_SAVED_TOGETHER,
     ExpeditionRefusal,
     MovedOn,
     SavePeriod,
+    characters_of,
     close_fights,
     last_save_at,
     locked,
@@ -314,8 +317,6 @@ def make_accepted_save(
     actor: Any,
     owing: SaveOwing,
     die: HeldDie,
-    *,
-    together: str = "",
 ) -> ExpeditionEvent:
     """Make a fighter's survival save on the dice the Game Master accepted
     for it, and write its line. Called with the expedition's row locked, for
@@ -326,11 +327,9 @@ def make_accepted_save(
         actor: The account making the change.
         owing: The save.
         die: The dice accepted, the site's own or a number typed in.
-        together: The mark shared by saves accepted together, which Undo
-            takes back together; ``""`` for one accepted alone.
 
     Returns:
-        The line. One for a save that was failed cannot be undone.
+        The line.
 
     Raises:
         MovedOn: A character's record has changed since it was read.
@@ -339,7 +338,7 @@ def make_accepted_save(
     """
     member, figure = fighter_named(expedition, owing.ref)
     dice = HeldDice([die])
-    payload: dict[str, Any] = {PAYLOAD_SAVED_TOGETHER: together} if together else {}
+    payload: dict[str, Any] = {}
     character = member if figure is None else figure.character
     if character is None:
         assert figure is not None, "a fighter is a member or a figure"
@@ -408,6 +407,14 @@ def _monster_s_save(
     )
 
 
+def _is_dead_already(figure: ExpeditionFigure) -> bool:
+    """Whether a standing figure is dead: a monster's own mark, or a person's
+    character's record."""
+    if figure.character is None:
+        return figure.is_dead
+    return not figure.character.is_alive
+
+
 def mark_dead(
     expedition_id: int, actor: Any, fighter: object, cause: object
 ) -> ExpeditionEvent:
@@ -416,10 +423,10 @@ def mark_dead(
 
     Raises:
         ExpeditionRefusal: The reference names nobody at this table, no
-            cause was given or it is longer than a record holds, or a
-            monster is dead already.
+            cause was given or it is longer than a record holds, or they are
+            dead already.
         CharacterChangeError: For a member or a person, the record's own
-            refusal: dead already, or the cause too long.
+            refusal: the cause is too long.
     """
     refusals = words().refusals
     if not isinstance(cause, str) or not cause.strip():
@@ -431,6 +438,8 @@ def mark_dead(
             return mark_member_dead(expedition_id, actor, member.pk, cause)
         assert figure is not None
         name = figure.display_name
+        if _is_dead_already(figure):
+            raise ExpeditionRefusal(refusals.already_dead.format(name=name))
         if figure.character is not None:
             # The dead take no fight line, so the fight closes while they live.
             closed = close_fights(expedition, actor, _seats_of(expedition, figure))
@@ -444,16 +453,16 @@ def mark_dead(
                 expedition,
                 KIND_DEATH,
                 actor=actor,
+                final=True,
                 payload={
                     PAYLOAD_FIGURE: figure.pk,
                     PAYLOAD_CHARACTER: figure.character.pk,
-                    PAYLOAD_CLOSED: closed,
+                    PAYLOAD_CLOSED: characters_of(closed),
+                    KEPT: keep(closed=closed),
                 },
                 name=name,
                 note=result.note,
             )
-        if figure.is_dead:
-            raise ExpeditionRefusal(refusals.already_dead.format(name=name))
         # A monster's cause is held to the length a character's record
         # holds, in the record's own words: a member's and a person's get
         # the same refusal from the record itself, just above.
@@ -466,6 +475,7 @@ def mark_dead(
             expedition,
             KIND_DEATH,
             actor=actor,
+            final=True,
             payload={PAYLOAD_FIGURE: figure.pk},
             name=name,
             note=words().log.marked_dead.format(cause=cause),
@@ -473,16 +483,16 @@ def mark_dead(
 
 
 def revive(expedition_id: int, actor: Any, fighter: object) -> ExpeditionEvent:
-    """Bring a dead fighter back to life, by the Game Master's own word.
+    """Bring a dead fighter back to life, by the Game Master's own word, which
+    takes back the line of their death
+    (:func:`expeditions.deaths.take_back_death`).
 
     Their wounds are as they were: a monster brought back at nothing is
     alive and down until its Fatigue and Body are set.
 
     Raises:
-        ExpeditionRefusal: The reference names nobody at this table, or a
-            monster that is not dead.
-        CharacterChangeError: For a member or a person, the record's own
-            refusal: they are alive.
+        ExpeditionRefusal: The reference names nobody at this table, or one
+            who is not dead.
     """
     with locked(expedition_id, actor) as expedition:
         member, figure = fighter_named(expedition, fighter)
@@ -490,8 +500,11 @@ def revive(expedition_id: int, actor: Any, fighter: object) -> ExpeditionEvent:
             return revive_member(expedition_id, actor, member.pk)
         assert figure is not None
         name = figure.display_name
+        if not _is_dead_already(figure):
+            raise ExpeditionRefusal(words().refusals.not_dead.format(name=name))
         if figure.character is not None:
             result = character_services.revive(figure.character.pk, actor=actor)
+            take_back_death(expedition, actor, character_id=figure.character.pk)
             return record_event(
                 expedition,
                 KIND_REVIVE,
@@ -503,10 +516,9 @@ def revive(expedition_id: int, actor: Any, fighter: object) -> ExpeditionEvent:
                 name=name,
                 note=result.note,
             )
-        if not figure.is_dead:
-            raise ExpeditionRefusal(words().refusals.not_dead.format(name=name))
         figure.is_dead = False
         figure.save(update_fields=["is_dead"])
+        take_back_death(expedition, actor, figure_id=figure.pk)
         return record_event(
             expedition,
             KIND_REVIVE,

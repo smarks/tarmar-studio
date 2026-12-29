@@ -33,13 +33,14 @@ from expeditions.panels import (
     PANEL_COMBAT,
     TURN_PANELS,
 )
+from expeditions.payload_keys import PAYLOAD_UNDONE
 from expeditions.resolve import ROLL_AGAIN, ROLL_STATED
 from expeditions.seating import DEFENDING, figure_ref, seat_name, seat_ref, seated
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.views import DAYS_COUNT, DAYS_TERRAIN
 from expeditions.wording import words
 
-from .helpers import as_sent, set_stance
+from .helpers import as_sent, press_undo, set_stance
 from .test_resolve import Named
 from .test_workbench_resolve import ResolveTestCase
 
@@ -514,7 +515,7 @@ class WhileRollsAreOwedTest(InitiativeDueTestCase):
 
 class UndoTest(InitiativeDueTestCase):
     def undo(self) -> ExpeditionEvent:
-        return undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+        return press_undo(self.expedition.pk, self.game_master)
 
     def test_an_accepted_roll_is_owed_again_and_the_one_before_it_stands(self):
         self.throw(2, 5, 3)
@@ -544,19 +545,24 @@ class UndoTest(InitiativeDueTestCase):
         self.assertEqual(self.moving()[0], self.mira_ref)
         self.assertEqual(self.read().actor, self.mira_ref)
 
-    def test_next_turn_stands_and_undo_reaches_what_was_done_before_it(self):
-        """A turn begun is not one of the kinds Undo takes back. With none of
-        its rolls accepted, the line offered is the last before the turn, and
-        the turn before's initiative is passed over."""
+    def test_the_turn_before_s_initiative_is_back_with_its_turn(self):
+        """With none of the new turn's rolls accepted, Undo offers the turn.
+        Taken back, the order stands as it was rolled, nothing is owed, and
+        the line offered is the last before the turn."""
         self.throw(2, 5, 3)
         self.accept_all(*self.shown().values())
         self.kael_strikes_and_misses()
-        offered = self.shown_undo()
+        offered, order = self.shown_undo(), self.order()
+        self.assertEqual(len(order), 3)
         self.next_turn()
+        self.assertEqual(self.order(), [])
+        assert offered is not None
+        self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], offered + 1)
+        self.assertEqual((self.fresh().turn, self.order()), (1, order))
+        self.assertEqual(self.shown(), {})
         self.assertEqual(self.shown_undo(), offered)
-        self.undo()
-        self.assertEqual(self.fresh().turn, 2)
-        self.assertIsNone(self.shown_undo_kind(KIND_INITIATIVE_ROLLED))
+        self.next_turn()
+        self.assertEqual(self.order(), [])
         self.assertEqual(len(self.throw(1, 1, 1)), 3)
 
     def kael_strikes_and_misses(self) -> None:

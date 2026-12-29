@@ -17,8 +17,7 @@ from django.utils.html import escape
 from battle.models import Battle
 from characters import services as character_services
 from characters.models import Character
-from expeditions import services, undo, workbench
-from expeditions.log_entries import heading_of
+from expeditions import days, services, undo, workbench
 from expeditions.models import Expedition, ExpeditionEvent
 from expeditions.resolve import BODY_LOST, FATIGUE_LOST, PAYLOAD_SEATS
 from expeditions.seating import figure_ref, member_ref
@@ -31,6 +30,7 @@ from .helpers import (
     pair,
     resolve_pairing,
     roll_member_save,
+    stopped_by_the_dead,
     survival_save_showing,
 )
 from .older_release import set_damage_the_old_way
@@ -159,10 +159,11 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         """Undo's button, its opening tag."""
         return found(r'<button[^>]*id="expedition-undo"[^>]*>', content)
 
-    def assert_page_says(self, why_not: str, content: str) -> None:
-        """The page gives this as why Undo is stopped."""
+    def assert_page_says(self, offered: undo.Offer, content: str) -> None:
+        """The page names the line Undo is stopped at, and says why."""
+        said = words().log.undo_cannot.format(line=offered.line, reason=offered.why_not)
         self.assertIn(
-            escape(words().log.undo_cannot.format(reason=why_not)),
+            escape(said),
             found(r'<[^>]*id="expedition-undo-stopped".*?</', content),
         )
 
@@ -171,7 +172,6 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         assert offered.event is not None
         with self.assertRaises(ExpeditionRefusal) as refused:
             undo.undo(self.expedition.pk, self.game_master, offered.event.sequence)
-        self.assertNotIsInstance(refused.exception, undo.SetAside)
         return str(refused.exception)
 
     def assert_waits_for_the_battle(self, line: ExpeditionEvent) -> None:
@@ -185,7 +185,7 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         self.assertEqual(offered.why_not, self.refused_with(offered))
         content = self.content()
         self.assertNotIn('id="expedition-undo"', content)
-        self.assert_page_says(offered.why_not, content)
+        self.assert_page_says(offered, content)
         Battle.objects.update(status=Battle.STATUS_FINISHED)
         self.assertEqual((self.offered().event, self.offered().why_not), (line, ""))
         content = self.content()
@@ -224,19 +224,14 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         self.assertEqual(set(services.live_fights(expedition)), {self.character.pk})
         refused = self.refused_with(self.offered())
         self.assertEqual(refused, self.refusal_of("Kael"))
-        self.assert_page_says(refused, self.content())
+        self.assert_page_says(self.offered(), self.content())
 
-    def test_a_line_an_undo_would_set_aside_stays_on(self):
-        """One dead since on a live board: a press passes over the line, so
-        that what is older can be undone."""
-        self.pools_set(self.mira)
+    def test_one_dead_on_a_live_board_is_said_to_be_dead(self):
+        """The battle over, the line would still be stopped at."""
+        line = self.pools_set(self.mira)
         self.on_a_live_board(self.mira)
         Character.objects.filter(pk=self.mira.pk).update(is_alive=False)
-        offered = self.offered()
-        assert offered.event is not None
-        self.assertEqual(offered.why_not, "")
-        with self.assertRaises(undo.SetAside):
-            undo.undo(self.expedition.pk, self.game_master, offered.event.sequence)
+        self.assert_undo_stops(line, stopped_by_the_dead("Mira"))
 
     def test_a_line_that_took_nothing_from_them_stays_on(self):
         """Their stance and place at the table are the dashboard's own."""
@@ -244,24 +239,20 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         self.on_a_live_board(self.mira)
         self.assertEqual(self.offered().why_not, "")
 
-    def test_the_offer_reads_one_query_more_and_a_second_only_for_one_held(self):
-        """Whether a battle holds anybody the line writes to; and, when one
-        does, their records, for who the undo would stop at."""
+    def test_the_offer_costs_no_more_however_long_the_log(self):
+        """The last entry and what it writes to are read, and no older line."""
+
+        def queries() -> int:
+            with CaptureQueriesContext(connection) as asked:
+                undo.offer(Expedition.objects.get(pk=self.expedition.pk))
+            return len(asked)
+
         self.pools_set(self.mira)
-        expedition = Expedition.objects.get(pk=self.expedition.pk)
-        for held, more in ((False, 1), (True, 2)):
-            with self.subTest(held=held):
-                if held:
-                    self.on_a_live_board(self.mira)
-                with CaptureQueriesContext(connection) as alone:
-                    event, _why = undo.next_undo(expedition)
-                    assert event is not None
-                    undo._question(expedition, event)
-                    undo._last_stands(
-                        undo._newest_standing(expedition), heading_of(event)
-                    )
-                with self.assertNumQueries(len(alone) + more):
-                    undo.offer(expedition)
+        of_a_short_log = queries()
+        for _again in range(4):
+            days.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
+        self.pools_set(self.kael)
+        self.assertEqual(queries(), of_a_short_log)
 
 
 class NoEnabledButtonIsRefusedForTheBattleTest(ControlsInBattleTestCase):

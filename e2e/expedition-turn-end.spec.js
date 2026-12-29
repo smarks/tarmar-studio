@@ -4,7 +4,8 @@
  * acted and then Next turn; End turn asks before it leaves anybody out; the
  * list for initiative says how each fighter's turn stands; the first roll of a
  * blow keeps its place, off, until everything is chosen for it; and no quick
- * second press begins a turn, which nothing takes back. The first to move is
+ * second press begins a turn; Undo at the start of one asks before it goes back
+ * into the turn before, which stands as it was left. The first to move is
  * chosen from the fight's first turn (#579); one a live battle holds is asked
  * for no roll (#580); and Undo gives back the action a stance pressed by
  * mistake took.
@@ -180,6 +181,75 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(bench.locator(WORKBENCH_WAITS)).toBeVisible();
         await acceptEveryInitiative(page);
         await expect(actor).not.toHaveValue('');
+    });
+
+    test('Undo at the start of a turn asks, No leaves it, and Yes puts the turn before back, whose last blow goes next', async ({ page }) => {
+        test.setTimeout(180000);
+        const table = await aTable(page, 'E2E Turn undone');
+        const { bench, memberRef, beastRef } = table;
+        await strikeAndMiss(page, table, memberRef, beastRef);
+        await strikeAndMiss(page, table, beastRef, memberRef);
+        const over = bench.locator(TURN_OVER);
+        await expect(over).toBeVisible();
+        const totals = () => page.locator(`${COMBAT} [data-initiative-total]`)
+            .evaluateAll((rows) => rows.map((row) => [row.dataset.initiativeRef, row.dataset.initiativeTotal]));
+        const order = await totals();
+        expect(order).toHaveLength(2);
+        const blow = await over.locator(WORKBENCH_LAST_BLOW).innerText();
+        await untilPainted(page, EXPEDITION_POSTS.nextTurn, () => page.click(NEXT_TURN));
+        await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
+        await expect(page.locator(`${COMBAT} [data-initiative-total]`)).toHaveCount(0);
+
+        const undos = [];
+        page.on('request', (request) => {
+            if (request.method() === 'POST' && /\/undo\/$/.test(new URL(request.url()).pathname)) undos.push(request.url());
+        });
+        const question = page.locator(CONFIRM_PANEL);
+        await page.click('#expedition-undo');
+        await expect(question).toContainText('Go back to before turn 1?');
+        await page.click(CONFIRM_NO);
+        await expect(question).toHaveCount(0);
+        expect(undos).toEqual([]);
+        await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
+
+        await page.click('#expedition-undo');
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(CONFIRM_YES));
+        await expect(page.locator(TURN)).toHaveAttribute('data-turn', '0');
+        await expect(over).toBeVisible();
+        expect(await over.locator(WORKBENCH_LAST_BLOW).innerText()).toBe(blow);
+        expect(await totals()).toEqual(order);
+        for (const ref of [memberRef, beastRef]) {
+            await expect(markOf(page, ref)).toHaveAttribute('data-turn-mark', 'acted');
+        }
+        await expect(page.locator(NEXT_TURN)).toBeEnabled();
+
+        // The last thing done in that turn is next, and is one press.
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(over).toHaveCount(0);
+        await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
+        await expect(markOf(page, memberRef)).toHaveAttribute('data-turn-mark', 'acted');
+    });
+
+    test('a page whose Undo never asked about the turn takes none back, and is drawn again with the question', async ({ page }) => {
+        test.setTimeout(150000);
+        await aTable(page, 'E2E Turn unasked');
+        await untilPainted(page, EXPEDITION_POSTS.endTurn, async () => {
+            await page.click(END_TURN);
+            await page.click(CONFIRM_YES);
+        });
+        // As a page from before Undo reached turns has its form.
+        const form = page.locator('form:has(#expedition-undo)');
+        await form.evaluate((undo) => {
+            undo.removeAttribute('data-expedition-confirm');
+            undo.querySelector('[name="into"]').remove();
+        });
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'), { expectStatus: 409 });
+        await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
+        await expect(form.locator('[name="into"]')).toHaveValue('0');
+        await page.click('#expedition-undo');
+        await expect(page.locator(CONFIRM_PANEL)).toContainText('Go back to before turn 1?');
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(CONFIRM_YES));
+        await expect(page.locator(TURN)).toHaveAttribute('data-turn', '0');
     });
 
     test('Defend pressed by mistake on the last to act: Undo gives the action back, and the workbench', async ({ page }) => {

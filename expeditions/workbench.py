@@ -91,7 +91,7 @@ from .combat import (
     seats_at_the_table,
 )
 from .dice import Owed, SlotDice
-from .log_entries import LogEntry, names_among, plain_entry_of
+from .log_entries import LogEntry, bleeds, names_among, plain_entry_of
 from .models import (
     ARC_FRONT,
     ARCS,
@@ -106,6 +106,7 @@ from .models import (
 )
 from .panels import ARRANGED_PANELS
 from .resolve import (
+    PAYLOAD_ENGINE,
     PAYLOAD_OPTION,
     PAYLOAD_PAIRING,
     PAYLOAD_SEATS,
@@ -120,6 +121,7 @@ from .seating import (
     ACTION_STANCES,
     DEFENDING,
     DODGING,
+    NOBODY,
     Answer,
     keep_table_state,
     member_ref,
@@ -130,6 +132,7 @@ from .seating import (
 from .services import (
     ExpeditionRefusal,
     MovedOn,
+    lines_of_this_turn,
     live_fights,
     locked,
     refuse_unless_seen,
@@ -137,9 +140,6 @@ from .services import (
 )
 from .wording import words
 
-#: The target chosen for the actor's own action facing no one: Defend,
-#: readying a weapon, picking one up.
-NOBODY = "nobody"
 #: The target's responses, by the engine's field names, and "none": the
 #: target answers the blow with nothing.
 RESPONSE_NONE = "none"
@@ -441,11 +441,13 @@ class Outcome:
             (:func:`expeditions.log_entries.plain_entry_of`, #521).
         losses: For each figure the action hurt, what it took, in words;
             or one line saying nobody was hurt.
+        note: Who settles the bleeding the action left; ``""`` for none.
     """
 
     heading: str
     entry: LogEntry
     losses: tuple[str, ...]
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -1677,9 +1679,8 @@ def _last_blow(
     entry alone. A line naming a fighter no longer at the table is not
     shown."""
     line = (
-        expedition.events.filter(
-            kind=KIND_ACTION, **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)}
-        )
+        lines_of_this_turn(expedition)
+        .filter(kind=KIND_ACTION)
         .order_by(f"-{EVENT_SEQUENCE}")
         .first()
     )
@@ -1700,11 +1701,17 @@ def _last_blow(
             entry=plain_entry_of(line, names),
             losses=(),
         )
+    standing = damage_set.standing_on(expedition, line)
     return Outcome(
         heading=said.last_blow_heading.format(
             actor=cards[refs[0]].name, target=cards[refs[1]].name
         ),
-        entry=plain_entry_of(damage_set.standing_on(expedition, line), names),
+        entry=plain_entry_of(standing, names),
+        note=(
+            said.bleeding_to_settle
+            if bleeds(standing.payload.get(PAYLOAD_ENGINE) or ())
+            else ""
+        ),
         losses=_losses(
             [
                 (cards[ref].name, fatigue, body)

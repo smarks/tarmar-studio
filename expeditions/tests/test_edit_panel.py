@@ -4,8 +4,8 @@ The name of a party member, or of a person among the monsters (#576), opens
 their sheet in the panel, and nothing on the page opens it any other way. The
 dashboard may frame this site's own
 pages and no other page may. After a save on the sheet the dashboard tells the
-member's sheet-changed address, which answers with the member's card and the
-combat panel.
+member's sheet-changed address, which answers with the member's card, the
+combat panel and the log.
 """
 
 import re
@@ -14,15 +14,15 @@ from unittest import mock
 
 from django.urls import reverse
 
+from characters import services as character_services
 from characters.embedding import embedded_sheet_address
 from characters.models import Character
 from common.framing import FRAME_ANCESTORS, FRAME_SOURCES
 from common.test_helpers import create_character
 from common.tests.test_csp import ENFORCED_HEADER, directives
-from expeditions import combat, services
+from expeditions import combat, falls, services
 from expeditions.cards import member_card_name
-from expeditions.panels import drawn
-from expeditions.views import PANEL_COMBAT
+from expeditions.panels import HAPPENED_PANELS, PANEL_LOG
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
 
@@ -123,7 +123,7 @@ class SheetChangedTest(ExpeditionTestCase):
     def tell(self, character_id: int):
         return self.client.post(self.url(SHEET_CHANGED, character_id))
 
-    def test_a_game_master_gets_the_card_and_the_combat_panel(self):
+    def test_a_game_master_gets_the_card_the_combat_panel_and_the_log(self):
         self.login_as(self.game_master)
         kinds = self.kinds()
         response = self.tell(self.kael.pk)
@@ -132,10 +132,27 @@ class SheetChangedTest(ExpeditionTestCase):
         self.assertTrue(answer["success"])
         self.assertEqual(list(answer["cards"]), [member_card_name(self.kael.pk)])
         self.assertIn("Kael", answer["cards"][member_card_name(self.kael.pk)])
-        self.assertEqual(list(answer["panels"]), list(drawn(PANEL_COMBAT)))
+        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
         self.assertNotIn("said", answer)
         # No log line is written.
         self.assertEqual(self.kinds(), kinds)
+
+    def test_revived_on_their_sheet_the_answer_no_longer_stops_undo(self):
+        """Whether Undo is stopped is read from the sheet, so the log is drawn
+        again with it."""
+        self.login_as(self.game_master)
+        falls.mark_dead(
+            self.expedition.pk,
+            self.game_master,
+            combat.member_ref(self.kael.pk),
+            "a fall",
+        )
+        stopped = 'id="expedition-undo-stopped"'
+        self.assertIn(stopped, self.tell(self.kael.pk).json()["panels"][PANEL_LOG])
+        character_services.revive(self.kael.pk, actor=self.game_master)
+        log = self.tell(self.kael.pk).json()["panels"][PANEL_LOG]
+        self.assertNotIn(stopped, log)
+        self.assertIn('id="expedition-undo"', log)
 
     def test_a_player_is_refused(self):
         self.login_as(self.player)

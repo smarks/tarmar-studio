@@ -1,5 +1,6 @@
 /**
- * Unit tests for expedition-menu.js: the top bar's menu is shut by Escape and
+ * Unit tests for expedition-menu.js: the top bar's menu is shut by Escape,
+ * which cancels what was typed in it and not saved, and
  * by a press or the focus going elsewhere, stays open while it shows a
  * refusal or a question, and opens again for a refusal written in it while
  * it was shut.
@@ -10,7 +11,9 @@
  */
 
 const { ESCAPE_KEY } = require('../api.js');
-const { AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD } = require('../autosave.js');
+const {
+    AUTOSAVE_PUT_BACK_EVENT, AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD,
+} = require('../autosave.js');
 const {
     init, onElsewhere, showWhatIsAwaited, staysOpen, MENU,
 } = require('../expedition-menu.js');
@@ -20,7 +23,7 @@ function page({ open = true } = {}) {
         <details id="menu" data-expedition-menu ${open ? 'open' : ''}>
             <summary id="button">Expedition</summary>
             <div>
-                <div id="field" data-field="name"><input type="text" id="name"></div>
+                <div id="field" data-field="name"><input type="text" id="name" class="autosave"></div>
                 <div id="actions"><button type="button" id="delete">Delete</button></div>
             </div>
         </details>
@@ -44,6 +47,15 @@ function touch(target) {
 /** Mark the name's field as autosave.js marks one whose save it refused. */
 function refuse() {
     document.getElementById('field').classList.add(AUTOSAVE_REFUSED_CLASS);
+}
+
+/** Answer Escape's cancelling as autosave.js does; what it was asked. */
+function cancelsTyping() {
+    const asked = jest.fn(() => {
+        document.getElementById('field').classList.remove(AUTOSAVE_REFUSED_CLASS);
+    });
+    document.getElementById('name').addEventListener(AUTOSAVE_PUT_BACK_EVENT, asked);
+    return asked;
 }
 
 /** Ask a question beside a button, Delete in the menu when none is named, as
@@ -93,6 +105,58 @@ describe('the top bar\'s menu', () => {
         expect(focused).not.toHaveBeenCalled();
         expect(document.activeElement).toBe(elsewhere);
         expect(menu.open).toBe(false);
+    });
+
+    test.each([
+        ['in the name\'s box', () => document.getElementById('name')],
+        ['on its button', () => document.getElementById('button')],
+        ['on nothing', () => null],
+    ])('Escape with the focus %s cancels a refused name before the box is left, and shuts it', (_where, focus) => {
+        const menu = page();
+        init();
+        const asked = cancelsTyping();
+        const left = jest.fn(() => { expect(asked).toHaveBeenCalledTimes(1); });
+        document.getElementById('name').addEventListener('blur', left);
+        refuse();
+        const focused = focus();
+        if (focused) focused.focus();
+        press(ESCAPE_KEY, focused || document.body);
+        expect(asked).toHaveBeenCalledTimes(1);
+        expect(menu.open).toBe(false);
+    });
+
+    test('Escape pressed elsewhere on the page cancels nothing, and leaves a refusal standing', () => {
+        const menu = page();
+        init();
+        const asked = cancelsTyping();
+        refuse();
+        // The refusal came while the focus was there already.
+        const elsewhere = document.getElementById('elsewhere');
+        elsewhere.focus();
+        press(ESCAPE_KEY, elsewhere);
+        expect(asked).not.toHaveBeenCalled();
+        expect(menu.open).toBe(true);
+    });
+
+    test('Escape cancels a name beside a question, which still holds it open', () => {
+        const menu = page();
+        init();
+        const asked = cancelsTyping();
+        refuse();
+        ask();
+        press(ESCAPE_KEY, document.getElementById('name'));
+        expect(asked).toHaveBeenCalledTimes(1);
+        expect(menu.open).toBe(true);
+    });
+
+    test('what cancels is heard on the page above the box, after the box', () => {
+        page();
+        init();
+        const heard = [];
+        document.body.addEventListener(AUTOSAVE_PUT_BACK_EVENT, () => heard.push('page'), { once: true });
+        document.getElementById('name').addEventListener(AUTOSAVE_PUT_BACK_EVENT, () => heard.push('box'));
+        press(ESCAPE_KEY);
+        expect(heard).toEqual(['box', 'page']);
     });
 
     test('any other key leaves it open', () => {
@@ -201,7 +265,8 @@ describe('the top bar\'s menu', () => {
         init();
         show();
         expect(staysOpen(menu)).toBe(true);
-        press(ESCAPE_KEY);
+        document.getElementById('elsewhere').focus();
+        press(ESCAPE_KEY, document.getElementById('elsewhere'));
         touch(document.getElementById('elsewhere'));
         touch(document.getElementById('words'));
         document.getElementById('elsewhere').focus();

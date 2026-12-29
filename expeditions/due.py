@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -63,7 +62,6 @@ from .combat import (
 )
 from .dice import HeldDie, LowestFaces, Owed, refuse_unless_shown, whole_total
 from .models import (
-    EVENT_SEQUENCE,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
     Expedition,
@@ -76,12 +74,12 @@ from .resolve import engine_lines, rolls_kept
 from .services import (
     ExpeditionRefusal,
     MovedOn,
+    lines_of_this_turn,
     live_fights,
     locked,
     refuse_unless_seen,
-    turn_began,
 )
-from .wording import words
+from .wording import of_turn, words
 
 #: What a key begins with: which of the dashboard's rolls it names.
 INITIATIVE_ROLL = "initiative"
@@ -947,7 +945,7 @@ def _why_no_initiative(expedition: Expedition) -> str:
     """Why nobody owes a roll for the turn's initiative."""
     return initiative.why_not_roll(
         seats_at_the_table(expedition), live_fights(expedition)
-    ) or words().refusals.initiative_already_rolled.format(turn=expedition.turn)
+    ) or of_turn(words().refusals, "initiative_already_rolled", expedition.turn)
 
 
 def _write_saves(
@@ -956,17 +954,11 @@ def _write_saves(
     taken: Sequence[tuple[DieDue, HeldDie]],
 ) -> tuple[ExpeditionEvent, ...]:
     """Make survival saves, each on its own line: a death is a line of its
-    own. Several made together share a mark, by which Undo takes back
-    together all it can (:mod:`expeditions.undo`)."""
-    together = uuid.uuid4().hex if len(taken) > 1 else ""
+    own, and so is a save for Undo to take back."""
     lines = []
     for die, held in taken:
         assert die.save is not None, "a survival save says what it is for"
-        lines.append(
-            falls.make_accepted_save(
-                expedition, game_master, die.save, held, together=together
-            )
-        )
+        lines.append(falls.make_accepted_save(expedition, game_master, die.save, held))
     return tuple(lines)
 
 
@@ -1079,11 +1071,14 @@ def take_the_others_initiative(
 def _initiative_was_undone(expedition: Expedition) -> bool:
     """Whether a line of the initiative of the turn the table is in has been
     undone."""
-    return expedition.events.filter(
-        kind__in=(KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET),
-        undone_at__isnull=False,
-        **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)},
-    ).exists()
+    return (
+        lines_of_this_turn(expedition)
+        .filter(
+            kind__in=(KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET),
+            undone_at__isnull=False,
+        )
+        .exists()
+    )
 
 
 def accept_all_initiative(

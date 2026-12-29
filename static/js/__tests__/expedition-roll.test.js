@@ -379,7 +379,7 @@ describe('one roll whose place the blow\'s next die takes', () => {
         expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
-    describe('a control whose press cannot be undone, drawn where another was pressed', () => {
+    describe('a control that begins a turn, drawn where another was pressed', () => {
         const nextTurn = `<form action="/turn/" data-expedition-action>
             <button type="submit" id="turn" data-expedition-no-undo>Next turn</button></form>`;
         const now = () => performance.now();

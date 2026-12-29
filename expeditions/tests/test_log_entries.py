@@ -16,7 +16,6 @@ from battle.models import BattleEvent
 from expeditions import initiative, undo
 from expeditions.combat import SETUP_STANCE
 from expeditions.dice import HeldDice
-from expeditions.events import record_event
 from expeditions.log_entries import (
     Detail,
     LogEntry,
@@ -28,7 +27,6 @@ from expeditions.models import (
     KIND_ACTION,
     KIND_INITIATIVE_ROLLED,
     KIND_MEMBER_ADDED,
-    KIND_SURVIVAL_SAVE,
     ExpeditionEvent,
     ExpeditionFigure,
     Seat,
@@ -361,25 +359,6 @@ class WhereALineIsNamedTest(ResolveTestCase):
         self.assertEqual(
             str(refused.exception),
             words().refusals.undo_moved_on.format(line=BITE_MISS),
-        )
-
-    def test_a_last_line_that_stands_names_the_action_before_it_by_its_heading(self):
-        self.act(A_MISS)
-        with locked(self.expedition.pk, self.game_master) as expedition:
-            final = record_event(
-                expedition,
-                KIND_SURVIVAL_SAVE,
-                actor=self.game_master,
-                final=True,
-                name="Someone",
-                note=words().log.save_failed,
-            )
-        self.expedition.refresh_from_db()
-        self.assertEqual(
-            undo.offer(self.expedition).last_stands,
-            words().log.undo_last_stands_instead.format(
-                last=final.message, line=BITE_MISS
-            ),
         )
 
 

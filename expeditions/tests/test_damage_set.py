@@ -56,7 +56,7 @@ from expeditions.table import (
 )
 from expeditions.wording import words
 
-from .helpers import action_shown, pair
+from .helpers import action_shown, pair, stopped_by_the_dead
 from .older_release import set_damage_the_old_way
 from .test_resolve import Named
 from .test_workbench_resolve import DAMAGE_FACE, ResolveTestCase
@@ -653,10 +653,14 @@ class AnOlderSettingTest(DamageSetTestCase):
         self.undo_last()
         self.assertEqual(Seat.objects.get(member=self.kael).started_pools, opened)
 
-    def test_the_line_is_undoable_and_seals_with_the_character(self):
+    def test_undo_stops_at_it_while_the_one_it_was_set_for_is_dead(self):
         line = self.set_after(self.bitten(), 1, 0)
         self.assertEqual(line.kind, KIND_DAMAGE_SET)
-        self.assertEqual(undo._touched(line), {self.kael.pk})  # noqa: SLF001
+        Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
+        self.assertEqual(
+            undo.next_undo(self.expedition),
+            (line, stopped_by_the_dead("Kael")),
+        )
 
 
 class AimedTest(TestCase):

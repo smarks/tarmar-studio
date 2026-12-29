@@ -188,7 +188,9 @@ def addable_characters(user):
 def seat_character(
     party: Party, character_id: int, *, by: User
 ) -> tuple[Character, bool]:
-    """Seat one character in a party: the one way a membership is made.
+    """Seat one character in a party: the one way a membership is made. (The
+    adventure dashboard's Undo writes one it took away again as it was, holding
+    the same lock: ``expeditions.kept``.)
 
     The character is one ``by`` may add (:func:`addable_characters`), and
     its row is locked from that read to the write. A character can be

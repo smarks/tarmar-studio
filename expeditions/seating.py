@@ -152,6 +152,9 @@ def _seat_monster(figure: ExpeditionFigure, combatant_id: int) -> CombatantState
 #: How the page names a fighter: a kind and a primary key.
 MEMBER_REF = "member"
 FIGURE_REF = "figure"
+#: The target chosen for a fighter's own action facing no one: Defend, readying
+#: a weapon, picking one up.
+NOBODY = "nobody"
 
 
 def member_ref(character_id: int) -> str:

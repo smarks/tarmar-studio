@@ -2,7 +2,7 @@
  * Unit tests for autosave.js
  */
 
-const { initAutosave } = require('../autosave.js');
+const { AUTOSAVE_PUT_BACK_EVENT, initAutosave } = require('../autosave.js');
 const { jsonResponse } = require('./test-helpers');
 
 describe('initAutosave', () => {
@@ -547,6 +547,89 @@ describe('initAutosave', () => {
 
             expect(title.value).toBe('Old title');
         });
+    });
+});
+
+describe('typing cancelled by another script (AUTOSAVE_PUT_BACK_EVENT)', () => {
+    const box = () => document.querySelector('input');
+    const holder = () => document.querySelector('[data-field]');
+    const settled = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+    const cancel = () => box().dispatchEvent(new Event(AUTOSAVE_PUT_BACK_EVENT));
+
+    function type(value) {
+        box().value = value;
+        box().dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    beforeEach(() => {
+        fetch.mockReset();
+        document.body.innerHTML = `
+            <div data-field="name">
+                <input class="autosave" type="text" value="Saved" data-keeps-refused-text>
+            </div>`;
+        initAutosave({ updateUrl: '/update/' });
+    });
+
+    test('the event has one name, which other scripts read from the page', () => {
+        expect(window.AUTOSAVE_PUT_BACK_EVENT).toBe(AUTOSAVE_PUT_BACK_EVENT);
+    });
+
+    test('text typed and not sent gives way to the saved text, and leaving the box sends nothing', async () => {
+        type('Half a na');
+        cancel();
+        expect(box().value).toBe('Saved');
+        box().dispatchEvent(new Event('blur'));
+        await settled();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test('refused text gives way too, its refusal cleared, and is not sent again', async () => {
+        fetch.mockResolvedValue(jsonResponse({ success: false, error: 'A name is needed' }, { status: 400 }));
+        type('   ');
+        box().dispatchEvent(new Event('blur'));
+        await settled();
+        expect(holder().classList.contains('error')).toBe(true);
+        expect(box().value).toBe('   ');
+        fetch.mockClear();
+
+        cancel();
+        expect(box().value).toBe('Saved');
+        expect(holder().classList.contains('error')).toBe(false);
+        box().dispatchEvent(new Event('blur'));
+        await settled();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test('a refusal whose text has gone back already is cleared too', async () => {
+        box().removeAttribute('data-keeps-refused-text');
+        fetch.mockResolvedValue(jsonResponse({ success: false, error: 'A name is needed' }, { status: 400 }));
+        type('Refused');
+        box().dispatchEvent(new Event('blur'));
+        await settled();
+        expect(box().value).toBe('Saved');
+        expect(holder().classList.contains('error')).toBe(true);
+        cancel();
+        expect(holder().classList.contains('error')).toBe(false);
+    });
+
+    test('a save on its way is not taken back: its text stands, and what was typed after it goes', async () => {
+        let answer;
+        fetch.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+        type('Sent');
+        box().dispatchEvent(new Event('blur'));
+        await settled();
+        type('Sent and more');
+        cancel();
+        expect(box().value).toBe('Sent');
+        answer(jsonResponse({ success: true, value: 'Sent' }));
+        await settled();
+        box().dispatchEvent(new Event('blur'));
+        await settled();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        // Kept, it is what the next cancel puts back.
+        type('Other');
+        cancel();
+        expect(box().value).toBe('Sent');
     });
 });
 

@@ -1,0 +1,33 @@
+{% comment %}
+That the expedition's party is gone or disbanded, and the way to another: the
+party restored, or one chosen from the list (static/js/expedition.js asks
+before it sends the choice). Nothing while it has a party.
+
+Rendered for the dashboard and again in an undo's answer, since a party chosen
+may be undone. Takes expedition, words, disbanded_party, no_party_notice and
+party_picker.
+{% endcomment %}
+{% load wording %}
+{% if disbanded_party %}
+<div class="expedition-notice" id="expedition-party-disbanded">
+    <p>{% filled words.party_disbanded_notice party=disbanded_party.name %}</p>
+    <form method="post" action="{% url 'parties:restore' disbanded_party.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="button">{{ words.restore_party_button }}</button>
+    </form>
+</div>
+{% elif not expedition.party %}
+<div class="expedition-notice" id="expedition-no-party">
+    <p>{{ no_party_notice }}</p>
+    {% if party_picker %}
+    {# Asked first, naming the party chosen in the list (static/js/expedition.js fills {party}): one press ties the expedition to a real party. #}
+    <form method="post" action="{% url 'expeditions:party_choose' expedition.pk %}" class="expedition-choose-party"
+          data-expedition-choose-party data-expedition-confirm-sentence="{{ words.choose_party_confirm }}" data-expedition-confirm-label="{{ words.choose_party_button }}">
+        {% csrf_token %}
+        <span class="party-field-label" id="expedition-party-label">{{ words.choose_party_label }}</span>
+        {% include "_picker.html" with picker=party_picker %}
+        <button type="submit" class="button">{{ words.choose_party_button }}</button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}

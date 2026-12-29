@@ -262,7 +262,7 @@ def figure_sheet_changed(
     request: HttpRequest, pk: int, figure_id: int
 ) -> HttpResponseBase:
     """A person's sheet was saved in the dashboard's edit panel (#576): their
-    card and the combat panel, drawn again
+    card, the combat panel and the log, drawn again
     (:func:`expeditions.views.sheet_changed_answer`).
 
     A 404 for a figure that does not stand on this expedition's dashboard and

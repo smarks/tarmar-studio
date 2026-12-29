@@ -23,18 +23,18 @@ from expeditions import (
     combat,
     free_options,
     initiative,
-    undo,
     workbench,
 )
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.models import Pairing, Seat, Workbench
-from expeditions.seating import DEFENDING, DODGING, PRONE, seat_ref, seated
+from expeditions.seating import DEFENDING, DODGING, NOBODY, PRONE, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
 from .helpers import (
     action_form,
     pair,
+    press_undo,
     resolve_pairing,
     set_stance,
     waits_for_initiative,
@@ -309,7 +309,7 @@ class ChoicesTest(WorkbenchTestCase):
         self.assertEqual(str(refused.exception), said.choose_actor_first)
         read = self.choose(actor=self.kael_ref)
         self.assertEqual(read.options_why_not, said.choose_target_first)
-        self.assertEqual(read.targets[-1].ref, workbench.NOBODY)
+        self.assertEqual(read.targets[-1].ref, NOBODY)
         self.assertNotIn(self.kael_ref, [choice.ref for choice in read.targets])
         read = self.choose(actor=self.kael_ref, target=self.wolf_ref)
         self.assertEqual(read.responses_why_not, said.choose_option_first)
@@ -579,17 +579,15 @@ class ResponsesTest(WorkbenchTestCase):
         # Kael's own table, with the wolf he is set in melee with beside
         # him, as the engine offers a Defend only to one engaged.
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
-        read = self.choose(
-            actor=self.kael_ref, target=workbench.NOBODY, letter=defend.letter
-        )
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY, letter=defend.letter)
         self.assertEqual(read.letter, defend.letter)
         self.assertEqual(read.responses, ())
         self.assertEqual(read.responses_why_not, said.responses_nobody)
 
     def test_nobody_as_target_offers_the_options_aimed_at_nobody(self):
         self.choose(actor=self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         self.assertTrue(read.options)
         self.assertFalse(any(option.aimed for option in read.options))
         self.assertIsNone(read.target_box)
@@ -644,7 +642,7 @@ class ResponsesTest(WorkbenchTestCase):
         # The line that took it is the one Undo gives it back by.
         assert defended is not None and let_go is not None
         self.assertEqual(self.shown_undo(), let_go.sequence)
-        undo.undo(self.expedition.pk, self.game_master, let_go.sequence)
+        press_undo(self.expedition.pk, self.game_master)
         self.assertEqual(self.shown_undo(), defended.sequence)
         self.next_turn()
         # The new turn's initiative orders the workbench (issue #517): pin
@@ -730,7 +728,7 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
 
     def test_with_nobody_the_target_its_options_are_listed(self):
         self.choose(actor=self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         self.assertTrue(read.shown_options)
         self.assertFalse(any(option.aimed for option in read.shown_options))
         self.assertEqual(
@@ -770,7 +768,7 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
 
         cases = {
             "nobody the target": (
-                workbench.NOBODY,
+                NOBODY,
                 (option(said.played_at_the_table),),
                 said.options_none_alone,
             ),
@@ -807,7 +805,7 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
         self.assertNotIn(self.wolf_ref, [choice.ref for choice in read.shown_targets])
         wolf = next(choice for choice in read.targets if choice.ref == self.wolf_ref)
         self.assertTrue(wolf.why_not)
-        self.assertIn(workbench.NOBODY, [choice.ref for choice in read.shown_targets])
+        self.assertIn(NOBODY, [choice.ref for choice in read.shown_targets])
         # Nor as an actor (#582): the turn's order says why.
         self.assertNotIn(self.wolf_ref, [choice.ref for choice in read.shown_actors])
         row = next(row for row in read.order if row.ref == self.wolf_ref)
@@ -841,9 +839,7 @@ class NobodyToAttackTest(WorkbenchTestCase):
 
     def assert_only_nobody(self, line: str) -> None:
         read = self.read()
-        self.assertEqual(
-            [choice.ref for choice in read.shown_targets], [workbench.NOBODY]
-        )
+        self.assertEqual([choice.ref for choice in read.shown_targets], [NOBODY])
         self.assert_says(read, line)
         self.assertFalse(read.awaits_a_choice)
         self.assertTrue(read.standing.to_act)
@@ -868,7 +864,7 @@ class NobodyToAttackTest(WorkbenchTestCase):
         self.choose(actor=self.kael_ref)
         self.assert_only_nobody(self.instead)
         # And Nobody offers an option to choose, standing or down.
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         self.assertTrue(read.shown_options)
         seat = self.seat(member=self.kael)
         Seat.objects.filter(pk=seat.pk).update(table_state={PRONE: True})

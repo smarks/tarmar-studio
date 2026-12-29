@@ -31,7 +31,7 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.resolve import ROLLS
-from expeditions.seating import DEFENDING, WEAPON, seated, weapon_kept
+from expeditions.seating import DEFENDING, NOBODY, WEAPON, seated, weapon_kept
 from expeditions.table import TableRunner
 from expeditions.wording import words
 
@@ -136,9 +136,9 @@ class ActionDueTestCase(ResolveTestCase):
 
     def own_action(self) -> None:
         self.choose(actor=self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         letter = next(option.letter for option in read.options if not option.why_not)
-        self.choose(actor=self.kael_ref, target=workbench.NOBODY, letter=letter)
+        self.choose(actor=self.kael_ref, target=NOBODY, letter=letter)
 
 
 class WhichRollsTest(ActionDueTestCase):

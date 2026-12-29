@@ -583,7 +583,7 @@ class DashboardPageTest(ExpeditionTestCase):
         self.assertIn(f'value="{newest}"', content)
         self.assertIn(f'value="{newest - LOG_LINES_SHOWN + 1}"', content)
         self.assertEqual(
-            re.findall(r'class="expedition-log-entry" value="(\d+)"', content),
+            re.findall(r'class="expedition-log-entry[^"]*" value="(\d+)"', content),
             [str(number) for number in range(newest, newest - LOG_LINES_SHOWN, -1)],
         )
         self.assertNotIn("reversed", content)
@@ -950,8 +950,8 @@ class EndpointTest(ExpeditionTestCase):
     def test_every_change_to_one_member_answers_with_that_card_alone(self):
         mira = member_card_name(self.mira.pk)
         steps = (
-            ("member_mark_dead", {"cause": "a fall"}),
-            ("member_revive", {}),
+            ("member_mark_dead", self.in_its_turn(cause="a fall")),
+            ("member_revive", self.in_its_turn()),
             ("member_pools", {"fatigue": 1, "body": 1}),
         )
         for name, body in steps:
@@ -989,12 +989,14 @@ class EndpointTest(ExpeditionTestCase):
 
     def test_mark_dead_and_revive(self):
         dead = self.post_json(
-            self.url("member_mark_dead", self.kael.pk), {"cause": "a fall"}
+            self.url("member_mark_dead", self.kael.pk), self.in_its_turn(cause="a fall")
         )
         self.assertEqual(dead.status_code, 200)
         self.kael.refresh_from_db()
         self.assertFalse(self.kael.is_alive)
-        revived = self.post_json(self.url("member_revive", self.kael.pk), {})
+        revived = self.post_json(
+            self.url("member_revive", self.kael.pk), self.in_its_turn()
+        )
         self.assertEqual(revived.status_code, 200)
         self.kael.refresh_from_db()
         self.assertTrue(self.kael.is_alive)
@@ -1006,9 +1008,9 @@ class EndpointTest(ExpeditionTestCase):
             (self.url("member_pools", self.kael.pk), {"fatigue": "lots"}),
             (self.url("member_pools", self.kael.pk), {"body": self.body + 1}),
             (self.url("member_pools", self.kael.pk), {}),
-            (self.url("member_mark_dead", self.kael.pk), {"cause": ""}),
-            (self.url("member_mark_dead", self.kael.pk), {"cause": 7}),
-            (self.url("member_revive", self.kael.pk), {}),
+            (self.url("member_mark_dead", self.kael.pk), self.in_its_turn(cause="")),
+            (self.url("member_mark_dead", self.kael.pk), self.in_its_turn(cause=7)),
+            (self.url("member_revive", self.kael.pk), self.in_its_turn()),
             (self.url("party_add"), {"character_id": self.kael.pk}),
             (self.url("party_add"), {"character_id": "Kael"}),
             (self.url("party_add"), {}),
@@ -1109,8 +1111,8 @@ class EndpointTest(ExpeditionTestCase):
         stranger = create_character(self.player, name="Stranger")
         bodies = {
             "member_pools": {"fatigue": 1},
-            "member_mark_dead": {"cause": "a fall"},
-            "member_revive": {},
+            "member_mark_dead": self.in_its_turn(cause="a fall"),
+            "member_revive": self.in_its_turn(),
             "party_remove": {},
         }
         for character in (theirs, stranger):
@@ -1170,7 +1172,7 @@ class EndpointTest(ExpeditionTestCase):
 
 class ChoosePartyAsksFirstTest(ExpeditionTestCase):
     """One press would tie the expedition to a real party, another group's
-    perhaps, and nothing here undoes it: the form asks first."""
+    perhaps: the form asks first."""
 
     def test_the_form_carries_the_question_for_the_party_chosen(self):
         self.login_as(self.game_master)
@@ -1833,12 +1835,19 @@ class UpdateFieldEndpointTest(ExpeditionTestCase):
         self.expedition.refresh_from_db()
         return self.expedition
 
+    def assert_answers_with_the_value_alone(self, response, value: str) -> None:
+        """No panel and nothing said: what was stored, and the name, which
+        every answer carries, with when it was read."""
+        answer = response.json()
+        self.assertIsInstance(answer.pop(views.READ_AT), int)
+        self.assertEqual(
+            answer, {"success": True, "value": value, "name": self.stored().name}
+        )
+
     def test_the_notes_are_saved_as_typed_and_answered_as_stored(self):
         response = self.save("notes", " wolves at dusk ")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json(), {"success": True, "value": " wolves at dusk "}
-        )
+        self.assert_answers_with_the_value_alone(response, " wolves at dusk ")
         self.assertEqual(self.stored().notes, " wolves at dusk ")
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
@@ -1901,7 +1910,7 @@ class UpdateFieldEndpointTest(ExpeditionTestCase):
 
     def test_a_name_saved_as_it_was_answers_with_the_value_alone(self):
         response = self.save("name", "Into the Hills")
-        self.assertEqual(response.json(), {"success": True, "value": "Into the Hills"})
+        self.assert_answers_with_the_value_alone(response, "Into the Hills")
 
     def test_the_new_name_is_the_page_s_from_then_on(self):
         self.save("name", "Over <the> Pass")

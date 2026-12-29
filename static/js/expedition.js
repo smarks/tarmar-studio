@@ -38,7 +38,8 @@
  *   come cannot put it under a second press made for what stood there.
  * - Two answers may come in another order than the server read them in. What
  *   a panel shows is never drawn over with what was read before it
- *   (`read_at`).
+ *   (`read_at`), and nor is the expedition's name, which every answer
+ *   carries (`name`).
  * - Each line that leads to the survival saves is put into the element of its
  *   place (`saves_waiting`, `data-expedition-saves-waiting="<place>"`).
  * - Every post says which survival saves the page is showing, and the live
@@ -56,11 +57,12 @@
  * - A box marked `autosave` (the expedition's name, the notes) saves itself
  *   when it is left, through autosave.js, to the address the page names in
  *   `data-update-url`. Each save says what its box started from, so a page
- *   gone stale is refused and cannot write over newer text; the notes keep
- *   what was typed when a save is refused (`data-keeps-refused-text`). A saved name is written into each place marked
- *   `data-expedition-name`, the breadcrumb and the page's title, and the log
- *   line the rename wrote is drawn in. The boxes sit outside the panels a
- *   change draws again, so what is being typed is never drawn over.
+ *   gone stale is refused and cannot write over newer text; both keep what
+ *   was typed when a save is refused (`data-keeps-refused-text`). A saved
+ *   name is written into each place marked `data-expedition-name`, the
+ *   breadcrumb and the page's title, and the log line the rename wrote is
+ *   drawn in. The boxes sit outside the panels a change draws again, so what
+ *   is being typed is never drawn over.
  * - Choosing a terrain in the days panel's list (`data-expedition-days-terrain`)
  *   sets it, one post at a time, the last chosen last. Gone through by the
  *   keyboard while it is shut, it is set when it is left or Enter is pressed. A
@@ -98,6 +100,8 @@ if (typeof module !== 'undefined' && module.exports) {
   const ERROR_DISMISS = '[data-expedition-error-dismiss]';
   const STATUS = '[data-expedition-status]';
   const DETAILS = 'details[data-expedition-details]';
+  /** A list that scrolls itself. */
+  const SCROLLS = '#expedition-log, #expedition-addable-list';
   /** A card a panel lists: a party member's, or a monster's. Its value
    *  names it across a redraw ("member-7", "figure-12"). */
   const CARD = '[data-expedition-card]';
@@ -124,7 +128,7 @@ if (typeof module !== 'undefined' && module.exports) {
   const FINGER_PX = 44;
   /** Marks a control meant to be pressed again quickly. */
   const PRESS_AGAIN = 'data-expedition-press-again';
-  /** Marks a control whose press cannot be undone (one that begins a turn),
+  /** Marks a control whose press moves the whole table on (one that begins a turn),
    *  and which an answer may draw where another was pressed: for it a second
    *  press is counted from when the page last drew an answer, too. */
   const NO_UNDO = 'data-expedition-no-undo';
@@ -940,7 +944,7 @@ if (typeof module !== 'undefined' && module.exports) {
    * through after itself or its like, and not after any other.
    * @param {MouseEvent} event - A click by the keyboard has no `detail`.
    * @param {boolean} again - Whether what it came to may be pressed again.
-   * @param {boolean} noUndo - Whether what it came to cannot be undone.
+   * @param {boolean} noUndo - Whether what it came to begins a turn.
    */
   function isSecondHalf(event, again, noUndo) {
     if (!pressedLately(event.timeStamp, noUndo) || (again && lastPress.again)) return false;
@@ -1299,8 +1303,8 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Draw a change's answer: each panel it carries and each card, in place.
    * Then leave everything else as the reader had it: each disclosure open or
-   * shut, what was typed and not sent still in its box, the keyboard focus
-   * where it was; and say what the change did.
+   * shut, each list scrolled where it was, what was typed and not sent still in
+   * its box, the keyboard focus where it was; and say what the change did.
    *
    * An answer carries only what the change touched (its panel and the log,
    * or one card and the log), so most of what is being typed is never drawn
@@ -1309,11 +1313,12 @@ if (typeof module !== 'undefined' && module.exports) {
    *
    * @param {{panels?: Object<string, string>, cards?: Object<string, string>,
    *     saves_waiting?: Object<string, string>, said?: string,
-   *     saves_due?: string, unchanged?: boolean}} answer - Markup by panel
-   *     name, by card name and by the place of each line that leads to the
-   *     survival saves, the line the change wrote, who
-   *     owes a survival save the page was not showing, in words, and whether
-   *     the press changed nothing.
+   *     saves_due?: string, unchanged?: boolean, name?: string,
+   *     read_at?: number}} answer - Markup by panel name, by card name and by
+   *     the place of each line that leads to the survival saves; the line the
+   *     change wrote; who owes a survival save the page was not showing, in
+   *     words; whether the press changed nothing; the expedition's name; and
+   *     when the server read it all.
    * @param {HTMLFormElement} [sent] - The form whose change was taken. A
    *     refusal gives none: what was typed there was not taken, and is kept
    *     as in any other form.
@@ -1328,6 +1333,9 @@ if (typeof module !== 'undefined' && module.exports) {
       .map((details) => [details.dataset.expeditionDetails, details.open]));
     const typed = typedAndNotSent(page, sent);
     const sending = page.querySelectorAll('form[data-expedition-pending]');
+    // A list that scrolls itself (the log, who can be added), by its id.
+    const scrolled = Array.from(page.querySelectorAll(SCROLLS))
+      .map((list) => [list.id, list.scrollTop]);
     const drawn = [];
     Object.entries(answer.panels || {}).forEach(([name, markup]) => {
       const element = page.querySelector(`[data-expedition-panel="${name}"]`);
@@ -1359,6 +1367,11 @@ if (typeof module !== 'undefined' && module.exports) {
       const name = details.dataset.expeditionDetails;
       if (left.has(name)) details.open = left.get(name);
     });
+    scrolled.forEach(([id, top]) => {
+      const list = root.document.getElementById(id);
+      if (list) list.scrollTop = top;
+    });
+    nameIsNow(answer);
     putBack(page, typed);
     sending.forEach((form) => markSending(sameFormNow(form), sentBody.get(form)));
     refreshDaysControls(page);
@@ -1478,6 +1491,14 @@ if (typeof module !== 'undefined' && module.exports) {
   /** What each self-saving box held as the server drew it or last stored
    *  it, by field: the text its next save says it started from. */
   const startedFrom = {};
+  /** When the server read what `startedFrom` holds (`read_at`), by field:
+   *  nothing for what the page was drawn with. */
+  const startedReadAt = {};
+  /** The expedition's name as the server last read it, and when: none until an
+   *  answer has carried it. */
+  let nameRead = {};
+  /** What autosave.js gave back for them (initFields). */
+  let savedBoxes = null;
 
   /** Characters whose cards are being fetched: true when another save came in
    *  meanwhile, so they are fetched once more after. */
@@ -1519,9 +1540,9 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * Draw a character's cards and the combat panel again after their sheet was
+   * Draw a character's cards, the combat panel and the log again after their sheet was
    * saved in the edit panel, or left it. The address each card names is told
-   * so (a post), and the answer is the card and the panel.
+   * so (a post), and the answer is the cards and the panels.
    * @param {number} characterId
    * @returns {Promise<void>}
    */
@@ -1550,24 +1571,64 @@ if (typeof module !== 'undefined' && module.exports) {
    */
   function paintName(name) {
     root.document.querySelectorAll(NAME_PLACES).forEach((element) => {
-      element.textContent = name;
+      if (element.textContent !== name) element.textContent = name;
     });
     const step = root.document.querySelector(BREADCRUMB_HERE);
-    if (step) step.textContent = name;
+    if (step && step.textContent !== name) step.textContent = name;
     root.document.title = name;
   }
 
   /**
-   * What autosave.js calls when a box's value was stored.
+   * Show the expedition's name as an answer carries it, unless the page has
+   * one the server read later. The name is in no panel, so every answer has it
+   * beside its panels, and this is the one way it reaches the page.
+   * @param {{name?: string, read_at?: number}} answer
+   */
+  function nameIsNow(answer) {
+    if (answer.name === undefined || nameRead.read_at > answer.read_at) return;
+    nameRead = { name: answer.name, read_at: answer.read_at };
+    paintName(answer.name);
+    nameBoxCatchesUp();
+  }
+
+  /**
+   * Put the name last read in the name's box, whose next save starts from it.
+   * Something typed there and not saved is kept, and so is the name it was
+   * typed over: the server then refuses to save it over one it never showed.
+   */
+  function nameBoxCatchesUp() {
+    const box = root.document.querySelector(
+      `${root.AUTOSAVE_FIELD}[data-field="${NAME_FIELD}"] ${SAVED_BOX}`,
+    );
+    const { name, read_at: readWhen } = nameRead;
+    if (!box || name === undefined || box.value.trim() !== startedFrom[NAME_FIELD]) return;
+    startedReadAt[NAME_FIELD] = readWhen;
+    if (startedFrom[NAME_FIELD] === name) return;
+    box.value = name;
+    startedFrom[NAME_FIELD] = name;
+    if (savedBoxes) savedBoxes.updateOriginalValue(NAME_FIELD, name);
+  }
+
+  /**
+   * What autosave.js calls when a box's value was stored. An answer that
+   * comes after one read later leaves the box starting from the later text,
+   * which autosave.js, having just taken this one, is told again.
    * @param {string} field - The field's name.
    * @param {string} value - What was typed.
-   * @param {{value: string, said?: string, panels?: Object<string, string>}} data
-   *     The server's answer: the stored value, and for a rename the log line
-   *     it wrote and the log drawn again.
+   * @param {{value: string, name?: string, read_at?: number, said?: string,
+   *     panels?: Object<string, string>}} data - The server's answer: the
+   *     stored value, the expedition's name and when it was read, and for a
+   *     rename the log line it wrote and the log drawn again.
    */
   function onFieldSaved(field, value, data) {
-    startedFrom[field] = data.value;
-    if (field === NAME_FIELD) paintName(data.value);
+    if (startedReadAt[field] > data.read_at) {
+      if (savedBoxes) savedBoxes.updateOriginalValue(field, startedFrom[field]);
+    } else {
+      startedFrom[field] = data.value;
+      startedReadAt[field] = data.read_at;
+    }
+    nameIsNow(data);
+    nameBoxCatchesUp();
     if (!data.panels) return;
     if (pressUnderWay) pressUnderWay.over.then(() => paint(data));
     else paint(data);
@@ -1595,14 +1656,17 @@ if (typeof module !== 'undefined' && module.exports) {
       const holder = box.closest(root.AUTOSAVE_FIELD);
       if (holder) startedFrom[holder.dataset.field] = box.defaultValue;
     });
-    root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });
+    savedBoxes = root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });
+    // Heard as it bubbles, once autosave.js has put the last saved name back
+    // in the box itself: a name read while something else was typed over it
+    // then takes its place.
+    page.addEventListener(root.AUTOSAVE_PUT_BACK_EVENT, nameBoxCatchesUp);
   }
 
   /**
    * Ask before a party is taken for an expedition that has none, naming the
    * party chosen in the list, and send the form only on a yes. One press
-   * would tie the expedition to a real party, another group's perhaps, and
-   * the dashboard has no way back from it.
+   * would tie the expedition to a real party, another group's perhaps.
    * @param {HTMLFormElement} form - The choose-a-party form.
    * @returns {Promise<boolean>} Whether the form was sent.
    */

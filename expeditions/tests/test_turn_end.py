@@ -17,7 +17,7 @@ from expeditions.dice import HeldDie
 from expeditions.models import KIND_TURN, Pairing
 from expeditions.panels import ARRANGED_PANELS, PANEL_COMBAT, TURN_PANELS
 from expeditions.resolve import PAYLOAD_OPTION
-from expeditions.seating import DEFENDING, DODGING, figure_ref, member_ref
+from expeditions.seating import DEFENDING, DODGING, NOBODY, figure_ref, member_ref
 from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import PartyMembership
@@ -239,16 +239,14 @@ class BesideEachFighterTest(TurnEndTestCase):
 
     def test_an_action_of_their_own_is_named_as_the_rules_name_it(self) -> None:
         self.choose(actor=self.kael_ref)
-        read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        read = self.choose(actor=self.kael_ref, target=NOBODY)
         for option in read.options:
             if option.why_not or option.is_free:
                 continue
             with self.subTest(option=option.name):
                 self.choose(actor=self.kael_ref)
-                self.choose(actor=self.kael_ref, target=workbench.NOBODY)
-                self.choose(
-                    actor=self.kael_ref, target=workbench.NOBODY, letter=option.letter
-                )
+                self.choose(actor=self.kael_ref, target=NOBODY)
+                self.choose(actor=self.kael_ref, target=NOBODY, letter=option.letter)
                 event = self.resolve_now()
                 named = event.payload[PAYLOAD_OPTION]
                 deed = self.marks()[self.kael_ref][1]
@@ -670,7 +668,7 @@ class TheTurnIsOverTest(TurnEndTestCase):
         self.assertNotRegex(folded.split(">")[0], r"\bopen\b")
         self.assertIn('id="expedition-workbench-actor"', folded)
         bench = bench.replace(folded, "")
-        self.assertIn(escape(said.turn_over_heading.format(turn=0)), bench)
+        self.assertIn(escape(said.turn_over_heading_before_first), bench)
         self.assertIn(escape(said.turn_over_note), bench)
         idle = found(
             r'<div id="expedition-turn-over-idle">.*?</div>',
@@ -779,7 +777,7 @@ class NothingIsRefusedThatIsOfferedTest(TurnEndTestCase):
         for given in (
             {"actor": ""},
             {"actor": self.kael_ref, "target": self.wolf_ref},
-            {"actor": self.kael_ref, "target": workbench.NOBODY},
+            {"actor": self.kael_ref, "target": NOBODY},
         ):
             with self.subTest(given=given):
                 if given.get("target"):

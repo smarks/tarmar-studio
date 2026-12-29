@@ -27,7 +27,7 @@ from django.urls import reverse
 from encounters.generation import PLAINS
 
 from .figures import BODY_POOL, FATIGUE_POOL, validate_stats
-from .payload_keys import TABLE_STATE_BEFORE
+from .payload_keys import KEPT, PARTY, PLACE, TABLE_STATE_BEFORE, UNDO_KNOWS_IT
 
 #: What an event is, by the key of its line in ``config/expeditions.toml``'s
 #: ``[log]`` table (or the table :data:`KIND_SENTENCE_TABLES` names), so a
@@ -59,6 +59,9 @@ KIND_STANCE = "stance"
 KIND_TURN = "turn"
 KIND_ACTION = "action"
 KIND_FIGHT_CLOSED = "fight_closed"
+#: The place at the combat table of one who left on another page, with no fight
+#: open to close, let go by the next change here.
+KIND_LEFT_TABLE = "left_table"
 KIND_COMBAT_ENDED = "combat_ended"
 KIND_UNDONE = "undone"
 #: A character made at random by the party panel's "Create a character" and
@@ -73,11 +76,6 @@ KIND_INITIATIVE_ROLLED = "initiative_rolled"
 #: One fighter's initiative total for a turn set by the Game Master's hand,
 #: and everyone ordered again by the engine.
 KIND_INITIATIVE_SET = "initiative_set"
-#: The lines that matter only in the turn they were written in, its initiative
-#: and the stances taken or let go in it, but for a fighter gone down, who is
-#: down still in the next: undoable only until that turn is over
-#: (expeditions.combat.close_the_turn_s_lines).
-ONE_TURN_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET, KIND_STANCE)
 #: Dice held for a blow on the combat workbench, set aside unused: said, so
 #: that no roll is thrown away unseen. Written only for dice the release before
 #: the Action Resolution panel held (expeditions.combat.let_go_of_old_dice).
@@ -118,6 +116,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_TURN,
     KIND_ACTION,
     KIND_FIGHT_CLOSED,
+    KIND_LEFT_TABLE,
     KIND_COMBAT_ENDED,
     KIND_UNDONE,
     KIND_CHARACTER_CREATED,
@@ -147,23 +146,25 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: and the terrain set on the days panel the terrain before and after;
 #: figures generated, by an encounter's roll or by hand, beasts or people,
 #: name the encounter they stand in; a character made at random for the party
-#: names the character.
+#: names the character. A figure removed, an encounter cleared, a member
+#: removed, combat ended, and the place at the table of one who had left, with the
+#: fight that closed or without, keep what they
+#: took off the dashboard (expeditions.kept); a member
+#: added names their place in the party, and a party chosen the party; the
+#: expedition renamed, or a figure, holds the name before and after. Undo stops
+#: at a line of any of these written before it took its kind back
+#: (HELD_FOR_UNDO).
 #:
-#: The rest are not undone here. A survival save, a death and a revive: a
-#: roll stands, and only an explicit revive reverses a death (Spencer's
-#: ruling on #854). A member added is removed and one removed is added again;
-#: an expedition ended is reopened and one started is deleted; a name is put
-#: back by typing the old one. A party chosen, a figure removed and an
-#: encounter cleared have no way back at all: each asks before it is done.
-#: A turn begun stands: the count is a tally of what the table has played.
+#: The rest report, and are no steps of Undo's (REPORTS).
 #:
-#: A stance let go and a fighter gone down take no action, and their lines
-#: hold what the table knew of the fighter before and after. A Defend, a Dodge
-#: or a Stand up is an action's line; one given as the response to a blow is
-#: part of the blow, and goes back with it. While a fighter's card had a button
-#: for each stance (until issue #597), a Defend or a Dodge taken there had a
-#: stance's line, undone until its turn was over; the card's other lines hold
-#: nothing to put back, nor do lines written before a stance could be undone.
+#: A stance let go and a fighter gone down take no action, and their lines hold
+#: what the table knew of the fighter before and after, as one made ready to shoot
+#: again does. A Defend, a Dodge or a Stand up is an action's line; one given as
+#: the response to a blow is part of the blow, and goes back with it. While a
+#: fighter's card had a button for each stance (until issue #597), a Defend or a
+#: Dodge taken there had a stance's line, which is undone too; the card's other
+#: lines hold nothing to put back, nor do lines written before a stance could be
+#: undone: Undo stops at them.
 #:
 #: An action resolved on the dashboard (a blow, a shot, a weapon picked up)
 #: holds, for each of its two figures, what it took from each pool and what
@@ -171,17 +172,23 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: shoot again holds what the table knew of it before and after. The damage
 #: of such an action set by hand holds the same for each figure, from what
 #: the blow had left to what the setting leaves.
+#:
+#: A turn begun holds what its own steps changed of each seat, before and after,
+#: and the attacks and workbenches as the turn before left them. Undo asks
+#: before it goes back into that turn.
 #: Initiative rolled, and initiative set by hand, hold the turn's initiative
 #: before and after.
 #:
-#: A fight closed has written its one line in a character's history, which
-#: cannot be taken back: it is never undone, and nothing before it that
-#: touched that character is (expeditions.undo).
+#: A fight closed has written its one line in a character's history. Where a
+#: figure or a member removed, an encounter cleared, a survival save or combat
+#: ended closed it, or its fighter had left on another page, the undo of that line
+#: opens it again, as Reopen does what the expedition's end closed and Revive
+#: what a death did, and the history says so.
 #:
-#: A survival save that was made can be taken back: what it left on the
-#: record is put back as it was. One that was failed is a death, and is
-#: written as a line that cannot be undone: nothing brings back the dead but
-#: a revive.
+#: A survival save is taken back by putting what it left on the record back as it
+#: was. One that was failed is a death too, and Undo stops at it and at a death
+#: marked by hand: nothing brings back the dead but a revive (Spencer's ruling on
+#: #854), which takes the death's line back with it (expeditions.deaths).
 UNDOABLE_KINDS = frozenset(
     {
         KIND_POOLS,
@@ -196,12 +203,59 @@ UNDOABLE_KINDS = frozenset(
         KIND_PERSON_TABLES_ROLLED,
         KIND_ACTION,
         KIND_SURVIVAL_SAVE,
+        KIND_DEATH,
         KIND_CHARACTER_CREATED,
         KIND_READIED,
         KIND_INITIATIVE_ROLLED,
         KIND_INITIATIVE_SET,
         KIND_DAMAGE_SET,
         KIND_STANCE,
+        KIND_FIGURE_REMOVED,
+        KIND_ENCOUNTER_CLEARED,
+        KIND_MEMBER_ADDED,
+        KIND_MEMBER_REMOVED,
+        KIND_PARTY_CHOSEN,
+        KIND_RENAMED,
+        KIND_FIGURE_RENAMED,
+        KIND_COMBAT_ENDED,
+        KIND_FIGHT_CLOSED,
+        KIND_LEFT_TABLE,
+        KIND_TURN,
+    }
+)
+
+#: The kinds that can be undone only where their line holds a key of the
+#: payload, and which: a stance that took an action, and each kind Undo has
+#: taken back since #592, whose older lines lack it.
+HELD_FOR_UNDO: dict[str, str] = {
+    KIND_STANCE: TABLE_STATE_BEFORE,
+    KIND_FIGURE_REMOVED: KEPT,
+    KIND_ENCOUNTER_CLEARED: KEPT,
+    KIND_MEMBER_ADDED: PLACE,
+    KIND_MEMBER_REMOVED: KEPT,
+    KIND_PARTY_CHOSEN: PARTY,
+    KIND_RENAMED: UNDO_KNOWS_IT,
+    KIND_FIGURE_RENAMED: UNDO_KNOWS_IT,
+    KIND_COMBAT_ENDED: KEPT,
+    KIND_FIGHT_CLOSED: KEPT,
+    KIND_LEFT_TABLE: KEPT,
+    KIND_TURN: KEPT,
+}
+
+#: The kinds that report something and are no steps of Undo's, which goes from
+#: the line after one to the line before it. An expedition started is deleted; one
+#: ended is reopened, which marks its line undone; that reopening, a revive and an
+#: undo's own line each say that something was taken back; and dice set aside or
+#: let go are never put back in anybody's hand.
+REPORTS = frozenset(
+    {
+        KIND_STARTED,
+        KIND_ENDED,
+        KIND_REOPENED,
+        KIND_REVIVE,
+        KIND_UNDONE,
+        KIND_DICE_SET_ASIDE,
+        KIND_DICE_LET_GO,
     }
 )
 
@@ -358,6 +412,9 @@ class ExpeditionEvent(models.Model):
     # and later the engine's own event lines for an action.
     lines = models.JSONField(default=list, blank=True)
     payload = models.JSONField(default=dict, blank=True)
+    # Whether the release before #592 may undo the line. Written still for a
+    # rollback to it, and read only for an old survival save's line that does not
+    # say how it came out (expeditions.deaths): Undo goes by the payload.
     undoable = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -380,19 +437,6 @@ class ExpeditionEvent(models.Model):
 
     def __str__(self) -> str:
         return f"[{self.expedition_id}:{self.sequence}] {self.kind}: {self.message}"
-
-    @property
-    def is_final(self) -> bool:
-        """Whether this is a line of a kind Undo takes back that it will not
-        take back: a survival save that was failed, which is a death, or a
-        line set aside because what it changed has been changed again since.
-        The log marks such a line, so that it is not read as the next thing
-        Undo would do. (A line that has been undone is never one of these:
-        undoing a line leaves it marked as one that could be.) Nor is a
-        stance's that never held what to put back (:data:`UNDOABLE_KINDS`)."""
-        if self.kind == KIND_STANCE and TABLE_STATE_BEFORE not in self.payload:
-            return False
-        return self.kind in UNDOABLE_KINDS and not self.undoable
 
     def clean(self) -> None:
         """Refuse a kind the log has no sentence for."""
@@ -444,6 +488,11 @@ class Encounter(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # Set when the Game Master clears it from the dashboard.
     cleared_at = models.DateTimeField(null=True, blank=True)
+    # Nothing sets or reads this yet. An encounter met and waiting for the Game
+    # Master to accept it (#590) will set it. The column comes a release early,
+    # since the older release cannot be gone back to past a migration it lacks.
+    # db_default: that release writes encounters without knowing the column.
+    waiting = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-created_at", "-pk"]
@@ -847,11 +896,12 @@ class ActionDue(models.Model):
     :mod:`expeditions.action_due` is the one writer of its numbers.
 
     It goes when its actor acts, when the turn or the fight ends, and when
-    its actor or its target leaves the table. An Undo does not bring it back:
-    the same choice made again is thrown for anew, and the undone line in the
-    log keeps the dice it was made with. Both are named as the page
-    names them, as :class:`Workbench` does, since a fighter chosen may have
-    no seat until the action is taken.
+    its actor or its target leaves the table. The undo of that turn, that end or
+    that leaving brings it back (:mod:`expeditions.kept`). The undo of the
+    action itself does not: the same choice made again is thrown for anew, and
+    the undone line in the log keeps the dice it was made with. Both are named
+    as the page names them, as :class:`Workbench` does, since a fighter chosen
+    may have no seat until the action is taken.
 
     Attributes:
         key: Which choice it is: a hash of the turn, the actor, the target

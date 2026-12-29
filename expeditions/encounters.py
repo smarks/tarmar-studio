@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from django.db.models import Prefetch
@@ -65,6 +66,7 @@ from .figures import (
     validate_stats,
 )
 from .groups import GroupComposition, compose_group
+from .kept import figure_rows, keep, table_rows
 from .models import (
     FIGURE_NAME_MAX_LENGTH,
     KIND_BEASTS_ADDED,
@@ -80,6 +82,7 @@ from .models import (
     ExpeditionFigure,
     Seat,
 )
+from .payload_keys import KEPT, UNDO_KNOWS_IT
 from .seating import Fall, NotSeated, fall_of, fall_of_the_dead, figure_ref, seated
 from .services import (
     PAYLOAD_AFTER,
@@ -88,6 +91,7 @@ from .services import (
     PAYLOAD_CLOSED,
     PAYLOAD_FIGURE,
     ExpeditionRefusal,
+    characters_of,
     close_fights,
     damage_columns,
     last_save_change,
@@ -160,7 +164,7 @@ def chain_lines(rolled: GeneratedEncounter) -> list[str]:
     return lines
 
 
-def _taken_names(expedition: Expedition) -> set[str]:
+def taken_names(expedition: Expedition) -> set[str]:
     """The names of the figures standing on the dashboard now."""
     return set(
         ExpeditionFigure.objects.filter(
@@ -214,7 +218,7 @@ def _stand(
 ) -> list[ExpeditionFigure]:
     """Stand ``count`` figures of ``beast`` in ``encounter``, each with its
     own numbers, varied from the beast's (:func:`_arrival_stats`)."""
-    names = _free_names(beast.name, count, _taken_names(expedition))
+    names = _free_names(beast.name, count, taken_names(expedition))
     return ExpeditionFigure.objects.bulk_create(
         ExpeditionFigure(
             expedition=expedition,
@@ -324,7 +328,7 @@ def _stand_group(
     (:func:`_stand_person`). Each is named by its role, numbered as figures
     are.
     """
-    taken = _taken_names(expedition)
+    taken = taken_names(expedition)
     people_names: set[str] = set()
     of_each_archetype: dict[str, int] = {}
     figures = []
@@ -746,7 +750,7 @@ def add_people(
                 people_names=people_names,
             )
             for index, name in enumerate(
-                _free_names(person.label, count, _taken_names(expedition))
+                _free_names(person.label, count, taken_names(expedition))
             )
         ]
         stood = words().log.person_stood
@@ -784,7 +788,9 @@ def clear_encounter(
     database as a record, and the log keeps every line about them. Its
     people's generated characters go as a person removed's does: each that
     nobody has taken up is soft-deleted (:func:`expeditions.services
-    .retire_generated`), and the event's payload says which.
+    .retire_generated`), and the event's payload says which. It keeps too
+    what the figures had at the combat table and the fights that closed, so
+    that Undo can bring the encounter back (:mod:`expeditions.kept`).
 
     Raises:
         Encounter.DoesNotExist: The expedition has no such encounter
@@ -793,29 +799,30 @@ def clear_encounter(
     with locked(expedition_id, actor) as expedition:
         lock_everybody(expedition)
         encounter = expedition.encounters.get(pk=encounter_id, cleared_at__isnull=True)
+        figures = list(encounter.figures.all())
+        leaving = [figure_ref(figure.pk) for figure in figures]
+        table = table_rows(
+            expedition, expedition.seats.filter(figure__in=figures), leaving
+        )
         # Its people's fights close while their characters are there to
         # take the line, and its figures' places at the table go with it.
-        closed = leave_table(
-            expedition,
-            actor,
-            [figure_ref(figure.pk) for figure in encounter.figures.all()],
-        )
+        closed = leave_table(expedition, actor, leaving)
         encounter.cleared_at = timezone.now()
         encounter.save(update_fields=["cleared_at"])
         if not pairings_at_the_table(expedition).exists():
             # Nobody is set against anybody any more: the fight is over for
             # whoever is still in one.
             closed += close_fights(expedition, actor, open_fights(expedition))
+        retired = retire_people(figures)
         return record_event(
             expedition,
             KIND_ENCOUNTER_CLEARED,
             actor=actor,
             payload={
                 PAYLOAD_ENCOUNTER: encounter.pk,
-                PAYLOAD_CLOSED: closed,
-                PAYLOAD_CHARACTERS_RETIRED: list(
-                    retire_people(encounter.figures.all())
-                ),
+                PAYLOAD_CLOSED: characters_of(closed),
+                PAYLOAD_CHARACTERS_RETIRED: list(retired),
+                KEPT: keep(table=table, closed=closed, retired=retired),
             },
             entry=encounter.entry_name,
         )
@@ -867,7 +874,7 @@ def rename_figure(
             )
         if not COMBATANT_NAME_PATTERN.match(name):
             raise ExpeditionRefusal(battle_refusal_words().views.name_characters)
-        if name in _taken_names(expedition):
+        if name in taken_names(expedition):
             raise ExpeditionRefusal(refusals.figure_name_taken.format(name=name))
         figure.display_name = name
         figure.save(update_fields=["display_name"])
@@ -879,6 +886,7 @@ def rename_figure(
                 PAYLOAD_FIGURE: figure.pk,
                 PAYLOAD_BEFORE: before,
                 PAYLOAD_AFTER: name,
+                UNDO_KNOWS_IT: True,
             },
             before=before,
             after=name,
@@ -1041,7 +1049,9 @@ def stat_labels() -> dict[str, str]:
 
 
 def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEvent:
-    """Take one figure off the dashboard for good.
+    """Take one figure off the dashboard. The line keeps the figure, its
+    place at the combat table and what closed with it, for Undo to put back
+    (:mod:`expeditions.kept`).
 
     Raises:
         ExpeditionFigure.DoesNotExist: No such figure stands here.
@@ -1050,14 +1060,26 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
         figure = standing_figure(expedition, figure_id)
         removed, name = figure.pk, figure.display_name
         character_id = figure.character_id
+        figures = figure_rows(figure)
+        leaving = [figure_ref(figure.pk)]
+        table = table_rows(expedition, expedition.seats.filter(figure=figure), leaving)
         # A person's fight closes before their character can be retired.
-        closed = leave_table(expedition, actor, [figure_ref(figure.pk)])
+        closed = leave_table(expedition, actor, leaving)
         figure.delete()
-        payload: dict[str, Any] = {PAYLOAD_FIGURE: removed, PAYLOAD_CLOSED: closed}
+        payload: dict[str, Any] = {
+            PAYLOAD_FIGURE: removed,
+            PAYLOAD_ENCOUNTER: figure.encounter_id,
+            PAYLOAD_CLOSED: characters_of(closed),
+        }
+        retired: dict[int, datetime] = {}
         if character_id is not None:
-            payload[PAYLOAD_CHARACTER_RETIRED] = (
-                retire_generated(character_id) is not None
-            )
+            deleted_at = retire_generated(character_id)
+            payload[PAYLOAD_CHARACTER_RETIRED] = deleted_at is not None
+            if deleted_at is not None:
+                retired[character_id] = deleted_at
+        payload[KEPT] = keep(
+            figures=figures, table=table, closed=closed, retired=retired
+        )
         return record_event(
             expedition,
             KIND_FIGURE_REMOVED,
