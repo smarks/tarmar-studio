@@ -199,16 +199,17 @@ class TheRuleTest(SavesDueTestCase):
         self.assert_the_undo_is_refused()
         self.fighter = self.wolf_ref
         self.step_heal()
-        self.step_fail()
-        self.step_revive()
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
+            last_survival_save_pools="another", last_survival_save_at=timezone.now()
+        )
         self.assert_the_undo_is_refused()
 
     def assert_the_undo_is_refused(self) -> None:
         saved = character_services.last_save_of(self.record())
         self.assertTrue(saved.pools)
-        with self.assertRaises(undo.SetAside) as refused:
-            self.undo()
-        self.assertEqual(str(refused.exception), words().refusals.undo_changed_since)
+        line, _why = undo.next_undo(self.fresh())
+        assert line is not None
+        self.assert_undo_stops(line, words().refusals.undo_changed_since)
         self.assertEqual(character_services.last_save_of(self.record()), saved)
 
     def refine_the_wolf(self, field: str, by: int) -> ExpeditionEvent | None:
@@ -231,14 +232,17 @@ class TheRuleTest(SavesDueTestCase):
         self.undo()
         self.assertNotIn(self.wolf_ref, self.drawn())
 
-    def test_a_block_refined_apart_from_its_pools_is_undone_past_a_save(self) -> None:
+    def test_a_block_refined_apart_from_its_pools_is_undone_after_a_save(self) -> None:
+        """Failed, revived and taken back: owed again, and the block goes."""
         self.fighter = self.wolf_ref
         self.refine_the_wolf("dexterity", 1)
         self.step_fail()
         self.step_revive()
+        self.assertNotIn(self.wolf_ref, self.drawn())
+        self.undo()
+        self.assertIn(self.wolf_ref, self.drawn())
         self.undo()
         self.assertEqual(self.wolf_now().stats, self.wolf.stats)
-        self.assertNotIn(self.wolf_ref, self.drawn())
 
     def struck_then_saved_on_the_sheet(self, *faces: int) -> tuple[Character, ...]:
         """Kael, a save on record at the pools he has, is struck from standing
@@ -280,11 +284,9 @@ class TheRuleTest(SavesDueTestCase):
     def test_a_death_from_that_later_save_is_not_reversed(self) -> None:
         _before, dead = self.struck_then_saved_on_the_sheet(6, 6, 6)
         self.assertFalse(dead.is_alive)
-        with self.assertRaises(undo.SetAside) as refused:
-            self.undo()
-        self.assertEqual(
-            str(refused.exception), words().refusals.undo_dead.format(name="Kael")
-        )
+        line, _why = undo.next_undo(self.fresh())
+        assert line is not None
+        self.assert_undo_stops(line, words().refusals.undo_dead.format(name="Kael"))
         self.assert_kael_s_record_is(dead)
 
     def test_a_person_s_pools_and_save_are_put_back_on_their_record(self) -> None:
@@ -347,15 +349,9 @@ class TheRuleTest(SavesDueTestCase):
                         figures.delete()
                     else:
                         figures.update(character=None)
-                    with self.assertRaises(undo.SetAside) as refused:
-                        self.undo()
-                    self.assertEqual(
-                        str(refused.exception), words().refusals.undo_nobody_named
-                    )
+                    self.assert_undo_stops(line, words().refusals.undo_nobody_named)
                     character.refresh_from_db()
                     self.assertEqual(character.fatigue_damage, left)
-                    line.refresh_from_db()
-                    self.assertEqual((line.undone_at, line.undoable), (None, False))
 
     def test_an_old_line_of_a_monster_s_pools_is_undone_on_its_figure(self) -> None:
         before = self.wolf_now().body_damage

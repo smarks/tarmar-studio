@@ -210,6 +210,8 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # A turn begun, which keeps the table as the turn before left
                 # it (issue #592).
                 KIND_TURN,
+                # A death: Undo stops at one, and Revive takes its line back.
+                KIND_DEATH,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -259,20 +261,17 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 )
                 self.assertEqual(event.undoable, kind in UNDOABLE_KINDS)
                 # Any line may be written as one that cannot be undone this
-                # once (a survival save that was failed is a death), and
+                # once (a death, for an older release after a rollback), and
                 # nothing can be made undoable that is not.
                 final = record_event(
                     self.expedition, kind, actor=self.game_master, final=True, **blanks
                 )
                 self.assertFalse(final.undoable)
-        # Named, so a kind added to the undoable ones by mistake is seen: a
-        # death is reversed only by a revive. (A survival save that was made may be taken back since
-        # slice 9; one that was failed is written as final.)
+        # Named, so a kind added to the undoable ones by mistake is seen.
         self.assertIn(KIND_SURVIVAL_SAVE, UNDOABLE_KINDS)
         self.assertFalse(
             UNDOABLE_KINDS
             & {
-                KIND_DEATH,
                 KIND_REVIVE,
                 # Reopen is the way back from the end.
                 KIND_ENDED,

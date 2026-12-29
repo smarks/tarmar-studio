@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
+from django.utils import timezone
 
 from common.rolling import (
     MAX_DIE_SIDES,
@@ -74,7 +75,6 @@ from ruins.tables import parse_tables
 from .helpers import (
     ExpeditionTestCase,
     bestiary_numbers,
-    keeping_nothing,
     with_fixed_wording,
 )
 
@@ -1121,25 +1121,17 @@ class UndoADayTest(CheckedDays):
         # Nothing is left for the next press: the encounters went with the day.
         self.assertIsNone(undo.next_undo(self.expedition)[0])
 
-    def test_a_day_whose_encounter_was_cleared_since_is_set_aside(self):
+    def test_undo_stops_at_a_day_whose_encounter_is_off_the_dashboard(self):
         event = self.a_day(met_by_day_only)
         stood = ExpeditionEvent.objects.get(
             pk=event.payload[day_count.PAYLOAD_STOOD][0]
         )
-        keeping_nothing(
-            encounters.clear_encounter(
-                self.expedition.pk,
-                self.game_master,
-                stood.payload[encounters.PAYLOAD_ENCOUNTER],
-            )
+        Encounter.objects.filter(pk=stood.payload[encounters.PAYLOAD_ENCOUNTER]).update(
+            cleared_at=timezone.now()
         )
-        with self.assertRaises(undo.SetAside):
-            undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+        self.assert_undo_stops(event, words().refusals.undo_changed_since)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.days_in_wilderness, 1)
-        event.refresh_from_db()
-        self.assertFalse(event.undoable)
-        self.assertIsNone(event.undone_at)
 
 
 @with_fixed_wording
@@ -1448,7 +1440,7 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
 
         self.assertEqual(self.shown_terrain(), STARTING_TERRAIN)
 
-    def test_a_terrain_changed_since_is_set_aside(self):
+    def test_undo_stops_at_a_terrain_changed_since(self):
         event = day_count.set_terrain(
             self.expedition.pk,
             self.game_master,
@@ -1457,13 +1449,9 @@ class TerrainSetTest(ChecksPage, ExpeditionTestCase):
         )
         assert event is not None
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAIN)
-        with self.assertRaises(undo.SetAside):
-            undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+        self.assert_undo_stops(event, words().refusals.undo_changed_since)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.terrain, TERRAIN)
-        event.refresh_from_db()
-        self.assertFalse(event.undoable)
-        self.assertIsNone(event.undone_at)
 
 
 class TerrainEndpointTest(ChecksPage, ExpeditionTestCase):

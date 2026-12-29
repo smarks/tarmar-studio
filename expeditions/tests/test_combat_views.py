@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from typing import Any
 from unittest import mock
 
-from django.utils import timezone
 from django.utils.html import escape
 from tarmar_engine import hexes
 
@@ -27,7 +26,7 @@ from expeditions.combat_views import (
     HAPPENED_PANELS,
     UNDO_PANELS,
 )
-from expeditions.log_entries import entry_of
+from expeditions.log_entries import entry_of, heading_of
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
@@ -35,7 +34,6 @@ from expeditions.models import (
     KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
-    ExpeditionEvent,
     ExpeditionFigure,
     Pairing,
     Seat,
@@ -61,6 +59,7 @@ from .helpers import (
     accept_form,
     as_sent,
     pair,
+    press_undo,
     survival_save_showing,
     without_colour,
 )
@@ -904,11 +903,11 @@ class UndoEndpointTest(CombatPanelTestCase):
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
         # The answer to a change draws the log again, the question with it:
-        # here a fighter gone down, a line Undo does not take back.
-        answer = self.post_json(
-            self.url("stance"),
-            {"fighter": member_ref(self.kael.pk), "stance": PRONE, "taken": "1"},
-        ).json()
+        # here a day added, and taken back.
+        event = day_count.step_days(
+            self.expedition.pk, self.game_master, 1, **self.shown()
+        )
+        answer = self.post_json(self.url("undo"), {"sequence": event.sequence}).json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
             answer["panels"][PANEL_LOG],
@@ -934,23 +933,15 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertIn(escape(words().log.undone_mark), undone)
         self.assertIn('id="expedition-days-count"', answer["panels"]["days"])
 
-    def test_the_undo_form_names_the_line_offered_and_not_the_newest(self):
-        """The newest line is often one Undo does not take back (a turn
-        begun, a fighter gone down). The form's hidden number is
-        the offered line's: sent the newest line's instead, nothing is
-        undone."""
+    def test_the_undo_form_names_the_last_entry_and_not_a_line_that_reports(self):
+        """The newest line may be a report (here an undo's own), which is no
+        step of Undo's. The form's hidden number is the last entry's: sent the
+        newest line's instead, nothing is undone."""
         offered = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
-        newest = combat.set_stance(
-            self.expedition.pk,
-            self.game_master,
-            member_ref(self.kael.pk),
-            PRONE,
-            True,
-        )
-        assert newest is not None
-        self.assertGreater(newest.sequence, offered.sequence)
+        day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
+        newest = press_undo(self.expedition.pk, self.game_master)
         form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
         self.assertEqual(form_fields(form), {"sequence": str(offered.sequence)})
         self.assert_refused(
@@ -965,8 +956,10 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertIsNotNone(offered.undone_at)
 
     def test_with_nothing_to_undo_there_is_no_button_and_a_post_is_refused(self):
-        self.expedition.events.update(undoable=False)
-        self.assertNotIn(self.url("undo"), self.log())
+        self.nothing_to_undo()
+        log = self.log()
+        self.assertNotIn(self.url("undo"), log)
+        self.assertNotIn("expedition-undo-stopped", log)
         response = self.post_json(self.url("undo"), {"sequence": "1"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], words().refusals.undo_nothing)
@@ -1031,20 +1024,29 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
 
-    def test_stopped_by_a_seal_the_log_says_why(self):
-        self.expedition.events.update(undoable=False)
-        services.set_member_pools(
+    def test_stopped_at_a_death_the_log_says_so_and_revive_lets_it_go_on(self):
+        pools = services.set_member_pools(
             self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
         )
-        services.mark_member_dead(
+        death = services.mark_member_dead(
             self.expedition.pk, self.game_master, self.kael.pk, "a fall"
         )
         log = self.log()
         self.assertNotIn(self.url("undo"), log)
         said = words()
+        why_not = said.refusals.undo_dead.format(name="Kael")
         self.assertIn(
-            escape(said.log.undo_cannot.format(reason=said.refusals.undo_sealed)), log
+            escape(said.log.undo_cannot.format(line=heading_of(death), reason=why_not)),
+            found(r'<p[^>]*id="expedition-undo-stopped".*?</p>', log),
         )
+        self.assert_refused(
+            self.post_json(self.url("undo"), {"sequence": death.sequence}), why_not
+        )
+        services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
+        log = self.log()
+        self.assertNotIn("expedition-undo-stopped", log)
+        form = found(r'<form[^>]*class="expedition-undo".*?</form>', log)
+        self.assertEqual(form_fields(form), {"sequence": str(pools.sequence)})
 
     def test_an_ended_expedition_offers_no_undo(self):
         day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
@@ -1562,20 +1564,8 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
         )
         self.assertEqual(self.saves(), 2)
 
-    def test_a_failed_save_is_marked_in_the_log_and_undo_says_it_stands(self):
-        """Failed, the save is the newest line and cannot be taken back.
-        The log marks it, and Undo's offer says so, naming the older line
-        it would take in its place: without that the older line read as
-        the last thing that happened."""
-        said = words().log
-        (mate,) = self.stand()
-        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
-            undone_at=timezone.now()
-        )
-        # Another figure's: a save made since stops the undo of a figure's own.
-        older = encounters.set_figure_pools(
-            self.expedition.pk, self.game_master, mate.pk, body=1
-        )
+    def test_a_failed_save_is_where_the_log_says_undo_is_stopped(self):
+        said = words()
         self.the_wolf_dying()
         with mock.patch.object(Roller, "roll", autospec=True) as rolled:
             rolled.side_effect = lambda roller, specification, **asked: Named(
@@ -1585,58 +1575,28 @@ class TheFallenOnThePageTest(CombatPanelTestCase):
                 self.url("fighter_save"), self.as_drawn(self.wolf_ref)
             ).json()
         failed = self.expedition.events.get(kind="survival_save")
-        self.assertTrue(failed.is_final)
         log = answer["panels"][PANEL_LOG]
-        entry = found(
-            rf'<li class="expedition-log-entry[^"]*"[^>]*data-event-sequence="{failed.sequence}".*?</li>',
-            log,
-        )
-        self.assertIn('class="expedition-log-entry expedition-log-final"', entry)
-        self.assertIn(
-            f'<span class="expedition-log-final-mark">({escape(said.final_mark)})</span>',
-            entry,
-        )
-        # No other line is marked: the pools set can still be undone.
-        self.assertEqual(log.count("expedition-log-final-mark"), 1)
-        offered = found(r'<span[^>]*id="expedition-undo-would".*?</span>', log)
-        self.assertIn(
-            escape(
-                said.undo_last_stands_instead.format(
-                    last=failed.message, line=older.message
-                )
-            ),
-            offered,
-        )
-        self.assertNotIn(escape(said.undo_would.format(line=older.message)), offered)
-        # The form still names the older line, which is the one it takes.
-        form = found(r'<form[^>]*class="expedition-undo".*?</form>', log)
-        self.assertEqual(form_fields(form), {"sequence": str(older.sequence)})
-        # With nothing older to take, it says only that the last line stands.
-        undone = self.post_json(self.url("undo"), form_fields(form)).json()
-        log = undone["panels"][PANEL_LOG]
         self.assertNotIn('class="expedition-undo"', log)
         self.assertIn(
-            f'<p class="expedition-saves-note" id="expedition-undo-last-stands">{escape(said.undo_last_stands.format(last=failed.message))}</p>',
-            log,
+            escape(
+                said.log.undo_cannot.format(
+                    line=failed.message,
+                    reason=said.refusals.undo_dead.format(name=self.wolf.display_name),
+                )
+            ),
+            found(r'<p[^>]*id="expedition-undo-stopped".*?</p>', log),
         )
 
-    def test_a_made_save_and_any_line_undo_would_take_are_not_marked(self):
+    def test_a_made_save_is_offered_as_any_line_is(self):
         self.made()
         self.the_wolf_dying()
         answer = self.post_json(
             self.url("fighter_save"), self.as_drawn(self.wolf_ref)
         ).json()
         log = answer["panels"][PANEL_LOG]
-        self.assertNotIn("expedition-log-final", log)
-        self.assertNotIn("expedition-undo-last-stands", log)
+        self.assertNotIn("expedition-undo-stopped", log)
         made = self.expedition.events.get(kind="survival_save")
-        self.assertFalse(made.is_final)
         self.assertIn(escape(words().log.undo_would.format(line=made.message)), log)
-        # Undone, it is marked as undone and not as final.
-        log = self.post_json(self.url("undo"), {"sequence": made.sequence}).json()[
-            "panels"
-        ][PANEL_LOG]
-        self.assertNotIn("expedition-log-final", log)
 
     def test_a_monster_s_cause_of_death_is_held_to_the_length_a_record_holds(self):
         """The same limit and the same sentence as a member's, which is the

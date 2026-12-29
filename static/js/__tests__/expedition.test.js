@@ -1649,6 +1649,19 @@ describe('the boxes that save themselves', () => {
             expectName('Into the Hills');
         });
 
+        test('a name read while another was typed takes its place once the typing is cancelled', () => {
+            loadPage();
+            const box = nameBox();
+            // As autosave.js puts the last saved name back, in the box itself.
+            box.addEventListener(window.AUTOSAVE_PUT_BACK_EVENT, () => { box.value = savedText.name; });
+            box.value = 'Home Aga';
+            expedition.paint({ name: 'Elsewhere', read_at: 10, panels: {} });
+            expect(box.value).toBe('Home Aga');
+            box.dispatchEvent(new Event(window.AUTOSAVE_PUT_BACK_EVENT, { bubbles: true }));
+
+            expectName('Elsewhere');
+        });
+
         test('a space typed round the name is not a name typed', () => {
             nameBox().value = 'Into the Hills ';
             expedition.paint({ name: 'Over the Pass', read_at: 10, panels: {} });

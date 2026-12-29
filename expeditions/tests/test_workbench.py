@@ -606,7 +606,7 @@ class ResponsesTest(WorkbenchTestCase):
         said = words().workbench
         Character.objects.filter(pk=self.kael.pk).update(dexterity=18)
         self.chose_the_attack()
-        defended = combat.set_stance(
+        combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
         self.assertEqual(
@@ -621,9 +621,6 @@ class ResponsesTest(WorkbenchTestCase):
             self.read().order_note,
             said.target_has_acted.format(name=self.wolf.display_name),
         )
-        # The line that took it is the one Undo gives it back by.
-        assert defended is not None
-        self.assertEqual(self.shown_undo(), defended.sequence)
         self.next_turn()
         # The new turn's initiative orders the workbench (issue #517): pin
         # Kael ahead of the wolf, whatever the dice gave.

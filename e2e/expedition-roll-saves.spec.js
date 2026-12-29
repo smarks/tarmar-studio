@@ -39,8 +39,8 @@ const SOME_SEED = 427;
 
 /**
  * What the records hold: who is dead, by ref; how many saves the log keeps;
- * the lines Undo would take back in one press, the first of them its own; and
- * the 3d6 the seed throws for a save.
+ * why Undo is stopped, "" when it is not; and the 3d6 the seed throws for a
+ * save.
  */
 function kept(dashboard) {
     return readDjangoJson(`
@@ -57,8 +57,7 @@ offered = undo.offer(expedition)
 print("SAVES_KEPT " + json.dumps({
     "dead": {seat_ref(seat): fall_of(seated(seat, 1)).is_dead for seat in seats_at_the_table(expedition)},
     "saves": expedition.events.filter(kind=KIND_SURVIVAL_SAVE, undone_at__isnull=True).count(),
-    "withIt": list(offered.with_it) if offered else [],
-    "lastStands": offered.last_stands if offered else "",
+    "undoStopped": offered.why_not if offered else "",
     "seeded": Roller(seed=${SOME_SEED}).roll(SURVIVAL_SAVE_DICE, purpose="").total,
 }))
 `, 'SAVES_KEPT');
@@ -195,14 +194,15 @@ test.describe('The survival saves waiting to be accepted', () => {
         const lines = await page.locator(LOG_ENTRY).count();
         await acceptEverySave(page);
         await expect(page.locator(LOG_ENTRY)).toHaveCount(lines + 2);
-        const { dead, saves, lastStands } = kept(dashboard);
+        const { dead, saves, undoStopped } = kept(dashboard);
         expect({ dead, saves }).toEqual({ dead: { [memberRef]: false, [beastRef]: true }, saves: 2 });
-        // A death is not undone, and Undo's offer says so.
-        expect(lastStands).not.toBe('');
-        await expect(page.locator('#expedition-undo-would')).toHaveText(lastStands);
+        // Undo stops at the death, and says so in place of its button.
+        expect(undoStopped).not.toBe('');
+        await expect(page.locator(UNDO)).toHaveCount(0);
+        await expect(page.locator('#expedition-undo-stopped')).toContainText(undoStopped);
     });
 
-    test('Undo names everybody a press takes back, and takes them back together', async ({ page }) => {
+    test('two saves accepted together go back one press at a time, each owed again', async ({ page }) => {
         test.setTimeout(120000);
         const {
             dashboard, member, memberRef, beastRef,
@@ -212,19 +212,18 @@ test.describe('The survival saves waiting to be accepted', () => {
             await type(page, ref, (await savesOf(page, ref)).lives.total);
         }
         await acceptEverySave(page);
-        const { saves, withIt } = kept(dashboard);
-        expect(saves).toBe(2);
-        expect(withIt).toHaveLength(1);
-        const together = page.locator('#expedition-undo-with-it');
-        await expect(together.locator('li')).toHaveText(withIt);
-        const said = `${await page.locator('#expedition-undo-would').textContent()} ${withIt[0]}`;
-        expect(said).toContain(member);
-        await expect(page.locator(UNDO)).toHaveAccessibleDescription(new RegExp(
-            withIt[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-        ));
+        expect(kept(dashboard).saves).toBe(2);
+        await expect(page.locator(SAVE_ROW)).toHaveCount(0);
+
+        // The last written is the beast's, and is all that one press takes.
+        const would = page.locator('#expedition-undo-would');
+        await expect(would).not.toContainText(member);
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
+        expect(kept(dashboard).saves).toBe(1);
+        expect(Object.keys(await savesWaiting(page))).toEqual([beastRef]);
+        await expect(would).toContainText(member);
         await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
         expect(kept(dashboard).saves).toBe(0);
-        await expect(together).toHaveCount(0);
         expect(Object.keys(await savesWaiting(page))).toEqual(Object.keys(thrown));
     });
 

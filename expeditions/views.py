@@ -90,7 +90,6 @@ from .models import (
 )
 from .new_character import create_character
 from .panels import (
-    ARRANGED_PANELS,
     DAYS_PANELS,
     HAPPENED_PANELS,
     PANEL_COMBAT,
@@ -719,7 +718,7 @@ def sheet_changed_answer(
     card_context: CardFinder,
 ) -> JsonResponse:
     """The answer to a character's sheet saved in the dashboard's edit panel
-    (#427, #576): their cards and the combat panel, drawn again.
+    (#427, #576): their cards, the combat panel and the log, drawn again.
 
     The sheet saves through its own endpoints, which know nothing of the
     expedition, so the dashboard says so here and is answered with what the
@@ -727,10 +726,11 @@ def sheet_changed_answer(
     combat row, whose numbers come from the sheet. A pairing holding dice with
     the character in it is marked
     (:func:`expeditions.combat.note_sheet_changed`) and says its figures may
-    have changed until its dice are let go. No log line is written, so the log
-    is not sent, unless healing somebody left only those outside the party
-    owing a roll for initiative, whose line is then said
-    (:func:`_with_the_others_initiative`).
+    have changed until its dice are let go. The log goes with them, since whether
+    Undo is stopped, and why, is read from the sheet too: one revived there is no
+    longer in its way (:mod:`expeditions.undo`). No line is written, unless
+    healing somebody left only those outside the party owing a roll for
+    initiative, whose line is then said (:func:`_with_the_others_initiative`).
 
     Args:
         request: The request, for who is looking.
@@ -753,7 +753,7 @@ def sheet_changed_answer(
             "success": True,
             "cards": cards,
             **({"said": said} if said else {}),
-            **_rendered(request, context, HAPPENED_PANELS if said else ARRANGED_PANELS),
+            **_rendered(request, context, HAPPENED_PANELS),
         }
     )
 
@@ -1169,7 +1169,8 @@ def member_sheet_changed(
     request: HttpRequest, pk: int, character_id: int
 ) -> HttpResponseBase:
     """A member's sheet was saved in the dashboard's edit panel (#427): their
-    card and the combat panel, drawn again (:func:`sheet_changed_answer`).
+    card, the combat panel and the log, drawn again
+    (:func:`sheet_changed_answer`).
 
     A member whose character was deleted from the panel is still on the
     roster, and their card is drawn as the dashboard draws it after a delete.

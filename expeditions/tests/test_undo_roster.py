@@ -7,6 +7,8 @@ from collections.abc import Callable
 from typing import Any
 from unittest import mock
 
+from django.utils import timezone
+
 from characters import services as character_services
 from characters.models import Character
 from expeditions import combat, encounters, services, undo, views
@@ -44,16 +46,10 @@ class RosterUndoTestCase(KeptTestCase):
     def in_the_party(self) -> bool:
         return self.party.memberships.filter(character=self.kael).exists()
 
-    def assert_set_aside(self, line: ExpeditionEvent, why: str = "") -> None:
-        """The press is refused, and the line is passed over from then on."""
-        self.assertEqual(undo.offer(self.expedition).event, line)
-        with self.assertRaises(undo.SetAside) as refused:
-            self.undo()
-        self.assertEqual(
-            str(refused.exception), why or words().refusals.undo_changed_since
-        )
-        line.refresh_from_db()
-        self.assertEqual((line.undoable, line.undone_at), (False, None))
+    def assert_stops(self, line: ExpeditionEvent, why: str = "") -> None:
+        """Undo is stopped at the line, for what it changed has changed since
+        when no other reason is given."""
+        self.assert_undo_stops(line, why or words().refusals.undo_changed_since)
 
 
 class AMemberRemovedTest(RosterUndoTestCase):
@@ -92,23 +88,23 @@ class AMemberRemovedTest(RosterUndoTestCase):
         self.assert_undoes(blow)
         self.assertEqual(self.damage(), (0, 0))
 
-    def test_once_the_turn_is_over_only_their_place_in_the_party_comes_back(self):
-        """Behind a turn from before Undo took one back."""
+    def test_after_a_turn_begun_since_they_come_back_with_their_place(self):
+        """The turn goes back first, and the table is in theirs again."""
+        seat = Seat.objects.get(member=self.kael)
         line = self.remove_kael()
-        keeping_nothing(
-            begin_next_turn(self.expedition.pk, self.game_master, self.expedition.turn)
+        turn = begin_next_turn(
+            self.expedition.pk, self.game_master, self.expedition.turn
         )
-        self.assertEqual(
-            self.assert_undoes(line).lines, [words().log.undo_places_not_put_back]
-        )
+        self.assert_undoes(turn)
+        self.assertEqual(self.assert_undoes(line).lines, [])
         self.assertTrue(self.in_the_party())
-        self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+        self.assertEqual(Seat.objects.get(member=self.kael).pk, seat.pk)
 
     def test_one_added_again_on_the_party_s_page_is_left_as_they_are(self):
         line = self.remove_kael()
         seat_character(self.party, self.kael.pk, by=self.player)
         again = as_they_stand([self.kael_s_place()])
-        self.assert_set_aside(line)
+        self.assert_stops(line)
         self.assertEqual(as_they_stand([self.kael_s_place()]), again)
 
     def test_with_the_party_disbanded_changed_or_the_record_gone_they_stay_out(self):
@@ -128,9 +124,10 @@ class AMemberRemovedTest(RosterUndoTestCase):
                 line = self.remove_kael()
                 way()
                 self.expedition.refresh_from_db()
-                self.assert_set_aside(line)
+                self.assert_stops(line)
                 self.assertFalse(self.in_the_party())
-                # As it was, for the next.
+                # As it was, for the next: Undo is stopped at nothing.
+                self.nothing_to_undo()
                 if way is not leave_the_site:
                     Party.objects.update(is_deleted=False)
                     Expedition.objects.update(party=self.party)
@@ -149,16 +146,22 @@ class AMemberRemovedTest(RosterUndoTestCase):
         self.assertEqual(Seat.objects.get(member=self.kael).pk, kept.pk)
         self.assertNotEqual(since.pk, kept.pk)
 
-    def test_a_fight_closed_again_since_seals_the_removal(self):
-        """Back in the party, fought again and ended: their history has
-        moved on."""
-        self.act(A_BLOW)
+    def test_a_fight_fought_again_since_goes_back_before_the_removal(self):
+        """Back in the party, fought again and ended: each goes back in its
+        turn, and so does the first blow, their history whole again."""
+        first = self.act(A_BLOW)
         line = self.remove_kael()
         seat_character(self.party, self.kael.pk, by=self.player)
-        self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
-        self.combat_ended_for_good()
-        reached = undo._walk_back(self.expedition)
-        self.assertIn(line, reached.passed_over[undo.PassedOver.SEALED])
+        again = self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
+        ended = combat.end_combat(self.expedition.pk, self.game_master)
+        assert ended is not None
+        self.assert_undoes(ended)
+        self.assert_undoes(again)
+        # Gone from the party's page again, as the removal left them.
+        self.kael_s_place().delete()
+        self.assert_undoes(line)
+        self.assert_undoes(first)
+        self.assertEqual(self.damage(), (0, 0))
 
     def test_a_deleted_character_cleared_off_the_roster_is_back_on_it(self):
         character_services.soft_delete(self.kael)
@@ -201,8 +204,9 @@ class AMemberAddedTest(RosterUndoTestCase):
         self.remove_kael()
         line = self.add_kael()
         blow = self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
-        # Undo has let the blow go, so the fight is open when it takes them out.
-        ExpeditionEvent.objects.filter(pk=blow.pk).update(undoable=False)
+        # As the release before could leave it: the blow passed over, and the
+        # fight open when the add is taken back.
+        ExpeditionEvent.objects.filter(pk=blow.pk).update(undone_at=timezone.now())
         self.assert_undoes(line)
         self.assertFalse(self.in_the_party())
         self.assertFalse(Seat.objects.filter(member=self.kael).exists())
@@ -227,17 +231,19 @@ class AMemberAddedTest(RosterUndoTestCase):
         line = self.add_kael()
         self.kael_s_place().delete()
         seat_character(self.party, self.kael.pk, by=self.player)
-        self.assert_set_aside(line)
+        self.assert_stops(line)
         self.assertTrue(self.in_the_party())
 
-    def test_one_who_has_died_since_is_not_taken_out(self):
+    def test_one_who_has_died_since_is_not_taken_out_until_revived(self):
         self.kael_s_place().delete()
         line = self.add_kael()
-        services.mark_member_dead(
+        death = services.mark_member_dead(
             self.expedition.pk, self.game_master, self.kael.pk, cause="a fall"
         )
-        reached = undo._walk_back(self.expedition)
-        self.assertIn(line, reached.passed_over[undo.PassedOver.SEALED])
+        self.assert_stops(death, words().refusals.undo_dead.format(name=self.kael.name))
+        services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
+        self.assert_undoes(line)
+        self.assertFalse(self.in_the_party())
 
 
 class PartyChosenTestCase(RosterUndoTestCase, LiveBoard):
@@ -257,7 +263,7 @@ class APartyChosenTest(PartyChosenTestCase):
     def test_the_expedition_has_none_again_and_its_members_leave_this_table(self):
         others, line = self.choose_the_others(self.kael)
         blow = self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
-        ExpeditionEvent.objects.filter(pk=blow.pk).update(undoable=False)
+        ExpeditionEvent.objects.filter(pk=blow.pk).update(undone_at=timezone.now())
         self.assert_undoes(line)
         self.expedition.refresh_from_db()
         self.assertIsNone(self.expedition.party_id)
@@ -295,7 +301,7 @@ class APartyChosenTest(PartyChosenTestCase):
         _others, line = self.choose_the_others()
         third = Party.objects.create(name="The Third", owner=self.player)
         Expedition.objects.filter(pk=self.expedition.pk).update(party=third)
-        self.assert_set_aside(line)
+        self.assert_stops(line)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.party, third)
 
@@ -395,7 +401,7 @@ class ANameChangedTest(NameChangedTestCase):
     def test_a_name_changed_elsewhere_since_stands(self):
         line = self.rename("Over the Pass")
         Expedition.objects.filter(pk=self.expedition.pk).update(name="By hand")
-        self.assert_set_aside(line)
+        self.assert_stops(line)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.name, "By hand")
 
@@ -407,7 +413,7 @@ class ANameChangedTest(NameChangedTestCase):
     def test_a_figure_s_name_changed_elsewhere_since_stands(self):
         line = self.rename_wolf("Old One-Eye")
         ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(display_name="By hand")
-        self.assert_set_aside(line)
+        self.assert_stops(line)
         self.assertEqual(self.wolf_s_name(), "By hand")
 
     def test_one_that_has_its_old_name_by_hand_is_no_other_figure(self):
@@ -415,7 +421,7 @@ class ANameChangedTest(NameChangedTestCase):
         before = self.wolf_s_name()
         line = self.rename_wolf("Old One-Eye")
         ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(display_name=before)
-        self.assert_set_aside(line, words().refusals.undo_changed_since)
+        self.assert_stops(line, words().refusals.undo_changed_since)
         self.assertEqual(self.wolf_s_name(), before)
 
     def test_a_name_another_figure_here_has_taken_is_not_taken_from_it(self):
@@ -424,11 +430,9 @@ class ANameChangedTest(NameChangedTestCase):
         (newcomer,) = self.stand()
         self.assertEqual(newcomer.display_name, before)
         ExpeditionEvent.objects.filter(sequence__gt=line.sequence).update(
-            undoable=False
+            undone_at=timezone.now()
         )
-        self.assert_set_aside(
-            line, words().refusals.undo_name_taken.format(name=before)
-        )
+        self.assert_stops(line, words().refusals.undo_name_taken.format(name=before))
         self.assertEqual(self.wolf_s_name(), "Old One-Eye")
 
     def test_nor_is_it_by_a_figure_or_an_encounter_that_comes_back(self):
@@ -449,9 +453,9 @@ class ANameChangedTest(NameChangedTestCase):
                     self.expedition.pk, self.game_master, mate.pk, name
                 )
                 ExpeditionEvent.objects.filter(sequence__gt=line.sequence).update(
-                    undoable=False
+                    undone_at=timezone.now()
                 )
-                self.assert_set_aside(
+                self.assert_stops(
                     line, words().refusals.undo_name_taken.format(name=name)
                 )
                 standing = services.standing_figures(self.expedition)
@@ -466,18 +470,18 @@ class ANameChangedTest(NameChangedTestCase):
             self.expedition.pk, self.game_master, self.wolf.pk, mates[2].display_name
         )
         ExpeditionEvent.objects.filter(sequence__gt=line.sequence).update(
-            undoable=False
+            undone_at=timezone.now()
         )
-        self.assert_set_aside(
+        self.assert_stops(
             line, words().refusals.undo_name_taken.format(name=mates[2].display_name)
         )
 
 
 class ALineFromBeforeTest(PartyChosenTestCase, NameChangedTestCase):
-    """One of each kind written before Undo took it back reads as it did."""
+    """One of each kind written before Undo took it back holds nothing to put
+    back."""
 
-    def test_each_is_passed_over_in_silence(self):
-        stood = self.expedition.events.last()
+    def test_each_stops_undo(self):
         lines: list[Callable[[], ExpeditionEvent]] = [
             self.remove_kael,
             self.add_kael,
@@ -488,9 +492,4 @@ class ALineFromBeforeTest(PartyChosenTestCase, NameChangedTestCase):
         for write in lines:
             line = keeping_nothing(write())
             with self.subTest(kind=line.kind):
-                self.assertFalse(line.is_final)
-                offered = undo.offer(self.expedition)
-                self.assertEqual(
-                    (offered.event, offered.last_stands, offered.passed_over),
-                    (stood, "", ()),
-                )
+                self.assert_stops(line, words().refusals.undo_not_held)

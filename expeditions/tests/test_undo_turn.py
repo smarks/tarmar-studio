@@ -8,14 +8,14 @@ from http import HTTPStatus
 from typing import Any
 
 from django.core import serializers
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils.html import escape
 
 from expeditions import combat, undo
-from expeditions.log_entries import heading_of
 from expeditions.models import (
     KIND_ACTION,
     KIND_COMBAT_ENDED,
-    KIND_FIGHT_CLOSED,
     KIND_INITIATIVE_SET,
     KIND_TURN,
     KIND_UNDONE,
@@ -224,7 +224,7 @@ class WhatWasSetUpSinceTest(UndoTurnTestCase):
         """Undo never raises anyone: only what the turn changed is put back."""
         self.takes(self.wolf_ref, DODGING)
         begun = self.end_turn()
-        self.takes(self.wolf_ref, PRONE)
+        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
         self.assert_undoes(begun)
         state = Seat.objects.get(figure=self.wolf).table_state
         self.assertTrue(state[PRONE])
@@ -235,11 +235,10 @@ class WhatWasSetUpSinceTest(UndoTurnTestCase):
         begun = self.end_turn()
         seat = Seat.objects.get(member=self.kael)
         PartyMembership.objects.filter(character=self.kael).delete()
-        self.takes(self.wolf_ref, PRONE)
-        closed = self.expedition.events.filter(kind=KIND_FIGHT_CLOSED).last()
+        self.takes(self.wolf_ref, DEFENDING)
         self.assertFalse(Seat.objects.filter(pk=seat.pk).exists())
-        if closed is not None:
-            self.assert_undoes(closed)
+        while self.offer().event != begun:
+            self.undo()
         self.assert_undoes(begun)
         self.assertEqual(self.turn(), 0)
 
@@ -251,7 +250,6 @@ class WaitsTest(UndoTurnTestCase):
         self.assertEqual((offered.event, offered.why_not), (line, said))
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.undo()
-        self.assertNotIsInstance(refused.exception, undo.SetAside)
         self.assertEqual(str(refused.exception), said)
         self.assertEqual(self.the_table(), table)
         self.assertEqual(self.offer().event, line)
@@ -270,18 +268,33 @@ class WaitsTest(UndoTurnTestCase):
         Pairing.objects.update(stated=[], held_faces=[])
         self.assert_undoes(begun)
 
-    def test_for_a_blow_since_that_undo_passes_over(self) -> None:
+    def test_a_blow_since_goes_back_before_it(self) -> None:
         begun = self.end_turn()
         blow = self.strike(self.kael_ref, self.wolf_ref)
         self.assertEqual(blow.kind, KIND_ACTION)
-        blows = ExpeditionEvent.objects.filter(pk=blow.pk)
-        blows.update(undoable=False)
-        self.assert_waits(
-            begun, words().refusals.undo_line_in_the_way.format(line=heading_of(blow))
-        )
-        blows.update(undoable=True)
         self.assert_undoes(blow)
         self.assert_undoes(begun)
+
+    def test_a_response_chosen_since_is_let_go_and_said(self) -> None:
+        """Nothing else on the workbench has changed; the turn's own clearing
+        of a response is no choice of anybody's, and is not said."""
+        self.choose(actor=self.wolf_ref, target=self.kael_ref)
+        benches = Workbench.objects.filter(expedition=self.expedition)
+        for kept, chosen, said in (
+            ("", "", []),
+            (DEFENDING, "", []),
+            ("", DODGING, [words().log.undo_choices_let_go]),
+            (DEFENDING, DODGING, [words().log.undo_choices_let_go]),
+        ):
+            with self.subTest(kept=kept, chosen=chosen):
+                benches.update(actor=self.wolf_ref, target=self.kael_ref, response=kept)
+                table = self.the_table()
+                begun = self.end_turn()
+                benches.update(
+                    actor=self.wolf_ref, target=self.kael_ref, response=chosen
+                )
+                self.assertEqual(self.assert_undoes(begun).lines, said)
+                self.assertEqual(self.the_table(), table)
 
 
 class ItAsksTest(UndoTurnTestCase):
@@ -329,17 +342,22 @@ class ItAsksTest(UndoTurnTestCase):
 
 
 class AnOldTurnTest(UndoTurnTestCase):
-    def test_it_is_passed_over_in_silence_as_it_always_was(self) -> None:
-        blow = self.strike(self.kael_ref, self.wolf_ref)
+    def test_undo_stops_at_it(self) -> None:
+        self.strike(self.kael_ref, self.wolf_ref)
         begun = keeping_nothing(self.end_turn())
-        self.assertFalse(begun.is_final)
-        offered = self.offer()
-        self.assertEqual((offered.event, offered.question), (blow, ""))
-        self.assertEqual((offered.last_stands, offered.into), ("", None))
+        self.assert_undo_stops(begun, words().refusals.undo_not_held)
+        self.assertEqual(self.turn(), 1)
 
-    def test_turns_taken_back_since_do_not_count_against_a_line(self) -> None:
-        """A blow's stance is put back though a turn began and was undone."""
-        self.takes(self.wolf_ref, DODGING)
-        blow = self.strike(self.kael_ref, self.wolf_ref)
+
+class LinesOfThisTurnTest(UndoTurnTestCase):
+    def test_it_costs_no_more_however_many_turns_were_taken_back(self) -> None:
+        def queries() -> int:
+            with CaptureQueriesContext(connection) as asked:
+                list(lines_of_this_turn(self.expedition))
+            return len(asked)
+
         self.assert_undoes(self.end_turn())
-        self.assertFalse(undo._turns_begun_since(self.expedition, blow).exists())
+        of_one = queries()
+        for _again in range(3):
+            self.assert_undoes(self.end_turn())
+        self.assertEqual(queries(), of_one)

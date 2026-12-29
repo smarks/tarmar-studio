@@ -71,6 +71,11 @@ const AUTOSAVE_REFUSED_CLASS = 'error';
 const AUTOSAVE_REFUSED_FIELD = `${AUTOSAVE_FIELD}.${AUTOSAVE_REFUSED_CLASS}`;
 window.AUTOSAVE_FIELD = AUTOSAVE_FIELD;
 window.AUTOSAVE_REFUSED_FIELD = AUTOSAVE_REFUSED_FIELD;
+// Sent to a text field by a script that cancels what was typed in it
+// (expedition-menu.js, on Escape): the field shows the text last sent, or
+// last saved where nothing is on its way, and so leaving it sends nothing new.
+const AUTOSAVE_PUT_BACK_EVENT = 'autosave:put-back';
+window.AUTOSAVE_PUT_BACK_EVENT = AUTOSAVE_PUT_BACK_EVENT;
 
 // How long a post may go unanswered before the queue gives up on it. With one
 // queue a hung request would hold back every later post on the page. The
@@ -338,6 +343,8 @@ function initAutosave(options) {
     // Saves asked of each field and not yet settled, so a field waiting its
     // turn can be marked without touching the mark of its own save in flight.
     const unsettledSaves = {};
+    // The value each field's latest save was asked with.
+    const lastAsked = {};
     // Posts queued behind another and not yet sent. Leaving the page would
     // drop them unsent, so while any wait the browser asks first.
     let waitingToSend = 0;
@@ -501,6 +508,7 @@ function initAutosave(options) {
             container.classList.add('saving');
         }
         unsettledSaves[field] = (unsettledSaves[field] || 0) + 1;
+        lastAsked[field] = value;
 
         const send = () => {
             container.classList.remove('saved', AUTOSAVE_REFUSED_CLASS);
@@ -616,6 +624,14 @@ function initAutosave(options) {
         if (input) showValue(input, originalValues[field]);
     }
 
+    // Cancel what was typed (AUTOSAVE_PUT_BACK_EVENT). A save still on its way
+    // may yet be kept, so its text stands until its answer comes.
+    function cancelTyping(input, container, field) {
+        const kept = unsettledSaves[field] ? lastAsked[field] : originalValues[field];
+        if (input.value !== kept) showValue(input, kept);
+        clearError(container);
+    }
+
     // Revert first, then mark: the `input` the revert sends is heard by this
     // module's own listener below, which clears the error, and the message
     // has to outlast it. It stays until the player comes back to the field.
@@ -674,6 +690,9 @@ function initAutosave(options) {
         } else {
             // Text/number inputs save on blur
             input.addEventListener('blur', () => commitChange(input, container, field));
+            input.addEventListener(
+                AUTOSAVE_PUT_BACK_EVENT, () => cancelTyping(input, container, field),
+            );
 
             // Save on Enter key -- except in a textarea, where Enter is a new
             // line (the party description, issue #339 item 17).
@@ -734,5 +753,6 @@ function initAutosave(options) {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         initAutosave, SAVE_TIMEOUT_MS, AUTOSAVE_FIELD, AUTOSAVE_REFUSED_CLASS, AUTOSAVE_REFUSED_FIELD,
+        AUTOSAVE_PUT_BACK_EVENT,
     };
 }

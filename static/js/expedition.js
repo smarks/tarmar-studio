@@ -1521,10 +1521,10 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * Draw a character's cards and the combat panel again after their sheet was
+   * Draw a character's cards, the combat panel and the log again after their sheet was
    * saved in the edit panel, or left it. The address each card names is told
    * so (a post): a pairing holding dice with the character in it is marked as
-   * changed under them, and the answer is the card and the panel.
+   * changed under them, and the answer is the cards and the panels.
    * @param {number} characterId
    * @returns {Promise<void>}
    */
@@ -1639,6 +1639,10 @@ if (typeof module !== 'undefined' && module.exports) {
       if (holder) startedFrom[holder.dataset.field] = box.defaultValue;
     });
     savedBoxes = root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });
+    // Heard as it bubbles, once autosave.js has put the last saved name back
+    // in the box itself: a name read while something else was typed over it
+    // then takes its place.
+    page.addEventListener(root.AUTOSAVE_PUT_BACK_EVENT, nameBoxCatchesUp);
   }
 
   /**

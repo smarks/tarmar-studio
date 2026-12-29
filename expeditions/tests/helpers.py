@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import escape
 
 from battle.models import Battle
@@ -259,7 +260,7 @@ def line_of_a_vary(
 def keeping_nothing(line: ExpeditionEvent) -> ExpeditionEvent:
     """A line of a kind Undo has taken back since #592, as it was written
     before: without the key that tells one it can take back. Nothing writes one
-    now, and Undo passes over those on record."""
+    now, and Undo stops at those on record."""
     del line.payload[HELD_FOR_UNDO[line.kind]]
     line.undoable = False
     line.save(update_fields=["payload", "undoable"])
@@ -361,6 +362,32 @@ class ExpeditionTestCase(BaseTestCase):
             self.assertIs(answer["success"], False)
             self.assertEqual(tuple(answer["panels"]), redraw)
         return answer
+
+    def nothing_to_undo(self) -> None:
+        """Every line so far taken back, so that Undo has none of them left."""
+        self.expedition.events.filter(undone_at__isnull=True).update(
+            undone_at=timezone.now()
+        )
+
+    def assert_undo_stops(self, line: ExpeditionEvent, said: str) -> None:
+        """Undo is stopped at a line: the page says so before a press, asks
+        nothing, and a press is refused in the same words with nothing written
+        and nothing marked, so that Undo is there still."""
+        line.refresh_from_db()
+        marks = (line.undoable, line.payload)
+        kinds_before = self.kinds()
+        for _press in range(2):
+            offered = undo.offer(Expedition.objects.get(pk=self.expedition.pk))
+            self.assertEqual(
+                (offered.event, offered.why_not, offered.question), (line, said, "")
+            )
+            with self.assertRaises(services.ExpeditionRefusal) as refused:
+                press_undo(self.expedition.pk, self.game_master)
+            self.assertEqual(str(refused.exception), said)
+        line.refresh_from_db()
+        self.assertIsNone(line.undone_at)
+        self.assertEqual((line.undoable, line.payload), marks)
+        self.assertEqual(self.kinds(), kinds_before)
 
     def shown_undo(self) -> int | None:
         """The line Undo would take back now, as the page names it: what an

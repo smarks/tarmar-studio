@@ -130,9 +130,8 @@ print("FALLS_RECORD " + json.dumps({
     "members": members,
     "pairings": expedition.pairings.count(),
     "kinds": list(expedition.events.order_by("sequence").values_list("kind", flat=True)),
-    # What the page says above the log when its newest line stands.
-    "undo_last_stands": offer(expedition).last_stands,
-    "newest_undoable": expedition.events.order_by("-sequence").values_list("undoable", flat=True).first(),
+    # Why Undo is stopped, as the page says it above the log; "" when it is not.
+    "undo_why_not": getattr(offer(expedition), "why_not", ""),
 }))
 `, 'FALLS_RECORD');
 }
@@ -271,7 +270,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         // Failed: said to be a death before it is accepted, and then it is
         // dead. Its cards say so, no save is owed, the
         // workbench offers it neither as an actor nor as a target, and the
-        // line cannot be undone.
+        // Undo stops at the line, naming Revive.
         await rollSaveWithSeed(page, beastRef, failed.seed);
         expect(await savesWaiting(page)).toEqual({ [beastRef]: sum(failed.faces) });
         await expect(verdict).toHaveText(dies.words);
@@ -280,7 +279,6 @@ test.describe('The adventure dashboard: who has fallen', () => {
         record = onTheRecord(dashboard);
         expect(record.newest_save_faces).toEqual([failed.faces]);
         expect(record.figures[0].is_dead).toBe(true);
-        expect(record.newest_undoable).toBe(false);
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveText(record.figures[0].state);
         await expect(beastCard(page).locator('.expedition-fighter-state')).toHaveText(record.figures[0].state);
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
@@ -289,23 +287,27 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(listed('actor')).toHaveCount(0);
         await notATarget(deadWhyNot);
         await expect(monsterCard(page).locator('form[action$="/combat/mark-dead/"]')).toHaveCount(0);
-        // The log marks the line as one that cannot be undone, and Undo's
-        // offer says the last line stands, in the server's own sentence,
-        // where it would otherwise name an older line as if it were next.
-        await expect(page.locator(LOG_ENTRY).first()).toHaveClass(/expedition-log-final/);
-        await expect(page.locator(LOG_ENTRY).first().locator('.expedition-log-final-mark')).toBeVisible();
-        await expect(page.locator(`${LOG_ENTRY} .expedition-log-final-mark`)).toHaveCount(1);
-        expect(record.undo_last_stands).not.toBe('');
-        await expect(page.locator('#expedition-undo-would')).toHaveText(record.undo_last_stands);
+        // Undo is stopped there: no button, and in its place the line it is
+        // stopped at, why, and Revive by the name on its card.
+        const undo = page.locator('#expedition-undo');
+        const stopped = page.locator('#expedition-undo-stopped');
+        await expect(undo).toHaveCount(0);
+        expect(record.undo_why_not).toContain(record.figures[0].name);
+        await expect(stopped).toContainText(record.undo_why_not);
+        const reviveButton = monsterCard(page).locator('form[action$="/combat/revive/"] button');
+        await expect(stopped).toContainText((await reviveButton.textContent()).trim());
 
         // Nothing was set at the table for the blow only chosen.
         expect(record.pairings).toBe(0);
 
         // Brought back, asked first: alive and as hurt as it was. This
         // turn's save is behind it.
-        await monsterCard(page).locator('form[action$="/combat/revive/"] button').click();
+        await reviveButton.click();
         await untilPainted(page, EXPEDITION_POSTS.fighterRevive, () => page.click(CONFIRM_YES));
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'revive');
+        // Undo goes on: the failed save is the next it would take back.
+        await expect(stopped).toHaveCount(0);
+        await expect(undo).toBeEnabled();
         record = onTheRecord(dashboard);
         expect(record.figures[0].is_dead).toBe(false);
         expect(record.figures[0].save_due).toBe(true);
@@ -398,7 +400,8 @@ test.describe('The adventure dashboard: who has fallen', () => {
         await expect(page.locator(LOG_ENTRY).first()).toContainText(`(need ${save.target} or less)`);
         record = onTheRecord(dashboard);
         expect(record.members[0].is_alive).toBe(false);
-        expect(record.newest_undoable).toBe(false);
+        expect(record.undo_why_not).toContain(member);
+        await expect(page.locator('#expedition-undo-stopped')).toContainText(record.undo_why_not);
         await expect(memberRow(page, member)).toHaveClass(/expedition-member-dead/);
         await expect(combat.locator(`#expedition-workbench-actor option[value="${memberRef}"]`)).toHaveCount(0);
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);

@@ -768,14 +768,22 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await page.keyboard.press('Tab');
         await expect(menu).not.toHaveAttribute('open', '');
 
-        // Escape from the name's box leaves the box, so what was typed in it
-        // is saved and not hidden in a shut menu.
+        // A press elsewhere leaves the name's box, so what was typed in it is
+        // saved and not hidden in a shut menu.
         const renamed = named('E2E Menu Shut Renamed');
         await openExpeditionMenu(page);
         await page.fill(NAME, renamed);
-        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.keyboard.press('Escape'));
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.click(STAGE_TITLE));
         await expect(menu).not.toHaveAttribute('open', '');
         await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
+
+        // Escape cancels it instead: the last saved name is back in the box.
+        await openExpeditionMenu(page);
+        await page.fill(NAME, `${renamed} and more`);
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toHaveAttribute('open', '');
+        await expect(page.locator(EXPEDITION_MENU_BUTTON)).toBeFocused();
+        await expect(page.locator(NAME)).toHaveValue(renamed);
 
         // A question it asked keeps it open, whatever is pressed, until the
         // question is answered.
@@ -811,9 +819,8 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await expect(refusal).toBeVisible();
         await expect(refusal).not.toBeEmpty();
 
-        // While it shows, Escape and a press elsewhere leave the menu open;
-        // its own button still shuts it.
-        await page.keyboard.press('Escape');
+        // While it shows, a press elsewhere leaves the menu open; its own
+        // button still shuts it.
         await page.click(STAGE_TITLE);
         await expect(menu).toHaveAttribute('open', '');
         await expect(refusal).toBeVisible();
@@ -836,21 +843,39 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await expect(refusal).toBeInViewport();
         await expect(page.locator('#expedition-top-bar h1')).toHaveText(name);
 
-        // The box keeps what was refused: left as it is, it is sent and
-        // refused again, and the menu opens again to say so.
+        // The box keeps what was refused. Escape, from the box or with the
+        // refusal showing, puts the last saved name back, sends nothing and
+        // shuts the menu.
+        let sent = 0;
+        page.on('request', (request) => {
+            if (request.method() === 'POST') sent += 1;
+        });
         await expect(page.locator(NAME)).toHaveValue('   ');
         await page.locator(NAME).focus();
-        await expect(refusal).toHaveCount(0);
-        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.keyboard.press('Escape'), { expectStatus: 400 });
-        await expect(refusal).toBeVisible();
-        await expect(menu).toHaveAttribute('open', '');
-
-        // Dealt with (the name put back), the menu shuts on Escape as before.
-        await page.fill(NAME, name);
-        await expect(refusal).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(menu).not.toHaveAttribute('open', '');
+        await expect(page.locator(NAME)).toHaveValue(name);
+        await expect(refusal).toHaveCount(0);
+        expect(sent).toBe(0);
+
+        await openExpeditionMenu(page);
+        await page.fill(NAME, '   ');
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.keyboard.press('Tab'), { expectStatus: 400 });
+        await expect(refusal).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toHaveAttribute('open', '');
+        await expect(page.locator(NAME)).toHaveValue(name);
+        await expect(refusal).toHaveCount(0);
+        expect(sent).toBe(1);
+
+        // The next name typed is saved as any is, and is all that is sent.
+        const next = named('E2E Menu Refused Then Named');
+        await openExpeditionMenu(page);
+        await page.fill(NAME, next);
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.keyboard.press('Tab'));
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(next);
+        expect(sent).toBe(2);
         await page.reload();
-        await expect(page.locator('#expedition-top-bar h1')).toHaveText(name);
+        await expect(page.locator('#expedition-top-bar h1')).toHaveText(next);
     });
 });

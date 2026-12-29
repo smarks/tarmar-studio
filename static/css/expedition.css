@@ -1212,30 +1212,14 @@
     margin-bottom: 0.4rem;
 }
 
-/* The other lines the same press takes back, a line each. */
-.expedition-undo-with-it {
-    flex-basis: 100%;
-}
-
-.expedition-undo-with-it ul {
-    margin: 0.1rem 0 0 1.25rem;
-}
-
 .expedition-log-undone .expedition-log-line {
     text-decoration: line-through;
     color: var(--colour-ink-muted);
 }
 
-.expedition-log-undone-mark,
-.expedition-log-final-mark {
+.expedition-log-undone-mark {
     color: var(--colour-ink-secondary);
     font-size: 0.85rem;
-}
-
-/* A line Undo will not take back, though its kind is one it does: said in
-   words beside the line, and weighted so it is not passed over. */
-.expedition-log-final-mark {
-    font-weight: 600;
 }
 
 /* What the canon's tables rolled for a person: each column's heading and

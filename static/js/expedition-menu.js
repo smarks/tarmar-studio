@@ -8,24 +8,25 @@
  * shuts it with no script at all. Open, it is drawn over the page under it,
  * so this file shuts it the other ways a menu is shut:
  *
- * - Escape, wherever the focus is. The focus goes to the menu's button first
- *   if it was inside: leaving the name's box is what saves the name
- *   (autosave.js), so a name half typed is sent and not hidden in a shut
- *   menu.
+ * - Escape, wherever the focus is. Pressed in the menu, or with the focus on
+ *   nothing, it cancels a name typed and not saved, or refused, as it does
+ *   where a figure is renamed: the last saved name is back in its box, nothing
+ *   is sent, and the focus goes to the menu's button if it was inside.
  * - A press anywhere outside it, heard as the press begins (`pointerdown`)
  *   and not as a `click`: a tablet's browser sends no click to the document
  *   for a tap on words that nothing is bound to, and most of the page under
- *   the menu is such words. The box the focus was in is left first, as on
- *   Escape: a tap on such words moves no focus either.
+ *   the menu is such words. The box the focus was in is left first, which is
+ *   what saves it (autosave.js), so a name half typed is sent and not hidden
+ *   in a shut menu: a tap on such words moves no focus.
  * - The focus going anywhere outside it.
  *
- * It stays open, whichever of those happens, while it shows something the
- * Game Master has yet to deal with: a save it refused (autosave.js marks the
- * box's field `error` and writes the reason under it) or a question it asked
- * (notify.js draws Delete's beside its button). And a refusal
- * that comes back after the menu was shut opens it again, so the reason is
- * in view: the name is saved as its box is left, and a press outside is what
- * leaves it. Its own button shuts it at any time.
+ * Otherwise it stays open, whichever of those happens, while it shows
+ * something the Game Master has yet to deal with: a save it refused
+ * (autosave.js marks the box's field `error` and writes the reason under it)
+ * or a question it asked (notify.js draws Delete's beside its button). A
+ * refusal that comes back after the menu was shut opens it again, so the
+ * reason is in view: the name is saved as its box is left, and a press
+ * outside is what leaves it. Its own button shuts it at any time.
  *
  * Nothing here posts, and nothing decides what may be pressed.
  *
@@ -45,6 +46,9 @@ if (typeof module !== 'undefined' && module.exports) {
   /** What the menu holds that the Game Master has yet to deal with: a field
    *  whose save was refused (autosave.js), a question asked (notify.js). */
   const AWAITED = `${root.AUTOSAVE_REFUSED_FIELD}, .${root.NOTICE_CONFIRM_CLASS}`;
+
+  /** The boxes in it that save themselves as they are left (autosave.js). */
+  const SAVED_BOX = `${root.AUTOSAVE_FIELD} .autosave`;
 
   /** @returns {HTMLDetailsElement|null} The page's menu, if it has one. */
   function menu() {
@@ -88,16 +92,26 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * Shut the menu on Escape, the focus put on its button first when it was
-   * inside, so the box it was in is left as any other is.
+   * Shut the menu on Escape, what was typed in it and not saved cancelled,
+   * and the focus put on its button when it was inside. An Escape pressed
+   * somewhere else on the page is not about what was typed here, and leaves a
+   * refusal standing.
    * @param {KeyboardEvent} event
    */
   function onKeydown(event) {
     if (event.key !== root.ESCAPE_KEY) return;
     const details = menu();
-    if (!details || !details.open || staysOpen(details)) return;
+    if (!details || !details.open) return;
+    const focused = root.document.activeElement;
+    const inside = isInside(details, focused);
+    if (inside || !focused || focused === root.document.body) {
+      details.querySelectorAll(SAVED_BOX).forEach((box) => {
+        box.dispatchEvent(new root.Event(root.AUTOSAVE_PUT_BACK_EVENT, { bubbles: true }));
+      });
+    }
+    if (staysOpen(details)) return;
     const button = details.querySelector('summary');
-    if (button && isInside(details, root.document.activeElement)) button.focus();
+    if (button && inside) button.focus();
     details.open = false;
   }
 

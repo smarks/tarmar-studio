@@ -97,16 +97,13 @@ PAYLOAD_REOPENED = "fights_reopened"
 #: On a line about one figure standing on the dashboard: which.
 PAYLOAD_FIGURE = "figure_id"
 #: On a survival save's line: whether the save was made. One that was not is
-#: a death, and its line cannot be undone.
+#: a death, where Undo stops (:mod:`expeditions.deaths`).
 PAYLOAD_SAVED = "saved"
 #: On a character's survival save's line, beside what the record held of the
 #: last save's pools before and after: when that save was. ``None`` for none,
 #: and for one of no known time; a line older than this keeps neither.
 PAYLOAD_SAVED_AT_BEFORE = "saved_at_before"
 PAYLOAD_SAVED_AT_AFTER = "saved_at_after"
-#: On a line of several saves accepted together: a mark they share, so that
-#: Undo takes them back together (:mod:`expeditions.undo`).
-PAYLOAD_SAVED_TOGETHER = "saved_together"
 #: On a line that moved somebody's pools: the last survival save their record
 #: held before the change, and after it (:func:`save_on_record`), for Undo to
 #: put back. A line older than this keeps neither.
@@ -1066,8 +1063,8 @@ def save_for_character(
     person who is one of the party too has two.
 
     The line keeps what the save left on the record and what was there
-    before, so a save that was made can be taken back. One that was failed
-    is written as a line that cannot be undone.
+    before, and the fights closed, so that Undo can take the save back; one
+    that was failed, once they have been revived (:mod:`expeditions.deaths`).
 
     Args:
         expedition: The expedition, its row locked.
@@ -1110,6 +1107,8 @@ def save_for_character(
     )
     survived = result.character.is_alive
     (saved_before,) = before
+    from .kept import keep
+
     return record_event(
         expedition,
         KIND_SURVIVAL_SAVE,
@@ -1119,6 +1118,7 @@ def save_for_character(
             **payload,
             PAYLOAD_CHARACTER: character.pk,
             PAYLOAD_CLOSED: characters_of(closed),
+            KEPT: keep(closed=closed),
             PAYLOAD_SAVED: survived,
             **save_made(saved_before, result.character),
         },
@@ -1204,6 +1204,8 @@ def mark_member_dead(
         CharacterChangeError: The character is already dead, or the cause is
             too long.
     """
+    from .kept import keep
+
     cause = cause.strip()
     if not cause:
         raise ExpeditionRefusal(words().refusals.cause_required)
@@ -1221,9 +1223,11 @@ def mark_member_dead(
             expedition,
             KIND_DEATH,
             actor=actor,
+            final=True,
             payload={
                 PAYLOAD_CHARACTER: character.pk,
                 PAYLOAD_CLOSED: characters_of(closed),
+                KEPT: keep(closed=closed),
             },
             name=character.name,
             note=result.note,
@@ -1231,7 +1235,8 @@ def mark_member_dead(
 
 
 def revive_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionEvent:
-    """Bring a dead member back to life.
+    """Bring a dead member back to life, which takes back the line of their
+    death (:func:`expeditions.deaths.take_back_death`).
 
     :func:`characters.services.revive` asks nobody who is asking (the
     sheet's view makes that check), so the gate on ``actor`` at the top of
@@ -1242,9 +1247,12 @@ def revive_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
         NotAMember: The character is not a current member.
         CharacterChangeError: The character is alive.
     """
+    from .deaths import take_back_death
+
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
         result = character_services.revive(character.pk, actor=actor)
+        take_back_death(expedition, actor, character_id=character.pk)
         return record_event(
             expedition,
             KIND_REVIVE,
@@ -1319,21 +1327,23 @@ def lines_of_this_turn(expedition: Expedition) -> QuerySet[ExpeditionEvent]:
 
     Once Undo has gone back into a turn, what was written in the one it took
     back stands after :func:`turn_began` and is not of this turn: all of it
-    lies between that turn's line and the undo's.
+    lies between that turn's line and the undo's. The undos' lines are read at
+    once, however many turns have been taken back.
     """
     lines = expedition.events.filter(
         **{f"{EVENT_SEQUENCE}__gt": turn_began(expedition)}
     )
-    taken_back = lines.filter(kind__in=TURN_BOUNDARIES, undone_at__isnull=False)
-    for boundary in taken_back.values_list(EVENT_SEQUENCE, flat=True):
-        undone_by = (
-            expedition.events.filter(
-                kind=KIND_UNDONE, **{f"payload__{PAYLOAD_UNDONE}": boundary}
-            )
-            .values_list(EVENT_SEQUENCE, flat=True)
-            .first()
+    taken_back = set(
+        lines.filter(kind__in=TURN_BOUNDARIES, undone_at__isnull=False).values_list(
+            EVENT_SEQUENCE, flat=True
         )
-        if undone_by is not None:
+    )
+    if not taken_back:
+        return lines
+    undos = lines.filter(kind=KIND_UNDONE).values_list("payload", EVENT_SEQUENCE)
+    for payload, undone_by in undos:
+        boundary = payload.get(PAYLOAD_UNDONE)
+        if boundary in taken_back:
             lines = lines.exclude(
                 **{
                     f"{EVENT_SEQUENCE}__gte": boundary,

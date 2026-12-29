@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -1309,17 +1308,11 @@ def _write_saves(
     taken: Sequence[tuple[DieDue, HeldDie]],
 ) -> tuple[ExpeditionEvent, ...]:
     """Make survival saves, each on its own line: a death is a line of its
-    own. Several made together share a mark, by which Undo takes back
-    together all it can (:mod:`expeditions.undo`)."""
-    together = uuid.uuid4().hex if len(taken) > 1 else ""
+    own, and so is a save for Undo to take back."""
     lines = []
     for die, held in taken:
         assert die.save is not None, "a survival save says what it is for"
-        lines.append(
-            falls.make_accepted_save(
-                expedition, game_master, die.save, held, together=together
-            )
-        )
+        lines.append(falls.make_accepted_save(expedition, game_master, die.save, held))
     return tuple(lines)
 
 

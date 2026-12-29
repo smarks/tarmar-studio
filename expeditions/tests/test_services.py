@@ -687,7 +687,8 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
             event.message,
             words().log.survival_save.format(name="Kael", note=self.save_line()),
         )
-        # Failed, it is a death: the line is one that cannot be undone.
+        # Failed, it is a death: written so that an older release, after a
+        # rollback, does not try to undo it.
         self.assertFalse(event.undoable)
         self.assertFalse(event.payload[PAYLOAD_SAVED])
 

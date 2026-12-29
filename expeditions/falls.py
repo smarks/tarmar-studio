@@ -46,9 +46,11 @@ from characters.models import Character
 from characters.services import SurvivalSaveOwed
 
 from .combat import ATTACKER_ID, fighter_named
+from .deaths import take_back_death
 from .dice import HeldDice, HeldDie
 from .encounters import PAYLOAD_FIGURE, PAYLOAD_ROLLS
 from .events import record_event
+from .kept import keep
 from .models import (
     EVENT_SEQUENCE,
     KIND_DEATH,
@@ -60,6 +62,7 @@ from .models import (
     Seat,
 )
 from .panels import TURN_PANELS
+from .payload_keys import KEPT
 from .resolve import as_accepted, engine_lines, rolls_kept
 from .seating import (
     NotSeated,
@@ -73,7 +76,6 @@ from .services import (
     PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
     PAYLOAD_SAVED,
-    PAYLOAD_SAVED_TOGETHER,
     ExpeditionRefusal,
     MovedOn,
     SavePeriod,
@@ -315,8 +317,6 @@ def make_accepted_save(
     actor: Any,
     owing: SaveOwing,
     die: HeldDie,
-    *,
-    together: str = "",
 ) -> ExpeditionEvent:
     """Make a fighter's survival save on the dice the Game Master accepted
     for it, and write its line. Called with the expedition's row locked, for
@@ -327,11 +327,9 @@ def make_accepted_save(
         actor: The account making the change.
         owing: The save.
         die: The dice accepted, the site's own or a number typed in.
-        together: The mark shared by saves accepted together, which Undo
-            takes back together; ``""`` for one accepted alone.
 
     Returns:
-        The line. One for a save that was failed cannot be undone.
+        The line.
 
     Raises:
         MovedOn: A character's record has changed since it was read.
@@ -340,7 +338,7 @@ def make_accepted_save(
     """
     member, figure = fighter_named(expedition, owing.ref)
     dice = HeldDice([die])
-    payload: dict[str, Any] = {PAYLOAD_SAVED_TOGETHER: together} if together else {}
+    payload: dict[str, Any] = {}
     character = member if figure is None else figure.character
     if character is None:
         assert figure is not None, "a fighter is a member or a figure"
@@ -445,10 +443,12 @@ def mark_dead(
                 expedition,
                 KIND_DEATH,
                 actor=actor,
+                final=True,
                 payload={
                     PAYLOAD_FIGURE: figure.pk,
                     PAYLOAD_CHARACTER: figure.character.pk,
                     PAYLOAD_CLOSED: characters_of(closed),
+                    KEPT: keep(closed=closed),
                 },
                 name=name,
                 note=result.note,
@@ -467,6 +467,7 @@ def mark_dead(
             expedition,
             KIND_DEATH,
             actor=actor,
+            final=True,
             payload={PAYLOAD_FIGURE: figure.pk},
             name=name,
             note=words().log.marked_dead.format(cause=cause),
@@ -474,7 +475,9 @@ def mark_dead(
 
 
 def revive(expedition_id: int, actor: Any, fighter: object) -> ExpeditionEvent:
-    """Bring a dead fighter back to life, by the Game Master's own word.
+    """Bring a dead fighter back to life, by the Game Master's own word, which
+    takes back the line of their death
+    (:func:`expeditions.deaths.take_back_death`).
 
     Their wounds are as they were: a monster brought back at nothing is
     alive and down until its Fatigue and Body are set.
@@ -493,6 +496,7 @@ def revive(expedition_id: int, actor: Any, fighter: object) -> ExpeditionEvent:
         name = figure.display_name
         if figure.character is not None:
             result = character_services.revive(figure.character.pk, actor=actor)
+            take_back_death(expedition, actor, character_id=figure.character.pk)
             return record_event(
                 expedition,
                 KIND_REVIVE,
@@ -508,6 +512,7 @@ def revive(expedition_id: int, actor: Any, fighter: object) -> ExpeditionEvent:
             raise ExpeditionRefusal(words().refusals.not_dead.format(name=name))
         figure.is_dead = False
         figure.save(update_fields=["is_dead"])
+        take_back_death(expedition, actor, figure_id=figure.pk)
         return record_event(
             expedition,
             KIND_REVIVE,

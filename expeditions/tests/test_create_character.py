@@ -200,17 +200,13 @@ class UndoTest(CreateCharacterTestCase):
             [words().create_character.undo_kept.format(name=character.name)],
         )
 
-    def test_a_member_already_taken_out_is_set_aside_and_nothing_changes(self):
+    def test_undo_stops_at_a_member_already_taken_out(self):
         event = self.make()
         character = self.made(event)
         PartyMembership.objects.filter(character=character).delete()
-        with self.assertRaises(undo.SetAside) as refused:
-            self.undo()
-        self.assertEqual(str(refused.exception), words().refusals.undo_changed_since)
+        self.assert_undo_stops(event, words().refusals.undo_changed_since)
         character.refresh_from_db()
         self.assertFalse(character.is_deleted)
-        event.refresh_from_db()
-        self.assertFalse(event.undoable)
 
 
 class EndpointTest(CreateCharacterTestCase):

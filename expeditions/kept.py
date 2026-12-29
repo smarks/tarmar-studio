@@ -64,7 +64,6 @@ from .services import (
     ClosedFight,
     restore_retired,
     retired_rows,
-    turn_began,
 )
 from .wording import words
 
@@ -216,16 +215,13 @@ def restore_kept(
 ) -> list[str]:
     """Put back what a line kept: the characters it deleted, the rows, and
     the fights it closed; and note on it whose fights are open again
-    (:data:`expeditions.services.PAYLOAD_REOPENED`), since it seals them no
-    longer (:mod:`expeditions.undo`).
+    (:data:`expeditions.services.PAYLOAD_REOPENED`), so that none is opened twice
+    (:func:`expeditions.deaths.open_fights_again`).
 
-    The places at the combat table belong to the turn they were left in.
-    Once that turn is over, or combat has ended, they are not put back (a
-    stance would stand that nobody took this turn, and dice thrown for it),
-    and the undo says so; the figures are on the dashboard, and the member in
-    the party, all the same, and are seated afresh when they next fight. The
-    undo says too when an attack is not put back because whoever it was set up
-    with has left the table.
+    The places at the combat table belong to the turn they were left in, which
+    is the turn the table is in: Undo has taken back every turn begun since, and
+    combat ended, before it reaches the line. The undo says when an attack is
+    not put back because whoever it was set up with has left the table.
 
     Args:
         expedition: The expedition, its row locked, and everybody's record
@@ -240,19 +236,13 @@ def restore_kept(
     restore_retired(held[KEPT_CHARACTERS])
     _put_rows_back(held[KEPT_PLACES])
     _put_rows_back(held[KEPT_FIGURES])
-    lines = []
-    # A turn begun, or combat ended, is itself where the turn before is over, and
-    # its undo puts that turn back.
-    if turn_began(expedition) <= event.sequence:
-        lost = _put_rows_back(held[KEPT_TABLE])
-        if any(isinstance(row, Pairing) for row in lost):
-            lines.append(words().log.undo_attacks_not_put_back)
-    elif held[KEPT_TABLE]:
-        lines.append(words().log.undo_places_not_put_back)
+    lost = _put_rows_back(held[KEPT_TABLE])
     reopened = _reopen(expedition, actor, held[KEPT_FIGHTS])
     event.payload = {**event.payload, PAYLOAD_REOPENED: reopened}
     event.save(update_fields=["payload"])
-    return lines
+    if any(isinstance(row, Pairing) for row in lost):
+        return [words().log.undo_attacks_not_put_back]
+    return []
 
 
 def _put_rows_back(rows: Sequence[dict[str, Any]]) -> list[Model]:

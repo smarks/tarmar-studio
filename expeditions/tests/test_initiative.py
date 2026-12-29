@@ -17,7 +17,6 @@ from battle.profiles import tarmar_engine_profile
 from characters.models import Character
 from common.rolling import Roller
 from expeditions import combat, due, initiative, services, undo
-from expeditions import days as day_count
 from expeditions.combat import figure_ref, member_ref
 from expeditions.models import (
     KIND_INITIATIVE_ROLLED,
@@ -30,7 +29,7 @@ from expeditions.seating import NotSeated, seat_ref, seated
 from expeditions.services import ExpeditionRefusal, Unchanged
 from expeditions.wording import words
 
-from .helpers import begin_next_turn, keeping_nothing
+from .helpers import begin_next_turn, press_undo
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
 from .test_encounter_views import found
@@ -413,30 +412,25 @@ class UndoTest(InitiativeTestCase):
         self.expedition.refresh_from_db()
         self.assertIsNone(initiative.of_turn(self.expedition))
 
-    def test_once_a_later_turn_has_begun_undo_passes_over_the_roll(self):
-        """A turn from before Undo took one back stands, and the turn before's
-        lines with it: Undo reaches past them in one press, to the line
-        before."""
-        stepped = day_count.step_days(
-            self.expedition.pk, self.game_master, 1, **self.shown()
-        )
+    def test_after_a_later_turn_the_roll_goes_back_once_the_turn_has(self):
         first = self.roll_now(Named((1,), (2,), (3,)))
-        self.set_initiative_as_shown(member_ref(self.kael.pk), 20)
+        before = self.kept()
         self.next_turn()
-        keeping_nothing(self.expedition.events.get(kind=KIND_TURN))
+        begun = self.expedition.events.get(kind=KIND_TURN)
         self.roll_now(Named(*[(6,)] * 3))
         with self.assertRaises(services.MovedOn):
             undo.undo(self.expedition.pk, self.game_master, first.sequence)
         self.undo_the_turn_s_initiative()
-        offered, _why = undo.next_undo(self.expedition)
-        self.assertEqual(offered, stepped)
+        self.assertEqual(undo.next_undo(self.expedition), (begun, ""))
+        press_undo(self.expedition.pk, self.game_master)
+        self.assertEqual(self.kept(), before)
+        self.expedition.refresh_from_db()
+        self.assertEqual(undo.next_undo(self.expedition), (first, ""))
 
-    def test_an_initiative_changed_since_is_left_and_the_line_set_aside(self):
-        self.roll_now(Named((1,), (2,), (3,)))
+    def test_an_initiative_changed_since_is_left_and_undo_stops(self):
+        line = self.roll_now(Named((1,), (2,), (3,)))
         Expedition.objects.filter(pk=self.expedition.pk).update(initiative={})
-        with self.assertRaises(undo.SetAside) as refused:
-            undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
-        self.assertEqual(str(refused.exception), words().refusals.undo_changed_since)
+        self.assert_undo_stops(line, words().refusals.undo_changed_since)
 
 
 class SetByHandTest(InitiativeTestCase):

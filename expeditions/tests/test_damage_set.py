@@ -25,7 +25,7 @@ from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.models import MAX_INT_FIELD_VALUE, Character
 from common.rolling import RollRecord
-from expeditions import combat, damage_set, encounters, falls, undo, workbench
+from expeditions import combat, damage_set, encounters, falls, workbench
 from expeditions.combat import (
     ATTACKER_ID,
     LET_GO_ATTACKER,
@@ -1209,11 +1209,9 @@ class SetDamagePanelTest(HeldDicePanelTestCase):
 
 
 class RecordTest(DamageSetTestCase):
-    def test_the_line_is_undoable_and_seals_with_the_character(self):
+    def test_the_line_names_the_blow_it_set(self):
         action = self.bitten()
         line = self.set(action, 1, 0)
-        self.assertTrue(line.undoable)
-        self.assertEqual(undo._touched(line), {self.kael.pk})
         self.assertEqual(line.payload[damage_set.PAYLOAD_ACTION], action.sequence)
         self.assertEqual(action.kind, KIND_ACTION)
 

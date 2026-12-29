@@ -8,7 +8,7 @@ Undo offers the line before it. Backwards it changes nothing.
 
 A line of the removed kind can still be written marked undoable after the
 migration, by the release still serving during a deploy or by one rolled
-back to, so Undo passes over such a line by its kind as well.
+back to. To Undo a line of a kind no longer in the code is no entry.
 """
 
 from importlib import import_module
@@ -75,6 +75,7 @@ class ActAgainLinesMigrationTest(TransactionTestCase):
             sequence=1,
             kind=KIND_DAYS,
             message="One day passed.",
+            payload={"before": 0, "after": 0},
             undoable=True,
         )
         event_then.objects.create(
@@ -100,7 +101,6 @@ class ActAgainLinesMigrationTest(TransactionTestCase):
         self.assertEqual((offered.sequence, why_not), (1, ""))
         # The log still shows the line, from what it stored, unmarked.
         old = table.events.get(sequence=2)
-        self.assertFalse(old.is_final)
         drawn = render_to_string(
             "expeditions/_log.html",
             {"expedition": table, "log": {"events": [old]}, "can_change": False},
@@ -112,7 +112,8 @@ class ActAgainLinesMigrationTest(TransactionTestCase):
 class ALineOfTheRemovedKindMarkedUndoableTest(ExpeditionTestCase):
     """At the newest migration, a line of the removed kind written marked
     undoable after an ordinary one, as an old release could still write it:
-    Undo passes over it to the ordinary line and takes that back."""
+    it is of no kind the code knows, and so no entry of Undo's, which takes back
+    the ordinary line."""
 
     def test_undo_passes_over_it(self) -> None:
         day = day_count.step_days(
@@ -126,6 +127,7 @@ class ALineOfTheRemovedKindMarkedUndoableTest(ExpeditionTestCase):
             message=OLD_LINE,
             undoable=True,
         )
+        self.expedition.refresh_from_db()
         offered, why_not = undo.next_undo(self.expedition)
         assert offered is not None
         self.assertEqual((offered.sequence, why_not), (day.sequence, ""))

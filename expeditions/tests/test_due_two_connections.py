@@ -254,7 +254,9 @@ class TwoConnectionsTest(TransactionTestCase):
 
     def test_a_member_added_on_the_party_s_page_while_undo_waits_stays(self) -> None:
         put_back, add = self.put_back_and_add()
-        self.assertIsInstance(self.while_held(add, put_back), undo.SetAside)
+        refused = self.while_held(add, put_back)
+        self.assertIsInstance(refused, services.ExpeditionRefusal)
+        self.assertEqual(str(refused), words().refusals.undo_changed_since)
         self.assertEqual(self.table.party.memberships.count(), 2)
 
     def initiative_owed(self) -> list[due.RollShown]:
@@ -417,9 +419,10 @@ class TwoConnectionsTest(TransactionTestCase):
         )
 
     def test_two_expeditions_that_share_two_characters_do_not_deadlock(self) -> None:
-        """One undoes its set while the other accepts its own: they meet on
-        the character both take first. Had the undo begun with the newest
-        save, it would hold the one the other wants next."""
+        """One undoes the newest save of its set while the other accepts its
+        own: they meet on the character both take first. Had the undo locked
+        that save's character alone, it would hold the one the other wants
+        next."""
         other = self.both_dying_in_another_expedition()
         first_set = self.accept_all_saves(self.table.fresh())()
         begin_next_turn(other.pk, self.table.game_master, 0)
@@ -432,7 +435,8 @@ class TwoConnectionsTest(TransactionTestCase):
             then=accept,
         )
         # The other's saves are the newer, so the undo finds the record changed.
-        self.assertIsInstance(undone, undo.SetAside)
+        self.assertIsInstance(undone, services.ExpeditionRefusal)
+        self.assertEqual(str(undone), words().refusals.undo_changed_since)
         self.assertEqual(other.events.filter(kind=KIND_SURVIVAL_SAVE).count(), 2)
 
     def test_a_change_to_several_characters_takes_the_lowest_first(self) -> None:

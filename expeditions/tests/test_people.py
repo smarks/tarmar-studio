@@ -51,10 +51,10 @@ from expeditions.models import (
     ExpeditionFigure,
     Pairing,
 )
-from expeditions.panels import drawn
+from expeditions.panels import HAPPENED_PANELS
 from expeditions.seating import figure_ref, member_ref
 from expeditions.services import TAKEN_AT, TAKEN_CHARACTER
-from expeditions.views import CARD_CHANGE_PANELS, PANEL_COMBAT
+from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 from parties.models import PartyMembership, seat_character
 
@@ -395,7 +395,7 @@ class PersonFigureTest(PeopleTestCase):
             f"{condition.fatigue - 1}/{condition.fatigue_maximum}",
             answer["cards"][figure_card_name(self.person.pk)],
         )
-        self.assertEqual(list(answer["panels"]), list(drawn(PANEL_COMBAT)))
+        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
         # No log line is written, and none is said.
         self.assertNotIn("said", answer)
         self.assertEqual(self.kinds(), kinds)

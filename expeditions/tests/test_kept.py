@@ -12,6 +12,7 @@ from django.core import serializers
 from django.db import connection
 from django.db.models import Model
 from django.test import TransactionTestCase
+from django.utils import timezone
 
 from characters import services as character_services
 from characters.models import Character
@@ -30,7 +31,7 @@ from expeditions.models import (
 from expeditions.payload_keys import KEPT
 from expeditions.seating import DEFENDING, figure_ref, member_ref
 from expeditions.services import PAYLOAD_CLOSED, PAYLOAD_REOPENED
-from expeditions.undo import PAYLOAD_UNDONE, next_undo
+from expeditions.undo import PAYLOAD_UNDONE
 from expeditions.wording import words
 from parties.models import PartyMembership
 
@@ -204,56 +205,43 @@ class AFigureRemovedTest(KeptTestCase):
     def test_with_its_encounter_off_the_dashboard_it_stays_gone(self):
         (mate,) = self.stand()
         line = self.remove(mate)
-        keeping_nothing(self.clear(mate.encounter_id))
-        with self.assertRaises(undo.SetAside) as refused:
-            self.undo()
-        self.assertEqual(str(refused.exception), words().refusals.undo_changed_since)
-        line.refresh_from_db()
-        self.assertFalse(line.undoable)
+        Encounter.objects.filter(pk=mate.encounter_id).update(cleared_at=timezone.now())
+        self.assert_undo_stops(line, words().refusals.undo_changed_since)
         self.assertFalse(ExpeditionFigure.objects.filter(pk=mate.pk).exists())
 
-    def test_its_place_belongs_to_the_turn_it_was_left_in(self):
-        """Once that turn is over the figure comes back and its place does
-        not, which the undo says; one with no place has nothing said."""
+    def test_after_a_turn_or_the_end_of_combat_since_its_place_comes_back(self):
+        """What was begun or ended since goes back first, so the table is in
+        the turn the figure was removed in."""
 
-        def end_combat() -> None:
-            self.combat_ended_for_good()
+        def end_combat() -> ExpeditionEvent | None:
+            return combat.end_combat(self.expedition.pk, self.game_master)
 
-        def next_turn() -> None:
+        def next_turn() -> ExpeditionEvent:
             self.expedition.refresh_from_db()
-            # As one from before Undo took it back, which stands.
-            keeping_nothing(
-                begin_next_turn(
-                    self.expedition.pk, self.game_master, self.expedition.turn
-                )
+            return begin_next_turn(
+                self.expedition.pk, self.game_master, self.expedition.turn
             )
 
-        said = [words().log.undo_places_not_put_back]
-        for ends in (next_turn, end_combat):
-            for seated, lines in ((True, said), (False, [])):
-                with self.subTest(ends=ends.__name__, seated=seated):
-                    (mate,) = self.stand()
-                    # Somebody is at the table, for combat to end.
-                    if not Pairing.objects.exists():
-                        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
-                    if seated:
-                        pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
-                    line = self.remove(mate)
-                    ends()
-                    self.assertEqual(self.assert_undoes(line).lines, lines)
-                    self.assertIn(mate.pk, self.standing())
-                    self.assertFalse(Seat.objects.filter(figure=mate).exists())
+        for since in (next_turn, end_combat):
+            with self.subTest(since=since.__name__):
+                (mate,) = self.stand()
+                pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
+                table = as_they_stand([*Seat.objects.all(), *Pairing.objects.all()])
+                line = self.remove(mate)
+                newest = since()
+                assert newest is not None
+                self.assert_undoes(newest)
+                self.assertEqual(self.assert_undoes(line).lines, [])
+                self.assertIn(mate.pk, self.standing())
+                self.assertEqual(
+                    as_they_stand([*Seat.objects.all(), *Pairing.objects.all()]), table
+                )
 
-    def test_a_line_that_kept_nothing_is_passed_over_in_silence(self):
+    def test_undo_stops_at_a_line_that_kept_nothing(self):
         """One written before lines kept what they took."""
         (mate,) = self.stand()
-        added = self.expedition.events.last()
-        line = keeping_nothing(self.remove(mate))
-        self.assertFalse(line.is_final)
-        offered = undo.offer(self.expedition)
-        self.assertEqual(
-            (offered.event, offered.last_stands, offered.passed_over),
-            (added, "", ()),
+        self.assert_undo_stops(
+            keeping_nothing(self.remove(mate)), words().refusals.undo_not_held
         )
 
 
@@ -328,10 +316,10 @@ class APersonRemovedTest(KeptTestCase):
         character.refresh_from_db()
         self.assertEqual((character.is_deleted, character.deleted_at), (True, by_hand))
         self.assertIn(guard.pk, self.standing())
-        # Their fight stays closed, and still seals the blow before it.
+        # Their fight stays closed, and Undo stops at the blow before it.
         self.assertEqual(self.history(character), history)
         self.assertIsNone(Seat.objects.get(figure=guard).started_pools)
-        self.assertNotEqual(next_undo(self.expedition)[0], blow)
+        self.assert_undo_stops(blow, words().refusals.undo_changed_since)
 
     def test_one_who_died_on_their_sheet_since_has_their_fight_stay_closed(self):
         guard, blow = self.a_guard_struck()
@@ -342,7 +330,9 @@ class APersonRemovedTest(KeptTestCase):
         self.assert_undoes(line)
         self.assertFalse(Character.objects.get(pk=character.pk).is_deleted)
         self.assertIsNone(Seat.objects.get(figure=guard).started_pools)
-        self.assertNotEqual(next_undo(self.expedition)[0], blow)
+        self.assert_undo_stops(
+            blow, words().refusals.undo_dead.format(name=guard.display_name)
+        )
 
     def test_every_record_it_writes_to_is_locked_together_first(self):
         """One removed is no longer the expedition's, so the line names them."""
@@ -385,25 +375,26 @@ class AnEncounterClearedTest(KeptTestCase):
         self.assertFalse(Character.objects.get(pk=guard.character_id).is_deleted)
         self.assertEqual(as_they_stand(rows), before)
 
-    def test_a_fight_closed_again_since_seals_it(self):
+    def test_a_fight_fought_again_since_goes_back_before_it(self):
         """Kael's fight, closed with the clearing, was fought again and ended:
-        his history has moved on."""
-        self.act(A_BLOW)
+        each goes back in its turn, and his history is whole again."""
+        first = self.act(A_BLOW)
         line = self.clear(self.wolf.encounter_id)
         (other,) = self.stand()
-        self.act(A_BLOW, pair(self.expedition.pk, figure_ref(other.pk), self.kael_ref))
-        self.combat_ended_for_good()
-        self.undo()  # The other's arrival.
-        reached = undo._walk_back(self.expedition)
-        self.assertIn(line, reached.passed_over[undo.PassedOver.SEALED])
+        added = self.expedition.events.last()
+        again = self.act(
+            A_BLOW, pair(self.expedition.pk, figure_ref(other.pk), self.kael_ref)
+        )
+        ended = combat.end_combat(self.expedition.pk, self.game_master)
+        assert ended is not None and added is not None
+        for since in (ended, again, added, line, first):
+            self.assert_undoes(since)
+        self.assertEqual(self.damage(), (0, 0))
 
     def test_an_encounter_gone_since_is_not_brought_back(self):
         line = self.clear(self.wolf.encounter_id)
         Encounter.objects.filter(pk=self.wolf.encounter_id).delete()
-        with self.assertRaises(undo.SetAside):
-            self.undo()
-        line.refresh_from_db()
-        self.assertFalse(line.undoable)
+        self.assert_undo_stops(line, words().refusals.undo_changed_since)
 
     def test_one_whose_fight_it_closed_and_who_has_left_is_locked_too(self):
         """Nothing but the line still names him: not the party, and no seat."""

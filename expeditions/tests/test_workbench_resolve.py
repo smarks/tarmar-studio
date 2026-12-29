@@ -12,6 +12,7 @@ resolving.
 import re
 from unittest import mock
 
+from django.utils import timezone
 from django.utils.html import escape
 
 from characters.models import Character
@@ -719,13 +720,15 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
 
     def test_a_stance_taken_by_hand_over_a_response_s_defend_is_no_action(self):
         """A Prone taken by hand while the response's Defend is held records
-        the Defend in its table state; it did not take it, so undoing the
-        blow gives the action back."""
-        self.kael_strikes_the_wolf(DEFENDING)
+        the Defend in its table state; it did not take it, so with the blow
+        taken back the action is there again."""
+        blow = self.kael_strikes_the_wolf(DEFENDING)
         combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, PRONE, True
         )
-        self.undo_last()
+        # Undo stops at the Prone: the blow's line marked, as an undo would.
+        blow.undone_at = timezone.now()
+        blow.save(update_fields=["undone_at"])
         self.choose(actor=self.wolf_ref)
         self.assertEqual(self.read().actor_acted, "")
 

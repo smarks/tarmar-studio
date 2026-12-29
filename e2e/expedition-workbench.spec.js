@@ -797,9 +797,11 @@ test.describe('The adventure dashboard: the combat workbench', () => {
         const undo = page.locator('#expedition-undo');
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
         await expect(undo).toHaveCount(0);
-        for (const id of ['expedition-undo-would', 'expedition-undo-stopped']) {
-            await expect(page.locator(`#${id}`)).toBeVisible();
-        }
+        // It names the entry it is stopped at, and who the battle holds.
+        const newest = (await page.locator(`${LOG_ENTRY} .expedition-log-line`).first().textContent()).trim();
+        const stopped = page.locator('#expedition-undo-stopped');
+        await expect(stopped).toContainText(newest);
+        await expect(stopped).toContainText(held);
 
         // The link opens the battle's own page. With the battle gone, the
         // member can be chosen again, their save is shown and the line undone,
