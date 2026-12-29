@@ -1,9 +1,9 @@
 {% comment %}
 An action's outcome on the combat workbench (expeditions.workbench.Outcome):
 its heading, the engine's lines as the log draws them (one summary, the
-rest under it, issue #521) without their asides, and what it took from each figure. Above the
-choices, the action last resolved, kept as the workbench moves on to the next
-actor (issue #520).
+rest under it, issue #521) without their asides, what it took from each figure,
+and who settles a bleeding. Above the choices, the action last resolved, kept as
+the workbench moves on to the next actor (issue #520).
 
 Takes outcome and outcome_id.
 {% endcomment %}
@@ -13,4 +13,5 @@ Takes outcome and outcome_id.
     {% if outcome.entry.heading %}<p class="expedition-workbench-outcome-summary">{{ outcome.entry.heading }}</p>{% endif %}
     {% include "expeditions/_log_details.html" with details=outcome.entry.details %}
     {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
+    {% if outcome.note %}<p class="expedition-workbench-loss">{{ outcome.note }}</p>{% endif %}
 </div>

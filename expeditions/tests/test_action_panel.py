@@ -6,6 +6,7 @@ from dataclasses import replace
 from unittest import mock
 
 import tarmar_rules
+from django.utils.html import escape
 
 from battle.roll_lines import DAMAGE_PURPOSE
 from battle.roll_outcomes import ATTACK_PURPOSE
@@ -24,7 +25,7 @@ from expeditions.models import (
 from expeditions.seating import DEFENDING, DODGING, WEAPON, seated, weapon_kept
 from expeditions.wording import words
 
-from .helpers import pair
+from .helpers import action_shown, pair
 from .test_action_due import SHOT_RANGE, ActionDueTestCase
 from .test_damage_set import STAND_IN_PURPOSE, a_craft_standing
 from .test_workbench_resolve import DAMAGE_FACE
@@ -160,6 +161,39 @@ class EachStateTest(ActionPanelTestCase):
         self.assertIn("Fang (the old one) is bleeding", effects)
         self.assertIn("Kael looses a second shot this turn", effects)
         self.assertFalse([line for line in effects if "adjDEX" in line])
+        # Who settles it is said once, in the page's words, and last.
+        said = words().workbench.bleeding_to_settle
+        self.assertEqual((effects.count(said), effects[-1]), (1, said))
+
+    def test_who_settles_a_bleeding_is_said_until_the_next_action(self):
+        """On the panel before it is accepted, and under the action last
+        resolved after: once in each."""
+        self.chosen()
+        self.throw(20, self.hit(), 1, 1, 1)
+        self.assert_said_of_the_bleeding(1)
+
+    def test_nothing_is_said_of_bleeding_where_nobody_bleeds(self):
+        self.chosen()
+        self.throw(self.hit(), 1)
+        self.assert_said_of_the_bleeding(0)
+
+    def assert_said_of_the_bleeding(self, times: int) -> None:
+        said = words().workbench.bleeding_to_settle
+        self.login_as(self.game_master)
+        self.assertEqual(self.panel().effects.count(said), times)
+        self.assertEqual(self.times_said(said), times)
+        shown = self.drawn()
+        action_due.accept(
+            self.expedition.pk, self.game_master, action_shown(self.read(), shown), {}
+        )
+        last = self.read().last_blow
+        assert last is not None
+        self.assertEqual(last.note, said if times else "")
+        self.assertEqual(self.times_said(said), times)
+
+    def times_said(self, sentence: str) -> int:
+        page = self.client.get(self.url("dashboard")).content.decode()
+        return page.count(escape(sentence))
 
     def test_the_highest_face_is_a_critical_for_a_blow_a_shot_and_bare_hands(self):
         """What the panel says of every attack (``attack_needs``). The engine

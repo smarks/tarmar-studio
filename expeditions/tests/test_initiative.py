@@ -19,6 +19,7 @@ from common.rolling import Roller
 from expeditions import combat, due, initiative, services, undo
 from expeditions.combat import figure_ref, member_ref
 from expeditions.models import (
+    EVENT_SEQUENCE,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
     KIND_TURN,
@@ -244,7 +245,7 @@ class KeptForTheTurnTest(InitiativeTestCase):
             self.roll_now()
         self.assertEqual(
             str(refused.exception),
-            words().refusals.initiative_already_rolled.format(turn=0),
+            words().refusals.initiative_already_rolled_before_first,
         )
         self.assertEqual((self.kept(), self.kinds()), (kept, kinds))
 
@@ -371,7 +372,7 @@ class JoinedSinceTest(InitiativeTestCase):
             self.roll_now()
         self.assertEqual(
             str(refused.exception),
-            words().refusals.initiative_already_rolled.format(turn=0),
+            words().refusals.initiative_already_rolled_before_first,
         )
 
     def test_one_who_rolled_and_fell_since_is_marked_where_they_stand(self):
@@ -421,6 +422,8 @@ class UndoTest(InitiativeTestCase):
         with self.assertRaises(services.MovedOn):
             undo.undo(self.expedition.pk, self.game_master, first.sequence)
         self.undo_the_turn_s_initiative()
+        said = self.expedition.events.latest(EVENT_SEQUENCE).lines
+        self.assertEqual(said, [words().log.undo_initiative_new_dice])
         self.assertEqual(undo.next_undo(self.expedition), (begun, ""))
         press_undo(self.expedition.pk, self.game_master)
         self.assertEqual(self.kept(), before)
@@ -454,9 +457,8 @@ class SetByHandTest(InitiativeTestCase):
         self.assertEqual(line.payload[initiative.PAYLOAD_BEFORE], before)
         self.assertEqual(
             line.message,
-            words().log.initiative_set.format(
+            words().log.initiative_set_before_first.format(
                 name=self.wolf.display_name,
-                turn=0,
                 total=30,
                 before=before[initiative.ORDER][0][initiative.TOTAL]
                 if before[initiative.ORDER][0][initiative.REF] == wolf
@@ -474,8 +476,10 @@ class SetByHandTest(InitiativeTestCase):
         self.set_initiative_as_shown(wolf, -30)
         self.assertEqual(self.order()[-1], wolf)
         # Undo puts back what the line found, one press each.
-        undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
+        undone = undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
         self.assertEqual(self.totals()[wolf], 30)
+        # A total set rolled nothing, so nothing is said of new dice.
+        self.assertEqual(undone.lines, [])
         undo.undo(self.expedition.pk, self.game_master, self.shown_undo())
         self.assertEqual(self.kept(), before)
 
@@ -525,7 +529,7 @@ class SetByHandTest(InitiativeTestCase):
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.set_initiative_as_shown(kael, 5)
         self.assertEqual(
-            str(refused.exception), refusals.initiative_set_before_roll.format(turn=0)
+            str(refused.exception), refusals.initiative_set_before_roll_before_first
         )
         self.roll_now(Named((2,), (5,), (3,)))
         kept = self.kept()
@@ -591,10 +595,10 @@ class ThePanelTest(CombatPanelTestCase):
             self.rows(strip), [self.kael_ref, member_ref(self.mira.pk), self.wolf_ref]
         )
         said = words().combat_panel
-        self.assertIn(escape(said.initiative_heading.format(turn=0)), strip)
+        self.assertIn(escape(said.initiative_heading_before_first), strip)
         self.assertIn(escape(said.initiative_waiting), strip)
         self.assertNotIn("data-initiative-total", strip)
-        self.assertNotIn(escape(said.initiative_none.format(turn=0)), strip)
+        self.assertNotIn(escape(said.initiative_none_before_first), strip)
 
     def test_every_roll_and_accept_all_are_sent_where_they_are_taken(self):
         strip = self.strip()

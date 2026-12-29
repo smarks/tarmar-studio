@@ -5,6 +5,8 @@ the blows struck in it can be taken back again."""
 from typing import Any
 from unittest import mock
 
+from django.db import transaction
+
 from characters import services as character_services
 from characters.models import Character
 from expeditions import combat, services, undo
@@ -12,19 +14,27 @@ from expeditions.models import (
     KIND_COMBAT_ENDED,
     KIND_ENDED,
     KIND_FIGHT_CLOSED,
+    KIND_LEFT_TABLE,
     ExpeditionEvent,
     Pairing,
     Seat,
     Workbench,
 )
 from expeditions.payload_keys import KEPT
-from expeditions.seating import DEFENDING, PRONE, member_ref
+from expeditions.seating import DEFENDING, PRONE, SEAT_ID, member_ref
 from expeditions.services import PAYLOAD_REOPENED, ExpeditionRefusal
 from expeditions.wording import words
 from parties.models import seat_character
 
-from .helpers import begin_next_turn, keeping_nothing, pair, set_stance
-from .test_close_and_undo import A_BLOW
+from .helpers import (
+    ON_THE_SHEET,
+    begin_next_turn,
+    keeping_nothing,
+    pair,
+    set_stance,
+    stopped_by_the_dead,
+)
+from .test_close_and_undo import A_BLOW, A_MISS
 from .test_kept import as_they_stand
 from .test_undo_roster import RosterUndoTestCase
 
@@ -376,9 +386,7 @@ class AFightClosedTest(EndedTestCase):
         self.leaves(self.kael)
         line = self.closed_by_the_next_change()
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
-        self.assert_undo_stops(
-            line, words().refusals.undo_dead.format(name=self.kael.name)
-        )
+        self.assert_undo_stops(line, stopped_by_the_dead(self.kael.name, ON_THE_SHEET))
         self.assertFalse(Seat.objects.filter(member=self.kael).exists())
         # On their own sheet: they have no card here.
         character_services.revive(self.kael.pk, actor=self.game_master)
@@ -405,6 +413,168 @@ class AFightClosedTest(EndedTestCase):
         )
 
 
+class APlaceLetGoTest(EndedTestCase):
+    """The place of one who left on the party's page with no fight open."""
+
+    def let_go_by_the_next_change(self) -> tuple[ExpeditionEvent, ExpeditionEvent]:
+        """Out of the party and let go as the wolf defends: the place's line,
+        and the wolf's."""
+        self.leaves(self.kael)
+        stance = set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        assert stance is not None
+        self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+        return self.expedition.events.get(kind=KIND_LEFT_TABLE), stance
+
+    def test_undo_goes_past_it_and_past_what_they_did(self):
+        """Kael goes down and is removed on the party's page; something is pressed.
+        Everything older can still go back."""
+        older = services.set_member_pools(
+            self.expedition.pk, self.game_master, self.mira.pk, fatigue=1
+        )
+        blow = self.act(A_MISS)
+        Seat.objects.update(started_pools=None)
+        down = self.goes_down(self.kael_ref)
+        seat = Seat.objects.get(member=self.kael)
+        before = as_they_stand((seat, self.wolf_at_kael))
+        line, stance = self.let_go_by_the_next_change()
+        said = words()
+        self.assertEqual(
+            line.message,
+            said.log.left_table.format(
+                name="Kael", reason=said.combat_panel.closed_left
+            ),
+        )
+        self.assertEqual(self.fight_lines(), [])
+        # The release before knows no undo of it, and is told so.
+        self.assertFalse(line.undoable)
+
+        self.assert_undoes(stance)
+        self.assertEqual(self.assert_undoes(line).lines, [])
+        self.assertEqual(as_they_stand((seat, self.wolf_at_kael)), before)
+        self.assertFalse(self.in_the_party())
+        self.assertEqual(self.assert_undoes(down).lines, [])
+        self.assert_undoes(blow)
+        self.assert_undoes(older)
+
+    def test_so_it_does_once_they_are_added_again(self):
+        down = self.goes_down(self.kael_ref)
+        line, stance = self.let_go_by_the_next_change()
+        added = self.add_kael()
+        for event in (added, stance, line, down):
+            self.assert_undoes(event)
+        self.assertFalse(self.in_the_party())
+
+    def test_added_again_on_the_party_s_page_they_have_the_place_they_had(self):
+        down = self.goes_down(self.kael_ref)
+        seat = Seat.objects.get(member=self.kael)
+        line, stance = self.let_go_by_the_next_change()
+        seat_character(self.party, self.kael.pk, by=self.player)
+        for event in (stance, line):
+            self.assert_undoes(event)
+        self.assertEqual(Seat.objects.get(member=self.kael).pk, seat.pk)
+        self.assert_undoes(down)
+        self.assertTrue(self.in_the_party())
+
+    def test_back_and_gone_again_with_nothing_done_there_is_no_second_line(self):
+        """What they did was done from the place they had before, whether its line
+        names that place or, as an old card's did, only who."""
+        for names_the_place in (True, False):
+            with (
+                self.subTest(names_the_place=names_the_place),
+                transaction.atomic(),
+            ):
+                down = self.goes_down(self.kael_ref)
+                if not names_the_place:
+                    down.payload.pop(SEAT_ID)
+                    down.save()
+                self.let_go_by_the_next_change()
+                seat_character(self.party, self.kael.pk, by=self.player)
+                Seat.objects.create(expedition=self.expedition, member=self.kael)
+                self.leaves(self.kael)
+                self.expedition.refresh_from_db()
+                combat.clear_departed(self.expedition, self.game_master)
+                self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+                self.assertEqual(
+                    self.expedition.events.filter(kind=KIND_LEFT_TABLE).count(), 1
+                )
+                transaction.set_rollback(True)
+            self.expedition.refresh_from_db()
+
+    def test_no_place_is_made_to_hold_nothing(self):
+        """A place let go with no line, as the release before did: what they did
+        there goes back, and leaves none behind."""
+        down = self.goes_down(self.kael_ref)
+        Seat.objects.filter(member=self.kael).delete()
+        self.assert_undoes(down)
+        self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+
+    def test_every_line_that_says_what_a_seat_did_brings_its_line(self):
+        """And a seat nothing in the log is about, or only what was undone, goes
+        without one."""
+
+        def nothing() -> None:
+            pass
+
+        def an_undone_line() -> None:
+            self.goes_down(self.kael_ref)
+            self.undo()
+
+        def an_action_of_theirs() -> None:
+            self.act(A_MISS, pair(self.expedition.pk, self.kael_ref, self.wolf_ref))
+
+        def an_action_at_them() -> None:
+            self.act(A_MISS)
+
+        def a_free_choice() -> None:
+            self.goes_down(self.kael_ref)
+
+        def an_old_card_s() -> None:
+            line = self.goes_down(self.kael_ref)
+            line.payload.pop(SEAT_ID)
+            line.save()
+
+        def a_turn_begun() -> None:
+            Seat.objects.filter(member=self.kael).update(table_state={DEFENDING: True})
+            begin_next_turn(self.expedition.pk, self.game_master, 0)
+
+        for does, has_a_line in (
+            (nothing, False),
+            (an_undone_line, False),
+            (an_action_of_theirs, True),
+            (an_action_at_them, True),
+            (a_free_choice, True),
+            (an_old_card_s, True),
+            (a_turn_begun, True),
+        ):
+            with self.subTest(does=does.__name__), transaction.atomic():
+                Seat.objects.get_or_create(expedition=self.expedition, member=self.kael)
+                does()
+                Seat.objects.update(started_pools=None)
+                self.leaves(self.kael)
+                self.expedition.refresh_from_db()
+                combat.clear_departed(self.expedition, self.game_master)
+                self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+                self.assertEqual(
+                    self.expedition.events.filter(kind=KIND_LEFT_TABLE).exists(),
+                    has_a_line,
+                )
+                transaction.set_rollback(True)
+            self.expedition.refresh_from_db()
+
+    def test_with_the_character_gone_the_place_stays_empty(self):
+        """The line goes back all the same, with nobody to seat; what they did
+        stops Undo, for nothing can bring them back."""
+        down = self.goes_down(self.kael_ref)
+        line, stance = self.let_go_by_the_next_change()
+        Character.objects.get(pk=self.kael.pk).delete()
+        self.assert_undoes(stance)
+        self.assert_undoes(line)
+        self.assertFalse(Seat.objects.filter(member=self.kael.pk).exists())
+        self.assert_undo_stops(down, words().refusals.undo_gone)
+
+
 class ReopenedTest(EndedTestCase):
     def end(self) -> ExpeditionEvent:
         return services.end_expedition(self.expedition.pk, self.game_master)
@@ -412,6 +582,17 @@ class ReopenedTest(EndedTestCase):
     def reopen(self) -> None:
         services.reopen_expedition(self.expedition.pk, self.game_master)
         self.expedition.refresh_from_db()
+
+    def test_while_it_is_ended_the_page_offers_no_undo(self):
+        """No press would be taken: the page names no line, stopped or not."""
+        self.act(A_BLOW)
+        self.end()
+        self.expedition.refresh_from_db()
+        self.assertEqual(undo.offer(self.expedition), undo.Offer(None))
+        with self.assertRaisesMessage(ExpeditionRefusal, words().refusals.ended):
+            undo.undo(self.expedition.pk, self.game_master, 1)
+        self.reopen()
+        self.assertIsNotNone(undo.offer(self.expedition).event)
 
     def test_the_fight_goes_on_and_the_blow_before_the_end_goes_back(self):
         blow = self.act(A_BLOW)

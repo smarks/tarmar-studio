@@ -184,6 +184,21 @@ def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
     return given
 
 
+#: Where Undo says somebody dead can be revived: a monster on its card, one who
+#: has left the party on their sheet, any other character on either.
+ON_THE_CARD = "undo_revive_card"
+ON_THE_SHEET = "undo_revive_sheet"
+ON_EITHER = "undo_revive_either"
+
+
+def stopped_by_the_dead(name: str, where: str = ON_EITHER) -> str:
+    """What Undo says at a line about somebody who is dead."""
+    refusals = words().refusals
+    return refusals.undo_dead.format(
+        name=name, revive=getattr(refusals, where).format(name=name)
+    )
+
+
 class _MiddleFaces(RollerDraws):
     """Draws whose every die lands on its middle face."""
 
@@ -457,6 +472,12 @@ class ExpeditionTestCase(BaseTestCase):
         assert offered is not None
         self.assertEqual(offered.kind, KIND_INITIATIVE_ROLLED)
         undo.undo(self.expedition.pk, self.game_master, offered.sequence)
+
+    def in_its_turn(self, **body: Any) -> dict[str, Any]:
+        """What a control sends that says which turn its page was drawn in, as
+        End combat, Unpair, Mark dead and Revive do, drawn now."""
+        turn = Expedition.objects.get(pk=self.expedition.pk).turn
+        return {"turn": str(turn), **body}
 
     def post_next_turn(self, turn: object) -> Any:
         """Begin the next turn over the wire, as :func:`begin_next_turn`

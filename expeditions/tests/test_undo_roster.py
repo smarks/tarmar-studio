@@ -26,7 +26,16 @@ from expeditions.services import PAYLOAD_REOPENED
 from expeditions.wording import words
 from parties.models import Party, PartyMembership, seat_character
 
-from .helpers import LiveBoard, begin_next_turn, keeping_nothing, pair, set_stance
+from .helpers import (
+    ON_EITHER,
+    ON_THE_SHEET,
+    LiveBoard,
+    begin_next_turn,
+    keeping_nothing,
+    pair,
+    set_stance,
+    stopped_by_the_dead,
+)
 from .test_close_and_undo import A_BLOW
 from .test_kept import A_SECRET, KeptTestCase, as_they_stand
 
@@ -102,8 +111,12 @@ class AMemberRemovedTest(RosterUndoTestCase):
         line = self.remove_kael()
         seat_character(self.party, self.kael.pk, by=self.player)
         again = as_they_stand([self.kael_s_place()])
-        self.assert_stops(line)
+        self.assert_stops(line, words().refusals.undo_back_in_party.format(name="Kael"))
         self.assertEqual(as_they_stand([self.kael_s_place()]), again)
+        # Done as it says, Undo goes on.
+        self.kael_s_place().delete()
+        self.assert_undoes(line)
+        self.assertTrue(self.in_the_party())
 
     def test_with_the_party_disbanded_changed_or_the_record_gone_they_stay_out(self):
         def disband() -> None:
@@ -116,13 +129,16 @@ class AMemberRemovedTest(RosterUndoTestCase):
         def leave_the_site() -> None:
             Character.objects.get(pk=self.kael.pk).delete()
 
+        # The first two can be put right, and the page says so.
         ways: tuple[Callable[[], None], ...] = (disband, change, leave_the_site)
         for way in ways:
             with self.subTest(way=way.__name__):
                 line = self.remove_kael()
                 way()
                 self.expedition.refresh_from_db()
-                self.assert_stops(line)
+                self.assert_stops(
+                    line, words().refusals.undo_gone if way is leave_the_site else ""
+                )
                 self.assertFalse(self.in_the_party())
                 # As it was, for the next: Undo is stopped at nothing.
                 self.nothing_to_undo()
@@ -131,6 +147,12 @@ class AMemberRemovedTest(RosterUndoTestCase):
                     Expedition.objects.update(party=self.party)
                     self.expedition.refresh_from_db()
                     seat_character(self.party, self.kael.pk, by=self.player)
+
+    def test_with_the_party_s_record_gone_they_stay_out(self):
+        line = self.remove_kael()
+        self.party.delete()
+        self.expedition.refresh_from_db()
+        self.assert_stops(line, words().refusals.undo_gone)
 
     def test_a_seat_they_took_and_left_since_gives_way_to_the_one_they_had(self):
         """Back on the party's page, seated here, and gone there again: the
@@ -224,13 +246,40 @@ class AMemberAddedTest(RosterUndoTestCase):
         self.assert_undoes(added)
         self.assertFalse(self.in_the_party())
 
-    def test_one_who_left_and_came_back_on_the_party_s_page_stays(self):
+    def test_a_place_given_up_since_lets_undo_go_on(self):
+        """On the party's page: they are out already, or in it again by somebody
+        else's hand, and the party is left as it is either way."""
+        for back in (False, True):
+            with self.subTest(back=back):
+                self.party.memberships.filter(character=self.kael).delete()
+                line = self.add_kael()
+                self.kael_s_place().delete()
+                if back:
+                    seat_character(self.party, self.kael.pk, by=self.player)
+                self.assertEqual(
+                    self.assert_undoes(line).lines, [words().log.undo_place_given_up]
+                )
+                self.assertEqual(self.in_the_party(), back)
+
+    def test_a_party_disbanded_can_be_restored(self):
         self.kael_s_place().delete()
         line = self.add_kael()
-        self.kael_s_place().delete()
-        seat_character(self.party, self.kael.pk, by=self.player)
+        Party.objects.filter(pk=self.party.pk).update(is_deleted=True)
+        self.expedition.refresh_from_db()
         self.assert_stops(line)
-        self.assertTrue(self.in_the_party())
+        Party.objects.filter(pk=self.party.pk).update(is_deleted=False)
+        self.expedition.refresh_from_db()
+        self.assertEqual(undo.next_undo(self.expedition), (line, ""))
+
+    def test_one_dead_who_has_left_no_card_is_revived_on_their_sheet(self):
+        line = services.set_member_pools(
+            self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
+        )
+        assert line is not None
+        Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
+        self.assert_stops(line, stopped_by_the_dead("Kael", ON_EITHER))
+        self.kael_s_place().delete()
+        self.assert_stops(line, stopped_by_the_dead("Kael", ON_THE_SHEET))
 
     def test_one_who_has_died_since_is_not_taken_out_until_revived(self):
         self.kael_s_place().delete()
@@ -238,7 +287,7 @@ class AMemberAddedTest(RosterUndoTestCase):
         death = services.mark_member_dead(
             self.expedition.pk, self.game_master, self.kael.pk, cause="a fall"
         )
-        self.assert_stops(death, words().refusals.undo_dead.format(name=self.kael.name))
+        self.assert_stops(death, stopped_by_the_dead(self.kael.name))
         services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
         self.assert_undoes(line)
         self.assertFalse(self.in_the_party())
@@ -294,6 +343,12 @@ class APartyChosenTest(PartyChosenTestCase):
         before = as_they_stand(rows)
         self.assert_undoes(line)
         self.assertEqual(as_they_stand(rows), before)
+
+    def test_with_the_party_deleted_since_it_is_gone(self):
+        others, line = self.choose_the_others()
+        others.delete()
+        self.expedition.refresh_from_db()
+        self.assert_stops(line, words().refusals.undo_gone)
 
     def test_with_another_party_since_it_is_left(self):
         _others, line = self.choose_the_others()

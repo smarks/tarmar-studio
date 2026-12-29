@@ -10,7 +10,7 @@ from typing import Any
 from django.core import serializers
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.utils.html import escape
+from django.utils.html import escape, strip_tags
 
 from expeditions import combat, undo
 from expeditions.models import (
@@ -289,7 +289,7 @@ class ItAsksTest(UndoTurnTestCase):
 
     def test_the_question_says_which_turn_and_what_comes_back(self) -> None:
         begun = self.end_turn()
-        question = words().log.undo_turn_confirm.format(turn=1, into=0)
+        question = words().log.undo_turn_confirm_before_first
         offered = self.offer()
         self.assertEqual((offered.question, offered.into), (question, 0))
         page = self.page()
@@ -310,7 +310,7 @@ class ItAsksTest(UndoTurnTestCase):
                 answer = self.press(sequence=begun.sequence, **sent)
                 self.assertEqual(answer.status_code, HTTPStatus.CONFLICT)
                 self.assertIn(
-                    words().refusals.undo_turn_not_asked.format(turn=0),
+                    words().refusals.undo_turn_not_asked_before_first,
                     answer.json()["error"],
                 )
                 # Drawn again with the question, and the turn it names.
@@ -327,12 +327,66 @@ class ItAsksTest(UndoTurnTestCase):
         self.assertEqual(self.turn(), 1)
 
 
+class BeforeTheFirstTurnTest(UndoTurnTestCase):
+    """The table before turn 1 is on turn 0 of the record, which no text says."""
+
+    def assert_not_said(self) -> str:
+        page = strip_tags(self.page())
+        self.assertNotRegex(page, r"(?i)\bturn 0\b")
+        return page
+
+    def test_the_page_and_the_log_name_no_turn_0(self) -> None:
+        said = words()
+        self.strike(self.kael_ref, self.wolf_ref)
+        self.assertIn(said.combat_panel.turn_before_first, self.assert_not_said())
+        begun = self.end_turn()
+        self.assertEqual(self.offer().question, said.log.undo_turn_confirm_before_first)
+        self.assert_not_said()
+        self.assert_undoes(begun)
+        self.assert_not_said()
+        ended = combat.end_combat(self.expedition.pk, self.game_master)
+        assert ended is not None
+        self.assertEqual(ended.message, said.log.combat_ended_before_first)
+        self.assert_not_said()
+
+    def test_a_press_from_a_page_of_a_turn_taken_back_is_told_so(self) -> None:
+        self.strike(self.kael_ref, self.wolf_ref)
+        begun = self.end_turn()
+        mark = self.standing().mark
+        self.assert_undoes(begun)
+        refusals = words().refusals
+        for name, sent, why in (
+            ("end_combat", {}, refusals.pressed_in_another_turn_before_first),
+            ("end_turn", {"without": mark}, refusals.turn_moved_on_before_first),
+        ):
+            with self.subTest(name=name):
+                answer = self.post_json(self.url(name), {"turn": "1", **sent})
+                self.assertEqual(answer.status_code, HTTPStatus.CONFLICT)
+                self.assertEqual(answer.json()["error"], why)
+
+
 class AnOldTurnTest(UndoTurnTestCase):
     def test_undo_stops_at_it(self) -> None:
         self.strike(self.kael_ref, self.wolf_ref)
         begun = keeping_nothing(self.end_turn())
         self.assert_undo_stops(begun, words().refusals.undo_not_held)
         self.assertEqual(self.turn(), 1)
+
+
+class TheOfferCostsTheSameTest(UndoTurnTestCase):
+    def test_it_costs_no_more_however_many_lines_stand_over_the_entry(self) -> None:
+        def queries() -> int:
+            self.expedition.refresh_from_db()
+            with CaptureQueriesContext(connection) as asked:
+                offered = undo.offer(self.expedition)
+            self.assertEqual((offered.event, offered.why_not), (began, ""))
+            return len(asked)
+
+        began = self.end_turn()
+        with_none_over_it = queries()
+        for _again in range(3):
+            self.assert_undoes(self.end_turn())
+        self.assertEqual(queries(), with_none_over_it)
 
 
 class LinesOfThisTurnTest(UndoTurnTestCase):

@@ -144,7 +144,7 @@ from .table import (
     lay_alone,
     lay_out,
 )
-from .wording import words
+from .wording import of_turn, words
 
 #: How the page names a fighter: a party member by their character, anyone
 #: else by their figure on the dashboard.
@@ -269,10 +269,13 @@ def clear_departed(expedition: Expedition, actor: Any) -> None:
     their character), and the dashboard hears nothing. So every change to
     the table calls this first, with the expedition's row locked, and they
     leave it (:func:`expeditions.services.leave_table`), the fight of each
-    closed with its line in their history and in the log. One with no seat
-    may still have a response chosen for them on a workbench, or dice thrown for
-    an action of theirs or at them, and leaves the same way; and one who left and is back in the party leaves the seat they
-    had before (:func:`expeditions.services.saved_seats_at_the_table`).
+    closed with its line in their history and in the log. A place with no fight
+    open has a line too where the log is about it, for Undo to put back
+    (:func:`expeditions.services.close_fights`). One with no seat may still have a
+    response chosen for them on a workbench, or dice thrown for an action of
+    theirs or at them, and leaves the same way; and one who left and is back in
+    the party leaves the seat they had before
+    (:func:`expeditions.services.saved_seats_at_the_table`).
     Drawing the page never calls it, and shows only those still here: a mark
     read there of what this changes must read as if they had left already
     (:func:`expeditions.workbench.page_mark`), or every change sent from
@@ -822,7 +825,7 @@ def set_initiative(
         )
         if order is None:
             raise ExpeditionRefusal(
-                refusals.initiative_set_before_roll.format(turn=expedition.turn)
+                of_turn(refusals, "initiative_set_before_roll", expedition.turn)
             )
         entry = next((one for one in order if one[initiative.REF] == fighter), None)
         if entry is None:
@@ -959,6 +962,44 @@ def end_turn(
 
 
 @contextmanager
+def in_the_turn_shown(
+    expedition_id: int, actor: Any, seen: object
+) -> Iterator[Expedition]:
+    """The expedition with its row locked, for a press that takes no other mark
+    of what its page showed: held to being in the turn that page did.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The Game Master pressing.
+        seen: The turn the page showed.
+
+    Raises:
+        ExpeditionRefusal: The page did not say which turn it showed.
+        MovedOn: The turn is no longer that one.
+    """
+    with locked(expedition_id, actor) as expedition:
+        refuse_unless_seen(
+            seen,
+            expedition.turn,
+            of_turn(words().refusals, "pressed_in_another_turn", expedition.turn),
+            TURN_PANELS,
+        )
+        yield expedition
+
+
+def end_combat_shown(
+    expedition_id: int, actor: Any, seen: object
+) -> ExpeditionEvent | None:
+    """:func:`end_combat`, for a press: held to the turn its page showed, but
+    where the fight has ended already and there is nothing to end."""
+    with locked(expedition_id, actor) as expedition:
+        if not fight_to_end(expedition, seats_at_the_table(expedition)):
+            return None
+        with in_the_turn_shown(expedition_id, actor, seen):
+            return end_combat(expedition_id, actor)
+
+
+@contextmanager
 def _turn_shown(expedition_id: int, actor: Any, seen: object) -> Iterator[Expedition]:
     """The expedition with its row locked, held to being in the turn the page
     showed, with whoever has left the table taken off it."""
@@ -966,7 +1007,7 @@ def _turn_shown(expedition_id: int, actor: Any, seen: object) -> Iterator[Expedi
         refuse_unless_seen(
             seen,
             expedition.turn,
-            words().refusals.turn_moved_on.format(turn=expedition.turn),
+            of_turn(words().refusals, "turn_moved_on", expedition.turn),
             TURN_PANELS,
         )
         clear_departed(expedition, actor)

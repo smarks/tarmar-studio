@@ -143,8 +143,9 @@ def attack_rows(attacks: Iterable[Pairing]) -> list[dict[str, Any]]:
 
 def dice_rows(expedition: Expedition) -> list[dict[str, Any]]:
     """The dice thrown for every action chosen and not yet taken
-    (:mod:`expeditions.action_due`), about to go. They are kept so that taking
-    a change back and making it again throws no other dice for the same action.
+    (:mod:`expeditions.action_due`), about to go: waiting still, they come back
+    with the undo of what took them away. Those of an action accepted are no
+    longer among them, and its undo brings back none.
     """
     return _rows(expedition.actions_due.all())
 

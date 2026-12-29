@@ -25,7 +25,7 @@ from expeditions.models import (
 from expeditions.seating import figure_ref
 from expeditions.wording import words
 
-from .helpers import as_the_form_sends
+from .helpers import as_the_form_sends, stopped_by_the_dead
 from .test_due_saves import SavesDueTestCase
 from .test_resolve import A_HIT
 
@@ -286,7 +286,7 @@ class TheRuleTest(SavesDueTestCase):
         self.assertFalse(dead.is_alive)
         line, _why = undo.next_undo(self.fresh())
         assert line is not None
-        self.assert_undo_stops(line, words().refusals.undo_dead.format(name="Kael"))
+        self.assert_undo_stops(line, stopped_by_the_dead("Kael"))
         self.assert_kael_s_record_is(dead)
 
     def test_a_person_s_pools_and_save_are_put_back_on_their_record(self) -> None:

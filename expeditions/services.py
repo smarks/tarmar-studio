@@ -44,6 +44,7 @@ from .models import (
     KIND_DEATH,
     KIND_ENDED,
     KIND_FIGHT_CLOSED,
+    KIND_LEFT_TABLE,
     KIND_MEMBER_ADDED,
     KIND_MEMBER_REMOVED,
     KIND_PARTY_CHOSEN,
@@ -63,7 +64,13 @@ from .models import (
     Seat,
 )
 from .payload_keys import KEPT, PARTY, PAYLOAD_UNDONE, PLACE, UNDO_KNOWS_IT
-from .seating import let_go_of_responses, member_ref, seat_ref
+from .seating import (
+    SEAT_ID,
+    TURN_TABLE_STATES,
+    let_go_of_responses,
+    member_ref,
+    seat_ref,
+)
 from .wording import words
 
 #: The damage columns a pool set's payload records, before and after.
@@ -705,6 +712,29 @@ def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> ClosedFight |
     return ClosedFight(character.pk, seat.pk, started, recorded is not None)
 
 
+def _is_in_the_log(expedition: Expedition, seat: Seat) -> bool:
+    """Whether a line that stands says what a seat did, or was done to it: an
+    action of its fighter's or at them, something that took no action, or a turn
+    begun that changed it. Undo needs the seat to take such a line back."""
+    from .combat import STANCE_SEAT
+    from .resolve import PAYLOAD_SEATS, SEAT
+
+    return expedition.events.filter(
+        Q(**{f"payload__{PAYLOAD_SEATS}__0__{SEAT}": seat.pk})
+        | Q(**{f"payload__{PAYLOAD_SEATS}__1__{SEAT}": seat.pk})
+        | Q(**{f"payload__{SEAT_ID}": seat.pk})
+        # One written while the fighters' cards had buttons names only who: this
+        # seat's, unless they had another then.
+        | Q(
+            **{f"payload__{STANCE_SEAT}": seat_ref(seat)},
+            created_at__gte=seat.created_at,
+        )
+        & ~Q(**{"payload__has_key": SEAT_ID})
+        | Q(**{f"payload__{TURN_TABLE_STATES}__has_key": str(seat.pk)}),
+        undone_at__isnull=True,
+    ).exists()
+
+
 def close_fights(
     expedition: Expedition,
     actor: Any,
@@ -721,8 +751,10 @@ def close_fights(
         reason: Why, in the log's words; each fight closed then writes a
             line of its own, which keeps the fighter's place at the table for
             Undo to put back: the caller takes it away next
-            (:func:`leave_table`). Left empty by a caller whose own line says
-            it.
+            (:func:`leave_table`). So does each place with no fight open that a
+            line which stands is about (:func:`_is_in_the_log`): with no line to
+            bring it back, Undo could never go past that one. Left empty by a
+            caller whose own line says it.
 
     Returns:
         The fights closed, in the seats' order.
@@ -730,34 +762,37 @@ def close_fights(
     from .kept import keep, table_rows
 
     closed: list[ClosedFight] = []
+    logged: list[int] = []
     for seat in seats:
         name = seat.figure.display_name if seat.figure is not None else None
         if name is None and seat.member is not None:
             name = seat.member.name
         fight = close_fight(expedition, seat, actor)
-        if fight is None:
-            continue
-        # An attack between two who leave together is the first one's to keep,
-        # whose line is undone last, when both are back.
-        with_lines = [earlier.seat_id for earlier in closed]
-        closed.append(fight)
-        if reason:
+        its_own = [] if fight is None else [fight]
+        closed.extend(its_own)
+        if reason and (its_own or _is_in_the_log(expedition, seat)):
             record_event(
                 expedition,
-                KIND_FIGHT_CLOSED,
+                KIND_FIGHT_CLOSED if its_own else KIND_LEFT_TABLE,
                 actor=actor,
+                # The release before knows no such kind of line to undo.
+                final=not its_own,
                 payload={
-                    PAYLOAD_CLOSED: characters_of([fight]),
+                    PAYLOAD_CLOSED: characters_of(its_own),
                     KEPT: keep(
+                        # An attack between two who leave together is the first
+                        # one's to keep, whose line is undone last, when both
+                        # are back.
                         table=table_rows(
-                            expedition, [seat], [seat_ref(seat)], but_with=with_lines
+                            expedition, [seat], [seat_ref(seat)], but_with=logged
                         ),
-                        closed=[fight],
+                        closed=its_own,
                     ),
                 },
                 name=name,
                 reason=reason,
             )
+            logged.append(seat.pk)
     return closed
 
 
@@ -1210,9 +1245,9 @@ def mark_member_dead(
 
     Raises:
         NotAMember: The character is not a current member.
-        ExpeditionRefusal: No cause was given.
-        CharacterChangeError: The character is already dead, or the cause is
-            too long.
+        ExpeditionRefusal: No cause was given, or the character is dead
+            already.
+        CharacterChangeError: The cause is too long.
     """
     from .kept import keep
 
@@ -1221,6 +1256,10 @@ def mark_member_dead(
         raise ExpeditionRefusal(words().refusals.cause_required)
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
+        if not character.is_alive:
+            raise ExpeditionRefusal(
+                words().refusals.already_dead.format(name=character.name)
+            )
         # The dead take no fight line, so the fight closes while they live.
         closed = _close_member_s_fight(expedition, actor, character.pk)
         result = character_services.mark_dead(
@@ -1255,12 +1294,16 @@ def revive_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
     Raises:
         PermissionDenied: ``actor`` is not a Game Master or an admin.
         NotAMember: The character is not a current member.
-        CharacterChangeError: The character is alive.
+        ExpeditionRefusal: The character is alive.
     """
     from .deaths import take_back_death
 
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
+        if character.is_alive:
+            raise ExpeditionRefusal(
+                words().refusals.not_dead.format(name=character.name)
+            )
         result = character_services.revive(character.pk, actor=actor)
         take_back_death(expedition, actor, character_id=character.pk)
         return record_event(

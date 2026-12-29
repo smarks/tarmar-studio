@@ -91,7 +91,7 @@ from .combat import (
     seats_at_the_table,
 )
 from .dice import Owed, SlotDice
-from .log_entries import LogEntry, names_among, plain_entry_of
+from .log_entries import LogEntry, bleeds, names_among, plain_entry_of
 from .models import (
     ARC_FRONT,
     ARCS,
@@ -106,6 +106,7 @@ from .models import (
 )
 from .panels import ARRANGED_PANELS
 from .resolve import (
+    PAYLOAD_ENGINE,
     PAYLOAD_OPTION,
     PAYLOAD_PAIRING,
     PAYLOAD_SEATS,
@@ -440,11 +441,13 @@ class Outcome:
             (:func:`expeditions.log_entries.plain_entry_of`, #521).
         losses: For each figure the action hurt, what it took, in words;
             or one line saying nobody was hurt.
+        note: Who settles the bleeding the action left; ``""`` for none.
     """
 
     heading: str
     entry: LogEntry
     losses: tuple[str, ...]
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -1698,11 +1701,17 @@ def _last_blow(
             entry=plain_entry_of(line, names),
             losses=(),
         )
+    standing = damage_set.standing_on(expedition, line)
     return Outcome(
         heading=said.last_blow_heading.format(
             actor=cards[refs[0]].name, target=cards[refs[1]].name
         ),
-        entry=plain_entry_of(damage_set.standing_on(expedition, line), names),
+        entry=plain_entry_of(standing, names),
+        note=(
+            said.bleeding_to_settle
+            if bleeds(standing.payload.get(PAYLOAD_ENGINE) or ())
+            else ""
+        ),
         losses=_losses(
             [
                 (cards[ref].name, fatigue, body)

@@ -746,6 +746,16 @@ def plainly(line: str, names: Collection[str]) -> str:
     return re.sub(rf"{kept}|{aside}", lambda found: found[1] or "", line)
 
 
+def bleeds(told: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether an action's events say that somebody bleeds: its cost is the
+    Game Master's to settle, which the engine says in an aside (:func:`plainly`).
+
+    Args:
+        told: The engine's events for the action.
+    """
+    return any((one.get(ENGINE_PAYLOAD) or {}).get(ENGINE_BLEEDING) for one in told)
+
+
 def plain_entry_of(event: ExpeditionEvent, names: Collection[str]) -> LogEntry:
     """:func:`entry_of` as the combat workbench says it: each of the engine's
     lines without its asides (:func:`plainly`), and each roll's without the

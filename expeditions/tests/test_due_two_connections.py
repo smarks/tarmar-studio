@@ -293,7 +293,9 @@ class TwoConnectionsTest(TransactionTestCase):
         put_back, add = self.put_back_and_add()
         refused = self.while_held(add, put_back)
         self.assertIsInstance(refused, services.ExpeditionRefusal)
-        self.assertEqual(str(refused), words().refusals.undo_changed_since)
+        self.assertEqual(
+            str(refused), words().refusals.undo_back_in_party.format(name="Kael")
+        )
         self.assertEqual(self.table.party.memberships.count(), 2)
 
     def initiative_owed(self) -> list[due.RollShown]:

@@ -11,21 +11,20 @@ out are coloured by what they mean for the party (issue #551); a line undone has
 none coloured.
 A line that has been undone stays, marked as undone. Above the list, Undo and
 the line it would take back now, which is the last entry; or, in place of both,
-the entry Undo is stopped at, why, and what to do next (expeditions.undo).
+the entry Undo is stopped at, why, and what to do next (expeditions.undo). The
+list marks that one entry too (_log_line.html), and holds it however old it is.
 Rendered for the dashboard and again in the answer to every change. Takes log
 (expeditions.events.LogPage), undo (expeditions.undo.Offer: the last entry,
 why it cannot be taken back, and what to ask first), expedition, can_change and
 log_words.
 {% endcomment %}
 {% load wording %}
-{% load local_time %}
-{% load expeditions %}
+{% with would=undo %}
 {% if can_change %}
 {# The panel's own refusal: where an Undo from a page gone stale is said, once the panel is drawn again. #}
 {% include "expeditions/_refusal.html" with message="" %}
-{% with would=undo %}
 {% if would.why_not %}
-<p class="expedition-saves-note" id="expedition-undo-stopped">{% filled log_words.undo_cannot line=would.line reason=would.why_not %}</p>
+<p class="expedition-saves-note" id="expedition-undo-stopped">{% filled log_words.undo_cannot line=would.line reason=would.why_not %}{% if would.event.pk != log.events.0.pk %} <a href="#expedition-log-undo-entry" class="expedition-undo-show">{{ log_words.undo_show }}</a>{% endif %}</p>
 {% elif would.event %}
 {# A line that stood figures is asked about first: its figures go, and a person's character may. So is a turn begun: the whole table goes back. #}
 <form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-undo data-expedition-error-scope
@@ -36,25 +35,23 @@ log_words.
     {# For a turn begun, the turn the question says the table goes back into: the server takes back no turn without it. #}
     {% if would.into is not None %}<input type="hidden" name="into" value="{{ would.into }}">{% endif %}
     <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo" aria-describedby="expedition-undo-would">{{ log_words.undo_button }}</button>
-    <span class="expedition-saves-note" id="expedition-undo-would">{% filled log_words.undo_would line=would.line %}</span>
+    <span class="expedition-saves-note" id="expedition-undo-would">{% filled log_words.undo_would line=would.line %}</span>{% if would.event.pk != log.events.0.pk %} <a href="#expedition-log-undo-entry" class="expedition-undo-show">{{ log_words.undo_show }}</a>{% endif %}
 </form>
 {% endif %}
-{% endwith %}
 {% endif %}
 {% if log.events %}
 {% if log.shown_line %}<p class="expedition-log-shown" id="expedition-log-shown">{{ log.shown_line }}</p>{% endif %}
 {# The list scrolls once it is long, so it takes the keyboard's focus (the arrow keys then scroll it) and says what it is. #}
 <ol class="expedition-log" id="expedition-log" tabindex="0" aria-labelledby="expedition-log-heading" data-focus-key="expedition-log">
     {% for event in log.events %}
-    <li class="expedition-log-entry{% if event.undone_at %} expedition-log-undone{% endif %}" value="{{ event.sequence }}" data-event-kind="{{ event.kind }}" data-event-sequence="{{ event.sequence }}">
-        {% with entry=event|log_entry %}
-        <span class="expedition-log-line">{{ entry.heading|outcomes_coloured }}</span>{% if event.undone_at %} <span class="expedition-log-undone-mark">({{ log_words.undone_mark }})</span>{% endif %}
-        {% include "expeditions/_log_details.html" with details=entry.details %}
-        {% endwith %}
-        <span class="expedition-log-when">{% local_time event.created_at "M d, H:i" %}{% if event.created_by %} {% filled log_words.by who=event.created_by.username %}{% endif %}</span>
-    </li>
+    {% include "expeditions/_log_line.html" with older=False %}
     {% endfor %}
+    {# So far down that newer lines, all undone or reports, push it off the list: drawn last, where its number puts it. #}
+    {% with oldest=log.events|last event=would.event %}{% if event and event.sequence < oldest.sequence %}
+    {% include "expeditions/_log_line.html" with older=True %}
+    {% endif %}{% endwith %}
 </ol>
 {% else %}
 <p class="party-none" id="expedition-log-none">{{ log_words.none }}</p>
 {% endif %}
+{% endwith %}

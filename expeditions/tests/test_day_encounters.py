@@ -1129,7 +1129,7 @@ class UndoADayTest(CheckedDays):
         Encounter.objects.filter(pk=stood.payload[encounters.PAYLOAD_ENCOUNTER]).update(
             cleared_at=timezone.now()
         )
-        self.assert_undo_stops(event, words().refusals.undo_changed_since)
+        self.assert_undo_stops(event, words().refusals.undo_gone)
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.days_in_wilderness, 1)
 

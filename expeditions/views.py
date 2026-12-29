@@ -19,7 +19,8 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from http import HTTPStatus
 from typing import Any
 
@@ -69,6 +70,7 @@ from .cards import CardFinder, member_cards
 from .combat import (
     arc_choices,
     combat_table,
+    in_the_turn_shown,
 )
 from .due import bench_drawn, take_the_others_initiative
 from .encounters import (
@@ -171,6 +173,9 @@ DAYS_STOOD_PANELS = drawn(PANEL_DAYS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
 #: A terrain set: the days panel says how days are now checked, and the
 #: encounters panel's terrain starts at it.
 TERRAIN_CHANGE_PANELS = drawn(PANEL_DAYS, PANEL_ENCOUNTERS, PANEL_LOG)
+#: The turn the page showed, as a press at the table or on a death sends it.
+TURN = "turn"
+
 #: What the days endpoint reads off its body: one step, the count outright, or
 #: the terrain the party is in.
 DAYS_STEP = "step"
@@ -954,6 +959,14 @@ def moved_on_answer(
     )
 
 
+def in_its_turn(
+    request: HttpRequest, pk: int, data: Mapping[str, Any]
+) -> AbstractContextManager[Expedition]:
+    """What a press is made within when the turn is all its page says of what it
+    showed (:data:`TURN`, :func:`expeditions.combat.in_the_turn_shown`)."""
+    return in_the_turn_shown(pk, request.user, whole_number(data.get(TURN)))
+
+
 @game_master_endpoint
 def member_mark_dead(
     request: HttpRequest, pk: int, character_id: int
@@ -963,16 +976,21 @@ def member_mark_dead(
     if error:
         return error
     cause = data.get("cause")
-    event = services.mark_member_dead(
-        pk, request.user, character_id, cause if isinstance(cause, str) else ""
-    )
+    with in_its_turn(request, pk, data):
+        event = services.mark_member_dead(
+            pk, request.user, character_id, cause if isinstance(cause, str) else ""
+        )
     return member_card_answer(request, pk, event, character_id)
 
 
 @game_master_endpoint
 def member_revive(request: HttpRequest, pk: int, character_id: int) -> HttpResponseBase:
     """Bring a dead member back to life."""
-    event = services.revive_member(pk, request.user, character_id)
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    with in_its_turn(request, pk, data):
+        event = services.revive_member(pk, request.user, character_id)
     return member_card_answer(request, pk, event, character_id)
 
 

@@ -48,10 +48,12 @@ from expeditions.undo import PAYLOAD_UNDONE, next_undo
 from expeditions.wording import words
 
 from .helpers import (
+    ON_THE_CARD,
     begin_next_turn,
     pair,
     press_undo,
     roll_fighter_save,
+    stopped_by_the_dead,
     survival_save_showing,
 )
 from .test_resolve import A_HIT, DAMAGE, Named, ResolveTestCase
@@ -492,13 +494,18 @@ class DeathByTheGameMasterSWordTest(FallTestCase):
             (event.payload[PAYLOAD_FIGURE], event.payload[PAYLOAD_CHARACTER]),
             (self.guard.pk, character.pk),
         )
-        with self.assertRaises(CharacterChangeError):
+        refusals, name = words().refusals, self.guard.display_name
+        with self.assertRaisesMessage(
+            ExpeditionRefusal, refusals.already_dead.format(name=name)
+        ):
             self.dead(self.guard_ref)
         back = self.revived(self.guard_ref)
         character.refresh_from_db()
         self.assertTrue(character.is_alive)
         self.assertEqual(back.payload[PAYLOAD_CHARACTER], character.pk)
-        with self.assertRaises(CharacterChangeError):
+        with self.assertRaisesMessage(
+            ExpeditionRefusal, refusals.not_dead.format(name=name)
+        ):
             self.revived(self.guard_ref)
 
     def test_a_person_s_open_fight_is_closed_before_they_are_marked_dead(self):
@@ -791,7 +798,7 @@ class UndoAndTheFallenTest(FallTestCase):
                 self.expedition.pk, self.game_master, self.kael_ref
             )
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
-        self.assert_undo_stops(save, words().refusals.undo_dead.format(name="Kael"))
+        self.assert_undo_stops(save, stopped_by_the_dead("Kael"))
 
     def test_a_monster_s_made_save_is_marked_undone_and_nothing_else_moves(self):
         self.the_wolf_dying()
@@ -812,7 +819,7 @@ class UndoAndTheFallenTest(FallTestCase):
         self.assertGreater(sum(hurt), 0)
         ExpeditionFigure.objects.filter(pk=mate.pk).update(is_dead=True)
         self.assert_undo_stops(
-            blow, words().refusals.undo_dead.format(name=mate.display_name)
+            blow, stopped_by_the_dead(mate.display_name, ON_THE_CARD)
         )
         mate.refresh_from_db()
         self.assertEqual((mate.fatigue_damage, mate.body_damage), hurt)
@@ -823,7 +830,7 @@ class UndoAndTheFallenTest(FallTestCase):
         save = self.save(self.wolf_ref, MADE)
         ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(is_dead=True)
         self.assert_undo_stops(
-            save, words().refusals.undo_dead.format(name=self.wolf.display_name)
+            save, stopped_by_the_dead(self.wolf.display_name, ON_THE_CARD)
         )
         self.wolf.delete()
-        self.assert_undo_stops(save, words().refusals.undo_changed_since)
+        self.assert_undo_stops(save, words().refusals.undo_gone)

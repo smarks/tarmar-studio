@@ -32,6 +32,7 @@ from expeditions.models import (
     KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
+    KIND_LEFT_TABLE,
     KIND_MEMBER_ADDED,
     KIND_MEMBER_REMOVED,
     KIND_PARTY_CHOSEN,
@@ -207,6 +208,8 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # keeps the places at the table it took away.
                 KIND_COMBAT_ENDED,
                 KIND_FIGHT_CLOSED,
+                # And the place of one with no fight open.
+                KIND_LEFT_TABLE,
                 # A turn begun, which keeps the table as the turn before left
                 # it (issue #592).
                 KIND_TURN,

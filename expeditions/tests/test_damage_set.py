@@ -56,7 +56,7 @@ from expeditions.table import (
 )
 from expeditions.wording import words
 
-from .helpers import action_shown, pair
+from .helpers import action_shown, pair, stopped_by_the_dead
 from .older_release import set_damage_the_old_way
 from .test_resolve import Named
 from .test_workbench_resolve import DAMAGE_FACE, ResolveTestCase
@@ -659,7 +659,7 @@ class AnOlderSettingTest(DamageSetTestCase):
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
         self.assertEqual(
             undo.next_undo(self.expedition),
-            (line, words().refusals.undo_dead.format(name="Kael")),
+            (line, stopped_by_the_dead("Kael")),
         )
 
 

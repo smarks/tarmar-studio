@@ -257,7 +257,7 @@ class TopBarPageTest(ExpeditionTestCase):
         self.assertInHTML(
             f'<span class="expedition-fact {FACT_COMBAT}"'
             f' id="{FACT_COMBAT}" data-turn="0">'
-            f"{escape(words().top_bar.in_combat.format(turn=0))}</span>",
+            f"{escape(words().top_bar.in_combat_before_first)}</span>",
             self.top_bar(),
         )
 
@@ -556,7 +556,9 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
         begun = self.bar_after(self.post_next_turn("0"))
         self.assertIn('data-turn="1"', begun)
         self.assertIn(escape(words().top_bar.in_combat.format(turn=1)), begun)
-        ended = self.bar_after(self.post_json(self.url("end_combat"), {}))
+        ended = self.bar_after(
+            self.post_json(self.url("end_combat"), self.in_its_turn())
+        )
         self.assertNotIn(FACT_COMBAT, ended)
 
     def roll_initiative(self) -> str:
@@ -571,7 +573,7 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
         self.stand()
         rolled = self.roll_initiative()
         self.assertIn(f'id="{FACT_COMBAT}" data-turn="0"', rolled)
-        self.assertIn(escape(words().top_bar.in_combat.format(turn=0)), rolled)
+        self.assertIn(escape(words().top_bar.in_combat_before_first), rolled)
         self.assertNotIn(FACT_COMBAT, self.undo_last())
 
     def test_a_fight_ended_before_its_first_turn_leaves_the_bar(self):
@@ -579,7 +581,9 @@ class TopBarDrawnAgainTest(ExpeditionTestCase):
         log keeps the initiative's line: neither is a fight."""
         self.stand()
         self.assertIn(FACT_COMBAT, self.roll_initiative())
-        ended = self.bar_after(self.post_json(self.url("end_combat"), {}))
+        ended = self.bar_after(
+            self.post_json(self.url("end_combat"), self.in_its_turn())
+        )
         self.assertNotIn(FACT_COMBAT, ended)
         self.assertIn(KIND_INITIATIVE_ROLLED, self.kinds())
 

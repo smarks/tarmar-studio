@@ -668,7 +668,7 @@ class TheTurnIsOverTest(TurnEndTestCase):
         self.assertNotRegex(folded.split(">")[0], r"\bopen\b")
         self.assertIn('id="expedition-workbench-actor"', folded)
         bench = bench.replace(folded, "")
-        self.assertIn(escape(said.turn_over_heading.format(turn=0)), bench)
+        self.assertIn(escape(said.turn_over_heading_before_first), bench)
         self.assertIn(escape(said.turn_over_note), bench)
         idle = found(
             r'<div id="expedition-turn-over-idle">.*?</div>',

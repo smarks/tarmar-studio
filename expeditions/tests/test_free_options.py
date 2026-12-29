@@ -18,7 +18,7 @@ from expeditions.models import (
     ExpeditionEvent,
     Seat,
 )
-from expeditions.panels import PANEL_COMBAT
+from expeditions.panels import ACTION_PANELS, PANEL_COMBAT
 from expeditions.seating import (
     DEFENDING,
     DODGING,
@@ -35,7 +35,14 @@ from expeditions.seating import (
 from expeditions.services import PAYLOAD_CHARACTER, ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 
-from .helpers import action_form, action_shown, do_freely
+from .helpers import (
+    ON_THE_CARD,
+    action_form,
+    action_shown,
+    boxes_in_use,
+    do_freely,
+    stopped_by_the_dead,
+)
 from .older_release import make_ready_on_the_card, set_stance_on_the_card
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -453,8 +460,11 @@ class TheLineAndItsUndoTest(FreeOptionsTestCase):
             with self.subTest(ref=ref):
                 line = self.takes_freely(ref, GOES_DOWN)
                 dies()
-                name = "Kael" if ref == self.kael_ref else self.wolf_name
-                why = words().refusals.undo_dead.format(name=name)
+                why = (
+                    stopped_by_the_dead("Kael")
+                    if ref == self.kael_ref
+                    else stopped_by_the_dead(self.wolf_name, ON_THE_CARD)
+                )
                 self.assertEqual(undo.next_undo(self.expedition), (line, why))
                 with self.assertRaises(ExpeditionRefusal) as refused:
                     self.undo_last()
@@ -552,6 +562,67 @@ class TwoAtOnceTest(FreeOptionsTestCase):
         with self.assertRaises(MovedOn):
             action_due.accept(self.expedition.pk, self.game_master, shown, {})
         self.assertEqual(self.kinds().count(KIND_STANCE), 1)
+
+    def test_a_press_from_a_page_of_another_turn_is_refused_in_words(self) -> None:
+        """With the workbench as the next turn found it, and with the same
+        choice made in the new turn on another page."""
+        kinds = {
+            GOES_DOWN: {},
+            STOP_DEFENDING: {DEFENDING: True},
+            STOP_DODGING: {DODGING: True},
+            READY_AGAIN: {LAST_SHOT_SPENT: True},
+        }
+        for code, state in kinds.items():
+            self.holds(self.kael_ref, **state)
+            self.faces(self.kael_ref)
+            self.choose(actor=self.kael_ref, target=NOBODY, letter=code)
+            behind = form_fields(boxes_in_use(action_form(self.bench_in(self.page()))))
+            combat.end_turn(
+                self.expedition.pk, self.game_master, self.turn(), self.standing().mark
+            )
+            # A stance taken last turn is over by itself.
+            self.holds(self.kael_ref, **state)
+            lines = self.kinds()
+            for again in (False, True):
+                if again:
+                    self.faces(self.kael_ref)
+                    self.choose(actor=self.kael_ref, target=NOBODY, letter=code)
+                with self.subTest(code=code, again=again):
+                    self.assert_refused(
+                        self.post_json(self.url("action_accept"), behind),
+                        words().action_panel.no_rolls_moved_on
+                        if again
+                        else words().refusals.workbench_moved_on,
+                        ACTION_PANELS,
+                    )
+                    self.assertEqual(self.state_of(self.kael_ref), state)
+                    self.assertEqual(self.kinds(), lines)
+
+
+class EveryLineOfThisReleaseTest(FreeOptionsTestCase):
+    def test_every_stance_line_goes_back_by_the_one_path(self) -> None:
+        """Whoever does it, seated already or not: none of its lines lacks
+        what Undo needs, and none is read as an old card's."""
+        codes = {
+            GOES_DOWN: {},
+            STOP_DEFENDING: {DEFENDING: True},
+            STOP_DODGING: {DODGING: True},
+            READY_AGAIN: {LAST_SHOT_SPENT: True},
+        }
+        guard = self.a_person("guard")
+        for ref in (self.kael_ref, self.wolf_ref, combat.figure_ref(guard.pk)):
+            for code, state in codes.items():
+                with self.subTest(ref=ref, code=code):
+                    self.holds(ref, **state)
+                    if not state:
+                        Seat.objects.filter(expedition=self.expedition).delete()
+                    line = self.takes_freely(ref, code)
+                    self.assertIn(line.kind, (KIND_STANCE, KIND_READIED))
+                    self.assertIn(TABLE_STATE_AFTER, line.payload)
+                    self.assertEqual(undo.next_undo(self.expedition), (line, ""))
+                    self.assertEqual(self.undo_last().lines, [])
+                    self.assertEqual(self.state_of(ref), state)
+                    self.assertIs(self.seat_of(ref) is None, not state)
 
 
 class LinesOfTheReleaseBeforeTest(FreeOptionsTestCase):

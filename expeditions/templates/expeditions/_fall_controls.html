@@ -11,6 +11,7 @@ death_cause_max_length.
 {% filled party_words.revive_confirm name=figure.display_name as revive_question %}
 <form method="post" action="{% url 'expeditions:fighter_revive' expedition.pk %}" data-expedition-action
       data-expedition-confirm="{{ revive_question }}" data-expedition-confirm-label="{{ party_words.revive_button }}">
+    <input type="hidden" name="turn" value="{{ expedition.turn }}">
     <input type="hidden" name="fighter" value="{{ card.ref }}">
     <button type="submit" class="button" data-focus-key="figure-revive-{{ figure.pk }}">{{ party_words.revive_button }}</button>
 </form>
@@ -18,6 +19,7 @@ death_cause_max_length.
 <details class="expedition-control" data-expedition-details="figure-dead-{{ figure.pk }}">
     <summary data-focus-key="figure-dead-{{ figure.pk }}">{{ party_words.mark_dead_summary }}</summary>
     <form method="post" action="{% url 'expeditions:fighter_mark_dead' expedition.pk %}" class="expedition-control-form" data-expedition-action>
+        <input type="hidden" name="turn" value="{{ expedition.turn }}">
         <input type="hidden" name="fighter" value="{{ card.ref }}">
         <label>{{ party_words.cause_label }}
             <input type="text" name="cause" maxlength="{{ death_cause_max_length }}" required autocomplete="off" data-focus-key="figure-cause-{{ figure.pk }}">

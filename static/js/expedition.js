@@ -100,6 +100,8 @@ if (typeof module !== 'undefined' && module.exports) {
   const ERROR_DISMISS = '[data-expedition-error-dismiss]';
   const STATUS = '[data-expedition-status]';
   const DETAILS = 'details[data-expedition-details]';
+  /** A list that scrolls itself. */
+  const SCROLLS = '#expedition-log, #expedition-addable-list';
   /** A card a panel lists: a party member's, or a monster's. Its value
    *  names it across a redraw ("member-7", "figure-12"). */
   const CARD = '[data-expedition-card]';
@@ -1301,8 +1303,8 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Draw a change's answer: each panel it carries and each card, in place.
    * Then leave everything else as the reader had it: each disclosure open or
-   * shut, what was typed and not sent still in its box, the keyboard focus
-   * where it was; and say what the change did.
+   * shut, each list scrolled where it was, what was typed and not sent still in
+   * its box, the keyboard focus where it was; and say what the change did.
    *
    * An answer carries only what the change touched (its panel and the log,
    * or one card and the log), so most of what is being typed is never drawn
@@ -1331,6 +1333,9 @@ if (typeof module !== 'undefined' && module.exports) {
       .map((details) => [details.dataset.expeditionDetails, details.open]));
     const typed = typedAndNotSent(page, sent);
     const sending = page.querySelectorAll('form[data-expedition-pending]');
+    // A list that scrolls itself (the log, who can be added), by its id.
+    const scrolled = Array.from(page.querySelectorAll(SCROLLS))
+      .map((list) => [list.id, list.scrollTop]);
     const drawn = [];
     Object.entries(answer.panels || {}).forEach(([name, markup]) => {
       const element = page.querySelector(`[data-expedition-panel="${name}"]`);
@@ -1361,6 +1366,10 @@ if (typeof module !== 'undefined' && module.exports) {
     page.querySelectorAll(DETAILS).forEach((details) => {
       const name = details.dataset.expeditionDetails;
       if (left.has(name)) details.open = left.get(name);
+    });
+    scrolled.forEach(([id, top]) => {
+      const list = root.document.getElementById(id);
+      if (list) list.scrollTop = top;
     });
     nameIsNow(answer);
     putBack(page, typed);

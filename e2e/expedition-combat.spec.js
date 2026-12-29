@@ -313,16 +313,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
     test('an expedition reopened has its fight open again, and the blow before its end can be undone', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard, member, memberRef, beastRef } = await aTable(page, 'E2E Reopened Fight');
-        const combat = page.locator(COMBAT);
         const pool = page.locator(`${PARTY_PANEL} .expedition-member`, { hasText: member })
             .locator('.expedition-pool-fatigue .expedition-pool-figure');
         const whole = onTheRecord(dashboard).members[0].fatigue_maximum;
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
-        await stateOnTheWorkbench(page, onTheRecord(dashboard).bench.face);
-        const total = combat.locator(`${WORKBENCH_ROLL} input[name="total"]`);
-        while (await combat.locator(WORKBENCH_ROLL_THROWN).count()) {
-            await stateOnTheWorkbench(page, await total.getAttribute('max'));
-        }
+        await typeAHit(page, 'max');
         await expect(pool).not.toHaveText(`${whole}/${whole}`);
 
         await endExpedition(page);

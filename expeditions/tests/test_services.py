@@ -1,5 +1,6 @@
 """What the dashboard's services do, and for whom (issue #427)."""
 
+import functools
 import inspect
 from unittest.mock import patch
 
@@ -190,6 +191,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, "", combat.member_ref(self.kael.pk), 9
             ),
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
+            "end_combat_shown": lambda: combat.end_combat_shown(
+                self.expedition.pk, self.player, 0
+            ),
+            "in_the_turn_shown": lambda: combat.in_the_turn_shown(
+                self.expedition.pk, self.player, 0
+            ).__enter__(),
             "choose": lambda: workbench.choose(
                 self.expedition.pk, self.player, "", {"actor": "member-1"}
             ),
@@ -704,8 +711,19 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
         self.assertFalse(event.undoable)
 
     def test_the_living_are_not_revived(self):
-        with self.assertRaises(CharacterChangeError):
-            services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
+        """Nor the dead killed again; and the page is told who."""
+        refusals = words().refusals
+        for press, said in (
+            (services.revive_member, refusals.not_dead),
+            (
+                functools.partial(services.mark_member_dead, cause="a fall"),
+                refusals.already_dead,
+            ),
+        ):
+            with self.assertRaises(services.ExpeditionRefusal) as refused:
+                press(self.expedition.pk, self.game_master, self.kael.pk)
+            self.assertEqual(str(refused.exception), said.format(name="Kael"))
+            Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
 
 
 class LifecycleTest(ExpeditionTestCase):

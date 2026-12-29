@@ -17,9 +17,11 @@ from django.urls import reverse
 from common.tests.refusal_scan import literal_refusals
 from common.wording import fixed_wording
 from expeditions.wording import (
+    BEFORE_FIRST,
     DEFAULT_ADD_SEARCH_RESULTS,
     ExpeditionsWording,
     load_expeditions_wording,
+    of_turn,
     positive_search_size,
     words,
 )
@@ -70,6 +72,30 @@ class ShippedWordingTest(SimpleTestCase):
         for tables in (unknown, stray):
             with self.assertRaises(ImproperlyConfigured):
                 load_expeditions_wording(self.write(tables))
+
+
+class BeforeTheFirstTurnTest(SimpleTestCase):
+    def test_every_sentence_about_a_turn_has_one_for_before_the_first(self):
+        """But the line of a turn begun, which is never turn 0's."""
+        tables = tomllib.loads(SHIPPED.read_text(encoding="utf-8"))
+        without = [
+            f"{table}.{key}"
+            for table, sentences in tables.items()
+            for key, said in sentences.items()
+            if isinstance(said, str)
+            and "{turn}" in said
+            and key + BEFORE_FIRST not in sentences
+        ]
+        self.assertEqual(without, ["log.turn"])
+
+    def test_it_is_said_of_turn_0_and_of_no_other(self):
+        said = words().log
+        self.assertEqual(
+            of_turn(said, "combat_ended", 0), said.combat_ended_before_first
+        )
+        self.assertEqual(
+            of_turn(said, "combat_ended", 2), said.combat_ended.format(turn=2)
+        )
 
 
 class SearchSizeTest(SimpleTestCase):

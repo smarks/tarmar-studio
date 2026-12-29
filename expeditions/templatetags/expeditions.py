@@ -20,7 +20,7 @@ from ..log_entries import Coloured, LogEntry, coloured_entry_of, heading_of
 from ..models import Expedition, ExpeditionEvent
 from ..pickers import AddableRow, with_battles
 from ..saves_waiting import waiting_at
-from ..wording import words
+from ..wording import of_turn, words
 from ..workbench import WorkbenchReading
 
 register = template.Library()
@@ -30,6 +30,12 @@ register = template.Library()
 def expeditions_menu_label() -> str:
     """What the site menu calls the dashboard: the list page's own title."""
     return words().list_page.title
+
+
+@register.simple_tag
+def said_of_turn(table: object, key: str, turn: int) -> str:
+    """A sentence about a turn (:func:`expeditions.wording.of_turn`)."""
+    return of_turn(table, key, turn)
 
 
 @register.inclusion_tag("expeditions/_saves_waiting_at.html", takes_context=True)

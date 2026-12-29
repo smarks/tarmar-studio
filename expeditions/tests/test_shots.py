@@ -54,6 +54,7 @@ from expeditions.seating import (
     DEFENDING,
     LAST_SHOT_SPENT,
     PRONE,
+    TABLE_STATE_BEFORE,
     WEAPON,
     seated,
     weapon_kept,
@@ -378,9 +379,19 @@ class ACrossbowTest(CrossbowTestCase):
         self.assertEqual(undone.lines, [])
         self.assertEqual(self.reload_left(), self.cycle)
         self.assertEqual(self.kael_seat().table_state, before)
-        # And the shot itself goes with the next press.
+        # And the shot itself goes with the next press: loaded, to shoot again.
         press_undo(self.expedition.pk, self.game_master)
         self.assertEqual(self.kael_seat().table_state, {})
+        self.assertTrue(resolvable(read_exchange(self.fresh(self.shooting))))
+
+    def test_the_turn_that_loaded_it_taken_back_it_is_not_loaded(self):
+        self.act(A_MISS, self.shooting)
+        for _turn in range(self.cycle):
+            self.next_turn()
+        self.assertEqual(self.kael_seat().table_state, {})
+        press_undo(self.expedition.pk, self.game_master)
+        self.assertEqual(self.reload_left(), 1)
+        self.assertNotIn(MISSILE_ATTACK, offered(self.shooting))
 
     def test_the_turn_taken_back_a_reload_set_since_is_left_and_said(self):
         self.act(A_MISS, self.shooting)
@@ -519,11 +530,16 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         )
         self.assertEqual(self.reload_left(), self.cycle)
 
-    def test_undo_stops_at_the_word_when_their_seat_is_gone(self):
+    def test_undo_goes_past_the_word_when_their_seat_is_gone(self):
         self.act(A_MISS, self.shooting)
         line = self.make_ready()
         self.kael_seat().delete()
-        self.assert_undo_stops(line, words().refusals.undo_changed_since)
+        self.assertEqual(undo.next_undo(self.expedition), (line, ""))
+        undo.undo(self.expedition.pk, self.game_master, line.sequence)
+        # A place of its own again, for the reload the word had taken away.
+        before = line.payload[TABLE_STATE_BEFORE]
+        self.assertTrue(before)
+        self.assertEqual(self.kael_seat().table_state, before)
 
 
 class OneLastShotTest(ShotsTestCase):

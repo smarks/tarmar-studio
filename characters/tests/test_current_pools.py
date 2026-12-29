@@ -127,6 +127,22 @@ class RecordFightTest(BaseTestCase):
         # A fight is not the owner playing the character.
         self.assertFalse(self.character.is_played)
 
+    def test_a_fight_with_no_turn_begun_is_named_as_before_the_first(self):
+        services.record_fight(
+            FightReport(
+                character_id=self.character.pk,
+                fight="Wolf Road",
+                turn=0,
+                fatigue_lost=20,
+                closes=services.FIGHT_ENDED,
+                started_fatigue=59,
+                started_body=40,
+            )
+        )
+        self.character.refresh_from_db()
+        line = self.character.history[-1]["new"]
+        self.assertTrue(line.endswith("at the end of Wolf Road, before turn 1"), line)
+
     def test_the_end_of_the_fight_writes_one_line_from_where_it_started(self):
         services.record_fight(self.report(fatigue_lost=20))
         result = services.record_fight(

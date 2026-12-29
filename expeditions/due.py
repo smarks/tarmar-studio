@@ -79,7 +79,7 @@ from .services import (
     locked,
     refuse_unless_seen,
 )
-from .wording import words
+from .wording import of_turn, words
 
 #: What a key begins with: which of the dashboard's rolls it names.
 INITIATIVE_ROLL = "initiative"
@@ -945,7 +945,7 @@ def _why_no_initiative(expedition: Expedition) -> str:
     """Why nobody owes a roll for the turn's initiative."""
     return initiative.why_not_roll(
         seats_at_the_table(expedition), live_fights(expedition)
-    ) or words().refusals.initiative_already_rolled.format(turn=expedition.turn)
+    ) or of_turn(words().refusals, "initiative_already_rolled", expedition.turn)
 
 
 def _write_saves(

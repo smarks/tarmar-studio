@@ -8,6 +8,7 @@ until the turn is over. Undo stops at any other stance's line, and at one writte
 before a stance could be undone: neither holds what stood before it.
 """
 
+from characters.models import Character
 from expeditions import combat, falls, services, undo, workbench
 from expeditions.dice import HeldDie
 from expeditions.models import (
@@ -24,11 +25,14 @@ from expeditions.seating import (
     TABLE_STATE_BEFORE,
 )
 from expeditions.wording import words
+from parties.models import seat_character
 
 from .helpers import (
+    ON_THE_CARD,
     press_undo,
     roll_member_save,
     set_stance,
+    stopped_by_the_dead,
     survival_save_showing,
 )
 from .older_release import hold_the_old_way, set_stance_on_the_card
@@ -219,7 +223,7 @@ class WhereItStopsTest(UndoStanceTestCase):
         self.kael.save(update_fields=["fatigue_damage"])
         with survival_save_showing(6, 6, 6):
             save = roll_member_save(self.expedition.pk, self.game_master, self.kael.pk)
-        dead = words().refusals.undo_dead.format(name=self.kael.name)
+        dead = stopped_by_the_dead(self.kael.name)
         self.assert_undo_stops(save, dead)
         services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
         self.undo_last()
@@ -232,9 +236,7 @@ class WhereItStopsTest(UndoStanceTestCase):
         assert line is not None
         self.wolf.is_dead = True
         self.wolf.save(update_fields=["is_dead"])
-        self.assert_undo_stops(
-            line, words().refusals.undo_dead.format(name=self.wolf_name)
-        )
+        self.assert_undo_stops(line, stopped_by_the_dead(self.wolf_name, ON_THE_CARD))
         falls.revive(self.expedition.pk, self.game_master, self.wolf_ref)
         self.undo_last()
         self.assertEqual(self.state_of(self.wolf_ref), {})
@@ -371,3 +373,35 @@ class AfterTheTurnTest(UndoStanceTestCase):
         self.assert_wolf("", acted=True)
         self.undo_last()
         self.assert_wolf(DODGING, acted=True)
+
+    def test_one_who_has_left_can_come_back_and_a_figure_gone_cannot(self) -> None:
+        """A member added to the party again has the same place on the page. One
+        whose place no line kept (the release before let it go so) stops Undo
+        until then, and then goes back though they have no seat."""
+        refusals = words().refusals
+        for ref, leaves, why in (
+            (
+                self.kael_ref,
+                self.party.memberships.filter(character=self.kael).delete,
+                refusals.undo_left_party.format(name="Kael"),
+            ),
+            (self.wolf_ref, self.wolf.delete, refusals.undo_gone),
+        ):
+            with self.subTest(ref=ref):
+                self.takes(ref, DEFENDING)
+                line = self.expedition.events.last()
+                assert line is not None
+                leaves()
+                Seat.objects.filter(member=self.kael).delete()
+                self.assert_undo_stops(line, why)
+                if ref == self.kael_ref:
+                    # Deleted, they can be added to no party until restored.
+                    kael = Character.objects.filter(pk=self.kael.pk)
+                    kael.update(is_deleted=True)
+                    self.assert_undo_stops(line, refusals.undo_changed_since)
+                    kael.update(is_deleted=False)
+                    seat_character(self.party, self.kael.pk, by=self.player)
+                    self.assertEqual(undo.next_undo(self.expedition), (line, ""))
+                    press_undo(self.expedition.pk, self.game_master)
+                    self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+                self.nothing_to_undo()

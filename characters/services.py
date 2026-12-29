@@ -1432,12 +1432,14 @@ def _add_damage(damage: int, lost: int) -> int:
 
 
 def _fight_line(report: FightReport) -> str:
-    """How the fight's history line names the moment it was written."""
+    """How the fight's history line names the moment it was written: by its
+    turn, or, with none begun (turn 0), as before the first."""
+    moment = f"turn {report.turn}" if report.turn else "before turn 1"
     if report.died:
-        return f"killed in {report.fight}, turn {report.turn}"
+        return f"killed in {report.fight}, {moment}"
     if report.closes == FIGHT_RESTARTED:
         return f"{report.fight} restarted"
-    return f"at the end of {report.fight}, turn {report.turn}"
+    return f"at the end of {report.fight}, {moment}"
 
 
 def apply_fight_report(

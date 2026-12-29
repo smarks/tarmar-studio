@@ -487,6 +487,28 @@ describe('an action form', () => {
         expect(refusalIn(memberCard(7))).toBeNull();
     });
 
+    test('a list that scrolls itself stays where it was when it is drawn again, and at its top when it was there', async () => {
+        loadPage();
+        const log = (line) => `<ol id="expedition-log"><li>${line}</li></ol>`;
+        const addable = '<ul id="expedition-addable-list"><li>Tarn</li></ul>';
+        const panels = (line) => ({ party: partyPanel([card(7)]) + addable, log: log(line) });
+        const list = (id) => document.getElementById(id);
+        global.fetch.mockReturnValue(recorded(panels('one')));
+        await submit(poolsUrl(7));
+        expect(list('expedition-log').scrollTop).toBe(0);
+        const drawnFirst = list('expedition-log');
+        list('expedition-log').scrollTop = 240;
+        list('expedition-addable-list').scrollTop = 60;
+
+        global.fetch.mockReturnValue(recorded(panels('two')));
+        await submit(poolsUrl(7));
+
+        expect(list('expedition-log')).not.toBe(drawnFirst);
+        expect(list('expedition-log').textContent).toBe('two');
+        expect(list('expedition-log').scrollTop).toBe(240);
+        expect(list('expedition-addable-list').scrollTop).toBe(60);
+    });
+
     test('says what the change did in the live status, in the log line the server wrote', async () => {
         loadPage();
         expect(statusText()).toBe('');

@@ -1,11 +1,12 @@
 """Undo at a death (tarmar-studio #592): it stops there and names Revive, which
 takes the death back, and then goes on past it."""
 
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 
 from characters import services as character_services
 from characters.models import Character
-from expeditions import combat, days, falls, services
+from expeditions import combat, days, deaths, falls, services
 from expeditions.models import (
     KIND_DEATH,
     ExpeditionEvent,
@@ -14,14 +15,23 @@ from expeditions.models import (
 )
 from expeditions.payload_keys import KEPT
 from expeditions.seating import figure_ref, member_ref
-from expeditions.services import PAYLOAD_CLOSED, PAYLOAD_REOPENED
+from expeditions.services import PAYLOAD_CLOSED, PAYLOAD_REOPENED, PAYLOAD_SAVED
 from expeditions.wording import words
 from parties.models import seat_character
 
-from .helpers import begin_next_turn, pair, roll_fighter_save, survival_save_showing
+from .helpers import (
+    ON_EITHER,
+    ON_THE_CARD,
+    begin_next_turn,
+    pair,
+    roll_fighter_save,
+    stopped_by_the_dead,
+    survival_save_showing,
+)
 from .older_release import set_damage_the_old_way
 from .test_close_and_undo import A_BLOW
 from .test_kept import KeptTestCase
+from .test_shots import A_MISS
 
 
 class DeathTestCase(KeptTestCase):
@@ -46,8 +56,10 @@ class DeathTestCase(KeptTestCase):
     def started(self) -> object:
         return Seat.objects.get(member=self.kael).started_pools
 
-    def assert_stops_at_death(self, line: ExpeditionEvent, name: str) -> None:
-        self.assert_undo_stops(line, words().refusals.undo_dead.format(name=name))
+    def assert_stops_at_death(
+        self, line: ExpeditionEvent, name: str, where: str = ON_EITHER
+    ) -> None:
+        self.assert_undo_stops(line, stopped_by_the_dead(name, where))
 
     def assert_undone(self, line: ExpeditionEvent, undone: bool) -> None:
         line.refresh_from_db()
@@ -57,15 +69,15 @@ class DeathTestCase(KeptTestCase):
 class ADeathMarkedTest(DeathTestCase):
     def test_undo_stops_until_revive_and_then_takes_the_line_before(self) -> None:
         guard = self.a_person("guard")
-        for fighter, name in (
-            (self.kael_ref, "Kael"),
-            (figure_ref(guard.pk), guard.display_name),
-            (self.wolf_ref, self.wolf.display_name),
+        for fighter, name, where in (
+            (self.kael_ref, "Kael", ON_EITHER),
+            (figure_ref(guard.pk), guard.display_name, ON_EITHER),
+            (self.wolf_ref, self.wolf.display_name, ON_THE_CARD),
         ):
             with self.subTest(name=name):
                 day = self.a_day()
                 death = self.mark_dead(fighter)
-                self.assert_stops_at_death(death, name)
+                self.assert_stops_at_death(death, name, where)
                 self.assert_undone(day, False)
                 self.revive(fighter)
                 self.assert_undone(death, True)
@@ -121,7 +133,7 @@ class ADeathMarkedTest(DeathTestCase):
         self.revive(figure_ref(mate.pk))
         self.assert_undone(of_mate, True)
         self.assert_undone(of_wolf, False)
-        self.assert_stops_at_death(of_wolf, self.wolf.display_name)
+        self.assert_stops_at_death(of_wolf, self.wolf.display_name, ON_THE_CARD)
 
     def test_revived_on_their_own_sheet_the_line_is_the_next_step(self) -> None:
         """The dashboard is not told: Undo takes the death's line back itself,
@@ -171,14 +183,53 @@ class ADeathMarkedTest(DeathTestCase):
     def test_an_older_death_is_not_the_one_revived(self) -> None:
         """Revived on their sheet, they fought on, and died there: the line of
         the first death is not of this one."""
-        death = self.mark_dead(self.kael_ref)
+        his_own = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+        for whose, at_table in (("the wolf's", ()), ("his own", (his_own,))):
+            with self.subTest(blow=whose):
+                death = self.mark_dead(self.kael_ref)
+                character_services.revive(self.kael.pk, actor=self.game_master)
+                blow = self.act(A_MISS, *at_table)
+                Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
+                self.revive(self.kael_ref)
+                self.assert_undone(death, False)
+                self.assert_undoes(blow)
+                self.assert_undoes(death)
+
+    def test_a_blow_set_by_hand_since_says_the_first_was_not_the_last(self) -> None:
+        """Marked dead after a blow that missed and revived on the sheet, then
+        dead of that blow, its damage set by hand by the release before: this
+        death has no line of its own, and Revive leaves the first one's be."""
+        blow = self.act(A_MISS)
+        marked = self.mark_dead(self.kael_ref)
         character_services.revive(self.kael.pk, actor=self.game_master)
-        blow = self.act(A_BLOW)
+        self.expedition.refresh_from_db()
+        setting = set_damage_the_old_way(
+            self.expedition.pk, self.game_master, blow, (0, self.kael.pools()[1] * 2)
+        )
+        Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
+        self.assert_stops_at_death(setting, "Kael")
+        self.revive(self.kael_ref)
+        self.assert_undone(marked, False)
+        for line in (setting, marked, blow):
+            self.assert_undoes(line)
+        self.assertEqual(self.damage(), (0, 0))
+
+    def test_a_death_no_line_here_tells_of_takes_none_back(self) -> None:
+        day = self.a_day()
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
         self.revive(self.kael_ref)
-        self.assert_undone(death, False)
-        self.assert_undoes(blow)
-        self.assert_undoes(death)
+        self.assert_undoes(day)
+
+    def test_the_line_of_a_death_is_found_in_one_query_of_one_line(self) -> None:
+        """However long the log has grown since."""
+        death = self.mark_dead(self.wolf_ref)
+        for _day in range(5):
+            self.a_day()
+        with CaptureQueriesContext(connection) as asked:
+            found = deaths._last_told_of(self.expedition, None, self.wolf.pk)
+        self.assertEqual(found, death)
+        (query,) = asked.captured_queries
+        self.assertIn("LIMIT 1", query["sql"])
 
 
 class AFailedSaveTest(DeathTestCase):
@@ -218,6 +269,22 @@ class AFailedSaveTest(DeathTestCase):
         self.assert_undoes(save)
         self.assertEqual(self.started(), started)
 
+    def test_an_old_save_that_does_not_say_how_it_went(self) -> None:
+        """The first lines of a save held no word of it. One Undo could take
+        back was made, and one it could not was failed."""
+        for made in (True, False):
+            with self.subTest(made=made), transaction.atomic():
+                self.act(A_BLOW)
+                started = self.started()
+                self.kael_dying()
+                save = self.fails_the_save(self.kael_ref)
+                del save.payload[PAYLOAD_SAVED]
+                save.undoable = made
+                save.save(update_fields=["payload", "undoable"])
+                self.revive(self.kael_ref)
+                self.assertEqual(self.started(), None if made else started)
+                transaction.set_rollback(True)
+
     def the_wolf_struck(self) -> tuple[ExpeditionEvent, ExpeditionEvent]:
         """A blow at the wolf, and its damage set by hand, as the release before
         did, to leave it dying."""
@@ -248,7 +315,7 @@ class AFailedSaveTest(DeathTestCase):
                 )
                 save = self.fails_the_save(self.wolf_ref)
                 self.assertTrue(self.wolf_now().is_dead)
-                self.assert_stops_at_death(save, self.wolf.display_name)
+                self.assert_stops_at_death(save, self.wolf.display_name, ON_THE_CARD)
                 self.revive(self.wolf_ref)
                 for line in (save, *turns, setting, blow):
                     self.assert_undoes(line)
@@ -267,7 +334,7 @@ class ReviveIsNoStepTest(DeathTestCase):
         self.revive(self.wolf_ref)
         self.assertIsNone(self.shown_undo())
         again = self.mark_dead(self.wolf_ref)
-        self.assert_stops_at_death(again, self.wolf.display_name)
+        self.assert_stops_at_death(again, self.wolf.display_name, ON_THE_CARD)
 
     def test_after_the_end_of_combat_undo_comes_to_the_death_in_its_turn(self) -> None:
         self.act(

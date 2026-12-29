@@ -12,7 +12,7 @@ Takes what _workbench.html takes.
 {% endcomment %}
 {% load expeditions wording %}
 <div class="expedition-turn-over" id="expedition-turn-over">
-    <h4 id="expedition-turn-over-heading">{% filled workbench_words.turn_over_heading turn=bench.turn %}</h4>
+    <h4 id="expedition-turn-over-heading">{% said_of_turn workbench_words "turn_over_heading" bench.turn %}</h4>
     <p>{{ workbench_words.turn_over_note }}</p>
     {% if bench.standing.idle %}
     <div id="expedition-turn-over-idle">

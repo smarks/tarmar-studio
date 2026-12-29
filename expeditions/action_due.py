@@ -546,7 +546,11 @@ def _changed(due: ActionDue) -> None:
 
 
 def throw(
-    expedition_id: int, game_master: Any, *, roller: Roller | None = None
+    expedition_id: int,
+    game_master: Any,
+    *,
+    shown: Shown | None = None,
+    roller: Roller | None = None,
 ) -> ActionReading | None:
     """Throw each die the action chosen asks for and has not yet: what the
     press that completes a choice does after it, in the same transaction.
@@ -555,6 +559,8 @@ def throw(
     Args:
         expedition_id: The expedition's primary key.
         game_master: Whose workbench it is.
+        shown: What the page showed, for a press on the panel; ``None`` within
+            the press that made the choice.
         roller: What throws the dice; the site's own when not given.
 
     Returns:
@@ -562,6 +568,8 @@ def throw(
         for.
     """
     with locked(expedition_id, game_master) as expedition:
+        if shown is not None:
+            _as_shown(expedition, game_master, shown)
         read = workbench.reading(expedition, game_master)
         if workbench.action_why_not(read):
             return None
@@ -593,10 +601,11 @@ def _as_shown(expedition: Expedition, game_master: Any, shown: Shown) -> _Bench:
     if why_not := workbench.action_why_not(read):
         raise ExpeditionRefusal(why_not)
     due = _due_for(expedition, read)
-    refuse_unless_seen(shown.key, due.key, said.moved_on, ACTION_PANELS)
-    refuse_unless_seen(shown.revision, due.revision, said.moved_on, ACTION_PANELS)
     action = _lay(expedition, read)
     now = _read(due, action)
+    moved_on = said.moved_on if now.rows else said.no_rolls_moved_on
+    refuse_unless_seen(shown.key, due.key, moved_on, ACTION_PANELS)
+    refuse_unless_seen(shown.revision, due.revision, moved_on, ACTION_PANELS)
     refuse_unless_seen(shown.result, now.result, said.result_moved_on, ACTION_PANELS)
     return _Bench(expedition, game_master, draft, read, due, action, now)
 

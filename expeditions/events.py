@@ -21,7 +21,7 @@ from .models import (
     Expedition,
     ExpeditionEvent,
 )
-from .wording import words
+from .wording import of_turn, words
 
 #: The wording file's table of the log's sentences (``ExpeditionsWording.log``).
 LOG_TABLE = "log"
@@ -88,7 +88,12 @@ def record_event(
     """
     if kind not in EVENT_KINDS:
         raise ValueError(f"Unknown event kind: {kind}")
-    message = kind_sentence(kind).format(**fields)
+    turn = fields.get("turn")
+    message = (
+        of_turn(words().log, kind, turn, **fields)
+        if isinstance(turn, int)
+        else kind_sentence(kind).format(**fields)
+    )
     if within:
         message = within.format(line=message)
 

@@ -583,7 +583,7 @@ class DashboardPageTest(ExpeditionTestCase):
         self.assertIn(f'value="{newest}"', content)
         self.assertIn(f'value="{newest - LOG_LINES_SHOWN + 1}"', content)
         self.assertEqual(
-            re.findall(r'class="expedition-log-entry" value="(\d+)"', content),
+            re.findall(r'class="expedition-log-entry[^"]*" value="(\d+)"', content),
             [str(number) for number in range(newest, newest - LOG_LINES_SHOWN, -1)],
         )
         self.assertNotIn("reversed", content)
@@ -950,8 +950,8 @@ class EndpointTest(ExpeditionTestCase):
     def test_every_change_to_one_member_answers_with_that_card_alone(self):
         mira = member_card_name(self.mira.pk)
         steps = (
-            ("member_mark_dead", {"cause": "a fall"}),
-            ("member_revive", {}),
+            ("member_mark_dead", self.in_its_turn(cause="a fall")),
+            ("member_revive", self.in_its_turn()),
             ("member_pools", {"fatigue": 1, "body": 1}),
         )
         for name, body in steps:
@@ -989,12 +989,14 @@ class EndpointTest(ExpeditionTestCase):
 
     def test_mark_dead_and_revive(self):
         dead = self.post_json(
-            self.url("member_mark_dead", self.kael.pk), {"cause": "a fall"}
+            self.url("member_mark_dead", self.kael.pk), self.in_its_turn(cause="a fall")
         )
         self.assertEqual(dead.status_code, 200)
         self.kael.refresh_from_db()
         self.assertFalse(self.kael.is_alive)
-        revived = self.post_json(self.url("member_revive", self.kael.pk), {})
+        revived = self.post_json(
+            self.url("member_revive", self.kael.pk), self.in_its_turn()
+        )
         self.assertEqual(revived.status_code, 200)
         self.kael.refresh_from_db()
         self.assertTrue(self.kael.is_alive)
@@ -1006,9 +1008,9 @@ class EndpointTest(ExpeditionTestCase):
             (self.url("member_pools", self.kael.pk), {"fatigue": "lots"}),
             (self.url("member_pools", self.kael.pk), {"body": self.body + 1}),
             (self.url("member_pools", self.kael.pk), {}),
-            (self.url("member_mark_dead", self.kael.pk), {"cause": ""}),
-            (self.url("member_mark_dead", self.kael.pk), {"cause": 7}),
-            (self.url("member_revive", self.kael.pk), {}),
+            (self.url("member_mark_dead", self.kael.pk), self.in_its_turn(cause="")),
+            (self.url("member_mark_dead", self.kael.pk), self.in_its_turn(cause=7)),
+            (self.url("member_revive", self.kael.pk), self.in_its_turn()),
             (self.url("party_add"), {"character_id": self.kael.pk}),
             (self.url("party_add"), {"character_id": "Kael"}),
             (self.url("party_add"), {}),
@@ -1109,8 +1111,8 @@ class EndpointTest(ExpeditionTestCase):
         stranger = create_character(self.player, name="Stranger")
         bodies = {
             "member_pools": {"fatigue": 1},
-            "member_mark_dead": {"cause": "a fall"},
-            "member_revive": {},
+            "member_mark_dead": self.in_its_turn(cause="a fall"),
+            "member_revive": self.in_its_turn(),
             "party_remove": {},
         }
         for character in (theirs, stranger):

@@ -24,7 +24,7 @@ from . import action_due, workbench
 from .action_due import ActionReading, DieRow, Loss
 from .combat import CONFIRM_PURPOSE, FUMBLE, lowest_winning_face
 from .dice import dice_in_words
-from .log_entries import plainly
+from .log_entries import bleeds, plainly
 from .models import Expedition
 from .table import ENGINE_EVENT_TYPE
 from .wording import words
@@ -115,7 +115,8 @@ class ActionPanel:
         points_apart: Whether they stand under all the rows, being lost to
             two shots, and not beside the damage.
         effects: What else the action's dice do, in the engine's words
-            without their asides; none for an action with no dice.
+            without their asides, and who settles a bleeding; none for an
+            action with no dice.
     """
 
     why_not: str = ""
@@ -314,7 +315,8 @@ def _effects(
 ) -> tuple[str, ...]:
     """What else the action does: a weapon dropped, a fighter felled, a
     second shot not taken; and what it takes from its own actor. The engine's
-    asides are left out (:func:`expeditions.log_entries.plainly`)."""
+    asides are left out (:func:`expeditions.log_entries.plainly`), but for who
+    settles a bleeding, said once."""
     lines = [
         plainly(line, reading.names)
         for told, line in zip(reading.told, reading.lines, strict=True)
@@ -327,6 +329,8 @@ def _effects(
                 name=read.actor_box.card.name, fatigue=fatigue, body=body
             )
         )
+    if bleeds(reading.told):
+        lines.append(words().workbench.bleeding_to_settle)
     return tuple(lines)
 
 

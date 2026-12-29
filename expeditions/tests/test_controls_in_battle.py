@@ -30,6 +30,7 @@ from .helpers import (
     pair,
     resolve_pairing,
     roll_member_save,
+    stopped_by_the_dead,
     survival_save_showing,
 )
 from .older_release import set_damage_the_old_way
@@ -230,7 +231,7 @@ class UndoWaitsForTheBattleTest(ControlsInBattleTestCase):
         line = self.pools_set(self.mira)
         self.on_a_live_board(self.mira)
         Character.objects.filter(pk=self.mira.pk).update(is_alive=False)
-        self.assert_undo_stops(line, words().refusals.undo_dead.format(name="Mira"))
+        self.assert_undo_stops(line, stopped_by_the_dead("Mira"))
 
     def test_a_line_that_took_nothing_from_them_stays_on(self):
         """Their stance and place at the table are the dashboard's own."""

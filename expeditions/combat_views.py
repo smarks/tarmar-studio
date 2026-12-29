@@ -34,7 +34,9 @@ from .panels import (
 )
 from .services import ExpeditionRefusal, MovedOn
 from .views import (
+    TURN,
     game_master_endpoint,
+    in_its_turn,
     panels_answer,
     said_answer,
     set_answer,
@@ -45,7 +47,6 @@ from .wording import words
 #: What the endpoints read off a request's body.
 FIGHTER = "fighter"
 CAUSE = "cause"
-TURN = "turn"
 #: Whom End turn's question named, as the page sends it back.
 WITHOUT = "without"
 #: The box End turn's question is ticked in on a page with no scripts.
@@ -87,7 +88,11 @@ def fight_endpoint(view: Callable[..., HttpResponseBase]) -> Callable[..., Any]:
 @fight_endpoint
 def unpair(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
     """Take a pairing off the table."""
-    combat.unpair(pk, request.user, pairing_id)
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    with in_its_turn(request, pk, data):
+        combat.unpair(pk, request.user, pairing_id)
     return said_answer(request, pk, "", ARRANGED_PANELS)
 
 
@@ -314,7 +319,12 @@ def action_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
 def action_throw(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Throw the dice the action still owes, the others kept: those of a
     choice completed by something other than a press on the workbench."""
-    return _dice_answer(request, pk, action_due.throw(pk, request.user))
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    return _dice_answer(
+        request, pk, action_due.throw(pk, request.user, shown=_action_shown(data))
+    )
 
 
 @fight_endpoint
@@ -373,10 +383,14 @@ def page_from_before(request: HttpRequest, pk: int, **kwargs: Any) -> HttpRespon
 def end_combat(request: HttpRequest, pk: int) -> HttpResponseBase:
     """End the fight at the table: each fight's history line, and the table
     cleared."""
-    event = combat.end_combat(pk, request.user)
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = combat.end_combat_shown(pk, request.user, whole_number(data.get(TURN)))
     if event is None:
+        # Every panel that says which turn it is: the page may be one behind.
         return said_answer(
-            request, pk, words().combat_panel.no_combat_to_end, ARRANGED_PANELS
+            request, pk, words().combat_panel.no_combat_to_end, TURN_PANELS
         )
     return panels_answer(request, pk, event, ACTION_PANELS)
 
@@ -424,7 +438,8 @@ def fighter_mark_dead(request: HttpRequest, pk: int) -> HttpResponseBase:
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = falls.mark_dead(pk, request.user, data.get(FIGHTER), data.get(CAUSE))
+    with in_its_turn(request, pk, data):
+        event = falls.mark_dead(pk, request.user, data.get(FIGHTER), data.get(CAUSE))
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 
@@ -434,5 +449,6 @@ def fighter_revive(request: HttpRequest, pk: int) -> HttpResponseBase:
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = falls.revive(pk, request.user, data.get(FIGHTER))
+    with in_its_turn(request, pk, data):
+        event = falls.revive(pk, request.user, data.get(FIGHTER))
     return panels_answer(request, pk, event, ACTION_PANELS)

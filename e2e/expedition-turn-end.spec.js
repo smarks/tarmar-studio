@@ -206,7 +206,7 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         });
         const question = page.locator(CONFIRM_PANEL);
         await page.click('#expedition-undo');
-        await expect(question).toContainText('Go back into turn 0?');
+        await expect(question).toContainText('Go back to before turn 1?');
         await page.click(CONFIRM_NO);
         await expect(question).toHaveCount(0);
         expect(undos).toEqual([]);
@@ -247,7 +247,7 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
         await expect(form.locator('[name="into"]')).toHaveValue('0');
         await page.click('#expedition-undo');
-        await expect(page.locator(CONFIRM_PANEL)).toContainText('Go back into turn 0?');
+        await expect(page.locator(CONFIRM_PANEL)).toContainText('Go back to before turn 1?');
         await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(CONFIRM_YES));
         await expect(page.locator(TURN)).toHaveAttribute('data-turn', '0');
     });

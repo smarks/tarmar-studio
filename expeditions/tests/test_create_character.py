@@ -204,9 +204,14 @@ class UndoTest(CreateCharacterTestCase):
         event = self.make()
         character = self.made(event)
         PartyMembership.objects.filter(character=character).delete()
-        self.assert_undo_stops(event, words().refusals.undo_changed_since)
+        self.assert_undo_stops(
+            event, words().refusals.undo_left_party.format(name=character.name)
+        )
         character.refresh_from_db()
         self.assertFalse(character.is_deleted)
+        # They could be added again; with the record gone, not.
+        character.delete()
+        self.assert_undo_stops(event, words().refusals.undo_gone)
 
 
 class EndpointTest(CreateCharacterTestCase):

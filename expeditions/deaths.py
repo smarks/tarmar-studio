@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.db.models import Q
 from django.utils import timezone
 
 from .kept import FIGHT_SEAT, KEPT_FIGHTS, restore_kept
@@ -92,28 +93,21 @@ def _last_told_of(
     """The newest line that stands of somebody's death, survival save, or part
     in an action. The dead do nothing, so one after a death says it was not the
     last of them."""
-    lines = expedition.events.filter(
-        kind__in=(KIND_DEATH, KIND_SURVIVAL_SAVE, KIND_ACTION, KIND_DAMAGE_SET),
-        undone_at__isnull=True,
-    ).order_by(f"-{EVENT_SEQUENCE}")
-    for line in lines.iterator():
-        payload = line.payload
-        told_of = (
-            [
-                (side[SEAT_CHARACTER], side[SEAT_FIGURE])
-                for side in payload[PAYLOAD_SEATS]
-            ]
-            if PAYLOAD_SEATS in payload
-            else [(payload.get(PAYLOAD_CHARACTER), payload.get(PAYLOAD_FIGURE))]
+    if character_id is None:
+        own_key, side_key, whose = PAYLOAD_FIGURE, SEAT_FIGURE, figure_id
+    else:
+        own_key, side_key, whose = PAYLOAD_CHARACTER, SEAT_CHARACTER, character_id
+    return (
+        expedition.events.filter(
+            Q(**{f"payload__{own_key}": whose})
+            | Q(**{f"payload__{PAYLOAD_SEATS}__0__{side_key}": whose})
+            | Q(**{f"payload__{PAYLOAD_SEATS}__1__{side_key}": whose}),
+            kind__in=(KIND_DEATH, KIND_SURVIVAL_SAVE, KIND_ACTION, KIND_DAMAGE_SET),
+            undone_at__isnull=True,
         )
-        if any(
-            character == character_id
-            if character_id is not None
-            else character is None and figure == figure_id
-            for character, figure in told_of
-        ):
-            return line
-    return None
+        .order_by(f"-{EVENT_SEQUENCE}")
+        .first()
+    )
 
 
 def _is_a_death(line: ExpeditionEvent) -> bool:

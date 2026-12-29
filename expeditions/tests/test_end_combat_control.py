@@ -212,7 +212,7 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
 
     def test_a_stance_brings_it_and_end_combat_takes_it_away(self):
         self.assert_there(self.stance_panel(self.kael_ref), END_COMBAT)
-        self.assert_nothing_to_end(self.panel_after("end_combat"))
+        self.assert_nothing_to_end(self.panel_after("end_combat", **self.in_its_turn()))
         self.assert_nothing_to_end(self.drawn_page())
 
     def test_initiative_brings_it_and_its_undo_takes_it_away(self):
@@ -269,7 +269,14 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
         """Pressed from another tab that still shows it on: nothing is ended
         twice, and the answer draws it off."""
         self.stance_panel(self.kael_ref)
-        self.panel_after("end_combat")
+        self.panel_after(
+            "end_turn",
+            turn="0",
+            without=workbench.turn_standing(self.expedition).mark,
+        )
+        drawn_in = self.in_its_turn()
+        self.panel_after("end_combat", **drawn_in)
+        self.assertNotEqual(self.in_its_turn(), drawn_in)
         lines = self.kinds()
-        self.assert_nothing_to_end(self.panel_after("end_combat"))
+        self.assert_nothing_to_end(self.panel_after("end_combat", **drawn_in))
         self.assertEqual(self.kinds(), lines)

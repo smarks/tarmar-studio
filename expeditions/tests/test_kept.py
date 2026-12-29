@@ -10,6 +10,7 @@ from unittest import mock
 import pytest
 from django.core import serializers
 from django.db import connection
+from django.db.migrations.loader import MigrationLoader
 from django.db.models import Model
 from django.test import TransactionTestCase
 from django.utils import timezone
@@ -35,7 +36,13 @@ from expeditions.undo import PAYLOAD_UNDONE
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import begin_next_turn, keeping_nothing, pair, set_stance
+from .helpers import (
+    begin_next_turn,
+    keeping_nothing,
+    pair,
+    set_stance,
+    stopped_by_the_dead,
+)
 from .test_close_and_undo import A_BLOW, FightTestCase
 
 #: What nobody but the character's own sheet may show.
@@ -204,7 +211,7 @@ class AFigureRemovedTest(KeptTestCase):
         (mate,) = self.stand()
         line = self.remove(mate)
         Encounter.objects.filter(pk=mate.encounter_id).update(cleared_at=timezone.now())
-        self.assert_undo_stops(line, words().refusals.undo_changed_since)
+        self.assert_undo_stops(line, words().refusals.undo_gone)
         self.assertFalse(ExpeditionFigure.objects.filter(pk=mate.pk).exists())
 
     def test_after_a_turn_or_the_end_of_combat_since_its_place_comes_back(self):
@@ -328,9 +335,7 @@ class APersonRemovedTest(KeptTestCase):
         self.assert_undoes(line)
         self.assertFalse(Character.objects.get(pk=character.pk).is_deleted)
         self.assertIsNone(Seat.objects.get(figure=guard).started_pools)
-        self.assert_undo_stops(
-            blow, words().refusals.undo_dead.format(name=guard.display_name)
-        )
+        self.assert_undo_stops(blow, stopped_by_the_dead(guard.display_name))
 
     def test_every_record_it_writes_to_is_locked_together_first(self):
         """One removed is no longer the expedition's, so the line names them."""
@@ -392,7 +397,7 @@ class AnEncounterClearedTest(KeptTestCase):
     def test_an_encounter_gone_since_is_not_brought_back(self):
         line = self.clear(self.wolf.encounter_id)
         Encounter.objects.filter(pk=self.wolf.encounter_id).delete()
-        self.assert_undo_stops(line, words().refusals.undo_changed_since)
+        self.assert_undo_stops(line, words().refusals.undo_gone)
 
     def test_one_whose_fight_it_closed_and_who_has_left_is_locked_too(self):
         """Nothing but the line still names him: not the party, and no seat."""
@@ -489,6 +494,28 @@ class WhatALineKeepsTest(KeptTestCase):
                     " or changes what one holds must bring those kept rows along"
                     " too. Then correct COLUMNS_KEPT.",
                 )
+
+    def test_an_encounter_cleared_keeps_its_own_row(self):
+        """So no line keeps a copy of it, and all it holds comes back."""
+        mine = Encounter.objects.filter(pk=self.wolf.encounter_id)
+        mine.update(waiting=True)
+        before = mine.values().get()
+        line = self.clear(self.wolf.encounter_id)
+        self.assertNotIn("waiting", json.dumps(line.payload))
+        self.assert_undoes(line)
+        self.assertEqual(mine.values().get(), before)
+
+    def test_the_older_release_writes_an_encounter_that_is_not_waiting(self):
+        older = (
+            MigrationLoader(connection)
+            .project_state(("expeditions", "0023_actions_due"))
+            .apps.get_model("expeditions", "Encounter")
+        )
+        self.assertNotIn("waiting", {field.name for field in older._meta.fields})
+        written = older.objects.create(
+            expedition_id=self.expedition.pk, entry_name="Wolves"
+        )
+        self.assertFalse(Encounter.objects.get(pk=written.pk).waiting)
 
     def test_a_column_gone_since_is_left_out_of_the_row_put_back(self):
         guard, _blow = self.a_guard_struck()

@@ -59,6 +59,9 @@ KIND_STANCE = "stance"
 KIND_TURN = "turn"
 KIND_ACTION = "action"
 KIND_FIGHT_CLOSED = "fight_closed"
+#: The place at the combat table of one who left on another page, with no fight
+#: open to close, let go by the next change here.
+KIND_LEFT_TABLE = "left_table"
 KIND_COMBAT_ENDED = "combat_ended"
 KIND_UNDONE = "undone"
 #: A character made at random by the party panel's "Create a character" and
@@ -113,6 +116,7 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_TURN,
     KIND_ACTION,
     KIND_FIGHT_CLOSED,
+    KIND_LEFT_TABLE,
     KIND_COMBAT_ENDED,
     KIND_UNDONE,
     KIND_CHARACTER_CREATED,
@@ -143,7 +147,8 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: figures generated, by an encounter's roll or by hand, beasts or people,
 #: name the encounter they stand in; a character made at random for the party
 #: names the character. A figure removed, an encounter cleared, a member
-#: removed, combat ended and the fight closed of one who had left keep what they
+#: removed, combat ended, and the place at the table of one who had left, with the
+#: fight that closed or without, keep what they
 #: took off the dashboard (expeditions.kept); a member
 #: added names their place in the party, and a party chosen the party; the
 #: expedition renamed, or a figure, holds the name before and after. Undo stops
@@ -214,6 +219,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_FIGURE_RENAMED,
         KIND_COMBAT_ENDED,
         KIND_FIGHT_CLOSED,
+        KIND_LEFT_TABLE,
         KIND_TURN,
     }
 )
@@ -232,6 +238,7 @@ HELD_FOR_UNDO: dict[str, str] = {
     KIND_FIGURE_RENAMED: UNDO_KNOWS_IT,
     KIND_COMBAT_ENDED: KEPT,
     KIND_FIGHT_CLOSED: KEPT,
+    KIND_LEFT_TABLE: KEPT,
     KIND_TURN: KEPT,
 }
 
@@ -481,6 +488,11 @@ class Encounter(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # Set when the Game Master clears it from the dashboard.
     cleared_at = models.DateTimeField(null=True, blank=True)
+    # Nothing sets or reads this yet. An encounter met and waiting for the Game
+    # Master to accept it (#590) will set it. The column comes a release early,
+    # since the older release cannot be gone back to past a migration it lacks.
+    # db_default: that release writes encounters without knowing the column.
+    waiting = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-created_at", "-pk"]

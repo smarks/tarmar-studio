@@ -37,6 +37,7 @@ from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
     KIND_FIGHT_CLOSED,
+    KIND_LEFT_TABLE,
     KIND_PARTY_CHOSEN,
     KIND_PERSON_TABLES_ROLLED,
     KIND_STARTED,
@@ -68,6 +69,7 @@ from .helpers import (
     press_undo,
     roll_member_save,
     set_stance,
+    stopped_by_the_dead,
     survival_save_showing,
 )
 from .older_release import set_damage_the_old_way
@@ -417,7 +419,7 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         )
         line = self.undo()
         self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {PRONE: True})
-        self.assertEqual(line.lines, [])
+        self.assertEqual(line.lines, [words().log.undo_action_new_dice])
 
     def test_a_field_changed_again_since_is_left_and_the_undo_says_so(self):
         """The wolf defends through the engine's own option, and holds another
@@ -455,6 +457,21 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         seat.refresh_from_db()
         self.assertEqual((seat.table_state, seat.ground_weapons), ({}, []))
 
+    def test_a_weapon_on_the_ground_changed_since_is_left_and_said(self):
+        guard = self.a_person("guard")
+        at_kael = pair(self.expedition.pk, figure_ref(guard.pk), self.kael_ref)
+        dropped = self.act(A_FUMBLE_DROPPING, at_kael)
+        seat = Seat.objects.get(figure=guard)
+        changed = [{**seat.ground_weapons[0], "stressed": True}]
+        Seat.objects.filter(pk=seat.pk).update(ground_weapons=changed)
+        line = self.undo()
+        self.assertEqual(line.payload[PAYLOAD_UNDONE], dropped.sequence)
+        self.assertIn(
+            words().log.undo_left_table.format(name=guard.display_name), line.lines
+        )
+        seat.refresh_from_db()
+        self.assertEqual(seat.ground_weapons, changed)
+
     def test_the_undo_s_line_gives_the_pools_as_they_now_stand(self):
         self.act(A_BLOW)
         line = self.undo()
@@ -464,7 +481,8 @@ class UndoABlowTest(LiveBoard, FightTestCase):
             [
                 words().log.undo_pools_now.format(
                     name="Kael", fatigue=fatigue, body=body
-                )
+                ),
+                words().log.undo_action_new_dice,
             ],
         )
         (mate,) = self.stand()
@@ -479,7 +497,8 @@ class UndoABlowTest(LiveBoard, FightTestCase):
                     name=mate.display_name,
                     fatigue=mate.current_fatigue,
                     body=mate.current_body,
-                )
+                ),
+                words().log.undo_action_new_dice,
             ],
         )
 
@@ -491,7 +510,7 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         ExpeditionFigure.objects.filter(pk=mate.pk).delete()
         line = self.undo()
         self.assertEqual(line.payload[PAYLOAD_UNDONE], blow.sequence)
-        self.assertEqual(line.lines, [])
+        self.assertEqual(line.lines, [words().log.undo_action_new_dice])
 
     def test_pressing_again_walks_back_and_an_undone_line_is_not_undone_twice(self):
         first = self.act(A_BLOW)
@@ -522,7 +541,7 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         event = self.act(A_BLOW)
         taken = self.damage()
         Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
-        self.assert_undo_stops(event, words().refusals.undo_dead.format(name="Kael"))
+        self.assert_undo_stops(event, stopped_by_the_dead("Kael"))
         self.assertEqual(self.damage(), taken)
         services.revive_member(self.expedition.pk, self.game_master, self.kael.pk)
         self.assertEqual(self.undo().payload[PAYLOAD_UNDONE], event.sequence)
@@ -549,9 +568,7 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         ExpeditionEvent.objects.filter(pk=event.pk).update(payload=event.payload)
         taken = self.damage()
         Character.objects.filter(pk=guard.character_id).update(is_alive=False)
-        self.assert_undo_stops(
-            event, words().refusals.undo_dead.format(name=guard.display_name)
-        )
+        self.assert_undo_stops(event, stopped_by_the_dead(guard.display_name))
         self.assertEqual(self.damage(), taken)
         self.assertEqual(Seat.objects.get(pk=seat.pk).table_state, {OFF_BALANCE: True})
 
@@ -740,6 +757,12 @@ class UndoEveryKindTest(FightTestCase):
         assert line is not None
         self.assert_undo_stops(line, words().refusals.undo_changed_since)
 
+    def assert_gone(self) -> None:
+        """Undo stops at the last entry, since what it changed is gone."""
+        line, _why = next_undo(self.expedition)
+        assert line is not None
+        self.assert_undo_stops(line, words().refusals.undo_gone)
+
     def kael_made_ready(self) -> ExpeditionEvent:
         """Kael's last shot spent, and the Game Master's word giving it back."""
         seat = Seat.objects.get(expedition=self.expedition, member=self.kael)
@@ -865,9 +888,19 @@ class UndoEveryKindTest(FightTestCase):
             A_BLOW,
             pair(self.expedition.pk, self.wolf_ref, combat.member_ref(tarn.pk)),
         )
-        self.party.memberships.filter(character=tarn).delete()
+        # And the place let go of another, who only went down.
+        rook = create_character(self.player, name="Rook")
+        seat_character(self.party, rook.pk, by=self.player)
+        rook_ref = combat.member_ref(rook.pk)
+        set_stance(self.expedition.pk, self.game_master, rook_ref, PRONE, True)
+        self.party.memberships.filter(character__in=(tarn, rook)).delete()
         ended = combat.end_combat(self.expedition.pk, self.game_master)
-        made += [self.expedition.events.get(kind=KIND_FIGHT_CLOSED), ended]
+        made += [
+            *self.expedition.events.filter(
+                kind__in=(KIND_FIGHT_CLOSED, KIND_LEFT_TABLE)
+            ),
+            ended,
+        ]
         return {event.kind: event for event in made if event is not None}
 
     def test_undo_asks_first_for_a_line_that_stood_figures_and_for_no_other(self):
@@ -965,7 +998,7 @@ class UndoEveryKindTest(FightTestCase):
         Encounter.objects.filter(pk=beasts.payload[PAYLOAD_ENCOUNTER]).update(
             cleared_at=timezone.now()
         )
-        self.assert_undo_stops(beasts, words().refusals.undo_changed_since)
+        self.assert_undo_stops(beasts, words().refusals.undo_gone)
         self.nothing_to_undo()
         self.assertEqual(undo.offer(self.expedition), undo.Offer(None))
 
@@ -995,14 +1028,17 @@ class UndoEveryKindTest(FightTestCase):
             self.expedition.pk, self.game_master, self.wolf.pk, fatigue=5
         )
         self.wolf.delete()
-        self.assert_changed_since()
+        self.assert_gone()
 
     def test_a_member_gone_since_is_not_set_back(self):
         services.set_member_pools(
             self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
         )
         Character.objects.filter(pk=self.kael.pk).update(is_deleted=True)
+        # Deleted, they can be restored; with the record gone, not.
         self.assert_changed_since()
+        Character.objects.filter(pk=self.kael.pk).delete()
+        self.assert_gone()
 
     def test_a_member_s_pools_set_are_set_back(self):
         event = services.set_member_pools(
@@ -1170,7 +1206,7 @@ class UndoEveryKindTest(FightTestCase):
         Encounter.objects.filter(pk=added.payload[PAYLOAD_ENCOUNTER]).update(
             cleared_at=timezone.now()
         )
-        self.assert_changed_since()
+        self.assert_gone()
 
     def test_a_player_undoes_nothing(self):
         from django.core.exceptions import PermissionDenied

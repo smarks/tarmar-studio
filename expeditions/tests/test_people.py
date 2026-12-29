@@ -899,9 +899,9 @@ class PersonInThePartyTest(PeopleTestCase):
 
     def test_from_their_row_a_death_and_a_revive(self):
         self.assert_draws_both(
-            self.member("member_mark_dead", {"cause": "A fall"}), dead=1
+            self.member("member_mark_dead", self.in_its_turn(cause="A fall")), dead=1
         )
-        self.assert_draws_both(self.member("member_revive"))
+        self.assert_draws_both(self.member("member_revive", self.in_its_turn()))
 
     def test_from_their_row_their_pools(self):
         maximum = self.maximum_fatigue()
@@ -987,7 +987,8 @@ class DeletedDeadTest(PeopleTestCase):
         self.assertIn(words().combat_panel.dead, card)
         self.assertIn("/combat/revive/", card)
         response = self.post_json(
-            self.url("fighter_revive"), {"fighter": figure_ref(self.person.pk)}
+            self.url("fighter_revive"),
+            self.in_its_turn(fighter=figure_ref(self.person.pk)),
         )
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(self.dead(), 0)

@@ -1,0 +1,21 @@
+{% comment %}
+One line of the log (_log.html, issues #427, #592): what it says, what it carries
+under it, when and by whom. The log's last entry, which Undo is at, is marked in
+words: bold when Undo would take it back. Where Undo is stopped there the reason stands
+above the log (_log.html), and again under the entry when newer lines come between
+the two. Takes log, event, would (expeditions.undo.Offer), older (whether the line
+is older than all the others shown) and log_words.
+{% endcomment %}
+{% load wording %}
+{% load local_time %}
+{% load expeditions %}
+{% if would.event.pk == event.pk %}{% if would.why_not %}{% firstof "stopped" as undo_is %}{% else %}{% firstof "next" as undo_is %}{% endif %}{% endif %}
+<li class="expedition-log-entry{% if event.undone_at %} expedition-log-undone{% endif %}{% if undo_is %} expedition-log-{{ undo_is }}{% endif %}" value="{{ event.sequence }}" data-event-kind="{{ event.kind }}" data-event-sequence="{{ event.sequence }}"{% if undo_is %} id="expedition-log-undo-entry" tabindex="-1"{% endif %}>
+    {% with entry=event|log_entry %}
+    <span class="expedition-log-line">{{ entry.heading|outcomes_coloured }}</span>{% if event.undone_at %} <span class="expedition-log-mark">({{ log_words.undone_mark }})</span>{% elif undo_is == "next" %} <span class="expedition-log-mark">({{ log_words.undo_next_mark }})</span>{% elif undo_is %} <span class="expedition-log-mark">({{ log_words.undo_stopped_mark }})</span>{% if event.pk != log.events.0.pk %}
+    <span class="expedition-log-why">{{ would.why_not }}</span>{% endif %}{% endif %}
+    {% include "expeditions/_log_details.html" with details=entry.details %}
+    {% endwith %}
+    {% if older %}<span class="expedition-log-when">{{ log_words.undo_older }}</span>{% endif %}
+    <span class="expedition-log-when">{% local_time event.created_at "M d, H:i" %}{% if event.created_by %} {% filled log_words.by who=event.created_by.username %}{% endif %}</span>
+</li>

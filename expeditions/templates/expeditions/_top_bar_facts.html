@@ -12,8 +12,8 @@ bar repeats (expeditions.panels.drawn), so the bar never says a day, a terrain
 or a turn the page has moved on from. It holds nothing that changes a record.
 Takes party, party_line, expedition, fight_is_on and top_bar_words.
 {% endcomment %}
-{% load wording %}
+{% load expeditions wording %}
 {% if party %}<p class="party-meta expedition-fact" id="expedition-party-line">{{ party_line }}</p>{% endif %}
 <span class="expedition-fact" id="expedition-fact-day" data-day="{{ expedition.days_in_wilderness }}">{% filled top_bar_words.day day=expedition.days_in_wilderness %}</span>
 <span class="expedition-fact" id="expedition-fact-terrain" data-terrain="{{ expedition.terrain }}">{% if expedition.terrain %}{% filled top_bar_words.terrain terrain=expedition.terrain|capfirst %}{% else %}{{ top_bar_words.no_terrain }}{% endif %}</span>
-{% if fight_is_on %}<span class="expedition-fact expedition-fact-combat" id="expedition-fact-combat" data-turn="{{ expedition.turn }}">{% filled top_bar_words.in_combat turn=expedition.turn %}</span>{% endif %}
+{% if fight_is_on %}<span class="expedition-fact expedition-fact-combat" id="expedition-fact-combat" data-turn="{{ expedition.turn }}">{% said_of_turn top_bar_words "in_combat" expedition.turn %}</span>{% endif %}

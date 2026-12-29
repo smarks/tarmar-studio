@@ -54,7 +54,7 @@ from expeditions.undo import PAYLOAD_UNDONE
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard, as_sent, pair
+from .helpers import ON_THE_CARD, LiveBoard, as_sent, pair, stopped_by_the_dead
 from .test_encounter_views import found
 from .test_falls import FallTestCase
 from .test_resolve import A_HIT, DAMAGE
@@ -605,7 +605,7 @@ class UndoTest(SavesDueTestCase):
         kael, wolf = self.accept_all(*self.showing(kael=ONES, wolf=SIXES).values())
         self.assertTrue(self.wolf_now().is_dead)
         self.assert_undo_stops(
-            wolf, words().refusals.undo_dead.format(name=self.wolf.display_name)
+            wolf, stopped_by_the_dead(self.wolf.display_name, ON_THE_CARD)
         )
         kael.refresh_from_db()
         self.assertIsNone(kael.undone_at)

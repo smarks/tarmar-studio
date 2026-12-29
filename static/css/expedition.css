@@ -1280,9 +1280,21 @@
     color: var(--colour-ink-muted);
 }
 
-.expedition-log-undone-mark {
+/* The entry Undo would take back: one, and marked in words as well. */
+.expedition-log-next .expedition-log-line {
+    font-weight: 700;
+}
+
+.expedition-log-mark,
+.expedition-log-why,
+.expedition-undo-show {
     color: var(--colour-ink-secondary);
     font-size: 0.85rem;
+}
+
+/* Why Undo is stopped at an entry, under it. */
+.expedition-log-why {
+    display: block;
 }
 
 /* What the canon's tables rolled for a person: each column's heading and
