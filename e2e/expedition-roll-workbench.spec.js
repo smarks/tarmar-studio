@@ -236,7 +236,7 @@ test.describe('The Action Resolution panel', () => {
             await expect(reason).toBeHidden();
             await expect(box).toHaveAttribute('aria-invalid', 'false');
             await expect(accept).toBeEnabled();
-            await box.blur();
+            await box.blur(); // no answer awaited: the number it had is not sent
         }
         await expect(bench.locator(actionVerdict(ATTACK_ROLL))).toBeVisible();
         expect(await disabledControls(page)).toEqual([]);
