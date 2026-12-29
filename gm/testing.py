@@ -8,7 +8,7 @@ and these helpers turn that into the rows the code reads.
 
 import json
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 from unittest.mock import patch
@@ -38,6 +38,15 @@ FIXED_GM_REFUSALS = fixed_wording(GmRefusalWords)
 
 #: A class or method decorator: run under :data:`FIXED_GM_REFUSALS`.
 with_fixed_gm_refusals = override_settings(GM_REFUSAL_WORDS=FIXED_GM_REFUSALS)
+
+
+def data_frames(chunks: Iterable[bytes | str]) -> Iterator[dict[str, Any]]:
+    """Every SSE data frame in ``chunks``, decoded, as they arrive."""
+    for chunk in chunks:
+        text = chunk.decode() if isinstance(chunk, bytes) else chunk
+        for line in text.splitlines():
+            if line.startswith("data: "):
+                yield json.loads(line[len("data: ") :])
 
 
 def add_character(

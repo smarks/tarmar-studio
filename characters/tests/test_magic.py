@@ -23,13 +23,19 @@ from characters.magic import (
     known_spells,
     learn_spell,
 )
-from characters.models import Character, validate_spells
+from characters.models import validate_spells
 from characters.refusal_words import refusal_words
 from characters.rules import character_rules
 from characters.services import CharacterChangeError
 from characters.skills import format_skill_level
 from characters.tests.fixed_refusals import with_fixed_refusals
-from common.test_helpers import CHARACTER_DEFAULTS, BaseTestCase, create_character
+from common.test_helpers import (
+    CHARACTER_DEFAULTS,
+    BaseTestCase,
+    create_character,
+    imported_character,
+    post_character_file,
+)
 
 MAGIC_PAGE = Path(settings.BASE_DIR) / "reference/content/public-rules/magic.md"
 
@@ -295,13 +301,8 @@ class ImportHoldsPlayersTest(BaseTestCase):
         return generate_character_json(source).encode()
 
     def import_as(self, user):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-
         self.login_as(user)
-        upload = SimpleUploadedFile("c.json", self.payload(), "application/json")
-        response = self.client.post(reverse("characters:import"), {"file": upload})
-        self.assertEqual(response.status_code, 200, response.content)
-        return Character.objects.get(pk=response.json()["character_id"])
+        return imported_character(post_character_file(self.client, self.payload()))
 
     def test_a_player_imports_none_of_them(self):
         """A file this site wrote (``payload`` is the site's own export) is
@@ -344,15 +345,9 @@ class ImportHoldsCoinAndGearTest(BaseTestCase):
         }
 
     def import_as(self, user):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-
         self.login_as(user)
-        upload = SimpleUploadedFile(
-            "c.json", json.dumps(self.file()).encode(), "application/json"
-        )
-        response = self.client.post(reverse("characters:import"), {"file": upload})
-        self.assertEqual(response.status_code, 200, response.content)
-        return response, Character.objects.get(pk=response.json()["character_id"])
+        response = post_character_file(self.client, json.dumps(self.file()).encode())
+        return response, imported_character(response)
 
     def test_a_player_gets_a_fresh_purse_and_buys_nothing_yet(self):
         """The wealth arrives unrolled, and gear bought before the wealth

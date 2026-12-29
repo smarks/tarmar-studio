@@ -25,7 +25,7 @@ from characters.skill_checks import (
 from characters.tests.test_attack_service import AttackServiceTestBase, ScriptedRoller
 from characters.tests.test_skill_checks import FacesRoller
 from characters.views.characters import skill_check_skills
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, tire_to
 
 
 def fatigue_of(character) -> int:
@@ -33,12 +33,6 @@ def fatigue_of(character) -> int:
     fatigue = character.fatigue
     assert fatigue is not None
     return fatigue
-
-
-def hurt_to(character, *, fatigue_left: int) -> None:
-    """Leave ``character`` with ``fatigue_left`` Fatigue and Body untouched."""
-    character.fatigue_damage = fatigue_of(character) - fatigue_left
-    character.save()
 
 
 class InjuryPenaltyTest(BaseTestCase):
@@ -50,12 +44,12 @@ class InjuryPenaltyTest(BaseTestCase):
 
     def test_the_bands(self) -> None:
         self.assertEqual(injury_penalty(self.character), 0)
-        hurt_to(self.character, fatigue_left=fatigue_of(self.character) // 2)
+        tire_to(self.character, fatigue_left=fatigue_of(self.character) // 2)
         self.assertEqual(injury_penalty(self.character), -1)
-        hurt_to(self.character, fatigue_left=5)
+        tire_to(self.character, fatigue_left=5)
         self.assertEqual(injury_penalty(self.character), -2)
         # Unconscious takes no rolls for the band to touch.
-        hurt_to(self.character, fatigue_left=0)
+        tire_to(self.character, fatigue_left=0)
         self.assertEqual(injury_penalty(self.character), 0)
 
     def test_a_character_with_no_pools_yet_has_none(self) -> None:
@@ -66,7 +60,7 @@ class InjuryPenaltyTest(BaseTestCase):
         self.character.skills = {"stealth": 3}
         self.character.save()
         unhurt = skill_check(self.character, "stealth", roller=FacesRoller(3, 4))
-        hurt_to(self.character, fatigue_left=4)
+        tire_to(self.character, fatigue_left=4)
         hurt = skill_check(self.character, "stealth", roller=FacesRoller(3, 4))
         self.assertEqual(unhurt.injury_penalty, 0)
         self.assertEqual(hurt.injury_penalty, -2)
@@ -76,7 +70,7 @@ class InjuryPenaltyTest(BaseTestCase):
 
     def test_a_natural_still_decides_through_the_penalty(self) -> None:
         self.character.skills = {"stealth": 1}
-        hurt_to(self.character, fatigue_left=4)
+        tire_to(self.character, fatigue_left=4)
         check = skill_check(
             self.character,
             "stealth",
@@ -92,7 +86,7 @@ class AttackPanelInjuryTest(AttackServiceTestBase):
 
     def test_the_to_hit_carries_the_penalty_and_the_dice_line_names_it(self) -> None:
         unhurt = self.resolve(ScriptedRoller(d20s=[10]))
-        hurt_to(self.character, fatigue_left=fatigue_of(self.character) // 2)
+        tire_to(self.character, fatigue_left=fatigue_of(self.character) // 2)
         hurt = attack.resolve(
             self.character,
             {"weapon_index": 0, "armour_tier": "None"},

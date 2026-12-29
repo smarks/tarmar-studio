@@ -15,7 +15,6 @@ pinned the direction now pin that no direction is read.
 """
 
 import json
-import math
 from unittest.mock import patch
 
 from characters import services
@@ -23,7 +22,7 @@ from characters.models import MAX_HISTORY_ENTRIES, Character
 from characters.services import SURVIVAL_SAVE_FIELD, survival_save_already_rolled
 from common.roles import AI_GAME_MASTER, GAME_MASTER
 from common.rolling import RollRecord
-from common.test_helpers import create_character
+from common.test_helpers import create_character, make_dying, tire_to
 
 from .engine import MODE_AIDE, MODE_PLAY
 from .refusal_words import refusal_words
@@ -32,22 +31,6 @@ from .test_turn_engine_executor import ExecutorTestCase, plan
 from .turn_engine import events
 from .turn_engine.plan import read_plan
 from .turn_engine.policy import ACTION_NAMES, TurnPolicy
-
-
-def hurt_to(character: Character, *, fatigue_left: int) -> None:
-    """Leave ``character`` with ``fatigue_left`` Fatigue and Body untouched."""
-    fatigue = character.fatigue
-    assert fatigue is not None
-    character.fatigue_damage = fatigue - fatigue_left
-    character.save()
-
-
-def dying(character: Character) -> None:
-    """Body at minus half its starting value: a survival save is due."""
-    body = character.body
-    assert body is not None
-    character.body_damage = body + math.ceil(body / 2)
-    character.save()
 
 
 def rolled(total: int, request: RollRequest) -> RollResolution:
@@ -141,7 +124,7 @@ class PlayersRollTest(ExecutorTestCase):
         # #911: the penalty is the check actions' to apply, the rule's way.
         fatigue = self.dain.fatigue
         assert fatigue is not None
-        hurt_to(self.dain, fatigue_left=fatigue // 2)
+        tire_to(self.dain, fatigue_left=fatigue // 2)
         result = self.roll(direction="under")
         self.assertTrue(result.ran, result.error)
         (frame,) = result.rolls
@@ -154,7 +137,7 @@ class PlayersRollTest(ExecutorTestCase):
         # there is nothing to ask for.
         fatigue = self.dain.fatigue
         assert fatigue is not None
-        hurt_to(self.dain, fatigue_left=fatigue // 2)
+        tire_to(self.dain, fatigue_left=fatigue // 2)
         outcome, yielded, _model, _turn = self.play(
             plan({"action": "roll", "dice": "3d6", "character_id": self.dain.pk})
         )
@@ -170,13 +153,13 @@ class PlayersRollTest(ExecutorTestCase):
         self.assertNotIn("injury_penalty", result.rolls[0])
 
     def test_an_unconscious_characters_roll_is_refused_for_a_player(self):
-        hurt_to(self.dain, fatigue_left=0)
+        tire_to(self.dain, fatigue_left=0)
         result = self.roll()
         self.assertFalse(result.ran)
         self.assertIn("unconscious", result.error)
 
     def test_a_player_rolls_one_survival_save_for_each_state_of_the_wounds(self):
-        dying(self.dain)
+        make_dying(self.dain)
         with patch(
             "characters.services.roll_dice_logged",
             return_value=(9, "3d6: [3, 3, 3] = 9"),
@@ -204,7 +187,7 @@ class PlayersRollTest(ExecutorTestCase):
     def test_the_chat_save_holds_a_player_past_the_history_cap(self):
         """#228: the chat's save records its pools where 50 other changes to
         the sheet cannot push them out, so the next chat save is refused."""
-        dying(self.dain)
+        make_dying(self.dain)
         with patch(
             "characters.services.roll_dice_logged",
             return_value=(9, "3d6: [3, 3, 3] = 9"),
@@ -240,7 +223,7 @@ class GameMastersRollTest(ExecutorTestCase):
         self.session.characters.add(self.dain)
 
     def test_a_game_master_may_call_an_unconscious_characters_roll(self):
-        hurt_to(self.dain, fatigue_left=0)
+        tire_to(self.dain, fatigue_left=0)
         outcome, *_rest = self.play(
             plan({"action": "roll", "dice": "3d6", "character_id": self.dain.pk})
         )
@@ -254,7 +237,7 @@ class GameMastersRollTest(ExecutorTestCase):
     def test_a_game_masters_injured_roll_runs_and_takes_no_penalty(self):
         fatigue = self.dain.fatigue
         assert fatigue is not None
-        hurt_to(self.dain, fatigue_left=fatigue // 2)
+        tire_to(self.dain, fatigue_left=fatigue // 2)
         outcome, yielded, _model, _turn = self.play(
             plan({"action": "roll", "dice": "3d6", "character_id": self.dain.pk})
         )
@@ -276,7 +259,7 @@ class GameMastersRollTest(ExecutorTestCase):
         self.assertIn("dead", outcome.results[0].error)
 
     def test_a_game_master_may_call_another_save_and_a_failure_is_a_death(self):
-        dying(self.dain)
+        make_dying(self.dain)
         with patch(
             "characters.services.roll_dice_logged",
             return_value=(9, "3d6: [3, 3, 3] = 9"),
@@ -313,7 +296,7 @@ class AnAideRollsNoDiceUnaskedTest(ExecutorTestCase):
         self.session.characters.add(self.gorn)
 
     def test_a_check_a_save_and_a_roll_are_refused_and_record_nothing(self):
-        dying(self.gorn)
+        make_dying(self.gorn)
         before = len(Character.objects.get(pk=self.gorn.pk).history)
         outcome, *_rest = self.play(
             plan(

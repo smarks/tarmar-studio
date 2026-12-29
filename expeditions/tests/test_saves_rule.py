@@ -6,15 +6,12 @@ through the same steps, so that the two cannot come to differ.
 from datetime import timedelta
 from unittest import mock
 
-from django.db import connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.db.migrations.state import ProjectState
-from django.test import TransactionTestCase
+from django.db import transaction
 from django.utils import timezone
 
 from characters import services as character_services
 from characters.models import Character
-from common.test_helpers import FacesRoller
+from common.test_helpers import FacesRoller, MigrationTestCase
 from expeditions import combat, days, encounters, falls, refine, services, undo
 from expeditions.figures import BODY_POOL
 from expeditions.models import (
@@ -371,25 +368,10 @@ BEFORE = "0021_first_mover_open"
 KEPT_ON_THE_FIGURE = "0022_last_survival_save_of_a_figure"
 
 
-class MigrationTest(TransactionTestCase):
+class MigrationTest(MigrationTestCase):
     """Migration 0022 run on figures whose saves are in the log."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("expeditions", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
-        super().tearDown()
+    migrated_app = "expeditions"
 
     def test_a_monster_is_given_its_newest_save_still_standing(self) -> None:
         then = self.migrate_to(BEFORE).apps

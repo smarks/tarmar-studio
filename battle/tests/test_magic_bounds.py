@@ -35,7 +35,7 @@ from battle.views import MAGIC_BOUNDS_PANEL_ID
 from battle.wording import game_master_name, words
 from common.helpers import SCRIPT_CALLER_HEADERS
 from common.refusal_words import refusal_words as common_refusal_words
-from common.test_helpers import BaseTestCase, forms_of_class
+from common.test_helpers import BaseTestCase, GmChatFightTestCase, forms_of_class
 from reference.paths import DEFAULT_CANON_DIR
 
 from .magic_fixtures import seated_rules
@@ -656,23 +656,10 @@ class MagicBoundsEndpointTest(CanonImposesTestCase):
 
 
 @with_fixed_words
-class GmChatBattleTabTest(BaseTestCase):
+class GmChatBattleTabTest(GmChatFightTestCase):
     """The GM chat's Battle tab carries the ruling's panel: session fights are
     where a Game Master rules, and a form post lands back in the chat. Under
     the loaded canon, whichever it is: the first bound it imposes."""
-
-    def setUp(self):
-        super().setUp()
-        from common.test_helpers import create_character
-        from gm.fight import start_fight
-        from gm.models import GMSession
-
-        self.game_master = self.create_dm(username="session-gm")
-        self.login_as(self.game_master)
-        self.session = GMSession.objects.create(name="Road", user=self.game_master)
-        self.session.characters.add(create_character(self.game_master, name="Aldwin"))
-        self.battle = start_fight(self.session, foes_text="gray wolf", seed=11).battle
-        self.chat = f"/tarmar/gm/?session={self.session.pk}"
 
     def test_the_tab_shows_the_panel_and_a_post_returns_to_the_chat(self):
         bound = magic_bounds.offered_bounds()[0]

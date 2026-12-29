@@ -22,7 +22,7 @@ from characters.skills import (
     survival_rule_description,
     survival_targets,
 )
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, SignedInTestCase
 
 from .engine import SECTION_OUTCOMES
 from .ledger import draft_defaults
@@ -268,13 +268,11 @@ class OutcomesPromptSectionTest(SimpleTestCase):
 
 
 @override_settings(GM_RETRIEVAL_ENABLED=False)
-class YearsTurnTest(BaseTestCase):
+class YearsTurnTest(SignedInTestCase):
     """A turn whose plan plays a year of experience."""
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.session = session_with_character(self.user, built_draft(), name="s")
         self.character_id = self.session.attached_characters().get().pk
 

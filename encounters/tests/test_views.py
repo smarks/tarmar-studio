@@ -14,7 +14,7 @@ from django.urls import reverse
 
 from bestiary.models import Beast
 from common.rolling import RollRecord
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, GameMasterPageMixin
 from encounters.generation import generate_encounter
 from encounters.tests.test_generation import every_entry
 
@@ -25,16 +25,8 @@ class EncounterViewTestCase(BaseTestCase):
         call_command("loaddata", "beasts", verbosity=0)
 
 
-class GatingTest(EncounterViewTestCase):
-    def test_anonymous_is_redirected_to_login(self):
-        response = self.client.get(reverse("encounters:generator"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("login", response.url)
-
-    def test_player_is_refused(self):
-        self.login_as(self.create_player())
-        response = self.client.get(reverse("encounters:generator"))
-        self.assertEqual(response.status_code, 403)
+class GatingTest(GameMasterPageMixin, EncounterViewTestCase):
+    page_name = "encounters:generator"
 
 
 class GeneratorPageTest(EncounterViewTestCase):

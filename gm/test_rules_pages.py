@@ -17,7 +17,7 @@ from unittest.mock import patch
 from django.conf import settings
 from django.test import SimpleTestCase
 
-from common.test_helpers import BaseTestCase
+from common.test_helpers import SignedInTestCase
 from gm.messages import (
     POINT_AT_LEFT_OUT_PAGES,
     build_rules_lookup_message,
@@ -291,15 +291,10 @@ class RulesRoomTest(SimpleTestCase):
                     )
 
 
-class RulesTurnTest(BaseTestCase):
+class RulesTurnTest(SignedInTestCase):
     """Through the view, against the real public rules tree."""
 
     QUESTION = "How does grappling work when the other fighter is armed?"
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def ask(self, session_id: int | None = None) -> list[dict[str, str]]:
         replies = gm_replies("Grappling is a contest.")

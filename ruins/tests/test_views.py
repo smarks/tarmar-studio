@@ -6,7 +6,12 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from common.refusal_words import refusal_words as common_words
-from common.test_helpers import BaseTestCase, sentence_parts, without_per_request_tokens
+from common.test_helpers import (
+    BaseTestCase,
+    GameMasterPageMixin,
+    sentence_parts,
+    without_per_request_tokens,
+)
 from ruins.generation import MAX_ROOMS, generate_ruin
 
 
@@ -14,27 +19,12 @@ class RuinsViewTestCase(BaseTestCase):
     pass
 
 
-class GatingTest(RuinsViewTestCase):
-    def test_anonymous_is_redirected_to_login(self):
-        response = self.client.get(reverse("ruins:generate"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("login", response.url)
+class GatingTest(GameMasterPageMixin, RuinsViewTestCase):
+    page_name = "ruins:generate"
 
-    def test_player_is_refused(self):
-        self.login_as(self.create_player())
-        response = self.client.get(reverse("ruins:generate"))
-        self.assertEqual(response.status_code, 403)
-
-    def test_dm_sees_the_generator(self):
+    def test_dm_sees_the_page(self):
         self.login_dm()
-        response = self.client.get(reverse("ruins:generate"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Ruin Generator")
-
-    def test_admin_sees_the_generator(self):
-        self.login_as(self.create_admin())
-        response = self.client.get(reverse("ruins:generate"))
-        self.assertEqual(response.status_code, 200)
+        self.assertContains(self.open_page(), "Ruin Generator")
 
 
 class GenerateFlowTest(RuinsViewTestCase):

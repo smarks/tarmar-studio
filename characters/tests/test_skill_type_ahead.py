@@ -7,7 +7,7 @@ character's own current skills -- while free text stays allowed, because a
 """
 
 from characters.models import Character
-from common.test_helpers import BaseTestCase
+from common.test_helpers import SignedInTestCase
 
 CHARACTER_DEFAULTS = {
     "strength": 12,
@@ -28,13 +28,8 @@ CHARACTER_DEFAULTS = {
 }
 
 
-class SkillNameSuggestionsContextTest(BaseTestCase):
+class SkillNameSuggestionsContextTest(SignedInTestCase):
     """CharacterEditView's context carries the suggestion corpus."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_context_includes_every_granted_skill_name(self):
         from characters.skills import granted_skill_names
@@ -71,13 +66,11 @@ class SkillNameSuggestionsContextTest(BaseTestCase):
         self.assertIn("wolf's bane", response.context["skill_name_suggestions"])
 
 
-class SkillNameDatalistHtmlTest(BaseTestCase):
+class SkillNameDatalistHtmlTest(SignedInTestCase):
     """The rendered page wires the input to a native datalist."""
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.character = Character.objects.create(
             user=self.user, name="Aldwin", **CHARACTER_DEFAULTS
         )

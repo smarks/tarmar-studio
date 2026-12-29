@@ -8,10 +8,7 @@ are its own ``tests/expectations.json``'s.
 """
 
 import json
-import os
 import shutil
-import subprocess
-import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import replace
@@ -46,12 +43,14 @@ from characters.skill_rules import (
 )
 from characters.skills import ARCANE_SKILL_NAME
 from characters.tests.rules_fixtures import DEFAULT_SKILL_RULES, seated_skill_rules
-from common.test_helpers import CANON_EXPECTATIONS, skip_unless_canon_expects
+from common.test_helpers import (
+    CANON_EXPECTATIONS,
+    run_python,
+    skip_unless_canon_expects,
+)
 from reference.paths import (
-    CANON_DIR_ENV,
     CANON_SKILL_RULES_FILE_NAME,
     DEFAULT_CANON_DIR,
-    REPO_ROOT,
     SKILL_RULES_FILE,
 )
 from reference.rules_file import RulesFileError
@@ -993,21 +992,6 @@ class SkillRulesReadOnlyWhenAskedTest(SimpleTestCase):
     out of process: this test runner has every module imported already.
     """
 
-    def run_python(self, *arguments: str, canon_dir: Path | None = None) -> str:
-        """Run ``python *arguments`` from the repository root; its output."""
-        environment = {**os.environ, "DEBUG": "true"}
-        if canon_dir is not None:
-            environment[CANON_DIR_ENV] = str(canon_dir)
-        completed = subprocess.run(
-            [sys.executable, *arguments],
-            cwd=REPO_ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return completed.stdout + completed.stderr
-
     def test_importing_the_url_configuration_reads_no_rules(self) -> None:
         script = (
             "import os, django\n"
@@ -1018,13 +1002,13 @@ class SkillRulesReadOnlyWhenAskedTest(SimpleTestCase):
             "from characters.skill_rules import skill_rules\n"
             "print('misses', skill_rules.cache_info().misses)\n"
         )
-        self.assertIn("misses 0", self.run_python("-c", script))
+        self.assertIn("misses 0", run_python("-c", script))
 
     def test_a_canon_without_the_file_is_a_check_error_not_a_crash(self) -> None:
         canon_dir = Path(self.enterContext(tempfile.TemporaryDirectory())) / "canon"
         shutil.copytree(DEFAULT_CANON_DIR, canon_dir)
         (canon_dir / CANON_SKILL_RULES_FILE_NAME).unlink()
-        output = self.run_python("manage.py", "check", canon_dir=canon_dir)
+        output = run_python("manage.py", "check", canon_dir=canon_dir)
         self.assertIn(SKILL_RULES_CHECK_ID, output)
         self.assertIn("is missing; every canon must carry one", output)
         self.assertNotIn("Traceback", output)

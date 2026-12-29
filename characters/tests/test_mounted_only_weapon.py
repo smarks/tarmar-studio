@@ -16,9 +16,6 @@ from types import SimpleNamespace
 import pytest
 from django.conf import settings
 from django.db import connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.db.migrations.state import ProjectState
-from django.test import TransactionTestCase
 
 from characters.equipment import barred_on_foot, is_mounted_only
 from characters.equipment_rules import equipment_catalog
@@ -26,6 +23,7 @@ from characters.equipment_service import default_weapon_refusals, mounted_only_r
 from characters.models import carries_a_weapon
 from characters.tests.test_sheet_repaints import SheetTestCase
 from characters.views.characters import attack_weapon_choices
+from common.test_helpers import MigrationTestCase
 
 LANCE_ID = "cavalry_lance"
 #: The migration that puts down the lances readied before the ruling.
@@ -135,28 +133,10 @@ class MountedOnlyWeaponTest(SheetTestCase):
         self.assertEqual(response.json()["error"], mounted_only_refusal(LANCE_ID))
 
 
-class LancesPutDownMigrationTest(TransactionTestCase):
+class LancesPutDownMigrationTest(MigrationTestCase):
     """Migration 0034 puts down each lance readied before the ruling."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        """Run the characters app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("characters", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it: every
-        app at its newest, for running this one back takes back those that
-        depend on it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
-        super().tearDown()
+    migrated_app = "characters"
 
     def test_only_the_lance_is_put_down(self) -> None:
         before = self.migrate_to(BEFORE_PUTTING_DOWN)

@@ -16,11 +16,9 @@ about the records that now hold all of it.
 import json
 
 from django.conf import settings
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, MigrationTestCase
 from gm.models import CampaignState, GMSession, SceneEntity, StoryThread, SupplyItem
 from gm.retrieval import REPLY_RESERVE_TOKENS
 from gm.summary import (
@@ -475,7 +473,7 @@ class CampaignPanelTest(BaseTestCase):
                 self.assertIn(fact, told)
 
 
-class SupplyMigrationTest(TransactionTestCase):
+class SupplyMigrationTest(MigrationTestCase):
     """The free-text supplies line becomes rows, and rows become it again.
 
     Production carries sessions whose supplies are one sentence, so the
@@ -484,24 +482,7 @@ class SupplyMigrationTest(TransactionTestCase):
     is the only way to see what a rollback would actually do.
     """
 
-    #: Both migrations are in this app; the executor needs the whole plan.
-    available_apps = None
-
-    def migrate_to(self, target: str):
-        """Run the gm app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("gm", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self):
-        """Leave the database where the rest of the suite expects it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = [name for app, name in executor.loader.graph.leaf_nodes("gm")]
-        self.migrate_to(newest[0])
-        super().tearDown()
+    migrated_app = "gm"
 
     def test_a_supplies_line_splits_into_rows_and_joins_back(self):
         before = self.migrate_to(BEFORE_SUPPLY_ITEMS)

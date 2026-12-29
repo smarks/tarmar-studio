@@ -8,11 +8,8 @@ canon's values are its own ``tests/expectations.json``'s.
 """
 
 import json
-import os
 import re
 import shutil
-import subprocess
-import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import replace
@@ -58,16 +55,18 @@ from characters.tests.rules_fixtures import (
     seated_equipment_catalog,
     seated_equipment_rules,
 )
-from common.test_helpers import CANON_EXPECTATIONS, skip_unless_canon_expects
+from common.test_helpers import (
+    CANON_EXPECTATIONS,
+    run_python,
+    skip_unless_canon_expects,
+)
 from reference.paths import (
-    CANON_DIR_ENV,
     CANON_EQUIPMENT_CATALOG_FILE_NAME,
     CANON_EQUIPMENT_RULES_FILE_NAME,
     DEFAULT_CANON_DIR,
     EQUIPMENT_CATALOG_FILE,
     EQUIPMENT_RULES_FILE,
     PUBLIC_RULES_DIR,
-    REPO_ROOT,
 )
 from reference.rules_file import RulesFileError
 
@@ -1344,21 +1343,6 @@ class EquipmentFilesReadOnlyWhenAskedTest(SimpleTestCase):
     Run out of process: this test runner has every module imported already.
     """
 
-    def run_python(self, *arguments: str, canon_dir: Path | None = None) -> str:
-        """Run ``python *arguments`` from the repository root; its output."""
-        environment = {**os.environ, "DEBUG": "true"}
-        if canon_dir is not None:
-            environment[CANON_DIR_ENV] = str(canon_dir)
-        completed = subprocess.run(
-            [sys.executable, *arguments],
-            cwd=REPO_ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return completed.stdout + completed.stderr
-
     def test_importing_the_url_configuration_reads_neither_file(self) -> None:
         script = (
             "import os, django\n"
@@ -1376,7 +1360,7 @@ class EquipmentFilesReadOnlyWhenAskedTest(SimpleTestCase):
             "print('misses', equipment_catalog.cache_info().misses, "
             "equipment_rules.cache_info().misses)\n"
         )
-        self.assertIn("misses 0 0", self.run_python("-c", script))
+        self.assertIn("misses 0 0", run_python("-c", script))
 
     def test_a_canon_without_a_file_is_a_check_error_not_a_crash(self) -> None:
         for file_name, check_id in (
@@ -1389,7 +1373,7 @@ class EquipmentFilesReadOnlyWhenAskedTest(SimpleTestCase):
                 )
                 shutil.copytree(DEFAULT_CANON_DIR, canon_dir)
                 (canon_dir / file_name).unlink()
-                output = self.run_python("manage.py", "check", canon_dir=canon_dir)
+                output = run_python("manage.py", "check", canon_dir=canon_dir)
                 self.assertIn(check_id, output)
                 self.assertIn("is missing; every canon must carry one", output)
                 self.assertNotIn("Traceback", output)

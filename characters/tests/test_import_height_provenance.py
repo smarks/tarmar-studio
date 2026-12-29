@@ -12,7 +12,6 @@ Master's any time.
 import json
 from unittest.mock import patch
 
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from character_export.export_utils import generate_character_json
@@ -21,7 +20,7 @@ from characters.dice import roll_physical_features
 from characters.import_service import held_to_player, validate_import_payload
 from characters.models import Character
 from characters.refusal_words import refusal_words
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, import_character
 
 #: A chain the dice made, and the line the site writes for it.
 CHAIN = "6.6.2"
@@ -53,24 +52,13 @@ class HeightChainProvenanceTest(BaseTestCase):
             rolled_fields=["height_roll", "weight_roll"],
         )
 
-    def import_file(self, payload: dict) -> Character:
-        """Import ``payload`` through the upload form, as the signed-in user."""
-        upload = SimpleUploadedFile(
-            "character.json",
-            json.dumps(payload).encode("utf-8"),
-            content_type="application/json",
-        )
-        response = self.client.post(reverse("characters:import"), {"file": upload})
-        self.assertEqual(response.status_code, 200, response.content.decode()[:400])
-        return Character.objects.get(pk=response.json()["character_id"])
-
     def exported(self, character: Character) -> dict:
         return json.loads(generate_character_json(character))
 
     def test_a_players_own_export_keeps_the_chain_and_says_why(self):
         self.login_as(self.player)
 
-        copy = self.import_file(self.exported(self.rolled))
+        copy = import_character(self.client, self.exported(self.rolled))
 
         self.assertEqual(copy.height_roll, CHAIN)
         self.assertIn(
@@ -105,7 +93,7 @@ class HeightChainProvenanceTest(BaseTestCase):
         )
         self.login_as(self.player)
 
-        copy = self.import_file(self.exported(single))
+        copy = import_character(self.client, self.exported(single))
 
         self.assertEqual((copy.height_roll, copy.weight_roll), ("4", "2"))
         for field_name in ("height_roll", "weight_roll"):
@@ -127,7 +115,7 @@ class HeightChainProvenanceTest(BaseTestCase):
         )
         self.login_as(self.player)
 
-        copy = self.import_file(self.exported(chosen))
+        copy = import_character(self.client, self.exported(chosen))
 
         self.assertEqual(copy.height_roll, "5")
         self.assertFalse(services.field_rolled(copy, "height_roll"))
@@ -141,7 +129,7 @@ class HeightChainProvenanceTest(BaseTestCase):
         )
         self.login_as(self.create_user("face-stranger"))
 
-        copy = self.import_file(self.exported(single))
+        copy = import_character(self.client, self.exported(single))
 
         self.assertEqual(copy.height_roll, "4")
         self.assertEqual(copy.dice_log, "")
@@ -151,7 +139,7 @@ class HeightChainProvenanceTest(BaseTestCase):
         payload = self.exported(self.rolled)
         payload["data"]["height_roll"] = "6.6.6.5"
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertEqual(copy.height_roll, "")
         self.assertIn(
@@ -174,7 +162,7 @@ class HeightChainProvenanceTest(BaseTestCase):
         payload["data"]["height_roll"] = CHAIN
         payload["data"]["dice_log"] = self.rolled.dice_log
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertEqual(copy.height_roll, "")
         self.assertIn(NOT_THE_SOURCE, copy.import_notice)
@@ -194,25 +182,25 @@ class HeightChainProvenanceTest(BaseTestCase):
                 payload = self.exported(self.rolled)
                 payload["data"][field_name] = value
 
-                copy = self.import_file(payload)
+                copy = import_character(self.client, payload)
 
                 self.assertEqual(copy.height_roll, "")
 
     def test_after_a_re_import_a_value_only_file_is_still_blanked(self):
         """The kept copy is no value-only source for a file that is not it."""
         self.login_as(self.player)
-        self.import_file(self.exported(self.rolled))
+        import_character(self.client, self.exported(self.rolled))
         other = create_character(self.player, name="Other", dice_log="")
         payload = self.exported(other)
         payload["data"]["height_roll"] = CHAIN
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertEqual(copy.height_roll, "")
 
     def test_a_kept_chain_cleared_is_not_rolled_again_by_a_player(self):
         self.login_as(self.player)
-        copy = self.import_file(self.exported(self.rolled))
+        copy = import_character(self.client, self.exported(self.rolled))
         copy.height_roll = ""
         copy.save()
 
@@ -225,7 +213,7 @@ class HeightChainProvenanceTest(BaseTestCase):
         stranger = self.create_user("chain-stranger")
         self.login_as(stranger)
 
-        copy = self.import_file(self.exported(self.rolled))
+        copy = import_character(self.client, self.exported(self.rolled))
 
         self.assertEqual(copy.height_roll, "")
         self.assertIn(NOT_THE_SOURCE, copy.import_notice)
@@ -237,7 +225,7 @@ class HeightChainProvenanceTest(BaseTestCase):
         )
         self.login_as(self.player)
 
-        copy = self.import_file(self.exported(ruled))
+        copy = import_character(self.client, self.exported(ruled))
 
         self.assertEqual(copy.height_roll, "1.1.4")
 

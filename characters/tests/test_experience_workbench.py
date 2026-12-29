@@ -14,7 +14,7 @@ and must keep rendering.
 """
 
 from common.signed_numbers import MINUS_SIGN
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import SignedInTestCase, create_character
 
 
 def _survival_check(dice, modifier, target, success):
@@ -59,13 +59,8 @@ def _term(years, *, term, track="merchant", alive=True, aging=None):
     }
 
 
-class WorkbenchCardTest(BaseTestCase):
+class WorkbenchCardTest(SignedInTestCase):
     """The workbench card's eyebrow, consequence preview and roll button."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def _html(self, **overrides):
         character = create_character(self.user, **overrides)
@@ -155,13 +150,8 @@ class WorkbenchCardTest(BaseTestCase):
         self.assertNotIn('id="years-input"', html)
 
 
-class ExperienceHistoryColumnTest(BaseTestCase):
+class ExperienceHistoryColumnTest(SignedInTestCase):
     """The Experience History column beside the workbench card."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def _html(self, experience_log):
         character = create_character(self.user, experience_log=experience_log)
@@ -256,13 +246,8 @@ class ExperienceHistoryColumnTest(BaseTestCase):
         self.assertEqual(html.count('id="experience-history-section"'), 1)
 
 
-class DeathCardTest(BaseTestCase):
+class DeathCardTest(SignedInTestCase):
     """The server-rendered death card, in the workbench's place (issue #217)."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_a_dead_character_gets_the_death_card_with_no_roll_button(self):
         character = create_character(
@@ -307,13 +292,8 @@ class DeathCardTest(BaseTestCase):
         self.assertIn('id="death-card-template"', html)
 
 
-class OldFloatingPanelMarkupIsGoneTest(BaseTestCase):
+class OldFloatingPanelMarkupIsGoneTest(SignedInTestCase):
     """The redesign deletes the panel markup it replaced (issue #217)."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_a_living_characters_page_has_no_death_banner_or_old_controls(self):
         character = create_character(self.user)
@@ -324,14 +304,12 @@ class OldFloatingPanelMarkupIsGoneTest(BaseTestCase):
         self.assertNotIn("Roll Term", html)
 
 
-class WorkbenchRefinementTest(BaseTestCase):
+class WorkbenchRefinementTest(SignedInTestCase):
     """The review-pass refinements (issue #217): the wide main column and the
     always-visible natural-roll note beside the survival preview."""
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.character = create_character(self.user)
 
     def test_editor_uses_the_wide_main_column(self):
@@ -345,15 +323,10 @@ class WorkbenchRefinementTest(BaseTestCase):
         )
 
 
-class TrackLabelTest(BaseTestCase):
+class TrackLabelTest(SignedInTestCase):
     """Underscore track values must render as their human labels everywhere
     (issue #221 review): civil_service is 'Civil Service', hunter_gatherer is
     'Hunter/Gatherer' — never 'Civil_service'."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_history_run_summaries_use_the_human_track_label(self):
         run = {

@@ -17,8 +17,8 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.state import ProjectState
 from django.template.loader import render_to_string
-from django.test import TransactionTestCase
 
+from common.test_helpers import MigrationTestCase
 from expeditions import days as day_count
 from expeditions import undo
 from expeditions.models import EVENT_SEQUENCE, KIND_DAYS, Expedition
@@ -36,30 +36,16 @@ OLD_LINE = "The wolf may act again this turn."
 REMOVED_KIND: str = import_module(f"expeditions.migrations.{NOT_UNDOABLE}").REMOVED_KIND
 
 
-class ActAgainLinesMigrationTest(TransactionTestCase):
+class ActAgainLinesMigrationTest(MigrationTestCase):
     """Migration 0018 run forwards and back on a line of the removed kind
     written after an ordinary one."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        """Run the expeditions app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("expeditions", target)])
-        executor.loader.build_graph()
-        return state
+    migrated_app = "expeditions"
 
     def migrate_to_newest(self) -> None:
         executor = MigrationExecutor(connection)
         executor.loader.build_graph()
         self.migrate_to(executor.loader.graph.leaf_nodes("expeditions")[0][1])
-
-    def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it."""
-        self.migrate_to_newest()
-        super().tearDown()
 
     def undoable(self, state: ProjectState) -> dict[str, bool]:
         event = state.apps.get_model("expeditions", "ExpeditionEvent")

@@ -20,7 +20,6 @@ import re
 from pathlib import Path
 
 from django.conf import settings
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase
 from django.urls import reverse
 from tarmar_engine.spells import (
@@ -42,12 +41,16 @@ from characters.magic import (
     spell_points,
     spells_open_to,
 )
-from characters.models import Character
 from characters.refusal_words import refusal_words
 from characters.services import CharacterChangeError
 from characters.skills import format_skill_level
 from characters.tests.fixed_refusals import with_fixed_refusals
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import (
+    BaseTestCase,
+    create_character,
+    imported_character,
+    post_character_file,
+)
 
 #: The page whose Elemental intro states the ladder.
 SPELL_DESCRIPTIONS = (
@@ -338,10 +341,9 @@ class ImportHoldsTheLadderTest(LadderTestCase):
             ("game master", self.create_dm()),
         ):
             self.login_as(user)
-            upload = SimpleUploadedFile("c.json", payload, "application/json")
-            response = self.client.post(reverse("characters:import"), {"file": upload})
-            self.assertEqual(response.status_code, 200, response.content)
-            imported[label] = Character.objects.get(pk=response.json()["character_id"])
+            imported[label] = imported_character(
+                post_character_file(self.client, payload)
+            )
             self.logout()
         self.assertEqual(imported["player"].spells, {})
         self.assertEqual(imported["game master"].spells, {top_rung.key: 1})

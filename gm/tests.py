@@ -23,6 +23,7 @@ from common.test_helpers import (
     CANON_EXPECTATIONS,
     BaseTestCase,
     FakeMonotonicClock,
+    SignedInTestCase,
     clock_in,
     skip_unless_canon_expects,
     tracked_text_files,
@@ -471,12 +472,7 @@ class GMServiceTest(TestCase):
 # ---------- View tests ----------
 
 
-class GMViewTest(BaseTestCase):
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
-
+class GMViewTest(SignedInTestCase):
     def test_chat_page_requires_login(self):
         """The chat page, which carries the session list, requires authentication."""
         self.logout()
@@ -1964,7 +1960,7 @@ class SlowFakeStream:
 
 
 @override_settings(GM_STREAM_BUDGET_SECONDS=0.05)
-class GMStreamBudgetTest(BaseTestCase):
+class GMStreamBudgetTest(SignedInTestCase):
     """A slow model must end the turn with a message, not a dead connection.
 
     Regression test for issue #361, where gunicorn's 30 s sync-worker timeout
@@ -1976,8 +1972,6 @@ class GMStreamBudgetTest(BaseTestCase):
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.clock = FakeMonotonicClock()
         self.slow_stream = SlowFakeStream(
             before=["The dust ", "settles"],

@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from django.apps import apps as django_apps
 
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, SignedInTestCase
 from gm.messages import (
     build_roll_message,
     build_state_request_message,
@@ -63,12 +63,7 @@ def tokens(messages: list[dict[str, str]]) -> int:
 
 @patch("gm.views.load_rules", return_value=RULES_PAGES)
 @patch("gm.turn_engine.model.ollama_client.stream_chat")
-class CommandPromptIsNotHistoryTest(BaseTestCase):
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
-
+class CommandPromptIsNotHistoryTest(SignedInTestCase):
     def test_rules_stores_the_command_the_player_typed(self, stream, _rules):
         stream.side_effect = replies = gm_replies("You may move ten hexes.")
 
@@ -147,18 +142,13 @@ class CommandPromptIsNotHistoryTest(BaseTestCase):
 
 @patch("gm.views.roll_dice", return_value=([4, 5, 6], 15))
 @patch("gm.turn_engine.model.ollama_client.stream_chat")
-class RollIsStoredAsTypedTest(BaseTestCase):
+class RollIsStoredAsTypedTest(SignedInTestCase):
     """A /roll reads back as the command, and the model reads what it did (#838)."""
 
     PROMPT = (
         "[The player rolled 3d6 and got: 4, 5, 6 = 15. "
         "Please adjudicate this roll in the current context.]"
     )
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_the_page_shows_the_command_and_its_chip_not_the_prompt(
         self, stream, _roll

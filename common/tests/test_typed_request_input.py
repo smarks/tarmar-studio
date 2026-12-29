@@ -9,7 +9,6 @@ status each one must answer with instead.
 
 import json
 
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, RequestFactory, SimpleTestCase
 from django.urls import reverse
 
@@ -24,7 +23,7 @@ from common.helpers import (
     whole_number,
 )
 from common.refusal_words import refusal_words as common_refusal_words
-from common.test_helpers import BaseTestCase, mark_gate_passed
+from common.test_helpers import BaseTestCase, mark_gate_passed, post_character_file
 from gm.models import GMReviewRequest, GMSession
 from parties.refusal_words import refusal_words as parties_words
 
@@ -374,10 +373,7 @@ class TypedInputEndpointTest(BaseTestCase):
             ("import bad utf8", INVALID_UTF8),
         ]:
             with self.subTest(label):
-                upload = SimpleUploadedFile("c.json", content, "application/json")
-                response = self.client.post(
-                    reverse("characters:import"), {"file": upload}
-                )
+                response = post_character_file(self.client, content)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], "File is not valid JSON")
 
@@ -504,8 +500,7 @@ class TypedInputSiblingTest(BaseTestCase):
 
     def test_import_file_attribute_of_infinity(self):
         content = b'{"name": "Infinite", "strength": 1e999}'
-        upload = SimpleUploadedFile("c.json", content, "application/json")
-        response = self.client.post(reverse("characters:import"), {"file": upload})
+        response = post_character_file(self.client, content)
         self.assertEqual(response.status_code, 400)
         self.assertFalse(Character.objects.filter(name="Infinite").exists())
 

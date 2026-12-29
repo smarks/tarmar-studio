@@ -14,7 +14,7 @@ from django.apps import apps as installed_apps
 from django.test import override_settings
 
 from characters.models import Character
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, SignedInTestCase, create_character
 
 from . import roster
 from .fight import FightError, start_fight
@@ -261,13 +261,11 @@ class ResetMigrationTest(BaseTestCase):
         self.assertEqual(Character.objects.count(), 8)
 
 
-class CharactersPanelFragmentTest(BaseTestCase):
+class CharactersPanelFragmentTest(SignedInTestCase):
     """The Characters tab's live fragment (issue #571)."""
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.session = GMSession.objects.create(user=self.user, name="s")
 
     def url(self, session_id: int) -> str:

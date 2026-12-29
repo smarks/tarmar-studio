@@ -9,7 +9,7 @@ from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.dice import build_point_buy_character_stats, starting_coin_for_wealth
 from characters.models import Character
 from characters.rules import character_rules
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, SignedInTestCase
 
 CREATE_URL = "/tarmar/characters/create/"
 
@@ -52,13 +52,8 @@ class CreationPageAccessTest(BaseTestCase):
         self.assertEqual(Character.objects.count(), 0)
 
 
-class PointBuyCreationTest(BaseTestCase):
+class PointBuyCreationTest(SignedInTestCase):
     """Creating a character by dividing 65 points."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_valid_buy_sums_to_the_budget(self):
         """The fixture buy is actually legal — guards the other tests."""
@@ -152,13 +147,8 @@ class PointBuyCreationTest(BaseTestCase):
         self.assertEqual(names, ["Bought", "Bought"])
 
 
-class PointBuyValidationTest(BaseTestCase):
+class PointBuyValidationTest(SignedInTestCase):
     """Server-side rejection of illegal buys. The JS is convenience only."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def assert_rejected(self, post_body, expected_fragment):
         """POST is refused with 400, an on-page reason, and no character.
@@ -229,13 +219,8 @@ class PointBuyValidationTest(BaseTestCase):
         self.assertEqual(submitted["charisma"], "5")
 
 
-class RollPathUnchangedTest(BaseTestCase):
+class RollPathUnchangedTest(SignedInTestCase):
     """The rolled path must behave exactly as it did before point-buy existed."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_roll_creates_character_with_3d6_attributes(self):
         """Every core attribute lands in the 3d6 range."""

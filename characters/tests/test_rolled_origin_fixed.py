@@ -18,14 +18,13 @@ import re
 from unittest.mock import patch
 
 from django.apps import apps
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from character_export.export_utils import generate_character_json
 from characters import services
 from characters.models import Character
 from characters.tests.test_roll_records import MIGRATION
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, import_character
 
 ROLLED_RURAL_LINE = "Location: d100=80 -> Rural"
 
@@ -328,24 +327,13 @@ class RolledOriginOnReImportTest(BaseTestCase):
             rolled_fields=["location"],
         )
 
-    def import_file(self, payload: dict) -> Character:
-        """Import ``payload`` through the upload form, as the signed-in user."""
-        upload = SimpleUploadedFile(
-            "character.json",
-            json.dumps(payload).encode("utf-8"),
-            content_type="application/json",
-        )
-        response = self.client.post(reverse("characters:import"), {"file": upload})
-        self.assertEqual(response.status_code, 200, response.content.decode()[:400])
-        return Character.objects.get(pk=response.json()["character_id"])
-
     def exported(self, character: Character) -> dict:
         return json.loads(generate_character_json(character))
 
     def test_a_players_own_export_keeps_the_origin_fixed(self):
         self.login_as(self.player)
 
-        copy = self.import_file(self.exported(self.rolled))
+        copy = import_character(self.client, self.exported(self.rolled))
 
         self.assertEqual(copy.location, "Rural")
         self.assertIn(
@@ -367,7 +355,7 @@ class RolledOriginOnReImportTest(BaseTestCase):
         payload["data"]["location"] = "City"
         self.login_as(self.player)
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertEqual(copy.location, "City")
         self.assertFalse(services.field_rolled(copy, "location"))
@@ -377,7 +365,7 @@ class RolledOriginOnReImportTest(BaseTestCase):
         other = self.create_user("origin-import-other")
         self.login_as(other)
 
-        copy = self.import_file(self.exported(self.rolled))
+        copy = import_character(self.client, self.exported(self.rolled))
 
         self.assertEqual(copy.location, "Rural")
         self.assertFalse(services.field_rolled(copy, "location"))
@@ -388,7 +376,7 @@ class RolledOriginOnReImportTest(BaseTestCase):
         )
         self.login_as(self.player)
 
-        copy = self.import_file(self.exported(chosen))
+        copy = import_character(self.client, self.exported(chosen))
 
         self.assertEqual(copy.location, "City")
         self.assertFalse(services.field_rolled(copy, "location"))
