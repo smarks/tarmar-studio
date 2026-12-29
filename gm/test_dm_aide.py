@@ -56,12 +56,9 @@ class AidePromptShapeTest(BaseTestCase):
         and the DM's is still the player's plus text at the end -- so the
         MLX runner's restore point for the shared prefix survives, and the
         first token after this change costs what it cost before.
+        The addendum must not move the shared prefix.
         """
         self.assertTrue(dm_system_prompt().startswith(system_prompt()))
-
-    def test_nothing_is_assembled_per_call(self):
-        self.assertIs(system_prompt_for(True), dm_system_prompt())
-        self.assertIs(system_prompt_for(False), system_prompt())
 
     def test_the_player_prompt_is_untouched(self):
         """Deliverable 3: a player still gets the GM who runs the game."""

@@ -108,34 +108,27 @@ class OpenChoicesTest(SimpleTestCase):
         self.assertTrue(said.startswith(self.MENU))
         self.assertTrue(said.endswith(f"\n\n{open_choices().line}"))
 
-    def test_prose_is_left_alone(self):
-        said = "She pushes the door open and steps out of the rain."
-
-        self.assertEqual(with_open_choices(said), said)
-
-    def test_it_is_not_said_twice(self):
-        already = f"{self.MENU}\n\nOr describe any other action."
-
-        self.assertEqual(with_open_choices(already), already)
-
-    def test_a_list_in_the_middle_is_not_a_menu(self):
-        """Issue #357: an inventory above more prose offers nothing to choose."""
-        said = "Your pack holds:\n1. Rope\n2. Lantern\n\nThe corridor runs on."
-
-        self.assertEqual(with_open_choices(said), said)
-
-    def test_one_numbered_line_is_not_a_menu(self):
-        said = "There is one way down:\n1. The rope."
-
-        self.assertEqual(with_open_choices(said), said)
+    def test_a_reply_owed_no_line_is_left_alone(self):
+        for label, said in {
+            "prose": "She pushes the door open and steps out of the rain.",
+            "it is not said twice": f"{self.MENU}\n\nOr describe any other action.",
+            # Issue #357: an inventory above more prose offers nothing to choose.
+            "a list in the middle is not a menu": (
+                "Your pack holds:\n1. Rope\n2. Lantern\n\nThe corridor runs on."
+            ),
+            "one numbered line is not a menu": "There is one way down:\n1. The rope.",
+            "an empty reply": "",
+            "only the page's digits number a menu": (
+                "Choose.\n\n\u0661. Left\n\u0662. Right"
+            ),
+        }.items():
+            with self.subTest(label):
+                self.assertEqual(with_open_choices(said), said)
 
     def test_bold_numbering_counts(self):
         said = with_open_choices("Choose:\n\n**1.** Go left\n**2.** Go right")
 
         self.assertTrue(said.endswith(f"\n\n{open_choices().line}"))
-
-    def test_an_empty_reply_is_left_alone(self):
-        self.assertEqual(with_open_choices(""), "")
 
     def test_the_ways_the_model_says_it_count_as_already_said(self):
         """Was: the phrases the harness accepted, each in "You may do ...".
@@ -172,11 +165,6 @@ class OpenChoicesTest(SimpleTestCase):
                 self.assertEqual(
                     with_open_choices(reply), f"{reply}\n\n{open_choices().line}"
                 )
-
-    def test_only_the_pages_digits_number_a_menu(self):
-        said = "Choose.\n\n\u0661. Left\n\u0662. Right"
-
-        self.assertEqual(with_open_choices(said), said)
 
 
 class RecordFigureTest(SimpleTestCase):

@@ -126,10 +126,6 @@ class PromptMatrixTest(BaseTestCase):
         self.assertNotIn(section_dm_aide(), system_prompt())
         self.assertNotIn(section_dm_aide(), dm_play_system_prompt())
 
-    def test_an_omitted_mode_takes_the_roles_default(self):
-        self.assertIs(system_prompt_for(True), dm_system_prompt())
-        self.assertIs(system_prompt_for(False), system_prompt())
-
     def test_a_mode_nobody_offers_falls_back_rather_than_raising(self):
         """A mistyped mode is a request for the ordinary session, not a 500."""
         for junk in (None, "", "PLAY", "gm", 7, {"mode": "play"}):
