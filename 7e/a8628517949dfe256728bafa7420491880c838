@@ -1,0 +1,15 @@
+gate: pass
+commit: 7ea8628517949dfe256728bafa7420491880c838
+tree: 674adf6e41340e39c103e286e418bc7a9c56fb53
+recorded: 2026-12-29T13:52:22Z
+host: wintermute.local
+toolchain: python 3.14.7, node v26.8.1, postgres 16.15 (Homebrew), pango 1.58.2
+worktree: used
+environment: allowlisted
+installed: as-found
+canon: tarmar
+canon-dir: /Users/sam/dev/tarmar-canon
+canon-commit: 615a7681acede6b5ad29ce8ad60e905ff1f07d58
+e2e-port: 8492
+default-canon-e2e-port: 8493
+steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (postgres), pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
