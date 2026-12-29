@@ -44,23 +44,18 @@ class SectionCategoryTest(SimpleTestCase):
 
 
 class MovementTest(SimpleTestCase):
-    def test_plain_value(self):
-        self.assertEqual(parse_movement("8"), (8, None))
-
-    def test_compound_value_keeps_ground_and_notes_the_rest(self):
-        self.assertEqual(
-            parse_movement("8/20 (walking/flying)"),
-            (8, "MA 8/20 (walking/flying)"),
+    def test_movement_values(self):
+        compound = "8/20 (walking/flying)"
+        cases = (
+            ("plain value", "8", (8, None)),
+            ("compound keeps ground, notes rest", compound, (8, f"MA {compound}")),
+            ("range collapses to midpoint", "22-28", (25, None)),
+            ("non-numeric is rooted with note", "water", (0, "MA water")),
+            ("blank is rooted without note", "", (0, None)),
         )
-
-    def test_range_collapses_to_midpoint(self):
-        self.assertEqual(parse_movement("22-28"), (25, None))
-
-    def test_non_numeric_is_rooted_with_note(self):
-        self.assertEqual(parse_movement("water"), (0, "MA water"))
-
-    def test_blank_is_rooted_without_note(self):
-        self.assertEqual(parse_movement(""), (0, None))
+        for name, value, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(parse_movement(value), expected)
 
 
 class AttackClassTest(SimpleTestCase):

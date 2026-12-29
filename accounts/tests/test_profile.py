@@ -29,12 +29,18 @@ class ProfilePageTest(BaseTestCase):
         self.assertContains(response, 'name="phone"')
         self.assertContains(response, 'name="discord"')
 
-    def test_profile_shows_current_values(self):
-        """Profile page shows current user values in fields."""
+    def test_profile_shows_values_autosave_and_menu(self):
         self.login_as(self.user)
         response = self.client.get("/tarmar/accounts/profile/")
-        self.assertContains(response, "Original Name")
-        self.assertContains(response, "original@example.com")
+        cases = (
+            ("current values", "Original Name", "original@example.com"),
+            ("autosave class on inputs", 'class="autosave"'),
+            ("hamburger menu", 'id="menuToggle"', 'id="menu"'),
+        )
+        for name, *expected in cases:
+            for text in expected:
+                with self.subTest(name, text=text):
+                    self.assertContains(response, text)
 
     def test_non_admin_cannot_see_role_checkboxes(self):
         """Non-admin users see roles as text, not checkboxes."""
@@ -54,19 +60,6 @@ class ProfilePageTest(BaseTestCase):
         self.assertContains(response, 'name="is_role_admin"')
         self.assertContains(response, 'name="is_dm"')
         self.assertContains(response, 'name="is_player"')
-
-    def test_profile_has_autosave_class(self):
-        """Profile page has autosave class on input fields."""
-        self.login_as(self.user)
-        response = self.client.get("/tarmar/accounts/profile/")
-        self.assertContains(response, 'class="autosave"')
-
-    def test_profile_has_hamburger_menu(self):
-        """Profile page has hamburger menu."""
-        self.login_as(self.user)
-        response = self.client.get("/tarmar/accounts/profile/")
-        self.assertContains(response, 'id="menuToggle"')
-        self.assertContains(response, 'id="menu"')
 
 
 class ProfileAutoSaveSteadyUseTest(BaseTestCase):

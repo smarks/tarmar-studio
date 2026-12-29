@@ -88,15 +88,18 @@ class GenerateCharacterMarkdownTest(TestCase):
         md = generate_character_markdown(self.character)
         self.assertTrue(md.startswith("# Test Hero"))
 
-    def test_includes_player_name(self):
-        """Verify markdown includes the player's username."""
+    def test_includes_each_of_these_lines(self):
         md = generate_character_markdown(self.character)
-        self.assertIn("**Player:** testuser", md)
-
-    def test_includes_status(self):
-        """Verify markdown includes character status."""
-        md = generate_character_markdown(self.character)
-        self.assertIn("**Status:**", md)
+        cases = (
+            ("player name", "**Player:** testuser"),
+            ("status", "**Status:**"),
+            ("dice log in a code block", "## Dice Log", "```", "STR: 4d6kh3"),
+            ("footer", "---", "Exported on", "Tarmar Studio"),
+        )
+        for name, *expected in cases:
+            for text in expected:
+                with self.subTest(name, text=text):
+                    self.assertIn(text, md)
 
     def test_includes_attributes_section(self):
         """Verify markdown includes attributes table."""
@@ -427,20 +430,6 @@ class GenerateCharacterMarkdownTest(TestCase):
         self.assertIn("**Years of Experience:** 3", md)
         self.assertNotIn("Experience Terms", md)
 
-    def test_includes_dice_log(self):
-        """Verify markdown includes dice log in code block."""
-        md = generate_character_markdown(self.character)
-        self.assertIn("## Dice Log", md)
-        self.assertIn("```", md)
-        self.assertIn("STR: 4d6kh3", md)
-
-    def test_includes_footer(self):
-        """Verify markdown includes export footer."""
-        md = generate_character_markdown(self.character)
-        self.assertIn("---", md)
-        self.assertIn("Exported on", md)
-        self.assertIn("Tarmar Studio", md)
-
     def created_and_exported_lines(self) -> tuple[str, str]:
         """The export's Created and Exported lines, for a character created
         just after UTC midnight and an export taken a few days later."""
@@ -671,28 +660,18 @@ class GenerateCharacterHtmlTest(TestCase):
         self.assertIn("<head>", html)
         self.assertIn("<body>", html)
 
-    def test_includes_character_name_in_title(self):
-        """Verify HTML title contains character name."""
+    def test_includes_title_styles_and_tables(self):
         html = generate_character_html(self.character)
-        self.assertIn("<title>HTML Test Character - Character Sheet</title>", html)
-
-    def test_includes_css_styles(self):
-        """Verify HTML includes styling."""
-        html = generate_character_html(self.character)
-        self.assertIn("<style>", html)
-        self.assertIn("font-family", html)
-
-    def test_converts_markdown_tables_to_html(self):
-        """Verify markdown tables are converted to HTML tables."""
-        html = generate_character_html(self.character)
-        self.assertIn("<table>", html)
-        self.assertIn("<th>", html)
-        self.assertIn("<td>", html)
-
-    def test_includes_print_styles(self):
-        """Verify HTML includes print media query."""
-        html = generate_character_html(self.character)
-        self.assertIn("@media print", html)
+        cases = (
+            ("name in title", "<title>HTML Test Character - Character Sheet</title>"),
+            ("CSS styles", "<style>", "font-family"),
+            ("markdown tables as HTML", "<table>", "<th>", "<td>"),
+            ("print media query", "@media print"),
+        )
+        for name, *expected in cases:
+            for text in expected:
+                with self.subTest(name, text=text):
+                    self.assertIn(text, html)
 
     def test_sanitizes_malicious_skill_and_name(self):
         """HTML-injecting skill names and character names are stripped (no XSS/SSRF)."""
@@ -739,24 +718,16 @@ class ExportMarkdownViewTest(BaseTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/tarmar/accounts/login/", response.url)
 
-    def test_returns_markdown_file(self):
-        """Verify authenticated user can download markdown."""
+    def test_returns_a_markdown_attachment_named_after_the_character(self):
         self.login_as(self.user)
         response = self.client.get(f"/tarmar/export/{self.character.id}/markdown/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "text/markdown")
-
-    def test_filename_contains_character_name(self):
-        """Verify downloaded file is named after character."""
-        self.login_as(self.user)
-        response = self.client.get(f"/tarmar/export/{self.character.id}/markdown/")
-        self.assertIn("Exportable Hero.md", response["Content-Disposition"])
-
-    def test_content_disposition_is_attachment(self):
-        """Verify response triggers file download."""
-        self.login_as(self.user)
-        response = self.client.get(f"/tarmar/export/{self.character.id}/markdown/")
-        self.assertIn("attachment", response["Content-Disposition"])
+        with self.subTest("content type"):
+            self.assertEqual(response["Content-Type"], "text/markdown")
+        with self.subTest("filename contains the character's name"):
+            self.assertIn("Exportable Hero.md", response["Content-Disposition"])
+        with self.subTest("downloads as an attachment"):
+            self.assertIn("attachment", response["Content-Disposition"])
 
     def test_cannot_export_other_users_character(self):
         """Verify users cannot export characters they don't own."""
@@ -916,24 +887,16 @@ class ExportPdfAccessTest(PdfExportCase):
 class ExportPdfViewTest(NeedsWeasyPrint, PdfExportCase):
     """E2E tests for the PDF export view."""
 
-    def test_returns_pdf_content_type(self):
-        """Verify authenticated user receives PDF content type."""
+    def test_returns_a_pdf_attachment_named_after_the_character(self):
         self.login_as(self.user)
         response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "application/pdf")
-
-    def test_filename_contains_character_name(self):
-        """Verify downloaded PDF is named after character."""
-        self.login_as(self.user)
-        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
-        self.assertIn("PDF Hero.pdf", response["Content-Disposition"])
-
-    def test_content_disposition_is_attachment(self):
-        """Verify PDF response triggers file download."""
-        self.login_as(self.user)
-        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
-        self.assertIn("attachment", response["Content-Disposition"])
+        with self.subTest("content type"):
+            self.assertEqual(response["Content-Type"], "application/pdf")
+        with self.subTest("filename contains the character's name"):
+            self.assertIn("PDF Hero.pdf", response["Content-Disposition"])
+        with self.subTest("downloads as an attachment"):
+            self.assertIn("attachment", response["Content-Disposition"])
 
     def test_the_export_renders_with_the_limited_fetcher(self):
         """The view hands WeasyPrint the http(s)-only fetcher, not its default.

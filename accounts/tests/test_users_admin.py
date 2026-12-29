@@ -219,11 +219,12 @@ class DeletingARoleAdminTest(BaseTestCase):
             f'data-delete-url="/tarmar/accounts/users/{self.player.pk}/delete/"',
         )
 
-    def test_the_users_list_still_offers_an_admin_every_delete_button(self):
+    def test_the_users_list_offers_an_admin_the_button_for_another_admin(self):
         """A role admin sees the button on an Admin row, because it works."""
+        other_admin = self.create_admin(username="secondadmin")
         self.login_as(self.admin)
         response = self.client.get("/tarmar/accounts/users/")
         self.assertContains(
             response,
-            f'data-delete-url="/tarmar/accounts/users/{self.dm.pk}/delete/"',
+            f'data-delete-url="/tarmar/accounts/users/{other_admin.pk}/delete/"',
         )

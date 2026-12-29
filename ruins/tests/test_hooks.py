@@ -144,32 +144,19 @@ class ParserTests(SimpleTestCase):
             "Somebody needs a thing done.\n\nNobody else will do it.",
         )
 
-    def test_hook_without_band_is_refused(self):
-        broken = SYNTHETIC.replace("**Levels:** 1–2\n\n", "")
-        with self.assertRaisesMessage(ValueError, "no **Levels:** band"):
-            parse_hooks(broken)
-
-    def test_hook_without_region_is_refused(self):
-        broken = SYNTHETIC.replace("**Region:** anywhere with a cellar\n\n", "")
-        with self.assertRaisesMessage(ValueError, "no **Region:** line"):
-            parse_hooks(broken)
-
-    def test_unparseable_band_is_refused(self):
-        broken = SYNTHETIC.replace("**Levels:** 1–2", "**Levels:** one to two")
-        with self.assertRaisesMessage(ValueError, "unparseable band"):
-            parse_hooks(broken)
-
-    def test_inverted_band_is_refused(self):
-        broken = SYNTHETIC.replace("**Levels:** 1–2", "**Levels:** 2–1")
-        with self.assertRaisesMessage(ValueError, "inverted band"):
-            parse_hooks(broken)
-
-    def test_section_missing_from_index_is_refused(self):
-        broken = SYNTHETIC.replace(
-            "| [The First Job](#the-first-job) | Townsville | Job |\n", ""
+    def test_a_broken_hook_is_refused(self):
+        index_row = "| [The First Job](#the-first-job) | Townsville | Job |\n"
+        cases = (
+            ("**Levels:** 1–2\n\n", "", "no **Levels:** band"),
+            ("**Region:** anywhere with a cellar\n\n", "", "no **Region:** line"),
+            ("**Levels:** 1–2", "**Levels:** one to two", "unparseable band"),
+            ("**Levels:** 1–2", "**Levels:** 2–1", "inverted band"),
+            (index_row, "", "missing from the index table"),
         )
-        with self.assertRaisesMessage(ValueError, "missing from the index table"):
-            parse_hooks(broken)
+        for found, replacement, refusal in cases:
+            broken = SYNTHETIC.replace(found, replacement)
+            with self.subTest(refusal), self.assertRaisesMessage(ValueError, refusal):
+                parse_hooks(broken)
 
     def test_index_row_without_a_section_is_refused(self):
         broken = SYNTHETIC + "\n"
