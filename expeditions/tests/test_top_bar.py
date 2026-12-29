@@ -294,11 +294,10 @@ class TopBarPageTest(ExpeditionTestCase):
             bar.index(element_id("expedition-fact-terrain")),
             bar.index(element_id("expedition-menu")),
         )
-        # The name and the party line are not drawn again with them: the
-        # name is repainted where it is marked, and the party cannot change
-        # without the page being loaded again.
+        # The name is not drawn again with them: it is repainted where it is
+        # marked. The party line is: an undo may let a party chosen go.
         self.assertLess(bar.index("data-expedition-name"), drawn_into)
-        self.assertLess(bar.index(element_id("expedition-party-line")), drawn_into)
+        self.assertLess(drawn_into, bar.index(element_id("expedition-party-line")))
 
     def test_the_menu_holds_the_name_then_delete(self):
         menu = self.menu()

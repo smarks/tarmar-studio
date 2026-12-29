@@ -99,6 +99,7 @@ from .panels import (
     PANEL_LOG,
     PANEL_MONSTERS,
     PANEL_PARTY,
+    PANEL_PARTY_GONE,
     PANEL_SAVES,
     PANEL_TOP_BAR,
     drawn,
@@ -150,6 +151,7 @@ PANEL_TEMPLATES = {
     PANEL_COMBAT: "expeditions/_combat_panel.html",
     PANEL_SAVES: "expeditions/_saves_panel.html",
     PANEL_TOP_BAR: "expeditions/_top_bar_facts.html",
+    PANEL_PARTY_GONE: "expeditions/_party_gone.html",
 }
 #: The panels each kind of change draws again: its own and the log, and no
 #: other, so a figure being typed in another panel is never drawn over.
@@ -599,7 +601,10 @@ def set_answer(
 
 
 def panels_answer(
-    request: HttpRequest, pk: int, event: ExpeditionEvent, names: tuple[str, ...]
+    request: HttpRequest,
+    pk: int,
+    event: ExpeditionEvent,
+    names: tuple[str, ...],
 ) -> JsonResponse:
     """The answer to a change: the panels it touched, drawn again from the
     records. One that draws the combat panel may have left only those outside
@@ -783,9 +788,23 @@ def _read_again(request: HttpRequest, pk: int) -> dict[str, Any]:
     the record, with when (:data:`READ_AT`), taken before anything is read: so
     of two answers the one read later has all that the other's change did, and
     the page never draws the other over it."""
+    read = _expedition_read(pk)
+    return {**dashboard_context(request, read["expedition"]), **read}
+
+
+def _expedition_read(pk: int) -> dict[str, Any]:
+    """The expedition as an answer's context holds it, and when it was read
+    (:func:`_read_again`)."""
     read_at = time.time_ns() // 1000
     expedition = Expedition.objects.select_related("party").get(pk=pk)
-    return {**dashboard_context(request, expedition), READ_AT: read_at}
+    return {"expedition": expedition, READ_AT: read_at}
+
+
+def _name_as_read(context: dict[str, Any]) -> dict[str, Any]:
+    """The expedition's name, which the page shows in its heading, its name box
+    and its title and no panel draws, and when it was read: every answer
+    carries both, so the page keeps the name that was read last."""
+    return {services.FIELD_NAME: context["expedition"].name, READ_AT: context[READ_AT]}
 
 
 def _rendered(
@@ -795,7 +814,8 @@ def _rendered(
     read: the named panels' markup by name (``panels``), and, with the survival
     saves among them, every line that leads to them, by its place
     (``saves_waiting``), and who owes one that the page was not showing, in
-    words for its live status (``saves_due``); and when it was all read.
+    words for its live status (``saves_due``); and the expedition's name, and
+    when it was all read (:func:`_name_as_read`).
 
     Every panel an answer carries is drawn here and nowhere else, so this is
     where the top bar and the survival saves are added to the panels they are
@@ -809,7 +829,7 @@ def _rendered(
     """
     again = drawn(*names)
     answer: dict[str, Any] = {
-        READ_AT: context[READ_AT],
+        **_name_as_read(context),
         "panels": {
             name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
             for name in again
@@ -1087,7 +1107,9 @@ def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
         pk, request.user, field if isinstance(field, str) else "", value, was=was
     )
     answer: dict[str, Any] = {"success": True, "value": saved.value}
-    if saved.event is not None:
+    if saved.event is None:
+        answer.update(_name_as_read(_expedition_read(pk)))
+    else:
         answer["said"] = heading_of(saved.event)
         answer.update(_panels(request, pk, (PANEL_LOG,)))
     return JsonResponse(answer)

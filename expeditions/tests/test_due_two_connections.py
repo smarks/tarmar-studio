@@ -20,11 +20,12 @@ from battle.services import _write_back
 from characters import services as character_services
 from characters.models import Character
 from common.test_helpers import FacesRoller
-from expeditions import due, initiative, services, undo, workbench
+from expeditions import due, encounters, initiative, services, undo, workbench
 from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_INITIATIVE_ROLLED,
     KIND_SURVIVAL_SAVE,
+    KIND_UNDONE,
     Expedition,
     Pairing,
     RollDue,
@@ -33,7 +34,7 @@ from expeditions.models import (
 from expeditions.services import STARTED_BODY, STARTED_FATIGUE, MovedOn
 from expeditions.wording import words
 from gm.models import GMSession
-from parties.models import Party, PartyMembership
+from parties.models import Party, PartyMembership, seat_character
 
 from .helpers import begin_next_turn, bench_as_shown
 from .test_due import DueTestCase
@@ -211,6 +212,50 @@ class TwoConnectionsTest(TransactionTestCase):
         second = self.while_held(draw, draw)
         self.assertEqual(second.roll, drawn[0].roll)
         self.assertEqual(RollDue.objects.count(), 1)
+
+    def test_two_presses_of_undo_at_once_take_back_one_line(self) -> None:
+        """Both pages offered the newest line; the older is not taken too."""
+        table = self.table
+        older, newer = (
+            encounters.remove_figure(table.expedition.pk, table.game_master, figure.pk)
+            for figure in table.stand(2)
+        )
+
+        def press() -> Any:
+            return undo.undo(table.expedition.pk, table.game_master, newer.sequence)
+
+        refused = self.while_held(press, press)
+        self.assertIsInstance(refused, MovedOn)
+        for line in (older, newer):
+            line.refresh_from_db()
+        self.assertIsNotNone(newer.undone_at)
+        self.assertEqual((older.undone_at, older.undoable), (None, True))
+        self.assertEqual(table.expedition.events.filter(kind=KIND_UNDONE).count(), 1)
+
+    def put_back_and_add(self) -> tuple[Callable[[], Any], Callable[[], Any]]:
+        """Kael removed on the dashboard: the undo of that, and an add of him
+        on the party's own page."""
+        table = self.table
+        line = services.remove_member(
+            table.expedition.pk, table.game_master, table.kael.pk
+        )
+        return (
+            lambda: undo.undo(table.expedition.pk, table.game_master, line.sequence),
+            lambda: seat_character(table.party, table.kael.pk, by=table.player),
+        )
+
+    def test_a_member_put_back_while_the_party_s_page_adds_them_is_in_once(
+        self,
+    ) -> None:
+        put_back, add = self.put_back_and_add()
+        _kael, added = self.while_held(put_back, add)
+        self.assertFalse(added)
+        self.assertEqual(self.table.party.memberships.count(), 2)
+
+    def test_a_member_added_on_the_party_s_page_while_undo_waits_stays(self) -> None:
+        put_back, add = self.put_back_and_add()
+        self.assertIsInstance(self.while_held(add, put_back), undo.SetAside)
+        self.assertEqual(self.table.party.memberships.count(), 2)
 
     def initiative_owed(self) -> list[due.RollShown]:
         """Next turn pressed: the rolls owed as a page then shows them."""

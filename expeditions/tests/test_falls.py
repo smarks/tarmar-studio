@@ -53,6 +53,7 @@ from expeditions.wording import words
 
 from .helpers import (
     begin_next_turn,
+    keeping_nothing,
     pair,
     roll_fighter_save,
     survival_save_showing,
@@ -960,7 +961,9 @@ class UndoAndTheFallenTest(FallTestCase):
         ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(is_dead=False)
         begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.save(self.wolf_ref, MADE)
-        encounters.remove_figure(self.expedition.pk, self.game_master, self.wolf.pk)
+        keeping_nothing(
+            encounters.remove_figure(self.expedition.pk, self.game_master, self.wolf.pk)
+        )
         with self.assertRaises(SetAside) as refused:
             self.undo()
         self.assertEqual(str(refused.exception), words().refusals.undo_changed_since)

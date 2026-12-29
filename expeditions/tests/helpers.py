@@ -59,6 +59,7 @@ from expeditions.figures import (
     block_mark,
 )
 from expeditions.models import (
+    HELD_FOR_UNDO,
     KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
     Encounter,
@@ -253,6 +254,16 @@ def line_of_a_vary(
         undoable=True,
         created_by=actor,
     )
+
+
+def keeping_nothing(line: ExpeditionEvent) -> ExpeditionEvent:
+    """A line of a kind Undo has taken back since #592, as it was written
+    before: without the key that tells one it can take back. Nothing writes one
+    now, and Undo passes over those on record."""
+    del line.payload[HELD_FOR_UNDO[line.kind]]
+    line.undoable = False
+    line.save(update_fields=["payload", "undoable"])
+    return line
 
 
 def base_of(figure: ExpeditionFigure) -> Beast:

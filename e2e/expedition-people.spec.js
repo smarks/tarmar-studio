@@ -25,7 +25,7 @@ const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layou
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, figureCards, addBeastNamed, addPeople,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, LOG_UNDER,
-    BY_HAND, foldOf, openByHand, EDIT_PANEL, openEditorOf,
+    BY_HAND, foldOf, openByHand, EDIT_PANEL, openEditorOf, untilPainted,
 } = require('./expedition');
 
 const PERSON = '.expedition-figure.expedition-person';
@@ -192,6 +192,36 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         const cleared = onTheRecord(dashboard);
         expect(cleared.standing).toHaveLength(0);
         expect(cleared.cleared_people_deleted).toEqual([true, true]);
+    });
+
+    test('a person removed is brought back by Undo with their character', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Person Undone'));
+        await addPeople(page, 'guard', 1);
+        const name = page.locator(`${PERSON} .expedition-figure-name`);
+        await expect(name).toHaveCount(1);
+        const called = await name.textContent();
+        const character = readDjangoJson(`
+import json
+from expeditions.models import ExpeditionFigure
+print("CHARACTER " + json.dumps(ExpeditionFigure.objects.get(expedition=${expeditionIdOf(dashboard)}).character_id))
+`, 'CHARACTER');
+        const deleted = () => readDjangoJson(`
+import json
+from characters.models import Character
+print("DELETED " + json.dumps(Character.objects.get(pk=${character}).is_deleted))
+`, 'DELETED');
+
+        await page.locator(`${PERSON} form[action$="/remove/"] button`).click();
+        await untilPainted(page, EXPEDITION_POSTS.figureRemove, () => page.click(CONFIRM_YES));
+        await expect(name).toHaveCount(0);
+        expect(deleted()).toBe(true);
+
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(name).toHaveText(called);
+        expect(deleted()).toBe(false);
+        // A whole card again, their sheet's link with it.
+        await expect(page.locator(`${PERSON} a[href*="/${character}/"]`).first()).toBeVisible();
     });
 
     test('the canon\'s tables are rolled for a person with the dice pinned, and rolled again when asked twice', async ({ page }) => {

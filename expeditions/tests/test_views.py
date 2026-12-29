@@ -1169,7 +1169,7 @@ class EndpointTest(ExpeditionTestCase):
 
 class ChoosePartyAsksFirstTest(ExpeditionTestCase):
     """One press would tie the expedition to a real party, another group's
-    perhaps, and nothing here undoes it: the form asks first."""
+    perhaps: the form asks first."""
 
     def test_the_form_carries_the_question_for_the_party_chosen(self):
         self.login_as(self.game_master)
@@ -1831,12 +1831,19 @@ class UpdateFieldEndpointTest(ExpeditionTestCase):
         self.expedition.refresh_from_db()
         return self.expedition
 
+    def assert_answers_with_the_value_alone(self, response, value: str) -> None:
+        """No panel and nothing said: what was stored, and the name, which
+        every answer carries, with when it was read."""
+        answer = response.json()
+        self.assertIsInstance(answer.pop(views.READ_AT), int)
+        self.assertEqual(
+            answer, {"success": True, "value": value, "name": self.stored().name}
+        )
+
     def test_the_notes_are_saved_as_typed_and_answered_as_stored(self):
         response = self.save("notes", " wolves at dusk ")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json(), {"success": True, "value": " wolves at dusk "}
-        )
+        self.assert_answers_with_the_value_alone(response, " wolves at dusk ")
         self.assertEqual(self.stored().notes, " wolves at dusk ")
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
@@ -1899,7 +1906,7 @@ class UpdateFieldEndpointTest(ExpeditionTestCase):
 
     def test_a_name_saved_as_it_was_answers_with_the_value_alone(self):
         response = self.save("name", "Into the Hills")
-        self.assertEqual(response.json(), {"success": True, "value": "Into the Hills"})
+        self.assert_answers_with_the_value_alone(response, "Into the Hills")
 
     def test_the_new_name_is_the_page_s_from_then_on(self):
         self.save("name", "Over <the> Pass")

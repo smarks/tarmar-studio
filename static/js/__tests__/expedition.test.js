@@ -1492,7 +1492,7 @@ describe('the boxes that save themselves', () => {
     test('a saved name is written wherever the page shows it, as the server stored it', () => {
         loadPage();
 
-        expedition.onFieldSaved('name', '  Over the Pass ', { success: true, value: 'Over the Pass' });
+        expedition.onFieldSaved('name', '  Over the Pass ', { success: true, value: 'Over the Pass', name: 'Over the Pass' });
 
         expect(document.querySelector('h1').textContent).toBe('Over the Pass');
         expect(document.querySelector('.breadcrumb [aria-current="page"]').textContent).toBe('Over the Pass');
@@ -1504,7 +1504,9 @@ describe('the boxes that save themselves', () => {
     test('a name is written as text, never as markup', () => {
         loadPage();
 
-        expedition.onFieldSaved('name', 'x', { success: true, value: '<img src=x onerror=alert(1)>' });
+        expedition.onFieldSaved('name', 'x', {
+            success: true, value: '<img src=x onerror=alert(1)>', name: '<img src=x onerror=alert(1)>',
+        });
 
         expect(document.querySelector('h1').textContent).toBe('<img src=x onerror=alert(1)>');
         expect(document.querySelector('h1 img')).toBeNull();
@@ -1537,6 +1539,123 @@ describe('the boxes that save themselves', () => {
         expect(statusText()).toBe('Renamed from Into the Hills to Over the Pass');
         expect(panelElement().innerHTML).toBe(party);
         expect(document.querySelector('[data-expedition-panel="days"]').innerHTML).toBe(days);
+    });
+
+    describe('the name on the record, which every answer carries', () => {
+        const nameBox = () => document.getElementById('expedition-name');
+        /** What the box's next save says it started from. */
+        const startsFrom = () => expedition.fieldBody('name', 'Home').was;
+        /** What autosave.js takes the box to hold unchanged, by field. */
+        let savedText;
+
+        beforeEach(() => {
+            setUpDom();
+            savedText = { name: 'Into the Hills', notes: 'as the page drew them' };
+            window.initAutosave = jest.fn(() => ({
+                updateOriginalValue: (field, value) => { savedText[field] = value; },
+            }));
+            requireExpedition();
+        });
+
+        /** Type a text, and have autosave.js store it: it notes the text and then says so. */
+        function saved(field, text, answer) {
+            savedText[field] = text;
+            expedition.onFieldSaved(field, text, { success: true, value: text, ...answer });
+        }
+
+        function renamed(name, readAt) {
+            saved('name', name, { name, read_at: readAt });
+        }
+
+        function expectName(name) {
+            expect(document.querySelector('h1').textContent).toBe(name);
+            expect(document.querySelector('.breadcrumb [aria-current="page"]').textContent).toBe(name);
+            expect(document.title).toBe(name);
+            expect(nameBox().value).toBe(name);
+            expect(startsFrom()).toBe(name);
+            expect(savedText.name).toBe(name);
+        }
+
+        test('an undo puts it back in the heading and in its box, whose next save starts from it', () => {
+            nameBox().value = 'Over the Pass';
+            renamed('Over the Pass', 10);
+            expedition.paint({ name: 'Into the Hills', read_at: 20, panels: {} });
+
+            expectName('Into the Hills');
+        });
+
+        test('an undo answered after a later rename changes no name', () => {
+            nameBox().value = 'Over the Pass';
+            renamed('Over the Pass', 20);
+            expedition.paint({ name: 'Into the Hills', read_at: 10, panels: { log: 'undone' } });
+
+            expectName('Over the Pass');
+            expect(document.querySelector('[data-expedition-panel="log"]').textContent).toBe('undone');
+        });
+
+        test('a rename answered after a later undo gives way to it', () => {
+            nameBox().value = 'Over the Pass';
+            expedition.paint({ name: 'Into the Hills', read_at: 20, panels: {} });
+            expect(nameBox().value).toBe('Over the Pass');
+            renamed('Over the Pass', 10);
+
+            expectName('Into the Hills');
+        });
+
+        test('what is typed after a rename is kept when a later undo came first, and starts from the rename', () => {
+            nameBox().value = 'Over the Pass';
+            expedition.paint({ name: 'Elsewhere', read_at: 20, panels: {} });
+            nameBox().value = 'Over the Pass and Ho';
+            renamed('Over the Pass', 10);
+
+            expect(nameBox().value).toBe('Over the Pass and Ho');
+            expect(document.querySelector('h1').textContent).toBe('Elsewhere');
+            expect(startsFrom()).toBe('Over the Pass');
+        });
+
+        test('of two renames the one the server read last stands, whichever is answered last', () => {
+            nameBox().value = 'Home';
+            renamed('Home', 20);
+            renamed('Over the Pass', 10);
+
+            expectName('Home');
+        });
+
+        test('of two saves of the notes the next starts from the one stored last', () => {
+            saved('notes', 'wolves and a bear', { read_at: 20 });
+            saved('notes', 'wolves', { read_at: 10 });
+
+            expect(expedition.fieldBody('notes', 'x').was).toBe('wolves and a bear');
+            expect(savedText.notes).toBe('wolves and a bear');
+        });
+
+        test('a name typed and not saved is kept, and still says what it was typed over', () => {
+            nameBox().value = 'Home Aga';
+            expedition.paint({ name: 'Another Game Master\'s', read_at: 10, panels: {} });
+
+            expect(nameBox().value).toBe('Home Aga');
+            expect(document.querySelector('h1').textContent).toBe('Another Game Master\'s');
+            // So the server refuses to write it over the name it never showed.
+            expect(startsFrom()).toBe('Into the Hills');
+            expect(savedText.name).toBe('Into the Hills');
+        });
+
+        test('once that is refused and taken out of the box, the box has the name on the record', () => {
+            nameBox().value = 'Home Aga';
+            expedition.paint({ name: 'Another Game Master\'s', read_at: 10, panels: {} });
+            // As autosave.js does on a refusal.
+            nameBox().value = savedText.name;
+            nameBox().dispatchEvent(new Event('focus'));
+
+            expectName('Another Game Master\'s');
+        });
+
+        test('a space typed round the name is not a name typed', () => {
+            nameBox().value = 'Into the Hills ';
+            expedition.paint({ name: 'Over the Pass', read_at: 10, panels: {} });
+
+            expectName('Over the Pass');
+        });
     });
 
     test('saved notes change nothing else on the page', async () => {
@@ -2615,11 +2734,11 @@ describe('an answer that comes in the middle of a press is drawn once the press 
         form(poolsUrl(7)).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     }
 
-    async function answerDays(count, readAt) {
+    async function answerDays(count, readAt, name) {
         answers.shift()({
             ok: true,
             json: () => Promise.resolve({
-                success: true, said: `Days: ${count}`, panels: { days: daysPanel(count) }, read_at: readAt,
+                success: true, said: `Days: ${count}`, panels: { days: daysPanel(count) }, read_at: readAt, name,
             }),
         });
         await Promise.resolve();
@@ -2653,6 +2772,26 @@ describe('an answer that comes in the middle of a press is drawn once the press 
         expect(shownDays()).toBe('4');
         await pass(1);
         expect(statusText()).toBe('Days: 4');
+    });
+
+    test('an answer held behind a press does not put its older name over one saved meanwhile', async () => {
+        ask();
+        const more = byKey('days-more');
+        pointer('pointerdown', more, { buttons: 1 });
+        await answerDays(4, 10, 'Into the Hills');
+        const box = document.getElementById('expedition-name');
+        box.value = 'Over the Pass';
+        expedition.onFieldSaved('name', 'Over the Pass', {
+            success: true, value: 'Over the Pass', name: 'Over the Pass', read_at: 20, panels: { log: 'renamed' },
+        });
+        pointer('pointerup', more);
+        pointer('click', more);
+        await pass(LONGEST_WAIT_MS);
+
+        expect(shownDays()).toBe('4');
+        expect(document.querySelector('h1').textContent).toBe('Over the Pass');
+        expect(box.value).toBe('Over the Pass');
+        expect(expedition.fieldBody('name', 'Home').was).toBe('Over the Pass');
     });
 
     test('answers are drawn in the order they came', async () => {

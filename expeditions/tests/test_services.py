@@ -47,6 +47,7 @@ from expeditions.models import (
     Expedition,
 )
 from expeditions.panels import PANEL_COMBAT, PANEL_LOG
+from expeditions.payload_keys import PLACE, UNDO_KNOWS_IT
 from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
@@ -371,8 +372,10 @@ class RosterTest(ExpeditionTestCase):
         membership = self.party.memberships.get(character=tarn)
         self.assertEqual(membership.added_by, self.game_master)
         event = self.expedition.events.get(kind=KIND_MEMBER_ADDED)
-        self.assertEqual(event.payload, {PAYLOAD_CHARACTER: tarn.pk})
-        self.assertFalse(event.undoable)
+        self.assertEqual(
+            event.payload, {PAYLOAD_CHARACTER: tarn.pk, PLACE: membership.pk}
+        )
+        self.assertTrue(event.undoable)
 
     def test_adding_follows_the_party_page_s_rule(self):
         """An incomplete character cannot join a party (issue #571), here as
@@ -1184,13 +1187,17 @@ class FieldsTest(ExpeditionTestCase):
         self.assertEqual(event.kind, KIND_RENAMED)
         self.assertEqual(
             event.payload,
-            {PAYLOAD_BEFORE: "Into the Hills", PAYLOAD_AFTER: "Over the Pass"},
+            {
+                PAYLOAD_BEFORE: "Into the Hills",
+                PAYLOAD_AFTER: "Over the Pass",
+                UNDO_KNOWS_IT: True,
+            },
         )
         self.assertEqual(
             event.message,
             words().log.renamed.format(before="Into the Hills", after="Over the Pass"),
         )
-        self.assertFalse(event.undoable)
+        self.assertTrue(event.undoable)
         self.assertEqual(event.created_by, self.game_master)
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_RENAMED])
 

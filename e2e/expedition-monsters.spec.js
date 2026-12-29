@@ -32,7 +32,7 @@ const {
     addMember, memberRow,
     deleteExpeditionsNamed, LOG_ENTRY, expeditionIdOf, MONSTERS_PANEL, LOG_UNDER,
     BY_HAND, foldOf, openByHand, EDIT_PANEL, openEditorOf,
-    EDIT_PANEL_CLOSE, addPeople,
+    EDIT_PANEL_CLOSE, addPeople, untilPainted,
 } = require('./expedition');
 
 const ROLL = '#expedition-encounter-roll';
@@ -580,6 +580,57 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         expect(record.standing.map((figure) => figure.stats))
             .toEqual([...added.byName, ...added.atRandom].map((arrived) => arrived.stats));
         expect(record.kinds).toEqual(['started', 'beasts_added', 'beasts_added']);
+    });
+
+    test('monsters removed one by one come back one by one, and a cleared encounter comes back whole', async ({ page }) => {
+        const { catalog } = pinnedEncounters();
+        await loginAs(page, TEST_ADMIN);
+        const dashboard = await startExpedition(page, named('E2E Removed Undone'));
+        await addBeastNamed(page, catalog.name, 5);
+        const names = page.locator('.expedition-figure .expedition-figure-name');
+        await expect(names).toHaveCount(5);
+        const stood = await names.allTextContents();
+        const before = onTheRecord(dashboard).standing;
+
+        for (let left = 4; left >= 0; left -= 1) {
+            await figureCards(page).first().locator('form[action$="/remove/"] button').click();
+            await untilPainted(page, EXPEDITION_POSTS.figureRemove, () => page.click(CONFIRM_YES));
+            await expect(names).toHaveCount(left);
+        }
+
+        // Undo names the last one removed, not the encounter, and each press
+        // brings back one, with no question asked.
+        for (let back = 1; back <= 5; back += 1) {
+            const expected = stood.slice(5 - back);
+            await expect(page.locator('#expedition-undo-would')).toContainText(expected[0]);
+            await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+            await expect(names).toHaveText(expected);
+        }
+        expect(onTheRecord(dashboard).standing).toEqual(before);
+
+        // One renamed has its name back.
+        const first = figureCards(page).first();
+        await first.locator('details[data-expedition-details^="figure-rename-"] summary').click();
+        await first.locator('form[action$="/rename/"] input[name="name"]').fill('Old One-Eye');
+        await untilPainted(page, EXPEDITION_POSTS.figureRename, () => (
+            first.locator('form[action$="/rename/"] button[type="submit"]').click()
+        ));
+        await expect(names.first()).toHaveText('Old One-Eye');
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(names).toHaveText(stood);
+
+        await page.locator(`${ENCOUNTER} .expedition-encounter-clear button`).click();
+        await untilPainted(page, EXPEDITION_POSTS.encounterClear, () => page.click(CONFIRM_YES));
+        await expect(page.locator(NO_MONSTERS)).toBeVisible();
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(names).toHaveText(stood);
+        await page.reload();
+        await expect(names).toHaveText(stood);
+        const record = onTheRecord(dashboard);
+        expect(record.standing).toEqual(before);
+        expect(record.cleared).toBe(0);
+        // Only now would Undo take back their arrival, and it asks first.
+        await expect(page.locator('.expedition-undo[data-expedition-confirm]')).toHaveCount(1);
     });
 
     test('an ended expedition shows what it met and offers no way to change it', async ({ page }) => {

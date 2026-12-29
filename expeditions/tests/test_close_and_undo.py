@@ -51,10 +51,12 @@ from expeditions.seating import LAST_SHOT_SPENT, OFF_BALANCE
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, locked
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
+from parties.models import Party, seat_character
 
 from .helpers import (
     LiveBoard,
     begin_next_turn,
+    keeping_nothing,
     line_of_a_vary,
     pair,
     roll_member_save,
@@ -480,7 +482,9 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         pairing = pair(self.expedition.pk, self.wolf_ref, figure_ref(mate.pk))
         self.act(A_FUMBLE_OFF_BALANCE, pairing)
         blow = self.act(A_BLOW, pairing)
-        encounters.remove_figure(self.expedition.pk, self.game_master, mate.pk)
+        keeping_nothing(
+            encounters.remove_figure(self.expedition.pk, self.game_master, mate.pk)
+        )
         line = self.undo()
         self.assertEqual(line.payload[PAYLOAD_UNDONE], blow.sequence)
         self.assertEqual(line.lines, [])
@@ -832,9 +836,26 @@ class UndoEveryKindTest(FightTestCase):
     def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
         """One line of every kind Undo takes back in one press, by kind,
         oldest first."""
+        # Their party gone, another with the same two in it is chosen, and the
+        # table is set as it was.
+        self.party.delete()
+        self.party = Party.objects.create(name="The Others", owner=self.player)
+        for member in (self.kael, self.mira):
+            seat_character(self.party, member.pk, by=self.player)
+        chosen = services.choose_party(
+            self.expedition.pk, self.game_master, self.party.pk
+        )
+        self.expedition.refresh_from_db()
+        self.wolf_at_kael = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         before = dict(self.wolf.stats)
         guard = self.a_person("guard")
+        (leaving,), (cleared,) = self.stand(), self.stand()
         made: list[ExpeditionEvent | None] = [
+            chosen,
+            encounters.remove_figure(self.expedition.pk, self.game_master, leaving.pk),
+            encounters.clear_encounter(
+                self.expedition.pk, self.game_master, cleared.encounter_id
+            ),
             day_count.step_days(
                 self.expedition.pk, self.game_master, 1, **self.shown()
             ),
@@ -894,6 +915,21 @@ class UndoEveryKindTest(FightTestCase):
             made.append(
                 roll_member_save(self.expedition.pk, self.game_master, self.mira.pk)
             )
+        # The two names, and Mira out of the party and in again.
+        made += [
+            encounters.rename_figure(
+                self.expedition.pk, self.game_master, self.wolf.pk, "Old One-Eye"
+            ),
+            services.update_field(
+                self.expedition.pk,
+                self.game_master,
+                services.FIELD_NAME,
+                "Over the Pass",
+                was=self.expedition.name,
+            ).event,
+            services.remove_member(self.expedition.pk, self.game_master, self.mira.pk),
+            services.add_member(self.expedition.pk, self.game_master, self.mira.pk),
+        ]
         return {event.kind: event for event in made if event is not None}
 
     def test_undo_asks_first_for_a_line_that_stood_figures_and_for_no_other(self):
@@ -934,8 +970,10 @@ class UndoEveryKindTest(FightTestCase):
         beasts = encounters.add_beasts(
             self.expedition.pk, self.game_master, name=self.wolf.species, count=3
         )
-        encounters.remove_figure(
-            self.expedition.pk, self.game_master, beasts.payload[PAYLOAD_FIGURES][0]
+        keeping_nothing(
+            encounters.remove_figure(
+                self.expedition.pk, self.game_master, beasts.payload[PAYLOAD_FIGURES][0]
+            )
         )
         self.assertEqual(
             undo.offer(self.expedition),
@@ -983,8 +1021,10 @@ class UndoEveryKindTest(FightTestCase):
         beasts = encounters.add_beasts(
             self.expedition.pk, self.game_master, name=self.wolf.species, count=2
         )
-        encounters.clear_encounter(
-            self.expedition.pk, self.game_master, beasts.payload[PAYLOAD_ENCOUNTER]
+        keeping_nothing(
+            encounters.clear_encounter(
+                self.expedition.pk, self.game_master, beasts.payload[PAYLOAD_ENCOUNTER]
+            )
         )
         # Cleared, they are in the record and off the dashboard.
         self.assertEqual(
@@ -1176,7 +1216,9 @@ class UndoEveryKindTest(FightTestCase):
         encounters.set_figure_pools(
             self.expedition.pk, self.game_master, self.wolf.pk, fatigue=5
         )
-        encounters.remove_figure(self.expedition.pk, self.game_master, self.wolf.pk)
+        keeping_nothing(
+            encounters.remove_figure(self.expedition.pk, self.game_master, self.wolf.pk)
+        )
         self.assert_changed_since()
 
     def test_a_member_gone_since_is_not_set_back(self):
@@ -1350,8 +1392,10 @@ class UndoEveryKindTest(FightTestCase):
         added = encounters.add_beasts(
             self.expedition.pk, self.game_master, name=self.wolf.species, count=1
         )
-        encounters.clear_encounter(
-            self.expedition.pk, self.game_master, added.payload[PAYLOAD_ENCOUNTER]
+        keeping_nothing(
+            encounters.clear_encounter(
+                self.expedition.pk, self.game_master, added.payload[PAYLOAD_ENCOUNTER]
+            )
         )
         self.assert_changed_since()
 

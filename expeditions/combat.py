@@ -121,6 +121,7 @@ from .services import (
     MovedOn,
     NotAMember,
     Unchanged,
+    characters_of,
     leave_table,
     live_fights,
     lock_everybody,
@@ -1603,7 +1604,7 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
             expedition,
             KIND_COMBAT_ENDED,
             actor=actor,
-            payload={PAYLOAD_CLOSED: closed, "turn": turn},
+            payload={PAYLOAD_CLOSED: characters_of(closed), "turn": turn},
             turn=turn,
         )
 

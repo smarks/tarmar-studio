@@ -79,6 +79,10 @@ REFUSED_SERVICES: dict[str, Call] = {
     "take_back_survival_save": lambda pk, gm: services.take_back_survival_save(
         pk, pools_before="", note="taken back"
     ),
+    # Nor is opening again a fight that closed before it.
+    "take_back_fight_line": lambda pk, gm: services.take_back_fight_line(
+        pk, note="open again", author="the dashboard"
+    ),
     "record_attributes": lambda pk, gm: services.record_attributes(
         pk, {"strength": 12}, is_game_master=gm
     ),

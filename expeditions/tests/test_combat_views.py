@@ -935,8 +935,8 @@ class UndoEndpointTest(CombatPanelTestCase):
         self.assertIn('id="expedition-days-count"', answer["panels"]["days"])
 
     def test_the_undo_form_names_the_line_offered_and_not_the_newest(self):
-        """The newest line is often one Undo does not take back (a member
-        added, a turn begun, a fighter gone down). The form's hidden number is
+        """The newest line is often one Undo does not take back (a turn
+        begun, a fighter gone down). The form's hidden number is
         the offered line's: sent the newest line's instead, nothing is
         undone."""
         offered = day_count.step_days(

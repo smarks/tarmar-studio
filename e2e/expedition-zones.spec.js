@@ -26,14 +26,14 @@ const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, TABLET_SCREEN, LAPTOP_SCREEN, TOUCH_TARGET_HEIGHT, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, startExpedition, openExpeditionMenu, addBeastNamed, daysCount, saveBox,
+    EXPEDITION_POSTS, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, startExpedition, openExpeditionMenu, shutExpeditionMenu, addBeastNamed, daysCount, saveBox,
     daysThatMeetNothing, deleteExpeditionsNamed, onTheRecord, untilPainted, EXPEDITION_MENU,
     EXPEDITION_MENU_BUTTON, EXPEDITION_MENU_BODY, PARTY_PANEL, MONSTERS_PANEL, DAYS_PANEL, COMBAT,
     LOG_ENTRY, addMember, addPeople, armWithASword, chooseOnTheWorkbench, partyCards, othersCards,
     fighterRef, inTheDatabase, endExpedition, reopenExpedition,
     NEW_EXPEDITION, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITIONS_PATH,
     BY_HAND, openByHand, nextTurnAndItsInitiative, NEAR_THE_FOOT, standAt, STAGE_TITLE,
-    beginNextTurn,
+    beginNextTurn, untilNothingPending,
 } = require('./expedition');
 
 const FIELD = '#expedition-zone-field';
@@ -625,6 +625,109 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
         await page.reload();
         await expect(page.locator('#expedition-top-bar h1')).toHaveText(renamed);
+    });
+
+    test('a rename is undone in the bar and in its box, and the next one is saved from there', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const first = named('E2E Rename First');
+        const second = named('E2E Rename Second');
+        const third = named('E2E Rename Third');
+        await startExpedition(page, first);
+        const heading = page.locator('#expedition-top-bar h1');
+        await openExpeditionMenu(page);
+        await saveBox(page, NAME, second);
+        await expect(heading).toHaveText(second);
+        await shutExpeditionMenu(page);
+
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(heading).toHaveText(first);
+        await expect(page).toHaveTitle(first);
+        await openExpeditionMenu(page);
+        await expect(page.locator(NAME)).toHaveValue(first);
+        // The server takes a save only from a box that started from what it holds.
+        await saveBox(page, NAME, third);
+        await expect(heading).toHaveText(third);
+        await page.reload();
+        await expect(heading).toHaveText(third);
+    });
+
+    /**
+     * Press Undo and keep the server's answer from the page.
+     * @returns {Promise<() => Promise<void>>} gives the page the answer, and comes back once it is painted
+     */
+    async function undoAndHoldTheAnswer(page) {
+        let letGo;
+        const held = new Promise((resolve) => { letGo = resolve; });
+        let answered;
+        const reached = new Promise((resolve) => { answered = resolve; });
+        await page.route((url) => EXPEDITION_POSTS.undo.test(url.pathname), async (route) => {
+            const answer = await route.fetch();
+            answered();
+            await held;
+            await route.fulfill({ response: answer });
+        });
+        await page.click('#expedition-undo');
+        await reached;
+        return async () => {
+            const given = page.waitForResponse((response) => EXPEDITION_POSTS.undo.test(new URL(response.url()).pathname));
+            letGo();
+            await given;
+            await untilNothingPending(page);
+        };
+    }
+
+    test('an Undo answered after a rename made since leaves the new name', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const second = named('E2E Undo Late Second');
+        const third = named('E2E Undo Late Third');
+        await startExpedition(page, named('E2E Undo Late First'));
+        const heading = page.locator('#expedition-top-bar h1');
+        const day = page.locator(FACT_DAY);
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+        await expect(day).toHaveAttribute('data-day', '1');
+
+        const giveTheAnswer = await undoAndHoldTheAnswer(page);
+        await openExpeditionMenu(page);
+        await saveBox(page, NAME, second);
+        await expect(heading).toHaveText(second);
+        await giveTheAnswer();
+
+        await expect(day).toHaveAttribute('data-day', '0');
+        await expect(heading).toHaveText(second);
+        await openExpeditionMenu(page);
+        await expect(page.locator(NAME)).toHaveValue(second);
+        await saveBox(page, NAME, third);
+        await expect(heading).toHaveText(third);
+    });
+
+    test('a name typed while another Game Master changes it is refused, and theirs stands', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        const theirs = named('E2E Undo Typed Theirs');
+        await startExpedition(page, named('E2E Undo Typed First'));
+        const heading = page.locator('#expedition-top-bar h1');
+        await pinDice(page, '**/days/', daysThatMeetNothing().seed);
+        await untilPainted(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+        const elsewhere = await page.context().newPage();
+        await elsewhere.goto(page.url());
+        await openExpeditionMenu(elsewhere);
+        await saveBox(elsewhere, NAME, theirs);
+
+        // The page has not heard of it, so its Undo is refused, with the page as it now stands.
+        const giveTheAnswer = await undoAndHoldTheAnswer(page);
+        await openExpeditionMenu(page);
+        await page.fill(NAME, named('E2E Undo Typed Mine'));
+        await giveTheAnswer();
+        await expect(heading).toHaveText(theirs);
+        await untilAnswered(page, EXPEDITION_POSTS.field, () => page.locator(NAME).blur(), { expectStatus: 400 });
+        await expect(page.locator(NAME_REFUSAL)).toBeVisible();
+
+        await elsewhere.reload();
+        await expect(elsewhere.locator('#expedition-top-bar h1')).toHaveText(theirs);
+        await elsewhere.close();
+        await openExpeditionMenu(page);
+        await page.focus(NAME);
+        await expect(page.locator(NAME)).toHaveValue(theirs);
     });
 
     test('Escape shuts the menu, and so does a press or the focus going elsewhere, but not while it asks a question', async ({ page }) => {

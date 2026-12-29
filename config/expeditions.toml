@@ -185,6 +185,10 @@ not_dead = "{name} is not dead"
 undo_dead = "{name} has died since; only a revive brings them back. Undo will pass over this line now."
 # What the line left is no longer what the record holds.
 undo_changed_since = "This cannot be undone: what it changed has been changed again since, somewhere else. Set it by hand. Undo will pass over this line now."
+# Undo of a figure renamed or removed, or of an encounter cleared, when another
+# figure standing here has the name one of them would have again.
+# {name}: that name.
+undo_name_taken = "This cannot be undone: another figure here is named {name} now. Undo will pass over this line now."
 # Undo of a figure's pools from an old line that names only the figure, which
 # is gone, or whose character is.
 undo_nobody_named = "This cannot be undone: the log does not say whose record it changed, and that can no longer be found out. Set their Fatigue and Body by hand if need be. Undo will pass over this line now."
@@ -303,7 +307,7 @@ no_party_ended_notice = "This expedition's party no longer exists."
 choose_party_label = "Party"
 choose_party_button = "Use this party"
 # Asked before the party is taken. {party}: the party chosen in the list.
-choose_party_confirm = "Use {party} for this expedition? Members added or removed here are added to or removed from {party} itself, and the choice is not undone here."
+choose_party_confirm = "Use {party} for this expedition? Members added or removed here are added to or removed from {party} itself."
 # {party}: the disbanded party's name.
 party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
@@ -977,6 +981,14 @@ undo_pools_now = "{name} now has Fatigue {fatigue} and Body {body}"
 # and under the line of dice let go (by Start over or the turn moving on),
 # for a target whose stance has changed since the dice were held.
 undo_left_table = "{name}'s stance or weapon has changed since, and is left as it is"
+# Under an undo that puts back a figure or a member removed or an encounter
+# cleared, when a turn has begun or combat has ended since: they are back, and
+# what was set up for them on the combat table (their stances, their attacks
+# and the attacks on them, a weapon on the ground) is not.
+undo_places_not_put_back = "What the combat table held for them is not put back, because that turn is over"
+# Under the same undo in the turn they left in, when an attack from or on one of
+# them was set up with somebody who has left the table since.
+undo_attacks_not_put_back = "An attack set up with somebody who has left the table since is not put back"
 # For a pairing the combat workbench set up for a blow, which holds other
 # facts or dice since, and is left at the table: under an undo of the blow,
 # or under the line of the dice let go.
@@ -1091,6 +1103,10 @@ save_made_outcome = "made"
 save_failed_outcome = "failed, and dies"
 # The line a character's history gains when Undo takes back a save.
 save_taken_back = "taken back by the {game_master} on the adventure dashboard"
+# The line a character's history gains when Undo opens a fight again that a
+# figure or a member removed or an encounter cleared had closed.
+# {expedition}: its name.
+fight_open_again = "the fight in {expedition} is open again: the {game_master} took back what had closed it"
 # Under an undo's line, for each other save accepted by the same Accept all:
 # one taken back with it, and one that is not, since something has changed it
 # since. {line}: that save's line. {reason}: why not.

@@ -71,7 +71,12 @@ from reference.leak_rules import find_leaks, load_forbidden_terms
 from reference.paths import DEFAULT_CANON_DIR, GM_TOOLS_DIR
 from ruins.tables import parse_tables
 
-from .helpers import ExpeditionTestCase, bestiary_numbers, with_fixed_wording
+from .helpers import (
+    ExpeditionTestCase,
+    bestiary_numbers,
+    keeping_nothing,
+    with_fixed_wording,
+)
 
 #: The terrain the tests' expedition is out in, and one the page has no
 #: section for.
@@ -1121,10 +1126,12 @@ class UndoADayTest(CheckedDays):
         stood = ExpeditionEvent.objects.get(
             pk=event.payload[day_count.PAYLOAD_STOOD][0]
         )
-        encounters.clear_encounter(
-            self.expedition.pk,
-            self.game_master,
-            stood.payload[encounters.PAYLOAD_ENCOUNTER],
+        keeping_nothing(
+            encounters.clear_encounter(
+                self.expedition.pk,
+                self.game_master,
+                stood.payload[encounters.PAYLOAD_ENCOUNTER],
+            )
         )
         with self.assertRaises(undo.SetAside):
             undo.undo(self.expedition.pk, self.game_master, self.shown_undo())

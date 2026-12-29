@@ -77,6 +77,7 @@ from .services import (
     ExpeditionRefusal,
     MovedOn,
     SavePeriod,
+    characters_of,
     close_fights,
     last_save_at,
     locked,
@@ -447,7 +448,7 @@ def mark_dead(
                 payload={
                     PAYLOAD_FIGURE: figure.pk,
                     PAYLOAD_CHARACTER: figure.character.pk,
-                    PAYLOAD_CLOSED: closed,
+                    PAYLOAD_CLOSED: characters_of(closed),
                 },
                 name=name,
                 note=result.note,

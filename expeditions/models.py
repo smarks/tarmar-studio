@@ -27,7 +27,7 @@ from django.urls import reverse
 from encounters.generation import PLAINS
 
 from .figures import BODY_POOL, FATIGUE_POOL, validate_stats
-from .payload_keys import TABLE_STATE_BEFORE
+from .payload_keys import KEPT, PARTY, PLACE, TABLE_STATE_BEFORE, UNDO_KNOWS_IT
 
 #: What an event is, by the key of its line in ``config/expeditions.toml``'s
 #: ``[log]`` table (or the table :data:`KIND_SENTENCE_TABLES` names), so a
@@ -144,14 +144,16 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: and the terrain set on the days panel the terrain before and after;
 #: figures generated, by an encounter's roll or by hand, beasts or people,
 #: name the encounter they stand in; a character made at random for the party
-#: names the character.
+#: names the character. A figure removed, an encounter cleared and a member
+#: removed keep what they took off the dashboard (expeditions.kept); a member
+#: added names their place in the party, and a party chosen the party; the
+#: expedition renamed, or a figure, holds the name before and after. A line of
+#: any of these written before Undo took its kind back is passed over
+#: (HELD_FOR_UNDO).
 #:
 #: The rest are not undone here. A survival save, a death and a revive: a
 #: roll stands, and only an explicit revive reverses a death (Spencer's
-#: ruling on #854). A member added is removed and one removed is added again;
-#: an expedition ended is reopened and one started is deleted; a name is put
-#: back by typing the old one. A party chosen, a figure removed and an
-#: encounter cleared have no way back at all: each asks before it is done.
+#: ruling on #854). An expedition ended is reopened and one started is deleted.
 #: A turn begun stands: the count is a tally of what the table has played.
 #:
 #: A stance has its own way back, the same button on the fighter's card, and
@@ -173,9 +175,11 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: Initiative rolled, and initiative set by hand, hold the turn's initiative
 #: before and after.
 #:
-#: A fight closed has written its one line in a character's history, which
-#: cannot be taken back: it is never undone, and nothing before it that
-#: touched that character is (expeditions.undo).
+#: A fight closed has written its one line in a character's history. Where a
+#: figure or a member removed or an encounter cleared closed it, their undo
+#: opens it again and the history says so. Closed any other way it stands,
+#: and nothing before it that touched that character is undone
+#: (expeditions.undo).
 #:
 #: A survival save that was made can be taken back: what it left on the
 #: record is put back as it was. One that was failed is a death, and is
@@ -201,8 +205,29 @@ UNDOABLE_KINDS = frozenset(
         KIND_INITIATIVE_SET,
         KIND_DAMAGE_SET,
         KIND_STANCE,
+        KIND_FIGURE_REMOVED,
+        KIND_ENCOUNTER_CLEARED,
+        KIND_MEMBER_ADDED,
+        KIND_MEMBER_REMOVED,
+        KIND_PARTY_CHOSEN,
+        KIND_RENAMED,
+        KIND_FIGURE_RENAMED,
     }
 )
+
+#: The kinds that can be undone only where their line holds a key of the
+#: payload, and which: a stance that took an action, and each kind Undo has
+#: taken back since #592, whose older lines lack it.
+HELD_FOR_UNDO: dict[str, str] = {
+    KIND_STANCE: TABLE_STATE_BEFORE,
+    KIND_FIGURE_REMOVED: KEPT,
+    KIND_ENCOUNTER_CLEARED: KEPT,
+    KIND_MEMBER_ADDED: PLACE,
+    KIND_MEMBER_REMOVED: KEPT,
+    KIND_PARTY_CHOSEN: PARTY,
+    KIND_RENAMED: UNDO_KNOWS_IT,
+    KIND_FIGURE_RENAMED: UNDO_KNOWS_IT,
+}
 
 #: The most days the count holds. No rule reads the count (it is the Game
 #: Master's own tally), so this is only what keeps a mistyped figure off the
@@ -387,9 +412,10 @@ class ExpeditionEvent(models.Model):
         line set aside because what it changed has been changed again since.
         The log marks such a line, so that it is not read as the next thing
         Undo would do. (A line that has been undone is never one of these:
-        undoing a line leaves it marked as one that could be.) Nor is a
-        stance's that never held what to put back (:data:`UNDOABLE_KINDS`)."""
-        if self.kind == KIND_STANCE and TABLE_STATE_BEFORE not in self.payload:
+        undoing a line leaves it marked as one that could be.) Nor is one
+        that never held what to put back (:data:`HELD_FOR_UNDO`)."""
+        held = HELD_FOR_UNDO.get(self.kind)
+        if held is not None and held not in self.payload:
             return False
         return self.kind in UNDOABLE_KINDS and not self.undoable
 
