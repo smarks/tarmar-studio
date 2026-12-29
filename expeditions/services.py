@@ -1268,12 +1268,12 @@ def refuse_unless_seen(
 ) -> None:
     """Refuse a change asked for from a page that no longer shows the record.
 
-    The dashboard's one guard against a stale page: the turn, Undo, a
-    stated die, Start over, a row's facts, a survival save, and the days
+    The dashboard's one guard against a stale page: the turn, Undo, the
+    action's dice, the workbench's choices, a survival save, and the days
     panel's count and terrain all come through here.
 
     A press acts on what its page was showing: the turn, the day count, the
-    dice held, the line Undo offered. A page drawn before another tab or
+    dice thrown, the line Undo offered. A page drawn before another tab or
     another press moved the record on would otherwise do something its
     reader never saw: begin a turn twice over, count a day twice, take a
     total as the wrong die.

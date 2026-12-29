@@ -1,0 +1,74 @@
+{% comment %}
+The Action Resolution panel (issue #594, Spencer's sketch): every die of the
+action chosen on the workbench, already thrown, with what it does, and one
+Accept for all of it.
+
+A row for each roll in the engine's order: what it is for and what it needs;
+Roll, its number in a box, and what came of it. The points lost stand beside
+the last damage roll, or under all the rows where they are lost to two shots.
+The damage of an attack that did none keeps its place, gray; so does the whole
+panel while a choice is wanting, with what to choose over it. An action that
+rolls nothing has Accept alone, and one that cannot be taken from here only
+says why.
+
+Everything is one form. expedition-combat.js sends a number when its box is
+left or Enter is pressed, holds a box to what its dice can show, and sends one
+press at a time. It says itself what is wrong with a number and switches Accept
+off, so the browser checks none (novalidate): Roll and Reroll throw over one its
+dice cannot show. The form carries what this page shows (the choices, the dice,
+how often they changed and what they come to), so a page that has fallen behind
+is refused and drawn again. A gray box is disabled, so it is not sent.
+
+A number typed and not sent is for one throw of one die, and points typed are
+for all the dice as they stand (data-expedition-typed-for), so neither is put
+back beside another.
+
+Takes bench, expedition, action_words and words.
+{% endcomment %}
+{% load expeditions %}
+{% action_panel expedition bench as panel %}
+<div class="expedition-action" id="expedition-action" role="group" aria-labelledby="expedition-action-heading" data-expedition-error-scope data-expedition-focus-after="workbench-heading"{% if panel.waits %} data-action-waiting{% endif %}>
+    <h4 id="expedition-action-heading">{{ action_words.heading }}</h4>
+    {% if panel.why_not %}<p class="expedition-next-step" id="expedition-action-why-not">{{ panel.why_not }}</p>{% endif %}
+    {% if panel.waits or panel.reading %}
+    <form method="post" action="{% url 'expeditions:action_change' expedition.pk %}" id="expedition-action-form" novalidate data-expedition-action data-action-form data-correct-first="{{ action_words.correct_first }}" data-not-saved="{{ action_words.not_saved }}" data-expedition-typed-for="{{ panel.reading.key }}">
+        <input type="hidden" name="seen" value="{{ bench.mark }}">
+        <input type="hidden" name="key" value="{{ panel.reading.key }}">
+        <input type="hidden" name="revision" value="{{ panel.reading.revision }}">
+        <input type="hidden" name="result" value="{{ panel.reading.result }}">
+        {% for row in panel.rows %}
+        <div class="expedition-action-row{% if row.is_off %} is-off{% endif %}" role="group" aria-labelledby="expedition-action-{{ row.slot }}-title" data-action-row="{{ row.slot }}">
+            <p class="expedition-action-legend"><strong id="expedition-action-{{ row.slot }}-title">{{ row.title }}</strong> <span id="expedition-action-{{ row.slot }}-needs">{{ row.needs }}</span></p>
+            <div class="expedition-action-line">
+                <button type="submit" class="button" formaction="{% url 'expeditions:action_roll' expedition.pk %}" name="slot" value="{{ row.slot }}" id="expedition-action-{{ row.slot }}-roll" aria-labelledby="expedition-action-{{ row.slot }}-roll expedition-action-{{ row.slot }}-title" data-expedition-press-again data-focus-key="action-roll-{{ row.slot }}"{% if row.is_off %} disabled{% endif %}>{{ action_words.roll_button }}</button>
+                <span class="expedition-action-number" data-expedition-typed-for="{{ row.typed_for }}">
+                    <input type="number" name="total:{{ row.slot }}" value="{{ row.total|default_if_none:'' }}" min="{{ row.minimum }}" max="{{ row.maximum }}" step="1" inputmode="numeric" autocomplete="off" aria-labelledby="expedition-action-{{ row.slot }}-title" aria-describedby="expedition-action-{{ row.slot }}-needs expedition-action-{{ row.slot }}-verdict expedition-action-{{ row.slot }}-wrong" data-action-box data-focus-key="action-total-{{ row.slot }}"{% if row.is_off %} disabled{% endif %}>
+                    <strong class="expedition-action-verdict{% if row.tone != "plain" %} expedition-outcome is-{{ row.tone }}{% endif %}" id="expedition-action-{{ row.slot }}-verdict" data-action-verdict>{{ row.verdict }}</strong>
+                    <span class="expedition-action-wrong" id="expedition-action-{{ row.slot }}-wrong" data-action-wrong="{{ row.cannot_show }}" hidden></span>
+                </span>
+                {% if row.has_points and panel.points and not panel.points_apart %}{% include "expeditions/_action_points.html" with points=panel.points %}{% endif %}
+            </div>
+            {% if row.replaced %}<p class="expedition-saves-note">{{ row.replaced }}</p>{% endif %}
+        </div>
+        {% endfor %}
+        {% if panel.points and panel.points_apart %}
+        <div class="expedition-action-row{% if panel.points.is_off %} is-off{% endif %}" role="group" aria-labelledby="expedition-action-points-title">
+            <p class="expedition-action-legend"><strong id="expedition-action-points-title">{{ action_words.points_legend }}</strong></p>
+            <div class="expedition-action-line">{% include "expeditions/_action_points.html" with points=panel.points %}</div>
+        </div>
+        {% endif %}
+        {% for effect in panel.effects %}<p class="expedition-action-effect">{{ effect }}</p>{% endfor %}
+        {% if panel.owes_a_die %}<p class="expedition-next-step" id="expedition-action-owed">{{ action_words.still_to_roll }}</p>{% endif %}
+        {% include "expeditions/_refusal.html" with message="" %}
+        <div class="expedition-action-foot">
+            {% if panel.rows and not panel.owes_a_die %}<button type="submit" class="button secondary" formaction="{% url 'expeditions:action_roll' expedition.pk %}" name="slot" value="" id="expedition-action-reroll" data-expedition-press-again data-focus-key="action-reroll"{% if panel.waits %} disabled{% endif %}>{{ action_words.reroll_button }}</button>{% endif %}
+            {% if panel.owes_a_die %}
+            <button type="submit" class="button" formaction="{% url 'expeditions:action_throw' expedition.pk %}" id="expedition-action-throw" data-focus-key="action-throw" aria-describedby="expedition-action-owed">{{ action_words.roll_owed_button }}</button>
+            {% else %}
+            <button type="submit" class="button" formaction="{% url 'expeditions:action_accept' expedition.pk %}" id="expedition-action-accept" data-action-accept data-focus-key="action-accept" aria-describedby="{% if panel.waits %}expedition-action-why-not {% endif %}expedition-action-correct"{% if panel.waits %} disabled{% endif %}>{{ action_words.accept_button }}</button>
+            {% endif %}
+            <p class="expedition-action-wrong" id="expedition-action-correct" data-action-correct hidden></p>
+        </div>
+    </form>
+    {% endif %}
+</div>

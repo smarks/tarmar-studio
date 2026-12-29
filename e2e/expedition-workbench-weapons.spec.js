@@ -6,7 +6,7 @@
  *
  * In melee, the rules give CHANGE WEAPON: drop the weapon in hand and
  * ready the other (tarmar_engine.actions). It is the fighter's own action:
- * no response, no die, and Resolve takes it at once and moves on (#520).
+ * no response, no die, and Accept takes it at once and moves on (#520).
  *
  * No number or word is this file's. What the page shows is held to what the
  * server reads for the same choices, asked through a Django shell
@@ -22,8 +22,9 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed,
-    armWith, COMBAT, untilPainted, chooseAndPaint, expeditionIdOf, WORKBENCH_LAST_BLOW,
+    armWith, COMBAT, chooseAndPaint, expeditionIdOf, WORKBENCH_LAST_BLOW,
     beginNextTurn,
+    ACTION_ACCEPT, acceptAction, expectRolls,
 } = require('./expedition');
 
 const BENCH = '#expedition-workbench';
@@ -66,7 +67,6 @@ print("BENCH " + json.dumps({
     "attack": next((
         {"name": option.name, "details": option.details} for option in bench.options if option.chosen
     ), None),
-    "resolveWhyNot": bench.resolve_why_not,
     "actions": expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).count(),
     "newest": {
         "letter": action.payload[PAYLOAD_LETTER],
@@ -138,22 +138,22 @@ test.describe('The adventure dashboard: weapons on the combat workbench', () => 
         await expect(change).toBeEnabled();
         await expect(bench.locator(`${OPTIONS} label[data-option="${record.change}"]`)).toContainText(record.options[record.change]);
 
-        // Chosen: nothing to respond to, no die, and Resolve offered.
+        // Chosen: nothing to respond to, no die, and Accept alone.
         await chooseAndPaint(page, () => change.check());
         await expect(bench.locator('#expedition-workbench-responses input')).toHaveCount(0);
-        await expect(bench.locator('#expedition-workbench-roll')).toHaveCount(0);
-        const resolve = bench.locator('#expedition-workbench-resolve');
-        await expect(resolve).toBeEnabled();
+        await expectRolls(page, []);
+        await expect(bench.locator('#expedition-action button[type="submit"]')).toHaveCount(1);
+        await expect(bench.locator(ACTION_ACCEPT)).toBeEnabled();
 
-        // Resolved: the other weapon in hand, the member's own action
+        // Accepted: the other weapon in hand, the member's own action
         // written on the pair, and the workbench moved on (#520).
-        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await acceptAction(page);
         record = onTheBench(dashboard);
         expect(record.actions).toBe(1);
         expect(record.newest).toMatchObject({ letter: record.change, aimed: false });
         expect(record.newest.pairing).not.toBeNull();
         expect(record.actor).not.toBe(memberRef);
-        await expect(bench.locator(WORKBENCH_LAST_BLOW)).toHaveAttribute('data-written', 'true');
+        await expect(bench.locator(WORKBENCH_LAST_BLOW)).toBeVisible();
 
         // Undo: the first weapon back in hand, the workbench back on the
         // member facing the beast.
@@ -166,7 +166,7 @@ test.describe('The adventure dashboard: weapons on the combat workbench', () => 
         // is struck with the weapon drawn, in hand on the box and named in
         // the attack's name and details.
         await chooseAndPaint(page, () => change.check());
-        await untilPainted(page, EXPEDITION_POSTS.workbenchResolve, () => resolve.click());
+        await acceptAction(page);
         await beginNextTurn(page);
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
         await chooseAndPaint(page, () => bench.locator(TARGET).selectOption(beastRef));

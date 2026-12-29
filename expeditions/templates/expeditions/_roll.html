@@ -1,13 +1,11 @@
 {% comment %}
-One roll the dashboard asks for (issue #561), already thrown and not yet
-accepted: Roll, which throws it again and may be pressed again at once
-(data-expedition-press-again, expedition.js); the box, holding what it shows, where
-what a player's dice showed may be typed; and Accept. A roll that others
-follow has another beside it, which takes the number and rolls every die
-that follows; one of a set has none, the set's Accept all standing once for them all
-(_roll_set.html). Beneath: the number needed, what is added, and what the
-number now in the box comes to, in words, or why it cannot be accepted, when
-Accept is away and the room it takes is kept.
+One roll the dashboard asks for (issue #561), a fighter's for initiative or a
+survival save, already thrown and not yet accepted: Roll, which throws it again
+and may be pressed again at once (data-expedition-press-again, expedition.js);
+the box, holding what it shows, where what a player's dice showed may be typed;
+and Accept. Beneath: the number needed, what is added, and what the number now
+in the box comes to, in words, or why it cannot be accepted, when Accept is
+away and the room it takes is kept.
 
 Every word and number is the server's: static/js/expedition-roll.js looks the
 number in the box up in data-bands and switches Accept, and knows no rule. One
@@ -15,47 +13,37 @@ a fighter dies of is marked besides (data-roll-grave), so it stands out from
 the rest. A number typed and not sent is for this roll as it was thrown
 (data-expedition-typed-for), so Roll puts its own in its place.
 
-Each button is named by its word and the roll's label, since several rolls may
-stand together. One of a set (roll.name) shows whose it is and the dice alone,
-the set's title saying what they are for; the label as a screen reader hears
+Each button is named by its word and the roll's label, since several rolls
+stand together. It shows whose it is and the dice alone, the set's title saying what they are for; the label as a screen reader hears
 it says it all. The roll is a group of its label's name, described by what its
 number comes to, and takes the keyboard's place when the one before it is
-accepted, whether that was the row above it or the die that stood here
-(data-expedition-row-of says which roll this is): nothing in it is pressed
+accepted, the row above it (data-expedition-row-of says which roll this is): nothing in it is pressed
 from there, and Tab goes on to its Roll.
-
-One that waits (roll.waits, issue #581) is the first roll of an attack on the
-workbench with something still to be chosen. It is the same element in the same
-place, so nothing moves when it comes alive, but nothing is thrown: its box is
-empty and every control is gray (the one exception to the rule that a control
-which cannot be used is not on the dashboard, #582), and the line beneath says what to choose,
-which describes each of them. It takes no place of the keyboard's.
 
 One of the party's for initiative sends the set's folded rolls beside its own
 (data-expedition-sends-folded names them), and the last of the party's takes
 them with it (data-roll-takes-folded), so its Accept is away while a number
 among them is none its dice can show, and the set says whose.
 
-What holds it names itself with an id and data-expedition-focus-after: a set
-(_roll_set.html), or the workbench's dice (_workbench_dice.html).
+The set that holds it (_roll_set.html) names itself with an id and
+data-expedition-focus-after.
 
 Takes roll (expeditions.due.RollView), roll_id (the element's id, which the
 ids and focus keys of its parts begin with) and roll_words.
 {% endcomment %}
-<div class="expedition-roll" id="{{ roll_id }}" data-roll{% if roll.waits %} data-roll-waiting{% endif %}{% if roll.is_grave %} data-roll-grave{% endif %}{% if roll.takes_folded %} data-roll-takes-folded{% endif %}{% if roll.name %} data-roll-name="{{ roll.name }}"{% endif %} role="group" aria-labelledby="{{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict"{% if not roll.waits %} tabindex="-1" data-focus-key="{{ roll_id }}" data-expedition-row="{{ roll_id }}" data-expedition-row-of="{{ roll.key }}"{% endif %} data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
-    <label class="expedition-roll-label" id="{{ roll_id }}-label" for="{{ roll_id }}-total">{% if roll.name %}<span aria-hidden="true">{{ roll.row_label }}</span><span class="sr-only">{{ roll.label }}</span>{% else %}{{ roll.label }}{% endif %}</label>
-    <form method="post" action="{{ roll.urls.roll }}" class="expedition-control-form" data-expedition-action data-expedition-repeatable>
+<div class="expedition-roll" id="{{ roll_id }}" data-roll{% if roll.is_grave %} data-roll-grave{% endif %}{% if roll.takes_folded %} data-roll-takes-folded{% endif %} data-roll-name="{{ roll.name }}" role="group" aria-labelledby="{{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict" tabindex="-1" data-focus-key="{{ roll_id }}" data-expedition-row="{{ roll_id }}" data-expedition-row-of="{{ roll.key }}" data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
+    <label class="expedition-roll-label" id="{{ roll_id }}-label" for="{{ roll_id }}-total"><span aria-hidden="true">{{ roll.row_label }}</span><span class="sr-only">{{ roll.label }}</span></label>
+    <form method="post" action="{{ roll.thrown_at }}" class="expedition-control-form" data-expedition-action data-expedition-repeatable>
         <input type="hidden" name="key" value="{{ roll.key }}">
         <input type="hidden" name="shown" value="{{ roll.mark }}">
-        <button type="submit" class="button secondary" id="{{ roll_id }}-again" data-expedition-press-again data-focus-key="{{ roll_id }}-again" aria-labelledby="{{ roll_id }}-again {{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}"{% if roll.waits %} disabled{% endif %}>{{ roll_words.roll_button }}</button>
+        <button type="submit" class="button secondary" id="{{ roll_id }}-again" data-expedition-press-again data-focus-key="{{ roll_id }}-again" aria-labelledby="{{ roll_id }}-again {{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.roll_button }}</button>
     </form>
-    <form method="post" action="{{ roll.urls.accept }}" class="expedition-control-form" id="{{ roll_id }}-accept-form" data-expedition-action data-expedition-gathered{% if roll.sends_folded_as %} data-expedition-sends-folded="{{ roll.sends_folded_as }}"{% endif %} data-expedition-typed-for="{{ roll.key }},{{ roll.mark }}">
+    <form method="post" action="{{ roll.accepted_at }}" class="expedition-control-form" id="{{ roll_id }}-accept-form" data-expedition-action data-expedition-gathered{% if roll.sends_folded_as %} data-expedition-sends-folded="{{ roll.sends_folded_as }}"{% endif %} data-expedition-typed-for="{{ roll.key }},{{ roll.mark }}">
         {% for name, value in roll.sends.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
         <input type="hidden" name="key" value="{{ roll.key }}">
         <input type="hidden" name="shown" value="{{ roll.mark }}">
-        <input type="number" name="total" id="{{ roll_id }}-total" value="{{ roll.value|default_if_none:'' }}" min="{{ roll.minimum }}" max="{{ roll.maximum }}" step="1" required inputmode="numeric" autocomplete="off" data-focus-key="{{ roll_id }}-total" data-empty-is-zero aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}"{% if roll.waits %} disabled{% endif %}>
-        <button type="submit" class="button" id="{{ roll_id }}-accept" data-focus-key="{{ roll_id }}-accept" aria-labelledby="{{ roll_id }}-accept {{ roll_id }}-label" data-roll-accept aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}"{% if roll.waits %} disabled{% endif %}>{{ roll_words.accept_button }}</button>
-        {% if roll.urls.accept_all %}<button type="submit" class="button secondary" id="{{ roll_id }}-accept-all" data-focus-key="{{ roll_id }}-accept-all" aria-labelledby="{{ roll_id }}-accept-all {{ roll_id }}-label" data-roll-accept formaction="{{ roll.urls.accept_all }}" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}"{% if roll.waits %} disabled{% endif %}>{{ roll_words.accept_rest_button }}</button>{% endif %}
+        <input type="number" name="total" id="{{ roll_id }}-total" value="{{ roll.value }}" min="{{ roll.minimum }}" max="{{ roll.maximum }}" step="1" required inputmode="numeric" autocomplete="off" data-focus-key="{{ roll_id }}-total" data-empty-is-zero aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">
+        <button type="submit" class="button" id="{{ roll_id }}-accept" data-focus-key="{{ roll_id }}-accept" aria-labelledby="{{ roll_id }}-accept {{ roll_id }}-label" data-roll-accept aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}">{{ roll_words.accept_button }}</button>
     </form>
     <p class="expedition-roll-verdict" id="{{ roll_id }}-verdict" data-roll-verdict aria-live="polite">{{ roll.verdict }}</p>
     {% if roll.terms %}<p class="expedition-saves-note" id="{{ roll_id }}-needs">{{ roll.terms }}</p>{% endif %}

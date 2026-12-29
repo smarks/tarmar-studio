@@ -145,6 +145,10 @@ if (typeof module !== 'undefined' && module.exports) {
   /** The form each of whose controls sends it as it changes
    *  (expedition-combat.js), so that it has no button to send it by. */
   const SENDS_ITSELF = 'form[data-workbench-form]';
+  /** The Action Resolution panel's form, whose numbers are each sent as they
+   *  are left (expedition-combat.js). Refused, it is drawn as the server now
+   *  has it, and the refusal is said beside its buttons. */
+  const ACTION_DICE = 'form[data-action-form]';
   /** What a press works. */
   const PRESSED = 'button, a[href], input, select, textarea, summary, label';
   /** What a press may have a second half after: whatever can change the page or
@@ -1360,6 +1364,7 @@ if (typeof module !== 'undefined' && module.exports) {
     refreshDaysControls(page);
     refreshEncounterAdds(page);
     if (root.expeditionRoll) root.expeditionRoll.refresh(page);
+    if (root.expeditionCombat) root.expeditionCombat.refresh(page);
     restoreFocus(page, before);
     lastDrawn = root.performance.now();
     if (answer.unchanged) sayUnchanged(sent, answer.said);
@@ -1405,9 +1410,11 @@ if (typeof module !== 'undefined' && module.exports) {
    * @param {HTMLFormElement} form
    * @param {HTMLButtonElement} [pressed] - The button that sent it: one with
    *     an address of its own (formaction) posts there.
+   * @param {object} [gathered] - What to send, where it is not the form's
+   *     fields as they stand.
    * @returns {Promise<boolean>} Whether the change was recorded.
    */
-  async function submitAction(form, pressed) {
+  async function submitAction(form, pressed, gathered) {
     const question = form.dataset.expeditionConfirm;
     const sending = form.dataset.expeditionPending === 'yes';
     if (pressUnderWay && (sending ? form.matches(REPEATABLE) : question)) return pressOnceDrawn(form);
@@ -1427,7 +1434,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!confirmed) return false;
     }
     const address = (pressed && pressed.getAttribute('formaction')) || form.action;
-    const body = bodyOf(form);
+    const body = gathered || bodyOf(form);
     markSending(form, body);
     let answer;
     try {
@@ -1450,12 +1457,15 @@ if (typeof module !== 'undefined' && module.exports) {
         // choice put back there would look chosen, with nothing to send it.
         const panel = live.closest(PANEL);
         const name = panel ? panel.dataset.expeditionPanel : null;
-        paint(answer.data, form.matches(`${SENDS_ITSELF}, ${DAYS_TERRAIN_FORM}`) ? live : undefined);
+        // Nor in the action's dice, whose answer holds the number sent if it
+        // was kept.
+        paint(answer.data, form.matches(`${SENDS_ITSELF}, ${DAYS_TERRAIN_FORM}, ${ACTION_DICE}`) ? live : undefined);
         const page = dashboard();
         const again = name && page
           ? page.querySelector(`[data-expedition-panel="${name}"]`)
           : null;
-        showError(again || form, message);
+        const dice = form.matches(ACTION_DICE) ? sameFormNow(form) : null;
+        showError(dice && dice.isConnected ? dice : again || form, message);
       } else {
         showError(form, message);
       }
@@ -1511,8 +1521,7 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Draw a character's cards and the combat panel again after their sheet was
    * saved in the edit panel, or left it. The address each card names is told
-   * so (a post): a pairing holding dice with the character in it is marked as
-   * changed under them, and the answer is the card and the panel.
+   * so (a post), and the answer is the card and the panel.
    * @param {number} characterId
    * @returns {Promise<void>}
    */
@@ -1657,7 +1666,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   const api = {
-    init, submitAction, chooseParty, paint, bodyOf, showError,
+    init, submitAction, chooseParty, paint, bodyOf, showError, say,
     dismissError, pressedLately, onFieldSaved, fieldBody, paintName,
     CHARACTER_SAVED_EVENT, repaintCharacter,
     whyCountIsOff, refreshDaysControls, whyAddIsOff, refreshEncounterAdds,

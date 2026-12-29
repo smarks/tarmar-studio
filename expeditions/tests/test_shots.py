@@ -21,7 +21,7 @@ from tarmar_engine.state import BattleState, CombatantState
 from battle.persistence import TARMAR_PROFILE
 from battle.turn_menu import player_menu
 from characters.models import Character
-from expeditions import combat, encounters, table, undo, workbench
+from expeditions import action_due, combat, encounters, table, undo, workbench
 from expeditions.combat import (
     ATTACKER_ID,
     TARGET_ID,
@@ -30,7 +30,6 @@ from expeditions.combat import (
     lay_pairing,
     read_exchange,
 )
-from expeditions.dice import Owed
 from expeditions.log_entries import heading_of
 from expeditions.models import (
     ARC_FRONT,
@@ -58,12 +57,10 @@ from expeditions.wording import words
 
 from .helpers import (
     begin_next_turn,
-    hold_total,
     pair,
-    ready_on_the_workbench,
     set_facts,
 )
-from .test_resolve import A_HIT, A_MISS, DAMAGE, Named, ResolveTestCase
+from .test_resolve import A_HIT, A_MISS, DAMAGE, ResolveTestCase
 from .test_stated import StatedTestCase
 
 #: The engine's names for the two shots.
@@ -234,40 +231,28 @@ class AQuickArcherStatedTest(StatedTestCase):
             modifier=0,
         )
 
+    def second_shot(self, purpose: str) -> str:
+        return words().combat_panel.second_shot_purpose.format(purpose=purpose)
+
     def test_the_action_asks_for_the_second_shot_s_d20_as_a_die_of_its_own(self):
-        first = read_exchange(self.fresh(self.mine))
-        assert first.owed is not None
-        self.assertTrue(resolvable(first))
-        self.assertEqual((first.owed.dice, first.owed.purpose), ("1d20", "attack"))
-
-        owed = self.state(2)
-
-        second_shot = words().combat_panel.second_shot_purpose.format(
-            purpose=ATTACK_PURPOSE
+        self.assertTrue(resolvable(read_exchange(self.fresh(self.mine))))
+        rows = self.typed(2, 2).rows
+        self.assertEqual(
+            [(row.dice, row.purpose) for row in rows],
+            [("1d20", ATTACK_PURPOSE), ("1d20", self.second_shot(ATTACK_PURPOSE))],
         )
-        self.assertEqual((owed.dice, owed.purpose), ("1d20", second_shot))
-        row = read_exchange(self.fresh(self.mine))
-        self.assertEqual(row.owed, owed)
-        self.assertEqual(row.asked_mark, f"1d20,{second_shot}")
-        self.assertEqual(self.held(), [2])
 
-        event = self.state(2)
+        event = self.state()
 
         self.assertEqual(
             [roll["purpose"] for roll in event.payload[ROLLS]],
             [ATTACK_PURPOSE, ATTACK_PURPOSE],
         )
         self.assertTrue(all(roll[ROLL_STATED] for roll in event.payload[ROLLS]))
-        self.assertEqual(self.held(), [])
 
     def test_a_second_shot_that_hits_asks_for_its_own_damage_by_name(self):
-        hit = self.a_hit()
-        self.state(2)
-        owed = self.state(hit)
-        self.assertEqual(
-            owed.purpose,
-            words().combat_panel.second_shot_purpose.format(purpose="damage"),
-        )
+        rows = self.typed(2, self.a_hit()).rows
+        self.assertEqual(rows[-1].purpose, self.second_shot("damage"))
 
 
 class AThrownWeaponTest(ShotsTestCase):
@@ -405,8 +390,8 @@ class ACrossbowTest(CrossbowTestCase):
 
 
 class ACrossbowStatedTest(StatedTestCase):
-    """Kael's crossbow, shot and reloading: a total stated for it is
-    refused, and nothing is written."""
+    """Kael's crossbow, shot and reloading: it is not shot again, whatever
+    the page showed."""
 
     def setUp(self):
         super().setUp()
@@ -420,22 +405,16 @@ class ACrossbowStatedTest(StatedTestCase):
             range_hexes="4",
             modifier=0,
         )
-        self.drawn_before = ready_on_the_workbench(
-            self.expedition.pk, self.game_master, self.mine.pk
-        )
-        assert self.drawn_before.exchange is not None
-        self.assertEqual(self.drawn_before.exchange.asked_mark, "1d20,attack")
+        self.drawn_before = self.shown()
         self.act(A_MISS, self.mine)
 
-    def test_the_page_drawn_now_shows_no_box_and_a_total_is_refused(self):
+    def test_the_shot_is_no_longer_there_to_take(self):
         """With no shot loaded, what the engine offers Kael at the wolf is a
         charge into close, which is moved at the table: the workbench offers
         it as played there."""
         row = read_exchange(self.fresh(self.mine))
-        self.assertIsNone(row.owed)
-        self.assertEqual(row.asked_mark, "")
         self.assertEqual(row.table_note, words().combat_panel.charge_note)
-        self.assert_refused(words().workbench.played_at_the_table, 15)
+        self.assert_played_at_the_table(self.mine)
 
     def test_a_page_drawn_before_the_shot_has_moved_on(self):
         self.assert_drawn_before_refused(self.drawn_before)
@@ -824,29 +803,23 @@ class ThePricedAttackTest(ShotsTestCase):
 
 
 class ALastShotStatedTest(StatedTestCase):
-    """An archer beside Kael, its last shot spent: a total stated for the
-    Game Master's own dice is refused, and nothing is written."""
+    """An archer beside Kael, its last shot spent: it is not taken again,
+    whatever the page showed."""
 
     def setUp(self):
         super().setUp()
         archer = self.a_person_rolled_here("archer")
         self.archer_name = archer.display_name
         self.at_kael = pair(self.expedition.pk, figure_ref(archer.pk), self.kael_ref)
-        self.drawn_before = ready_on_the_workbench(
-            self.expedition.pk, self.game_master, self.at_kael.pk
-        )
-        assert self.drawn_before.exchange is not None
-        self.assertEqual(self.drawn_before.exchange.asked_mark, "1d20,attack")
+        self.drawn_before = self.shown(pairing=self.at_kael)
         self.act(A_MISS, self.at_kael, letter="l")
 
-    def test_the_page_drawn_now_shows_no_box_and_a_total_is_refused(self):
-        self.assertIsNone(read_exchange(self.fresh(self.at_kael)).owed)
+    def test_the_shot_is_no_longer_there_to_take(self):
         # The next turn, its initiative the site's: still beside Kael, the
         # archer has no last shot back.
         self.never.stop()
         begin_next_turn(self.expedition.pk, self.game_master, 0)
         self.never.start()
-        self.assertIsNone(read_exchange(self.fresh(self.at_kael)).owed)
         self.assert_nothing_to_choose(self.at_kael)
 
     def test_a_page_drawn_before_the_shot_has_moved_on(self):
@@ -869,7 +842,6 @@ class HeldWhileShootingScene:
             range_hexes="4",
             modifier=0,
         )
-        self.loose_row_asked = read_exchange(case.fresh(self.at_the_wolf)).asked_mark
         (self.other_wolf,) = case.stand()
         self.at_its_throat = pair(
             expedition, figure_ref(self.other_wolf.pk), self.archer_ref
@@ -931,7 +903,6 @@ class HeldWhileShootingTest(HeldWhileShootingScene, ShotsTestCase):
         self.assertEqual(self.attacks_at_the_target(self.at_the_wolf), whole)
         row = read_exchange(self.fresh(self.at_the_wolf))
         self.assertFalse(resolvable(row))
-        self.assertIsNone(row.owed)
         # The archer's One Last Shot is at the wolf beside it, on that
         # pairing's own row, and not offered here.
         at_its_side = pair(
@@ -978,28 +949,20 @@ class HeldWhileShootingStatedTest(HeldWhileShootingScene, StatedTestCase):
         super().setUp()
         self.set_the_scene(self.a_person_rolled_here("archer"))
 
-    def test_a_total_stated_is_refused_and_nothing_written(self):
-        self.assertEqual(self.asked(self.at_the_wolf), "")
+    def test_there_is_no_shot_to_throw_for(self):
         self.assert_nothing_to_choose(self.at_the_wolf)
 
     def test_a_page_drawn_before_the_wolf_closed_takes_nothing(self):
-        """The page asked for the shot's d20 before the second wolf closed;
-        the archer has no shot now, and the die is refused saying why."""
-        self.assertEqual(self.loose_row_asked, "1d20,attack")
-        read = ready_on_the_workbench(
-            self.expedition.pk, self.game_master, self.at_the_wolf.pk
-        )
+        """The page showed the shot before the second wolf closed; the archer
+        has none now, and Accept is refused with nothing written."""
+        combat.unpair(self.expedition.pk, self.game_master, self.at_its_throat.pk)
+        drawn = self.shown(self.a_hit(self.at_the_wolf), pairing=self.at_the_wolf)
+        pair(self.expedition.pk, figure_ref(self.other_wolf.pk), self.archer_ref)
+        read = workbench.reading(self.expedition, self.game_master)
+        self.assertNotEqual(workbench.action_why_not(read), "")
         stood = self.what_stands()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            hold_total(
-                self.expedition.pk,
-                self.game_master,
-                read.mark,
-                15,
-                0,
-                self.loose_row_asked,
-            )
-        self.assertEqual(str(refused.exception), read.dice_why_not)
+        with self.assertRaises(ExpeditionRefusal):
+            action_due.accept(self.expedition.pk, self.game_master, drawn, {})
         self.assertEqual(self.what_stands(), stood)
 
 
@@ -1250,30 +1213,6 @@ class OneDistanceForTwoFiguresTest(ShotsTestCase):
         self.set_wolf_s_facts(arc=ARC_REAR, modifier=2, range_hexes="")
         self.assertIsNone(self.fresh(self.kael_at_wolf).range_hexes)
 
-    def test_dice_held_the_other_way_round_refuse_a_range_and_name_that_row(self):
-        Pairing.objects.filter(pk=self.wolf_at_kael.pk).update(stated=[10])
-        read = self.select(self.kael_at_wolf)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            workbench.choose(
-                self.expedition.pk, self.game_master, read.mark, {"range": "4"}
-            )
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.reverse_facts_locked.format(
-                attacker=self.wolf.display_name, target="Kael"
-            ),
-        )
-        self.assertIsNone(self.fresh(self.kael_at_wolf).range_hexes)
-        self.assertIsNone(self.fresh(self.wolf_at_kael).range_hexes)
-        # The rest of the pair's facts are its own, and move.
-        read = workbench.choose(
-            self.expedition.pk,
-            self.game_master,
-            read.mark,
-            {"arc": ARC_SIDE, "range": "", "modifier": "1"},
-        )
-        self.assertEqual((read.arc, read.modifier), (ARC_SIDE, 1))
-
     def test_a_pairing_made_the_other_way_round_takes_the_range_there(self):
         combat.unpair(self.expedition.pk, self.game_master, self.wolf_at_kael.pk)
         self.at_range(self.kael_at_wolf, 5)
@@ -1338,12 +1277,10 @@ class OneDistanceForTwoFiguresTest(ShotsTestCase):
             self.assertEqual(read_exchange(self.fresh(pairing)).distance_note, "")
 
 
-class HeldDiceAndTheirTableTest(StatedTestCase):
-    """Dice stated at the table were thrown against the pairing's table as
-    it stood at the first of them: whoever is on it and how each stands. A
-    table changed since, by any path, leaves them stale: the row says so
-    and offers only Start over, and a die stated for it is refused. An
-    archer shoots the wolf four hexes off; another wolf is stood beside."""
+class DiceAndTheirTableTest(StatedTestCase):
+    """The table changed by another path while a page shows an action's dice:
+    Accept from that page writes nothing. An archer shoots the wolf four hexes
+    off; another wolf is stood beside."""
 
     def setUp(self):
         super().setUp()
@@ -1361,49 +1298,23 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
     def stance(self, ref: str, stance: str, taken: bool) -> None:
         combat.set_stance(self.expedition.pk, self.game_master, ref, stance, taken)
 
-    def hold(self, pairing: Pairing) -> str:
-        """A hit stated for the row's attack, its damage owed; the box's
-        mark as the page then shows it."""
-        self.state(self.a_hit(pairing), pairing=pairing)
-        assert self.held(pairing), "a hit asks for its damage"
-        return self.asked(pairing)
+    def assert_not_written(self, shown: action_due.Shown) -> None:
+        """Accept from a page that showed this is refused."""
+        stood = self.what_stands()
+        with self.assertRaises(ExpeditionRefusal):
+            action_due.accept(self.expedition.pk, self.game_master, shown, {})
+        self.assertEqual(self.what_stands(), stood)
 
-    def assert_stale(self, pairing: Pairing, asked: str) -> None:
-        """The row says the dice no longer fit and asks for none, a die
-        stated for it from the page drawn before is refused in those words
-        and nothing is written, and Start over lets them go."""
-        row = read_exchange(self.fresh(pairing))
-        self.assertEqual(row.stated_note, combat.stale_words())
-        self.assertIsNone(row.owed)
-        held, kinds = self.held(pairing), self.kinds()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.state(3, pairing=pairing, asked=asked)
-        self.assertEqual(str(refused.exception), combat.stale_words())
-        self.assertEqual((self.held(pairing), self.kinds()), (held, kinds))
-        combat.start_over(
-            self.expedition.pk, self.game_master, pairing.pk, combat.stated_mark(held)
-        )
-        self.assertEqual(self.held(pairing), [])
-        self.assertEqual(self.fresh(pairing).stated_against, "")
-        self.assertEqual(read_exchange(self.fresh(pairing)).stated_note, "")
+    def accept(self, shown: action_due.Shown) -> ExpeditionEvent:
+        return action_due.accept(self.expedition.pk, self.game_master, shown, {})
 
-    def test_nothing_changed_the_dice_go_on_and_finish(self):
-        asked = self.hold(self.shooting)
-        row = read_exchange(self.fresh(self.shooting))
-        self.assertEqual(row.stated_note, "")
-        self.assertEqual(self.fresh(self.shooting).stated_against, row.table_mark)
-        assert row.owed is not None
-        self.assertNotIsInstance(
-            self.state(row.owed.minimum, pairing=self.shooting, asked=asked), Owed
-        )
-        self.assertEqual(self.fresh(self.shooting).stated_against, "")
-
-    def test_figures_renamed_while_dice_are_held_leave_them_to_finish(self):
-        """A name is no roll's: the archer, its target and the wolf beside
-        it renamed, the shot held goes on, and the player keeps the d20."""
+    def test_figures_renamed_meanwhile_leave_the_dice_to_be_accepted(self):
+        """A name is no roll's: the archer, its target and the wolf beside it
+        renamed, the shot shown is taken with the dice it was shown with."""
         striking = pair(self.expedition.pk, self.archer_ref, self.other_ref)
         self.set(striking, arc=ARC_REAR)
-        self.hold(self.shooting)
+        hit = self.a_hit(self.shooting)
+        shown = self.shown(hit, 3, pairing=self.shooting)
         for figure, name in (
             (self.archer, "Fletch"),
             (self.wolf, "Greyback"),
@@ -1412,53 +1323,23 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
             encounters.rename_figure(
                 self.expedition.pk, self.game_master, figure.pk, name
             )
-        row = read_exchange(self.fresh(self.shooting))
-        self.assertEqual(row.stated_note, "")
-        self.assertEqual(self.fresh(self.shooting).stated_against, row.table_mark)
-        assert row.owed is not None
-        self.assertNotIsInstance(
-            self.state(row.owed.minimum, pairing=self.shooting), Owed
+        event = self.accept(shown)
+        self.assertEqual(
+            [sum(roll["faces"]) for roll in event.payload[ROLLS]], [hit, 3]
         )
 
-    def test_a_foe_beside_it_getting_up_leaves_a_shot_held_stale(self):
+    def test_a_foe_beside_it_getting_up_takes_the_shot_away(self):
         """Down, the wolf beside the archer engages nobody and the archer
-        shoots; standing, it holds the archer, and the shot's damage would
-        be thrown on a table the d20 was not."""
+        shoots; standing, it holds the archer."""
         pair(self.expedition.pk, self.other_ref, self.archer_ref)
         self.stance(self.other_ref, PRONE, True)
         self.assertIn(MISSILE_ATTACK, offered(self.shooting))
-        asked = self.hold(self.shooting)
+        shown = self.shown(self.a_hit(self.shooting), pairing=self.shooting)
         self.stance(self.other_ref, PRONE, False)
         self.assertNotIn(MISSILE_ATTACK, offered(self.shooting))
-        self.assert_stale(self.shooting, asked)
+        self.assert_not_written(shown)
 
-    def test_a_foe_beside_it_felled_on_another_row_leaves_it_stale(self):
-        striking = pair(self.expedition.pk, self.archer_ref, self.other_ref)
-        self.set(striking, arc=ARC_REAR)
-        encounters.set_figure_pools(
-            self.expedition.pk, self.game_master, self.other.pk, fatigue=1
-        )
-        asked = self.hold(self.shooting)
-        felling = pair(self.expedition.pk, self.kael_ref, self.other_ref)
-        self.never.stop()
-        try:
-            self.act([*A_HIT, *DAMAGE], felling)
-        finally:
-            self.never.start()
-        fallen = seated(Seat.objects.get(figure=self.other), ATTACKER_ID)
-        self.assertFalse(fallen.active)
-        self.assert_stale(self.shooting, asked)
-
-    def test_a_foe_beside_it_cleared_with_its_encounter_leaves_it_stale(self):
-        striking = pair(self.expedition.pk, self.archer_ref, self.other_ref)
-        self.set(striking, arc=ARC_REAR)
-        asked = self.hold(self.shooting)
-        encounters.clear_encounter(
-            self.expedition.pk, self.game_master, self.other.encounter_id
-        )
-        self.assert_stale(self.shooting, asked)
-
-    def test_a_last_shot_held_goes_stale_when_the_foe_holding_it_goes_down(self):
+    def test_a_last_shot_is_gone_when_the_foe_holding_it_goes_down(self):
         """Engaged by Kael beside it, the archer has its one last shot at
         him; Kael going down frees the archer, and the table is another."""
         at_kael = pair(self.expedition.pk, self.archer_ref, self.kael_ref)
@@ -1466,13 +1347,22 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
         laid = lay_pairing(at_kael, attacker, seated(at_kael.target, TARGET_ID))
         attack = combat.paired_attack(at_kael, combat.menu_for(laid, attacker))
         self.assertEqual(getattr(attack, "name", None), ONE_LAST_SHOT)
-        asked = self.hold(at_kael)
+        shown = self.shown(self.a_hit(at_kael), pairing=at_kael)
         self.stance(self.kael_ref, PRONE, True)
-        self.assert_stale(at_kael, asked)
+        self.assert_not_written(shown)
 
-    def test_a_pairing_made_parted_or_changed_beside_it_leaves_it_stale(self):
-        """Who stands beside Kael, and how, as his blow at the wolf is held:
-        a wolf set at him, one parted from him, one stepping off or turning."""
+    def test_a_target_fallen_since_is_not_struck(self):
+        shown = self.shown(self.a_hit())
+        encounters.set_figure_pools(
+            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=0
+        )
+        self.assertTrue(read_exchange(self.fresh(self.mine)).why_not)
+        self.assert_not_written(shown)
+
+    def test_a_table_changed_beside_the_action_is_shown_before_it_is_taken(self):
+        """Who stands beside Kael, and how, while the page shows his blow at
+        the wolf: a wolf set at him, one parted from him, one stepping off or
+        turning."""
 
         def beside_kael() -> Pairing:
             (wolf,) = self.stand()
@@ -1489,53 +1379,15 @@ class HeldDiceAndTheirTableTest(StatedTestCase):
         for name, change in changes.items():
             with self.subTest(change=name):
                 beside = beside_kael()
-                asked = self.hold(self.mine)
+                shown = self.shown(self.a_hit())
                 change(beside)
-                self.assert_stale(self.mine, asked)
+                self.assert_not_written(shown)
 
-    def test_its_own_modifier_on_another_row_leaves_it_as_it_was(self):
-        (wolf,) = self.stand()
-        beside = pair(self.expedition.pk, figure_ref(wolf.pk), self.kael_ref)
-        asked = self.hold(self.mine)
-        self.set(beside, modifier=2)
-        self.assertEqual(read_exchange(self.fresh(self.mine)).stated_note, "")
-        self.assertEqual(self.asked(), asked)
-
-    def test_dice_held_from_before_the_table_was_kept_are_read_as_before(self):
-        """Dice held with no table kept beside them go on as they did."""
-        asked = self.hold(self.mine)
-        Pairing.objects.filter(pk=self.mine.pk).update(stated_against="")
-        (wolf,) = self.stand()
-        pair(self.expedition.pk, figure_ref(wolf.pk), self.kael_ref)
-        row = read_exchange(self.fresh(self.mine))
-        self.assertEqual((row.stated_note, row.asked_mark), ("", asked))
-
-    def test_a_row_whose_fighter_has_fallen_since_says_the_dice_are_stale(self):
-        asked = self.hold(self.mine)
-        encounters.set_figure_pools(
-            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=0
+    def test_a_foe_beside_it_gone_is_shown_before_the_shot_is_taken(self):
+        striking = pair(self.expedition.pk, self.archer_ref, self.other_ref)
+        self.set(striking, arc=ARC_REAR)
+        shown = self.shown(self.a_hit(self.shooting), pairing=self.shooting)
+        encounters.clear_encounter(
+            self.expedition.pk, self.game_master, self.other.encounter_id
         )
-        row = read_exchange(self.fresh(self.mine))
-        self.assertTrue(row.why_not)
-        self.assertEqual(row.stated_note, combat.stale_words())
-        with self.assertRaises(ExpeditionRefusal):
-            self.state(3, asked=asked)
-
-    def test_the_page_shows_a_stale_row_its_dice_and_start_over_alone(self):
-        pair(self.expedition.pk, self.other_ref, self.archer_ref)
-        self.stance(self.other_ref, PRONE, True)
-        self.hold(self.shooting)
-        self.stance(self.other_ref, PRONE, False)
-        # The turn's initiative in, so the page has no die of its own to throw.
-        self.roll_initiative_as_shown(Named(*[(1,)] * 5))
-        self.login_as(self.game_master)
-        page = self.client.get(self.url("dashboard")).content.decode()
-        # The workbench holding them says so, and offers Start over alone.
-        bench = re.search(
-            r'<section class="expedition-workbench".*?</section>', page, re.S
-        )
-        assert bench is not None
-        self.assertIn(escape(combat.stale_words()), bench.group(0))
-        self.assertIn(self.url("start_over", self.shooting.pk), bench.group(0))
-        self.assertNotIn("data-roll", bench.group(0))
-        self.assertNotIn('id="expedition-workbench-resolve"', bench.group(0))
+        self.assert_not_written(shown)

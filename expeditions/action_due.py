@@ -40,7 +40,12 @@ from functools import partial
 from typing import Any
 
 from battle.models import BattleEvent
-from battle.roll_lines import DAMAGE_PURPOSE, OUTCOME_KEY, PURPOSE_KEY
+from battle.roll_lines import (
+    DAMAGE_PURPOSE,
+    OUTCOME_KEY,
+    PURPOSE_KEY,
+    ROLL_UNDER_KEY,
+)
 from battle.roll_outcomes import ATTACK_PURPOSE
 from characters.rules import DiceRollRules
 from common.rolling import Roller
@@ -100,6 +105,10 @@ class DieRow:
 
     Attributes:
         slot: Its place in the action, which names its box and its Roll.
+        attack: Which of the action's attacks it belongs to, from 1; 0 for a
+            roll before any.
+        kind: What it is for, in the engine's word alone.
+        place: Which of its kind it is in that attack, from 1.
         purpose: What it is for: the engine's word, in the configured words
             for a second shot's.
         dice: The dice alone (``"1d20"``).
@@ -115,9 +124,13 @@ class DieRow:
         rolled_again: How many times Roll was pressed for it.
         replaced: That it was thrown again because the action came to ask
             for other dice, in words; or ``""``.
+        roll_under: Whether a low roll makes it, as the engine told it.
     """
 
     slot: str
+    attack: int
+    kind: str
+    place: int
     purpose: str
     dice: str
     minimum: int
@@ -130,6 +143,7 @@ class DieRow:
     faces: tuple[int, ...] | None = None
     rolled_again: int = 0
     replaced: str = ""
+    roll_under: bool = False
 
 
 @dataclass(frozen=True)
@@ -333,6 +347,9 @@ def _row(asked: SlotRoll) -> DieRow:
     owed = asked.owed
     return DieRow(
         slot=asked.slot,
+        attack=asked.attack,
+        kind=owed.purpose,
+        place=asked.place,
         purpose=(
             words().combat_panel.second_shot_purpose.format(purpose=owed.purpose)
             if asked.attack > 1
@@ -378,7 +395,12 @@ def _rows(played: _Played, unthrown: Collection[str]) -> tuple[DieRow, ...]:
         # The engine tells its rolls in the order it asks for them, though a
         # roll it does not tell has no line to read.
         if judged and judged[0][PURPOSE_KEY] == asked.owed.purpose:
-            row = replace(row, outcome=judged.pop(0)[OUTCOME_KEY] or "")
+            judgement = judged.pop(0)
+            row = replace(
+                row,
+                outcome=judgement[OUTCOME_KEY] or "",
+                roll_under=bool(judgement[ROLL_UNDER_KEY]),
+            )
         rows.append(row)
     return tuple(rows)
 
@@ -447,7 +469,7 @@ def _read(due: ActionDue, action: _Action) -> ActionReading:
     does = [
         [row.outcome for row in rows],
         set_loss,
-        table_mark(played.after, None),
+        table_mark(played.after),
     ]
     shown = ActionReading(
         key=due.key,

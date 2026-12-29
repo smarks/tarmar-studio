@@ -13,7 +13,6 @@ from characters.models import Character
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
-    damage_set,
     encounters,
     new_character,
     person_tables,
@@ -60,6 +59,7 @@ from .helpers import (
     roll_member_save,
     survival_save_showing,
 )
+from .older_release import set_damage_the_old_way
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -817,17 +817,10 @@ class UndoEveryKindTest(FightTestCase):
         )
 
     def damage_set_by_hand(self, missed: ExpeditionEvent) -> ExpeditionEvent:
-        """A blow that missed, set to take 1 Fatigue."""
-        line = damage_set.set_damage(
-            self.expedition.pk,
-            self.game_master,
-            missed.sequence,
-            missed.sequence,
-            1,
-            0,
+        """A blow that missed, set to take 1 Fatigue by the release before."""
+        return set_damage_the_old_way(
+            self.expedition.pk, self.game_master, missed, (1, 0)
         )
-        assert isinstance(line, ExpeditionEvent)
-        return line
 
     def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
         """One line of every kind Undo takes back in one press, by kind,

@@ -354,13 +354,6 @@ class WhichRollsTest(ActionDueTestCase):
         self.assertIsNone(action_due.throw(self.expedition.pk, self.game_master))
         self.assertFalse(ActionDue.objects.exists())
 
-    def test_dice_held_one_at_a_time_keep_the_two_ways_apart(self):
-        self.chosen()
-        self.state(self.hit())
-        read = self.read()
-        self.assertEqual(workbench.action_why_not(read), read.held)
-        self.assertIsNone(action_due.throw(self.expedition.pk, self.game_master))
-
 
 @with_fixed_wording
 class KeptDiceTest(ActionDueTestCase):

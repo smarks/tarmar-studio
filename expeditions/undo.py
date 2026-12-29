@@ -79,10 +79,8 @@ from .combat import (
     STANCE_TABLE_STATE,
     hand_back_seats,
     hand_back_setup,
-    held_with_a_stance,
     left_as_is_said,
     seats_at_the_table,
-    stance_of_its_own,
 )
 from .days import PAYLOAD_STOOD
 from .encounters import PAYLOAD_ENCOUNTER
@@ -378,8 +376,7 @@ class Offer:
             for none.
         why_not: Why Undo is stopped, in words, when it is; else ``""``.
             With an ``event``, the undo of that line waits: a live battle on
-            the hex board holds a character it would write to, or dice held
-            on the workbench keep a stance it took.
+            the hex board holds a character it would write to.
         question: What the page asks before it sends the undo, when the
             line stood figures or made a character for the party: it names
             the line and what goes with it.
@@ -432,7 +429,7 @@ def offer(expedition: Expedition) -> Offer:
     line, *with_it = map(heading_of, named)
     return Offer(
         event,
-        _held_by_a_battle(event, together) or _held_by_dice(expedition, event),
+        _held_by_a_battle(event, together),
         _question(expedition, event),
         _last_stands(newest, line),
         tuple(with_it),
@@ -522,58 +519,6 @@ def _seat_of_stance(expedition: Expedition, event: ExpeditionEvent) -> Seat | No
         ),
         None,
     )
-
-
-def _stances_taken(
-    expedition: Expedition, event: ExpeditionEvent
-) -> list[tuple[Seat, str]]:
-    """Each fighter still at the table whose Defend or Dodge a line was the
-    action of, and which: one taken by hand, or by an action resolved."""
-    if event.kind == KIND_STANCE:
-        seat = _seat_of_stance(expedition, event)
-        stance = stance_in(event.payload[STANCE_TABLE_STATE])
-        return [] if seat is None else [(seat, stance)]
-    if event.kind != KIND_ACTION:
-        return []
-    sides = event.payload[PAYLOAD_SEATS]
-    before = {side[SEAT]: side[TABLE_STATE_BEFORE] for side in sides}
-    setup = event.payload.get(PAYLOAD_SETUP) or {}
-    if SETUP_STANCE in setup:
-        # The target's response, which they had taken as the dice were thrown.
-        before[sides[1][SEAT]], _given = setup[SETUP_STANCE]
-    taken = {
-        side[SEAT]: stance
-        for side in sides
-        if (stance := stance_in(side[TABLE_STATE_AFTER]))
-        and stance != stance_in(before[side[SEAT]])
-    }
-    if not taken:
-        return []
-    return [
-        (seat, taken[seat.pk])
-        for seat in Seat.objects.filter(pk__in=taken, expedition=expedition)
-    ]
-
-
-def _held_by_dice(expedition: Expedition, event: ExpeditionEvent) -> str:
-    """Why an undo waits for dice held on the combat workbench, in the words
-    it is refused with; ``""`` when it does not.
-
-    Dice held against a fighter with a response that changed their stance
-    keep the stance they had, to hand back if the dice are let go. When it is
-    the one this line took, and the fighter does not hold it now, it may be
-    this line's: undone meanwhile, it would come back with nobody's action
-    spent on it. One the fighter holds is taken from them by the undo, and
-    the dice hand nothing back over what is there instead.
-    """
-    for seat, stance in _stances_taken(expedition, event):
-        for pairing, under, _given in held_with_a_stance(seat):
-            if stance == under != stance_held(seat):
-                return words().refusals.undo_stance_dice_held.format(
-                    attacker=seat_name(pairing.attacker),
-                    target=seat_name(pairing.target),
-                )
-    return ""
 
 
 def _question(expedition: Expedition, event: ExpeditionEvent) -> str:
@@ -1134,10 +1079,9 @@ def _undo_stance(
     is read from the lines that stand
     (:func:`expeditions.workbench.turn_standing`).
 
-    The stance before may have been the response of dice held on the workbench
-    then, and no action's. It is put back only while those dice are held, to
-    be handed back or resolved with them; once they are let go or resolved,
-    the stance under it is (``STANCE_OF_ITS_OWN``).
+    The stance before may have been the response of dice the release before this
+    one held on the workbench then, and no action's. Those dice are gone, so
+    the stance under it is put back (``STANCE_OF_ITS_OWN``).
 
     A stance is put back only while the fighter holds the one the line left.
     One let go by hand since, or another taken by an action that stands, is
@@ -1151,7 +1095,6 @@ def _undo_stance(
 
     Raises:
         SetAside: The fighter has left the table, or is dead.
-        ExpeditionRefusal: Dice held keep the stance (:func:`_held_by_dice`).
     """
     seat = _seat_of_stance(expedition, event)
     if seat is None:
@@ -1159,12 +1102,7 @@ def _undo_stance(
     name = seat_name(seat)
     if is_dead(seat):
         raise SetAside(words().refusals.undo_dead.format(name=name))
-    if waits := _held_by_dice(expedition, event):
-        raise ExpeditionRefusal(waits)
-    before = stance_in(event.payload[TABLE_STATE_BEFORE])
-    own = event.payload[STANCE_OF_ITS_OWN]
-    if stance_of_its_own(seat, before) != own:
-        before = own
+    before = event.payload[STANCE_OF_ITS_OWN]
     lines = []
     if stance_held(seat) == stance_in(event.payload[STANCE_TABLE_STATE]):
         kept = {
@@ -1312,11 +1250,11 @@ def _undo_action(
     one of a fighter's own action), and put back what the table knew of
     each, where it still stands (:func:`_hand_back_sides`).
 
-    Then what the combat workbench set up to hold the action's first die,
-    which the line carries (:func:`expeditions.combat.hand_back_setup`): the
-    target's stance, unless a turn begun or combat ended since has let every
-    stance go (:func:`_stances_over`), the pairing's facts, and the pairing itself when the
-    workbench made it, each only while it still holds what the workbench
+    Then what the combat workbench set up to take the action, which the line
+    carries (:func:`expeditions.combat.hand_back_setup`): the target's stance,
+    unless a turn begun or combat ended since has let every stance go
+    (:func:`_stances_over`), the pairing's facts, and the pairing itself when
+    the workbench made it, each only while it still holds what the workbench
     left. A fighter's own action (no pairing) set up only the seat it
     saved, handed back only while it holds nothing else
     (:func:`expeditions.combat.hand_back_seats`).
@@ -1327,13 +1265,7 @@ def _undo_action(
     Returns:
         The lines of :func:`_hand_back_sides`, and one for a pairing the
         workbench set up that is left as it is.
-
-    Raises:
-        ExpeditionRefusal: Dice held keep a stance it took
-            (:func:`_held_by_dice`).
     """
-    if waits := _held_by_dice(expedition, event):
-        raise ExpeditionRefusal(waits)
     sides = event.payload[PAYLOAD_SEATS]
     names, left_as_is, lines = _hand_back_sides(expedition, actor, event)
     setup = event.payload.get(PAYLOAD_SETUP)

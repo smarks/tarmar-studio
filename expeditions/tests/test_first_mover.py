@@ -166,17 +166,6 @@ class ChosenByHandTest(FirstMoverTestCase):
         self.set_totals(mira=70)
         self.assertEqual(self.actor(), "")
 
-    def test_dice_held_keep_their_actor(self) -> None:
-        self.in_order()
-        self.chosen()
-        self.state(self.hit())
-        actor = self.read().actor
-        other = self.mira_ref if actor != self.mira_ref else self.kael_ref
-        self.set_initiative_as_shown(other, 90)
-        read = self.read()
-        self.assertEqual(read.actor, actor)
-        self.assertNotEqual(read.held, "")
-
     def test_one_chosen_who_falls_is_still_the_choice(self) -> None:
         self.in_order()
         self.choose(actor=self.wolf_ref)

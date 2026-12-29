@@ -18,14 +18,20 @@ from tarmar_engine.combat_math import action_order_key
 
 from characters.models import Character
 from common.rolling import Roller
-from expeditions import combat, initiative, workbench
+from expeditions import action_due, combat, initiative, workbench
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.models import Pairing, Seat, Workbench
 from expeditions.seating import DEFENDING, DODGING, PRONE, seat_ref, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import pair, resolve_pairing, waits_for_initiative, with_fixed_wording
+from .helpers import (
+    action_form,
+    pair,
+    resolve_pairing,
+    waits_for_initiative,
+    with_fixed_wording,
+)
 from .test_combat import TableTestCase
 from .test_combat_views import CombatPanelTestCase
 from .test_encounter_views import found
@@ -530,7 +536,7 @@ class ResponsesTest(WorkbenchTestCase):
         """Issue #524: with a fighter the target, an option aimed at nobody
         that the dashboard takes (Defend, Sheathe) is the actor's own
         action, read off the pair's table: it can be chosen, asks for no
-        response and throws no die, and Resolve takes it at once. One played
+        response and throws no die, and Accept takes it at once. One played
         at the table says so and is refused."""
         said = words().workbench
         read = self.kael_at_the_wolf()
@@ -556,8 +562,10 @@ class ResponsesTest(WorkbenchTestCase):
                 self.assertFalse(read.priced)
                 self.assertEqual(read.responses, ())
                 self.assertEqual(read.responses_why_not, said.responses_nobody)
-                self.assertEqual(read.dice_why_not, said.rolls_no_dice)
-                self.assertEqual(read.resolve_why_not, "")
+                self.assertEqual(workbench.action_why_not(read), "")
+                thrown = action_due.reading(self.expedition, read)
+                assert thrown is not None
+                self.assertEqual(thrown.rows, ())
         defend = next(option for option in alone if option.letter == "k")
         # With Nobody the target it is chosen too, and has no response: on
         # Kael's own table, with the wolf he is set in melee with beside
@@ -580,7 +588,9 @@ class ResponsesTest(WorkbenchTestCase):
         self.assertFalse(read.facts_shown)
         # Until one is chosen, the responses say to choose one, as the dice do.
         first = words().workbench.choose_option_first
-        self.assertEqual((read.responses_why_not, read.dice_why_not), (first, first))
+        self.assertEqual(
+            (read.responses_why_not, workbench.action_why_not(read)), (first, first)
+        )
 
     def test_what_a_response_costs_the_target_is_said_beside_the_responses(self):
         said = words().workbench
@@ -811,7 +821,12 @@ class NobodyToAttackTest(WorkbenchTestCase):
 
     def assert_says(self, read: workbench.WorkbenchReading, line: str) -> None:
         self.assertEqual(
-            {read.options_note, read.responses_why_not, read.dice_why_not}, {line}
+            {
+                read.options_note,
+                read.responses_why_not,
+                workbench.action_why_not(read),
+            },
+            {line},
         )
 
     def assert_only_nobody(self, line: str) -> None:
@@ -897,38 +912,43 @@ class WorkbenchPanelTestCase(CombatPanelTestCase):
     def post(self, name: str, fields: Mapping[str, object]):
         return self.post_json(self.url(name), fields)
 
-    def assert_the_roll_waits(self, bench: str, why: str) -> None:
-        """The roll an attack begins with stands in its place, every control
-        of it off and described by what is still to be chosen, and there is
-        no Resolve (issue #581)."""
-        self.assertEqual(self.why_no_resolve(bench), why)
-        roll = found(
-            r'<div class="expedition-roll" id="expedition-workbench-roll".*?</div>',
-            bench,
+    def assert_the_action_waits(self, bench: str, why: str) -> None:
+        """The Action Resolution panel keeps its place, gray: the attack's
+        row and the damage's, every control off, over them what is still to
+        be chosen, and Accept described by it (issues #581 and #594)."""
+        self.assertEqual(self.why_no_accept(bench), why)
+        self.assertIn(" data-action-waiting>", bench)
+        form = action_form(bench)
+        self.assertEqual(
+            re.findall(r'data-action-row="([^"]*)"', form), ["attack", "damage"]
         )
-        self.assertIn(" data-roll-waiting ", roll)
-        controls = re.findall(r'<(?:button|input type="number")[^>]*>', roll)
-        self.assertEqual(len(controls), 4)
+        controls = re.findall(
+            r'<(?:button type="submit"|input type="number")[^>]*>', form
+        )
+        # Roll and a number in each row, the points lost, Reroll and Accept.
+        self.assertEqual(len(controls), 8)
         for control in controls:
             with self.subTest(control=control):
                 self.assertRegex(control, r" disabled>$")
-                self.assertRegex(
-                    control, r'aria-describedby="expedition-workbench-roll-verdict[ "]'
-                )
-        self.assertIn(' value="" min="', roll)
-        self.assertNotIn('id="expedition-workbench-dice-why-not"', bench)
+        accept = found(r'<button[^>]*id="expedition-action-accept"[^>]*>', form)
+        self.assertIn('aria-describedby="expedition-action-why-not ', accept)
+        self.assertEqual(
+            re.findall(r'name="(?:total:[^"]*|fatigue|body)" value="([^"]*)"', form),
+            [""] * 4,
+        )
 
-    def why_no_resolve(self, bench: str) -> str:
-        """What the page says to do in place of Resolve, which is not on it:
-        what is still to be chosen, said by the roll that waits; that the
-        actor has acted; or, with a roll thrown, ``""``."""
-        self.assertNotIn('id="expedition-workbench-resolve"', bench)
-        if " data-roll-waiting " in bench:
-            said_by = "expedition-workbench-roll-verdict"
-        elif "data-roll " in bench:
-            return ""
-        else:
+    def why_no_accept(self, bench: str) -> str:
+        """What the page says to do in place of accepting the action: what
+        is still to be chosen, said by the panel that waits; that the actor
+        has acted; or, with its dice thrown, ``""``."""
+        if 'id="expedition-workbench-acted"' in bench:
+            self.assertNotIn('id="expedition-action', bench)
             said_by = "expedition-workbench-acted"
+        elif 'id="expedition-action-why-not"' in bench:
+            said_by = "expedition-action-why-not"
+        else:
+            self.assertIn('id="expedition-action-accept"', bench)
+            return ""
         return unescape(found(rf'(?<=id="{said_by}")[^>]*>[^<]*', bench).split(">")[1])
 
 
@@ -941,7 +961,7 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.post(
             "workbench_choose", {**self.form(self.bench()), "target": self.wolf_ref}
         )
-        self.assertIn(" data-roll-waiting ", self.bench())
+        self.assertIn("data-action-waiting", self.bench())
         self.wolf.fatigue_damage = self.wolf.fatigue_maximum
         self.wolf.save(update_fields=["fatigue_damage"])
         said = words().workbench
@@ -949,10 +969,11 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         for state in ("the target fell while chosen", "no target was chosen"):
             with self.subTest(state):
                 bench = self.bench()
-                self.assertNotIn("data-roll-waiting", bench)
+                self.assertNotIn("data-action-waiting", bench)
+                self.assertNotIn('id="expedition-action-form"', bench)
                 self.assertIn(
                     instead,
-                    found(r'(?<=id="expedition-workbench-dice-why-not">)[^<]*', bench),
+                    found(r'(?<=id="expedition-action-why-not">)[^<]*', bench),
                 )
                 self.assertIn('id="expedition-end-turn"', bench)
             self.post("workbench_choose", {**self.form(self.bench()), "actor": ""})
@@ -1164,9 +1185,10 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         for name in (
             "workbench_choose",
             "workbench_next_actor",
-            "workbench_state",
-            "workbench_roll",
-            "workbench_resolve",
+            "action_change",
+            "action_roll",
+            "action_throw",
+            "action_accept",
         ):
             with self.subTest(name=name):
                 self.assertEqual(self.post(name, {"seen": ""}).status_code, 403)

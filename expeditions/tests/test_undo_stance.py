@@ -7,6 +7,7 @@ a stance could be.
 """
 
 from expeditions import combat, undo, workbench
+from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_ACTION,
     KIND_STANCE,
@@ -24,9 +25,9 @@ from expeditions.seating import (
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import roll_member_save, start_over, survival_save_showing
+from .helpers import roll_member_save, survival_save_showing
+from .older_release import hold_the_old_way
 from .test_turn_end import TurnEndTestCase
-from .test_workbench_resolve import DAMAGE_FACE
 
 
 class UndoStanceTestCase(TurnEndTestCase):
@@ -48,6 +49,13 @@ class UndoStanceTestCase(TurnEndTestCase):
     def offered(self) -> ExpeditionEvent | None:
         self.expedition.refresh_from_db()
         return undo.offer(self.expedition).event
+
+    def assert_wolf(self, stance: str, *, acted: bool) -> None:
+        """What the wolf holds, and whether its action is spent."""
+        self.assertEqual(
+            (self.state_of(self.wolf_ref), self.wolf_ref in self.acted()),
+            ({stance: True} if stance else {}, acted),
+        )
 
 
 class TheActionGoesBackTest(UndoStanceTestCase):
@@ -222,10 +230,12 @@ class WhatStopsItTest(UndoStanceTestCase):
         self.assertTrue(offered is None or offered.kind != KIND_STANCE)
 
 
-class WithDiceHeldTest(UndoStanceTestCase):
-    """Kael's blow at the wolf, its first die held with a response, and a
-    stance pressed on the wolf's card, in every order. The stance the response
-    gives is provisional: only a blow resolved makes it the wolf's action."""
+class WithOldDiceHeldTest(UndoStanceTestCase):
+    """Kael's blow at the wolf, its first die held with a response as the
+    release before the Action Resolution panel held it, and a stance pressed
+    on the wolf's card. The stance the response gave was provisional. Every
+    press lets the dice go before it does its own work, so Undo is never
+    stopped by them and never hands their stance back as the wolf's action."""
 
     def holds(self, response: str, attacker: str = "") -> None:
         """The first die of Kael's, or another's, held against the wolf, who
@@ -242,217 +252,92 @@ class WithDiceHeldTest(UndoStanceTestCase):
                 letter=letter,
                 response=chosen,
             )
-        self.state(self.hit())
+        hold_the_old_way(self.expedition.pk, self.game_master, HeldDie(self.hit()))
 
-    def starts_over(self) -> None:
-        start_over(self.expedition.pk, self.game_master, Pairing.objects.get().pk)
+    def let_go(self) -> None:
+        """What each press at the table does first
+        (combat_views.fight_endpoint)."""
+        combat.let_go_of_old_dice(self.expedition.pk, self.game_master)
+        self.assertFalse(Pairing.objects.exclude(stated=[]).exists())
 
-    def resolves(self) -> None:
-        self.state(DAMAGE_FACE)
-        self.resolve_now()
-
-    def assert_wolf(self, stance: str, *, acted: bool) -> None:
-        """What the wolf holds, and whether its action is spent."""
-        self.assertEqual(
-            (self.state_of(self.wolf_ref), self.wolf_ref in self.acted()),
-            ({stance: True} if stance else {}, acted),
-        )
-
-    def assert_waits_for_the_dice(
-        self, kind: str = KIND_STANCE, attacker: str = "Kael"
-    ) -> None:
-        """Undo is stopped, says so before it is pressed, and takes nothing."""
-        waits = words().refusals.undo_stance_dice_held.format(
-            attacker=attacker, target=self.wolf_name
-        )
-        self.expedition.refresh_from_db()
-        offered = undo.offer(self.expedition)
-        assert offered.event is not None
-        self.assertEqual((offered.event.kind, offered.why_not), (kind, waits))
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.undo_last()
-        self.assertEqual(str(refused.exception), waits)
-
-    def test_pressed_then_held_the_dice_come_first(self) -> None:
-        """They keep the stance to hand back, which is this line's: whether
-        the response is another stance or none."""
-        for response in (DEFENDING, workbench.RESPONSE_NONE):
-            with self.subTest(response=response):
-                self.takes(self.wolf_ref, DODGING)
+    def test_pressed_then_held_the_press_is_undone(self) -> None:
+        """The dice hand the stance back, and Undo then takes it: whether the
+        response was another stance, the same or none."""
+        for pressed, response in (
+            (DODGING, DEFENDING),
+            (DEFENDING, DEFENDING),
+            (DODGING, workbench.RESPONSE_NONE),
+        ):
+            with self.subTest(pressed=pressed, response=response):
+                self.takes(self.wolf_ref, pressed)
                 self.holds(response)
-                self.assert_waits_for_the_dice()
-                self.starts_over()
-                self.assert_wolf(DODGING, acted=True)
+                self.let_go()
+                self.assert_wolf(pressed, acted=True)
+                self.assertEqual(undo.offer(self.expedition).why_not, "")
                 self.undo_last()
                 self.assert_wolf("", acted=False)
 
-    def test_pressed_then_held_with_the_stance_it_gave(self) -> None:
-        """The dice changed no stance, so nothing waits for them."""
-        self.takes(self.wolf_ref, DEFENDING)
-        self.holds(DEFENDING)
-        self.undo_last()
-        self.assert_wolf("", acted=False)
-        self.starts_over()
-        self.assert_wolf("", acted=False)
-
-    def test_pressed_then_held_then_resolved(self) -> None:
-        self.takes(self.wolf_ref, DODGING)
-        self.holds(DEFENDING)
-        self.resolves()
-        self.assert_wolf(DEFENDING, acted=True)
-        self.undo_last()
-        self.assert_wolf(DODGING, acted=True)
-        self.undo_last()
-        self.assert_wolf("", acted=False)
-
-    def test_pressed_then_held_then_let_go_the_dice_still_come_first(self) -> None:
-        """Whatever the wolf holds by then, the dice keep this line's stance:
-        a Defend pressed later is the one they left, and they would hand the
-        Dodge back in its place."""
-        self.takes(self.wolf_ref, DODGING)
-        self.holds(DEFENDING)
-        self.takes(self.wolf_ref, DEFENDING, on=False)
-        self.assert_waits_for_the_dice()
-        self.takes(self.wolf_ref, DEFENDING)
-        self.undo_last()
-        self.assert_waits_for_the_dice()
-        self.starts_over()
-        self.undo_last()
-        self.assert_wolf("", acted=False)
-
-    def test_a_response_resolved_then_held_the_dice_come_first(self) -> None:
+    def test_a_response_resolved_then_held_the_blow_is_undone(self) -> None:
         """The same of a stance that was the response to a blow resolved."""
         self.strike(self.kael_ref, self.wolf_ref, DEFENDING)
         self.holds(workbench.RESPONSE_NONE, self.mira_ref)
-        self.assert_waits_for_the_dice(KIND_ACTION, "Mira")
-        pairing = Pairing.objects.exclude(stated=[]).get()
-        start_over(self.expedition.pk, self.game_master, pairing.pk)
+        self.let_go()
         self.assert_wolf(DEFENDING, acted=True)
         self.undo_last()
         self.assert_wolf("", acted=False)
 
-    def test_held_then_pressed_then_undone_first(self) -> None:
-        """Undo is not stopped: the response's stance is back while its dice
-        are held, and goes when they do."""
-        self.holds(DEFENDING)
-        self.assert_wolf(DEFENDING, acted=False)
-        self.takes(self.wolf_ref, DODGING)
-        self.assert_wolf(DODGING, acted=True)
-        self.assertEqual(undo.offer(self.expedition).why_not, "")
-        line = self.undo_last()
-        self.assertEqual(line.lines, [])
-        self.assert_wolf(DEFENDING, acted=False)
-        self.starts_over()
-        self.assert_wolf("", acted=False)
-
-    def test_held_then_pressed_then_undone_then_resolved(self) -> None:
-        self.holds(DEFENDING)
-        self.takes(self.wolf_ref, DODGING)
-        self.undo_last()
-        self.resolves()
-        self.assert_wolf(DEFENDING, acted=True)
-        self.undo_last()
-        self.assert_wolf("", acted=False)
-
-    def test_held_then_pressed_then_started_over_first(self) -> None:
-        """The case a review found: the response's stance never comes back."""
-        self.holds(DEFENDING)
-        self.takes(self.wolf_ref, DODGING)
-        self.starts_over()
-        self.assert_wolf(DODGING, acted=True)
-        self.undo_last()
-        self.assert_wolf("", acted=False)
-
-    def test_held_then_pressed_then_resolved_first(self) -> None:
-        """Another stance, and the dice held no longer fit it: Resolve is
-        refused, and the same two ways out are left. The stance of the
-        response, let go and pressed, and they do."""
-        self.holds(DEFENDING)
-        self.takes(self.wolf_ref, DODGING)
-        with self.assertRaises(ExpeditionRefusal):
-            self.resolves()
-        self.assert_wolf(DODGING, acted=True)
-        self.takes(self.wolf_ref, DEFENDING)
-        self.resolves()
-        self.assert_wolf(DEFENDING, acted=True)
-        while self.wolf_ref in self.acted():
-            self.undo_last()
-        self.assert_wolf("", acted=False)
-
-    def test_pressed_on_both_sides_of_the_dice(self) -> None:
-        """The first press's Dodge is an action's, the response's Defend is
-        not: whichever way the dice go, Undo of the second comes to the first."""
-        for undone_first in (True, False):
-            with self.subTest(undone_first=undone_first):
-                self.takes(self.wolf_ref, DODGING)
+    def test_held_then_pressed_the_response_s_stance_never_comes_back(self) -> None:
+        """The case a review found, with the press's stance left standing and
+        with it let go on the card."""
+        for let_go_since in (False, True):
+            with self.subTest(let_go_since=let_go_since):
                 self.holds(DEFENDING)
+                self.assert_wolf(DEFENDING, acted=False)
+                self.let_go()
+                self.assert_wolf("", acted=False)
                 self.takes(self.wolf_ref, DODGING)
-                if undone_first:
-                    self.undo_last()
-                    self.assert_wolf(DEFENDING, acted=True)
-                    self.assert_waits_for_the_dice()
-                    self.starts_over()
-                else:
-                    self.starts_over()
-                    self.undo_last()
                 self.assert_wolf(DODGING, acted=True)
+                if let_go_since:
+                    self.takes(self.wolf_ref, DODGING, on=False)
                 self.undo_last()
                 self.assert_wolf("", acted=False)
 
-    def test_held_then_pressed_and_let_go(self) -> None:
-        for undone_first in (True, False):
-            with self.subTest(undone_first=undone_first):
-                self.holds(DEFENDING)
-                self.takes(self.wolf_ref, DODGING)
-                self.takes(self.wolf_ref, DODGING, on=False)
-                for step in (
-                    (self.undo_last, self.starts_over)
-                    if undone_first
-                    else (self.starts_over, self.undo_last)
-                ):
-                    step()
-                self.assert_wolf("", acted=False)
-
-    def test_held_with_no_response_then_the_other_pressed(self) -> None:
-        """The dice took the Dodge away; the Defend pressed since is the whole
-        of the wolf's stance, and starting over adds no Dodge to it."""
-        for undone_first in (True, False):
-            with self.subTest(undone_first=undone_first):
-                self.takes(self.wolf_ref, DODGING)
-                self.holds(workbench.RESPONSE_NONE)
-                self.takes(self.wolf_ref, DEFENDING)
-                if undone_first:
-                    self.undo_last()
-                    self.assert_wolf("", acted=True)
-                    self.assert_waits_for_the_dice()
-                    self.starts_over()
-                else:
-                    self.starts_over()
-                    self.assert_wolf(DEFENDING, acted=True)
-                    self.undo_last()
-                self.assert_wolf(DODGING, acted=True)
+    def test_pressed_by_the_release_before_while_they_were_held(self) -> None:
+        """That release let a stance be pressed over the dice, so they may go
+        after it: what was pressed since stands, and Undo takes it back."""
+        for before, response, since, left in (
+            ("", DEFENDING, DODGING, ""),
+            (DODGING, DEFENDING, DODGING, DODGING),
+            (DODGING, workbench.RESPONSE_NONE, DEFENDING, DODGING),
+        ):
+            with self.subTest(before=before, response=response, since=since):
+                if before:
+                    self.takes(self.wolf_ref, before)
+                self.holds(response)
+                self.takes(self.wolf_ref, since)
+                # That release's line named the stance no dice had given.
+                line = self.expedition.events.filter(kind=KIND_STANCE).last()
+                assert line is not None
+                line.payload[combat.STANCE_OF_ITS_OWN] = before
+                line.save(update_fields=["payload"])
+                self.let_go()
+                self.assert_wolf(since, acted=True)
                 self.undo_last()
-                self.assert_wolf("", acted=False)
+                self.assert_wolf(left, acted=bool(left))
+                if left:
+                    self.undo_last()
+                    self.assert_wolf("", acted=False)
 
-    def test_a_response_resolved_then_held_then_the_other_pressed(self) -> None:
-        """The same when the stance the dice took away was a response's."""
-        for undone_first in (True, False):
-            with self.subTest(undone_first=undone_first):
-                self.strike(self.kael_ref, self.wolf_ref, DEFENDING)
-                self.holds(workbench.RESPONSE_NONE, self.mira_ref)
-                self.takes(self.wolf_ref, DODGING)
-                held = Pairing.objects.exclude(stated=[]).get()
-                if undone_first:
-                    self.undo_last()
-                    self.assert_wolf("", acted=True)
-                    self.assert_waits_for_the_dice(KIND_ACTION, "Mira")
-                start_over(self.expedition.pk, self.game_master, held.pk)
-                if not undone_first:
-                    self.assert_wolf(DODGING, acted=True)
-                    self.undo_last()
-                self.assert_wolf(DEFENDING, acted=True)
-                self.undo_last()
-                self.assert_wolf("", acted=False)
+
+class AfterTheTurnTest(UndoStanceTestCase):
+    def test_undone_then_a_blow_met_with_another_stance(self) -> None:
+        self.takes(self.wolf_ref, DODGING)
+        self.strike(self.kael_ref, self.wolf_ref, DEFENDING)
+        self.assert_wolf(DEFENDING, acted=True)
+        self.undo_last()
+        self.assert_wolf(DODGING, acted=True)
+        self.undo_last()
+        self.assert_wolf("", acted=False)
 
     def test_a_blow_of_the_turn_before_brings_no_stance_back(self) -> None:
         """The blow took the wolf's Dodge away, and the turn has ended since:

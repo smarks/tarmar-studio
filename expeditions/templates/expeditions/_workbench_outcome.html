@@ -1,43 +1,16 @@
 {% comment %}
 An action's outcome on the combat workbench (expeditions.workbench.Outcome):
 its heading, the engine's lines as the log draws them (one summary, the
-rest under it, issue #521) and what it takes from each figure. Under the
-dice, what every die held would do, nothing written; above the choices, the
-action last resolved, kept as the workbench moves on to the next actor
-(issue #520), with the control that sets its damage by hand. The two can be
-drawn at once, so each is given its own id.
+rest under it, issue #521) and what it took from each figure. Above the
+choices, the action last resolved, kept as the workbench moves on to the next
+actor (issue #520).
 
-Takes outcome, outcome_id, expedition and workbench_words.
+Takes outcome and outcome_id.
 {% endcomment %}
-{% load wording %}
-<div class="expedition-workbench-outcome" id="{{ outcome_id }}" data-written="{{ outcome.written|yesno:'true,false' }}">
+<div class="expedition-workbench-outcome" id="{{ outcome_id }}">
     <p class="expedition-workbench-outcome-heading">{{ outcome.heading }}</p>
     {# Drawn as the log draws the action's line (issue #521): one summary, its dice and damage under it. #}
     {% if outcome.entry.heading %}<p class="expedition-workbench-outcome-summary">{{ outcome.entry.heading }}</p>{% endif %}
     {% include "expeditions/_log_details.html" with details=outcome.entry.details %}
     {% for loss in outcome.losses %}<p class="expedition-workbench-loss">{{ loss }}</p>{% endfor %}
-    {% with setting=outcome.setting %}
-    {% if setting %}
-    {# The Game Master's override of the blow's damage, folded away. The fold and its boxes are named for the blow, so the next one's starts shut and holds nothing typed for this one. While the blow cannot be played again with its damage set, the reason stands in its place. #}
-    {% if setting.why_not %}<p class="control-why" id="expedition-workbench-set-why-not">{{ setting.why_not }}</p>{% else %}
-    <details class="expedition-control" id="expedition-workbench-set" data-expedition-details="workbench-set-{{ setting.action }}">
-        <summary id="expedition-workbench-set-summary" data-focus-key="workbench-set-summary">{% filled workbench_words.set_summary target=setting.target %}</summary>
-        <form method="post" action="{% url 'expeditions:workbench_set_damage' expedition.pk %}" class="expedition-control-form" id="expedition-workbench-set-form" data-expedition-action data-damage-set>
-            <input type="hidden" name="sequence" value="{{ setting.action }}">
-            <input type="hidden" name="seen" value="{{ setting.seen }}">
-            <fieldset class="expedition-control-row" id="expedition-workbench-set-fields" aria-labelledby="expedition-workbench-set-summary">
-                <label>{{ workbench_words.set_fatigue_label }}
-                    <input type="number" name="fatigue" value="{{ setting.fatigue }}" min="0" inputmode="numeric" autocomplete="off" id="expedition-workbench-set-fatigue" data-focus-key="workbench-set-fatigue-{{ setting.action }}">
-                </label>
-                <label>{{ workbench_words.set_body_label }}
-                    <input type="number" name="body" value="{{ setting.body }}" min="0" inputmode="numeric" autocomplete="off" id="expedition-workbench-set-body" data-focus-key="workbench-set-body-{{ setting.action }}">
-                </label>
-                <button type="submit" class="button" id="expedition-workbench-set-button" data-focus-key="workbench-set">{{ workbench_words.set_button }}</button>
-                <p class="control-why" data-expedition-unchanged hidden></p>
-            </fieldset>
-        </form>
-    </details>
-    {% endif %}
-    {% endif %}
-    {% endwith %}
 </div>

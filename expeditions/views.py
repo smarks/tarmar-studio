@@ -66,7 +66,10 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 from . import days as day_count
 from . import initiative, person_tables, services
 from .cards import CardFinder, member_cards
-from .combat import arc_choices, combat_table, note_sheet_changed
+from .combat import (
+    arc_choices,
+    combat_table,
+)
 from .due import bench_drawn, take_the_others_initiative
 from .encounters import (
     MAX_ADDED_AT_ONCE,
@@ -388,6 +391,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "bench_drawn": functools.cache(
             functools.partial(bench_drawn, expedition, request.user, fights=fights)
         ),
+        "action_words": words().action_panel,
         "roll_words": words().roll,
         "workbench_words": words().workbench,
         # The band a total of initiative set by hand is held to.
@@ -710,7 +714,6 @@ def card_answer(
 def sheet_changed_answer(
     request: HttpRequest,
     expedition: Expedition,
-    character_id: int,
     card_context: CardFinder,
 ) -> JsonResponse:
     """The answer to a character's sheet saved in the dashboard's edit panel
@@ -719,25 +722,20 @@ def sheet_changed_answer(
     The sheet saves through its own endpoints, which know nothing of the
     expedition, so the dashboard says so here and is answered with what the
     save may have changed: the card (pools, the weapon in hand) and every
-    combat row, whose numbers come from the sheet. A pairing holding dice with
-    the character in it is marked
-    (:func:`expeditions.combat.note_sheet_changed`) and says its figures may
-    have changed until its dice are let go. No log line is written, so the log
-    is not sent, unless healing somebody left only those outside the party
-    owing a roll for initiative, whose line is then said
+    combat row, whose numbers come from the sheet. No log line is written, so
+    the log is not sent, unless healing somebody left only those outside the
+    party owing a roll for initiative, whose line is then said
     (:func:`_with_the_others_initiative`).
 
     Args:
         request: The request, for who is looking.
         expedition: The expedition, which the caller has found the character
             on.
-        character_id: The character whose sheet it is.
         card_context: Finds their cards.
 
     Raises:
         NotAMember: They left the dashboard while the answer was drawn.
     """
-    note_sheet_changed(expedition, character_id)
     said = _with_the_others_initiative(request, expedition.pk, "")
     context = _read_again(request, expedition.pk)
     cards = _drawn_cards(request, context, card_context)
@@ -922,7 +920,7 @@ def moved_on_answer(
     says the refusal on the panel the press came from (``expedition.js``).
 
     One answer for every such press (:func:`game_master_endpoint`): the
-    turn, Undo, a stated die, Start over, a row's facts, a survival save,
+    turn, Undo, the action's dice, the workbench's choices, a survival save,
     and the days panel's count and terrain.
     """
     return JsonResponse(
@@ -1151,12 +1149,11 @@ def member_sheet_changed(
     expedition = get_object_or_404(
         Expedition.objects.select_related("party"), pk=pk, is_deleted=False
     )
-    # Asked first, so nothing is marked for a character not on the roster.
+    # Asked first, so nothing is changed for a character not on the roster.
     services.require_on_roster(expedition, character_id)
     return sheet_changed_answer(
         request,
         expedition,
-        character_id,
         lambda context: member_cards(context, character_id),
     )
 

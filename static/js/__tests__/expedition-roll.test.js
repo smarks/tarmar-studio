@@ -130,16 +130,6 @@ describe('a roll waiting to be accepted', () => {
         expect([verdict(), marked()]).toEqual(['lives', false]);
     });
 
-    test('one that waits for a choice is left as the server drew it, off, its words kept', () => {
-        document.body.innerHTML = roll('', []).replace('data-roll ', 'data-roll data-roll-waiting ')
-            .replaceAll('data-roll-accept', 'disabled data-roll-accept')
-            .replace('aria-live="polite">', 'aria-live="polite">Choose a response');
-        refresh(document);
-        type('12');
-        expect(verdict()).toBe('Choose a response');
-        expect(accepts()).toEqual([false, false]);
-    });
-
     test('another box typed in changes nothing', () => {
         document.body.insertAdjacentHTML('beforeend', '<input type="number" name="total" id="elsewhere">');
         const box = document.getElementById('elsewhere');

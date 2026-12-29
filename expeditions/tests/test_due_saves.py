@@ -128,8 +128,8 @@ class TheSetTest(SavesDueTestCase):
         for roll in drawn.values():
             self.assertEqual((roll.minimum, roll.maximum), (3, 18))
             self.assertIn(words().roll.save_purpose, roll.label)
-            self.assertEqual(roll.urls.accept, self.url("fighter_save"))
-            self.assertEqual(roll.urls.roll, self.url("reroll"))
+            self.assertEqual(roll.accepted_at, self.url("fighter_save"))
+            self.assertEqual(roll.thrown_at, self.url("reroll"))
         self.assertEqual(self.kinds(), kinds)
         self.assertTrue(self.kael_now().is_alive)
         self.assertFalse(self.wolf_now().is_dead)
@@ -342,13 +342,6 @@ class AcceptTest(SavesDueTestCase):
         roll = self.showing()[self.kael_ref]
         with self.assertRaises(MovedOn):
             due.accept_initiative(self.expedition.pk, self.game_master, roll)
-        with self.assertRaises(MovedOn):
-            due.accept(
-                self.expedition.pk,
-                self.game_master,
-                due.BenchShown("", 0, roll.asked, roll.key, roll.shown),
-                roll.total,
-            )
 
 
 class AnotherSaveTest(SavesDueTestCase):
@@ -531,6 +524,23 @@ class OnALiveBoardTest(LiveBoard, SavesDueTestCase):
         self.assert_moved_on(before)
         Battle.objects.filter(pk=battle.pk).update(status=Battle.STATUS_FINISHED)
         self.assertIn(self.kael_ref, self.drawn())
+
+    def test_a_battle_ended_since_the_page_read_it_costs_no_roll(self):
+        """The page read the battles while one held Kael. It has ended, and
+        another tab has thrown his save and pressed Roll, before the page
+        holds the expedition's row."""
+        battle = self.on_a_live_board(self.mira, self.kael_now())
+        fights = services.live_fights(self.fresh())
+        self.assertEqual(list(self.drawn()), [self.wolf_ref])
+        Battle.objects.filter(pk=battle.pk).update(status=Battle.STATUS_FINISHED)
+        kael = self.showing(kael=SIXES)[self.kael_ref]
+        due.reroll(self.expedition.pk, self.game_master, kael.key, kael.shown)
+        thrown = self.saves_shown()[self.kael_ref]
+        drawn = due.bench_drawn(self.fresh(), self.game_master, fights=fights).saves
+        assert drawn is not None
+        self.assertEqual(
+            {roll.row: roll.mark for roll in drawn.rolls}[self.kael_ref], thrown.shown
+        )
 
     def test_a_save_the_board_rolled_at_the_same_pools_is_the_turn_s(self):
         """A save made here, a turn begun, and Kael then taken to a battle that

@@ -25,7 +25,6 @@ from expeditions.models import (
     KIND_TURN,
     Expedition,
     ExpeditionEvent,
-    Pairing,
     RollDue,
 )
 from expeditions.panels import (
@@ -40,7 +39,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.views import DAYS_COUNT, DAYS_TERRAIN
 from expeditions.wording import words
 
-from .helpers import as_sent, bench_as_shown
+from .helpers import as_sent
 from .test_resolve import Named
 from .test_workbench_resolve import ResolveTestCase
 
@@ -134,17 +133,6 @@ class TheSetTest(InitiativeDueTestCase):
         self.assertEqual(self.throw(), {})
         self.assertFalse(RollDue.objects.exists())
 
-    def test_the_workbench_s_roll_comes_first_beside_them(self):
-        self.chosen()
-        rows = due.ensure(
-            self.fresh(), self.game_master, roller=Named((9,), (2,), (5,), (3,))
-        )
-        self.assertEqual([row.dice for row in rows], ["1d20", "1d6", "1d6", "1d6"])
-        drawn = due.bench_drawn(self.fresh(), self.game_master)
-        assert drawn.roll is not None and drawn.initiative is not None
-        self.assertEqual(drawn.roll.value, 9)
-        self.assertEqual([one.value for one in drawn.initiative.rolls], [2, 5, 3])
-
     def test_a_roll_is_drawn_with_whose_it_is_and_what_each_number_comes_to(self):
         self.throw(2, 5, 3)
         drawn = due.bench_drawn(self.fresh(), self.game_master).initiative
@@ -188,8 +176,8 @@ class TheSetTest(InitiativeDueTestCase):
                         for face in range(1, 7)
                     ],
                 )
-                self.assertEqual(roll.urls.roll, self.url("reroll"))
-                self.assertEqual(roll.urls.accept, self.url("roll_initiative"))
+                self.assertEqual(roll.thrown_at, self.url("reroll"))
+                self.assertEqual(roll.accepted_at, self.url("roll_initiative"))
         self.assertIn("Kael", drawn.rolls[0].label)
 
     def test_a_page_with_every_roll_thrown_takes_no_lock(self):
@@ -347,25 +335,6 @@ class AcceptOneTest(InitiativeDueTestCase):
             self.accept(kael, by=self.player)
         self.accept(kael, by=self.create_dm(username="another-gm"))
         self.assertEqual(self.faces(), {self.kael_ref: 2})
-
-    def test_it_is_never_taken_for_the_workbench_s_die_nor_the_other_way(self):
-        self.chosen()
-        page, _showing = bench_as_shown(self.fresh(), self.game_master, Named((9,)))
-        kael = self.shown()[self.kael_ref]
-        for press in (due.accept, due.accept_all):
-            with self.subTest(press=press.__name__), self.assertRaises(MovedOn):
-                press(
-                    self.expedition.pk,
-                    self.game_master,
-                    due.BenchShown(
-                        page.seen, page.held, page.asked, kael.key, kael.shown
-                    ),
-                    3,
-                )
-        with self.assertRaises(MovedOn):
-            self.accept(due.RollShown(page.key, 3, page.shown, page.asked))
-        self.assertFalse(Pairing.objects.exists())
-        self.assertIsNone(initiative.of_turn(self.fresh()))
 
 
 class AcceptAllTest(InitiativeDueTestCase):
@@ -541,8 +510,7 @@ class WhileRollsAreOwedTest(InitiativeDueTestCase):
             self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True
         )
         self.chosen()
-        page, showing = bench_as_shown(self.fresh(), self.game_master, Named((2,)))
-        due.accept(self.expedition.pk, self.game_master, page, showing)
+        self.resolve_now(Named((2,)))
         self.assertEqual(len(self.shown()), 3)
 
 
@@ -595,8 +563,7 @@ class UndoTest(InitiativeDueTestCase):
 
     def kael_strikes_and_misses(self) -> None:
         self.chosen()
-        page, showing = bench_as_shown(self.fresh(), self.game_master, Named((2,)))
-        due.accept(self.expedition.pk, self.game_master, page, showing)
+        self.resolve_now(Named((2,)))
 
     def shown_undo_kind(self, kind: str) -> ExpeditionEvent | None:
         """The line Undo offers now, when it is of a kind."""

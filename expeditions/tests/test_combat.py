@@ -1150,9 +1150,7 @@ class ArrangingTheTableTest(TableTestCase):
                 attacker="Kael", target=self.wolf.display_name
             ),
         )
-        self.assertEqual(
-            (entry.held, entry.select_why_not, entry.part_why_not), ("", "", "")
-        )
+        self.assertEqual(entry.select_why_not, "")
 
     def test_anyone_may_be_set_against_anyone_and_the_other_way_round(self):
         kael, wolf = self.kael_and_the_wolf()
@@ -1207,39 +1205,6 @@ class ArrangingTheTableTest(TableTestCase):
         self.assertEqual(Pairing.objects.count(), 0)
         with self.assertRaises(Pairing.DoesNotExist):
             combat.unpair(self.expedition.pk, self.game_master, pairing.pk)
-
-    def test_a_pairing_holding_dice_is_not_parted_until_they_are_let_go(self):
-        """Parting would drop the dice without handing back what was set up
-        to hold them: refused in words, and nothing is written."""
-        pairing = self.pair(*self.kael_and_the_wolf())
-        Pairing.objects.filter(pk=pairing.pk).update(stated=[12])
-        kinds = list(self.expedition.events.values_list("kind", flat=True))
-        with self.assertRaises(combat.ExpeditionRefusal) as refused:
-            combat.unpair(self.expedition.pk, self.game_master, pairing.pk)
-        self.assertEqual(str(refused.exception), words().refusals.parted_while_held)
-        self.assertEqual(Pairing.objects.get(pk=pairing.pk).stated, [12])
-        self.assertEqual(
-            list(self.expedition.events.values_list("kind", flat=True)), kinds
-        )
-
-    def test_the_reverse_s_range_never_moves_under_dice_it_holds(self):
-        """Called directly: the workbench reads the same refusal in the same
-        lock before it commits, so through it this is a guard only."""
-        kael, wolf = self.kael_and_the_wolf()
-        pairing = self.pair(kael, wolf)
-        reverse = self.pair(wolf, kael)
-        Pairing.objects.filter(pk=reverse.pk).update(stated=[12])
-        reverse.refresh_from_db()
-        pairing.range_hexes = 3
-        with self.assertRaises(combat.ExpeditionRefusal) as refused:
-            combat.even_the_reverse(pairing, reverse)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.reverse_facts_locked.format(
-                attacker=self.wolf.display_name, target="Kael"
-            ),
-        )
-        self.assertIsNone(Pairing.objects.get(pk=reverse.pk).range_hexes)
 
     def test_another_expedition_s_pairing_is_not_this_one_s_to_change(self):
         other = services.create_expedition(self.game_master, "Elsewhere", self.party)

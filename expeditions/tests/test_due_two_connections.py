@@ -1,10 +1,10 @@
 """One roll and two requests for it at once, each on a connection of its own
 (tarmar-studio #561).
 
-Two tabs accept the same roll, or one throws what is due while the other
-accepts: the lock on the expedition's row puts them in turn. A page with
-nothing to throw or delete takes no lock and waits for nobody. Only Postgres
-takes that lock, so only Postgres can show either (issue #436).
+Two tabs accept the same roll or the same action, or one throws what is due
+while the other accepts: the lock on the expedition's row puts them in turn. A
+page with nothing to throw or delete takes no lock and waits for nobody. Only
+Postgres takes that lock, so only Postgres can show either (issue #436).
 """
 
 import threading
@@ -21,7 +21,6 @@ from characters import services as character_services
 from characters.models import Character
 from common.test_helpers import FacesRoller
 from expeditions import action_due, due, initiative, services, undo, workbench
-from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_ACTION,
     KIND_INITIATIVE_ROLLED,
@@ -29,7 +28,6 @@ from expeditions.models import (
     ActionDue,
     Expedition,
     ExpeditionEvent,
-    Pairing,
     RollDue,
     Seat,
 )
@@ -38,8 +36,8 @@ from expeditions.wording import words
 from gm.models import GMSession
 from parties.models import Party, PartyMembership
 
-from .helpers import begin_next_turn, bench_as_shown
-from .test_due import DueTestCase
+from .helpers import begin_next_turn
+from .test_held_dice import HeldDiceTestCase
 from .test_resolve import Named
 
 #: How long the second request is given to reach the lock, or to end once it
@@ -52,10 +50,22 @@ WAITING_FOR_A_LOCK = """
 """
 
 
+class ChosenTestCase(HeldDiceTestCase):
+    """The wolf's attack on Kael chosen, and the turn's initiative in."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.roll_initiative_as_shown()
+        self.chosen()
+
+    def fresh(self) -> Expedition:
+        return Expedition.objects.get(pk=self.expedition.pk)
+
+
 @pytest.mark.postgres
 class TwoConnectionsTest(TransactionTestCase):
-    """The wolf's attack on Kael chosen and its d20 due, committed where a
-    second connection reads it. By hand, against a throwaway server, with the
+    """The wolf's attack on Kael chosen, committed where a second connection
+    reads it. By hand, against a throwaway server, with the
     ``prod`` group::
 
         DATABASE_URL=postgres://user@127.0.0.1:5499/postgres \\
@@ -67,7 +77,7 @@ class TwoConnectionsTest(TransactionTestCase):
         # The table the other tests of a roll are set at. Their class rolls
         # its transaction back, which would hide it from the second
         # connection, so only what it sets up is borrowed.
-        self.table = DueTestCase()
+        self.table = ChosenTestCase()
         self.addCleanup(self.table.doCleanups)
         self.table.setUp()
 
@@ -117,54 +127,19 @@ class TwoConnectionsTest(TransactionTestCase):
             self.assertTrue(other.is_alive(), "the second request did not wait")
         self.fail("the second request never reached the lock")
 
-    def page(self, face: int) -> tuple[due.BenchShown, int]:
-        """The page both requests come from, its roll thrown as named."""
-        return bench_as_shown(
-            self.table.expedition, self.table.game_master, Named((face,))
-        )
-
     def ensure(self) -> tuple[RollDue, ...]:
         return due.ensure(self.table.fresh(), self.table.game_master)
 
     def draw(self) -> due.BenchDrawn:
         return due.bench_drawn(self.table.fresh(), self.table.game_master)
 
-    def accept(self, page: due.BenchShown, total: int) -> Any:
-        return due.accept(self.table.expedition.pk, self.table.game_master, page, total)
-
-    def test_a_roll_two_requests_take_is_taken_once(self) -> None:
-        page, showing = self.page(self.table.hit())
-
-        def take() -> HeldDie:
-            return due.take(
-                self.table.expedition.pk,
-                self.table.game_master,
-                page.key,
-                showing,
-                page.shown,
-            )
-
-        refused = self.while_held(take, take)
-        self.assertIsInstance(refused, MovedOn)
-        self.assertEqual(str(refused), words().roll.moved_on)
-        self.assertFalse(RollDue.objects.exists())
-
-    def test_a_roll_two_tabs_accept_is_held_once(self) -> None:
-        page, showing = self.page(self.table.hit())
-        refused = self.while_held(
-            lambda: self.accept(page, showing), lambda: self.accept(page, showing)
-        )
-        self.assertIsInstance(refused, MovedOn)
-        self.assertEqual(Pairing.objects.get().stated, [showing])
-
-    def test_a_roll_ensured_while_it_is_taken_is_the_next(self) -> None:
-        """What a page with something to write does under the lock: it does
-        not throw the roll just taken a second time."""
-        page, showing = self.page(self.table.hit())
-        ensured = self.while_held(lambda: self.accept(page, showing), self.ensure)
+    def test_a_roll_ensured_while_it_is_taken_is_not_thrown_again(self) -> None:
+        """What a page with something to write does under the lock."""
+        rolls = self.initiative_owed()
+        ensured = self.while_held(lambda: self.accept_initiative(rolls[0]), self.ensure)
         self.assertIsInstance(ensured, tuple)
-        self.assertEqual(ensured, (RollDue.objects.get(),))
-        self.assertNotEqual(ensured[0].key, page.key)
+        self.assertEqual([row.key for row in ensured], [roll.key for roll in rolls[1:]])
+        self.assertEqual(RollDue.objects.count(), len(rolls) - 1)
 
     def test_an_action_s_dice_two_windows_throw_are_thrown_once(self) -> None:
         def throw(*faces: int) -> action_due.ActionReading | None:
@@ -218,10 +193,10 @@ class TwoConnectionsTest(TransactionTestCase):
         self.assertNotIn(KIND_ACTION, self.table.kinds())
 
     def test_a_page_with_nothing_to_write_waits_for_no_lock(self) -> None:
-        """Drawn while another tab accepts the roll, it shows the roll as it
+        """Drawn while another tab accepts a roll, it shows the roll as it
         still stood. Pressed after, that roll is refused, and the page then
-        drawn shows the next."""
-        page, showing = self.page(self.table.hit())
+        drawn shows the rest."""
+        rolls = self.initiative_owed()
         drawn: list[due.BenchDrawn] = []
 
         def draw() -> None:
@@ -230,32 +205,32 @@ class TwoConnectionsTest(TransactionTestCase):
             finally:
                 connection.close()
 
+        def keys(page: due.BenchDrawn) -> list[str]:
+            assert page.initiative is not None
+            return [roll.key for roll in page.initiative.rolls]
+
         other = threading.Thread(target=draw, daemon=True)
         with transaction.atomic():
-            self.accept(page, showing)
+            self.accept_initiative(rolls[0])
             other.start()
             other.join(PATIENCE_SECONDS)
             self.assertFalse(other.is_alive(), "the page waited for the lock")
         (behind,) = drawn
-        assert behind.roll is not None
-        self.assertEqual((behind.roll.key, behind.roll.value), (page.key, showing))
+        self.assertEqual(keys(behind), [roll.key for roll in rolls])
         with self.assertRaises(MovedOn):
-            self.accept(page, showing)
-        after = self.draw()
-        assert after.roll is not None
-        self.assertEqual(after.roll.key, RollDue.objects.get().key)
-        self.assertNotEqual(after.roll.key, page.key)
+            self.accept_initiative(rolls[0])
+        self.assertEqual(keys(self.draw()), [roll.key for roll in rolls[1:]])
 
     def test_a_roll_taken_while_it_is_ensured_is_the_one_shown(self) -> None:
         """The roll is found and left, so what the other tab accepts still
         stands."""
-        page, showing = self.page(self.table.hit())
-        read = self.while_held(self.ensure, lambda: self.accept(page, showing))
-        self.assertIsInstance(read, workbench.WorkbenchReading)
-        self.assertEqual(Pairing.objects.get().stated, [showing])
+        rolls = self.initiative_owed()
+        line = self.while_held(self.ensure, lambda: self.accept_initiative(rolls[0]))
+        self.assertIsInstance(line, ExpeditionEvent)
+        self.assertEqual(self.rolled(), 1)
 
     def test_two_pages_drawn_at_once_show_one_throw(self) -> None:
-        RollDue.objects.all().delete()
+        begin_next_turn(self.table.expedition.pk, self.table.game_master, 0)
         drawn: list[due.BenchDrawn] = []
 
         def draw() -> due.BenchDrawn:
@@ -263,8 +238,8 @@ class TwoConnectionsTest(TransactionTestCase):
             return drawn[-1]
 
         second = self.while_held(draw, draw)
-        self.assertEqual(second.roll, drawn[0].roll)
-        self.assertEqual(RollDue.objects.count(), 1)
+        self.assertEqual(second.initiative, drawn[0].initiative)
+        self.assertEqual(RollDue.objects.count(), 3)
 
     def initiative_owed(self) -> list[due.RollShown]:
         """Next turn pressed: the rolls owed as a page then shows them."""

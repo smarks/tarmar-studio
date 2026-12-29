@@ -1,26 +1,29 @@
 """The adventure dashboard's combat endpoints (issue #427).
 
-Each is a POST for a Game Master or an admin (:func:`expeditions.views
-.game_master_endpoint`) that calls one function of :mod:`expeditions.combat`
-and answers with the combat panel drawn again from the records, and the log
-where the change wrote a line: a stance taken, a fighter made ready to
-shoot again and a turn begun do, and arranging the table does not.
+Each is a POST for a Game Master or an admin (:func:`fight_endpoint`) that
+calls one function of a service module (:mod:`expeditions.combat`,
+:mod:`expeditions.action_due`, :mod:`expeditions.due` and the rest) and
+answers with the combat panel drawn again from the records, and the log where
+the change wrote a line: a stance taken, a fighter made ready to shoot again
+and a turn begun do, and arranging the table does not.
 """
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
+from django.db import transaction
 from django.http import HttpRequest, HttpResponseBase
 from django.shortcuts import redirect
 
 from common.helpers import _parse_json_body
 
-from . import combat, damage_set, due, falls, workbench
+from . import action_due, action_view, combat, due, falls, workbench
 from . import undo as undoing
-from .due import ASKED, HELD, KEY, OTHER_ROLLS, SEEN, SET_OF_ROLLS, SHOWN, TOTAL
+from .due import ASKED, KEY, OTHER_ROLLS, SET_OF_ROLLS, SHOWN, TOTAL
 from .log_entries import heading_of, said_together
 from .models import Expedition, ExpeditionEvent
 from .panels import (
@@ -51,20 +54,43 @@ WITHOUT = "without"
 #: The box End turn's question is ticked in on a page with no scripts.
 CONFIRMED = "confirmed"
 SEQUENCE = "sequence"
-#: The losses a blow's damage is set to by hand.
+#: What the page was showing of the choices, or of a card, when it was pressed.
+SEEN = "seen"
+#: The points a blow takes, as the page's boxes have them.
 FATIGUE = "fatigue"
 BODY = "body"
 
-#: The dice Start over's page showed as held.
-STATED = "stated"
-
+#: What the Action Resolution panel's page showed, beside SEEN and KEY.
+REVISION = "revision"
+RESULT = "result"
+#: What each roll's box is named, its slot after it.
+TOTAL_OF = "total:"
+#: Which roll is thrown again: a slot, or nothing for every die.
+SLOT = "slot"
 
 #: How a stance's form says a press takes it; anything else lets it go.
 TAKES = "1"
 LETS_GO = "0"
 
 
-@game_master_endpoint
+def fight_endpoint(view: Callable[..., HttpResponseBase]) -> Callable[..., Any]:
+    """An endpoint a Game Master changes the fight with
+    (:func:`expeditions.views.game_master_endpoint`). Dice the release before
+    this one held are let go before it
+    (:func:`expeditions.combat.let_go_of_old_dice`)."""
+
+    @game_master_endpoint
+    @functools.wraps(view)
+    def with_no_old_dice(
+        request: HttpRequest, pk: int, **kwargs: Any
+    ) -> HttpResponseBase:
+        combat.let_go_of_old_dice(pk, request.user)
+        return view(request, pk, **kwargs)
+
+    return with_no_old_dice
+
+
+@fight_endpoint
 def unpair(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
     """Take a pairing off the table."""
     combat.unpair(pk, request.user, pairing_id)
@@ -79,7 +105,7 @@ def _yes_or_no(given: object) -> object:
     return given
 
 
-@game_master_endpoint
+@fight_endpoint
 def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Have a fighter (``fighter``) take a stance (``stance``) or let it go."""
     data, error = _parse_json_body(request)
@@ -88,13 +114,17 @@ def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
     # The form sends one of two words; a caller may send true or false.
     # Anything else is passed on as it came, for the service to refuse: read
     # as "not taken", it would let a stance go.
-    event = combat.set_stance(
-        pk,
-        request.user,
-        data.get(FIGHTER),
-        data.get(STANCE),
-        _yes_or_no(data.get(TAKEN)),
-    )
+    with transaction.atomic():
+        event = combat.set_stance(
+            pk,
+            request.user,
+            data.get(FIGHTER),
+            data.get(STANCE),
+            _yes_or_no(data.get(TAKEN)),
+        )
+        # A stance the target takes is their response, and may be the choice
+        # the action's dice were waiting for.
+        action_due.throw(pk, request.user)
     if event is None:
         return said_answer(
             request, pk, words().combat_panel.stance_unchanged, ARRANGED_PANELS
@@ -102,7 +132,7 @@ def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
     return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def make_ready(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Make a fighter (``fighter``) ready to shoot again, by the Game
     Master's word, from a card showing them as ready as ``seen`` says."""
@@ -113,7 +143,7 @@ def make_ready(request: HttpRequest, pk: int) -> HttpResponseBase:
     return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Begin the turn after the one the page was showing (``turn``).
 
@@ -126,7 +156,7 @@ def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
     )
 
 
-@game_master_endpoint
+@fight_endpoint
 def end_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
     """End the turn the page was showing (``turn``) without those its
     question named (``without``), and begin the next. Answered as
@@ -178,7 +208,7 @@ def _turn_answer(
     return panels_answer(request, pk, begin(data), TURN_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def roll_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Put rolls for the turn's initiative on the record. Draws again what
     Next turn does, since both are begun from the same page.
@@ -231,7 +261,7 @@ def _set_shown(given: object) -> list[due.RollShown]:
     return [_roll_shown(one) for one in given]
 
 
-@game_master_endpoint
+@fight_endpoint
 def set_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Set one fighter's initiative total for the turn by hand (``fighter``,
     ``total``), from a page showing the order as ``seen``."""
@@ -248,19 +278,112 @@ def set_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
     return set_answer(request, pk, outcome, TURN_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def workbench_choose(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Make one choice on the combat workbench: the form sends every control
     it holds, with the draft as the page showed it (``seen``). Nothing at
-    the table changes and no line is written."""
+    the table changes and no line is written. The choice that completes an
+    action throws its dice, and the page says them after it."""
     data, error = _parse_json_body(request)
     if error:
         return error
-    read = workbench.choose(pk, request.user, data.get(SEEN), data)
-    return said_answer(request, pk, workbench.said_of(read), ARRANGED_PANELS)
+    with transaction.atomic():
+        read = workbench.choose(pk, request.user, data.get(SEEN), data)
+        thrown = action_due.throw(pk, request.user)
+    said = " ".join(
+        filter(None, (workbench.said_of(read), action_view.outcome_said(thrown)))
+    )
+    return said_answer(request, pk, said, ARRANGED_PANELS)
 
 
-@game_master_endpoint
+def _action_shown(data: dict[str, Any]) -> action_due.Shown:
+    """What the page was showing of the action."""
+    return action_due.Shown(
+        seen=data.get(SEEN),
+        key=data.get(KEY),
+        revision=whole_number(data.get(REVISION)),
+        result=data.get(RESULT),
+    )
+
+
+def _numbers_sent(
+    data: dict[str, Any],
+) -> tuple[dict[str, object], tuple[object, object] | None]:
+    """The number in each roll's box, by slot, and the Fatigue and the Body
+    lost, or ``None`` from a page that shows no boxes for them."""
+    totals = {
+        name.removeprefix(TOTAL_OF): whole_number(given)
+        for name, given in data.items()
+        if name.startswith(TOTAL_OF)
+    }
+    if FATIGUE not in data and BODY not in data:
+        return totals, None
+    return totals, (whole_number(data.get(FATIGUE)), whole_number(data.get(BODY)))
+
+
+def _dice_answer(
+    request: HttpRequest, pk: int, thrown: action_due.ActionReading | None
+) -> HttpResponseBase:
+    """The answer to a press that changed the action's dice: what they now
+    come to, said and drawn. No line is written."""
+    return said_answer(request, pk, action_view.outcome_said(thrown), ARRANGED_PANELS)
+
+
+@fight_endpoint
+def action_change(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Keep a number typed in the Action Resolution panel: a die's
+    (``total:<slot>``) or the points lost (``fatigue``, ``body``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    totals, points = _numbers_sent(data)
+    return _dice_answer(
+        request,
+        pk,
+        action_due.change(pk, request.user, _action_shown(data), totals, points),
+    )
+
+
+@fight_endpoint
+def action_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Throw one of the action's rolls again (``slot``), or every die of it
+    (an empty one, Reroll's)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    if not isinstance(data.get(SLOT), str):
+        # From a page drawn before this one's script, whose Roll does not say
+        # which: never taken for Reroll.
+        raise ExpeditionRefusal(words().refusals.nothing_seen)
+    return _dice_answer(
+        request,
+        pk,
+        action_due.roll(pk, request.user, _action_shown(data), data[SLOT] or None),
+    )
+
+
+@fight_endpoint
+def action_throw(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Throw the dice the action still owes, the others kept: those of a
+    choice completed by something other than a press on the workbench."""
+    return _dice_answer(request, pk, action_due.throw(pk, request.user))
+
+
+@fight_endpoint
+def action_accept(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Accept the action as the page showed it, with the numbers in its
+    boxes, and write it."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    totals, points = _numbers_sent(data)
+    # In no transaction of this view's: a number that changes the result is
+    # kept, and then refused.
+    event = action_due.accept(pk, request.user, _action_shown(data), totals, points)
+    return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@fight_endpoint
 def workbench_next_actor(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Move the workbench to the next fighter in the turn's order who can
     act: the movement order once initiative is rolled, the Actions order
@@ -272,39 +395,11 @@ def workbench_next_actor(request: HttpRequest, pk: int) -> HttpResponseBase:
     return said_answer(request, pk, workbench.said_of(read), ARRANGED_PANELS)
 
 
-def _bench_shown(data: dict[str, Any]) -> due.BenchShown:
-    """What the page was showing of the workbench and of its roll."""
-    return due.BenchShown(
-        seen=data.get(SEEN),
-        held=whole_number(data.get(HELD)),
-        asked=data.get(ASKED),
-        key=data.get(KEY),
-        shown=data.get(SHOWN),
-    )
-
-
-@game_master_endpoint
-def workbench_state(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Accept the roll the workbench shows (``key``, as ``shown``) with the
-    number in its box (``total``): the site's own, or one thrown at the table.
-    The first commits the choices, and the last writes the action. The page
-    sends the draft, the dice held and the roll asked for as it showed them."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    accepted = due.accept(
-        pk, request.user, _bench_shown(data), whole_number(data.get(TOTAL))
-    )
-    if isinstance(accepted, ExpeditionEvent):
-        return panels_answer(request, pk, accepted, ACTION_PANELS)
-    return said_answer(request, pk, workbench.dice_said(accepted), ARRANGED_PANELS)
-
-
-@game_master_endpoint
+@fight_endpoint
 def reroll(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Throw a roll the page shows (``key``, as ``shown``) again, before it
-    is accepted: the workbench's, or a fighter's for initiative or a survival
-    save. Nothing is held and no line is written."""
+    is accepted: a fighter's for initiative, or a survival save. No line is
+    written."""
     data, error = _parse_json_body(request)
     if error:
         return error
@@ -314,59 +409,17 @@ def reroll(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 
 @game_master_endpoint
-def workbench_resolve(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Resolve the action chosen on the workbench: one that rolls no dice, or
-    whose dice are all held. From a roll's "Accept, roll the rest", which names the roll
-    (``key``), the number in its box (``total``) is accepted and the site
-    rolls every die that follows, in the same press. The page sends the
-    draft, the dice held and the roll asked for as it showed them."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    page = _bench_shown(data)
-    if page.key is None:
-        event = workbench.resolve_chosen(
-            pk, request.user, page.seen, page.held, page.asked
-        )
-    else:
-        event = due.accept_all(pk, request.user, page, whole_number(data.get(TOTAL)))
-    return panels_answer(request, pk, event, ACTION_PANELS)
+def page_from_before(request: HttpRequest, pk: int, **kwargs: Any) -> HttpResponseBase:
+    """Answer a press on the dice box a page still shows from before the
+    Action Resolution panel replaced it (#594): in words, that the page is to
+    be reloaded. Nothing is changed.
+
+    The words alone: that page's script could not run the new panel.
+    """
+    raise ExpeditionRefusal(words().refusals.page_from_before)
 
 
-@game_master_endpoint
-def workbench_set_damage(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Set the damage of the blow the workbench shows resolved by hand: the
-    action's line (``sequence``), the line its damage stood on as the page
-    showed it (``seen``), and the Fatigue and Body it takes."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    outcome = damage_set.set_damage(
-        pk,
-        request.user,
-        whole_number(data.get(SEQUENCE)),
-        whole_number(data.get(SEEN)),
-        whole_number(data.get(FATIGUE)),
-        whole_number(data.get(BODY)),
-    )
-    return set_answer(request, pk, outcome, ACTION_PANELS)
-
-
-@game_master_endpoint
-def start_over(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
-    """Let go of the dice stated for a pairing's blow: the ones the page
-    was showing as held (``stated``)."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    said = words().combat_panel
-    held = combat.start_over(pk, request.user, pairing_id, data.get(STATED))
-    return said_answer(
-        request, pk, said.started_over if held else said.nothing_held, ARRANGED_PANELS
-    )
-
-
-@game_master_endpoint
+@fight_endpoint
 def end_combat(request: HttpRequest, pk: int) -> HttpResponseBase:
     """End the fight at the table: each fight's history line, and the table
     cleared."""
@@ -378,7 +431,7 @@ def end_combat(request: HttpRequest, pk: int) -> HttpResponseBase:
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Undo the line the page said Undo would take back (``sequence``)."""
     data, error = _parse_json_body(request)
@@ -388,7 +441,7 @@ def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
     return panels_answer(request, pk, event, UNDO_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Make survival saves.
 
@@ -408,7 +461,7 @@ def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def fighter_mark_dead(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Record a fighter's (``fighter``) death, with its cause (``cause``)."""
     data, error = _parse_json_body(request)
@@ -418,7 +471,7 @@ def fighter_mark_dead(request: HttpRequest, pk: int) -> HttpResponseBase:
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 
-@game_master_endpoint
+@fight_endpoint
 def fighter_revive(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Bring a dead fighter (``fighter``) back to life."""
     data, error = _parse_json_body(request)

@@ -118,23 +118,18 @@ stance_taken_unknown = "Say whether the stance is taken or let go"
 acts_while_down = "{name} is out of the fight and does nothing"
 # A stated total that is no whole number.
 stated_not_a_number = "State what the dice showed as a whole number"
-# A die the site rolled for a blow on the combat workbench, held, whose
-# faces no longer fit the roll the blow asks for.
-held_faces_do_not_fit = "The dice rolled for this blow no longer fit the roll it asks for: Start over to let them go."
-# A die typed, or Resolve pressed, on a combat workbench that shows the dice
-# as they no longer are: another die was held, or the dice were started over,
-# since it was drawn.
-stated_out_of_step = "The dice for this action have moved on since the page was drawn, and the workbench now asks for a different roll. Nothing was taken. The workbench now shows what it asks for."
+# A die the site rolled whose faces no longer fit the roll that is asked for.
+held_faces_do_not_fit = "The dice rolled no longer fit the roll that is asked for: roll again."
 # A change that acts on what its page was showing (the turn, the day count,
-# the dice held, the workbench's choices, the line Undo offered), asked for without
+# the dice thrown, the workbench's choices, the line Undo offered), asked for without
 # saying what that was. The dashboard's own forms always say, so nothing is
 # drawn again for this one. A press that said what it showed, from a page
 # the record has left behind, is refused in one of the sentences below, and
 # the panels it would have touched are drawn again with it.
 nothing_seen = "The page did not say what it was showing when this was pressed, so nothing was changed. Reload the page and try again."
-# The combat workbench's Start over pressed on a page drawn before the dice
-# held changed.
-start_over_moved_on = "The dice held for these two have changed since the page was drawn. None were let go. The workbench now shows the dice held."
+# A press on the dice box that the Action Resolution panel replaced, from a page
+# left open since before that.
+page_from_before = "The dashboard has been updated since this page was opened, so nothing was changed. Reload the page and try again."
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
 # turn it is now.
 turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun."
@@ -147,19 +142,13 @@ end_turn_moved_on = "Who has still to act has changed since this was asked. No t
 # Undo pressed on a page drawn before the log moved on. {line}: the line
 # Undo would take back now.
 undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone."
-# A die held for two fighters paired the other way round too, while dice are
-# held there and the range would move: the two pairings share one distance.
-# {attacker}, {target}: the other pairing's two, as it names them.
-reverse_facts_locked = "Dice are held on {attacker} → {target}, which stands at the same distance. Start over there to change the range."
-# Part pressed for two fighters while dice are held for them; beside Part too.
-parted_while_held = "Dice are held for these two: Start over lets them go before they are parted."
-# Resolve asked of a fighter's own action (an option aimed at nobody) that the
+# Accept asked of a fighter's own action (an option aimed at nobody) that the
 # engine does not offer them now, or the dashboard does not resolve.
 not_on_own_menu = "{name} has no such option now."
 # A fighter's own action that asks for a die: none is thrown on the dashboard
 # for an action aimed at nobody.
 own_action_rolls = "This option rolls a die here: play it at the table."
-# Resolve asked for a blow from a range: a charge.
+# Accept asked for a blow from a range: a charge.
 charge_at_the_table = "A charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
 # {name}: a character seated in a battle on the hex board that writes to
 # their record, whose own turns write the same wounds.
@@ -192,11 +181,6 @@ undo_nobody_named = "This cannot be undone: the log does not say whose record it
 # reloaded and gave back last shots by what stood then, which nothing can now
 # replay. {name}: the fighter.
 undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoot again, so this cannot be undone. Set the reload by hand if need be. Undo will pass over this line now."
-# Undo of a line that took a Defend or Dodge, by hand or in an action, while
-# dice held since against its fighter, with a response that changed their
-# stance, keep it to hand back. {attacker}, {target}: the two the dice are held
-# for, the target being the fighter.
-undo_stance_dice_held = "Dice are held on {attacker} → {target}, with a response that changed {target}'s stance. Start that attack over before undoing this."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
 # Initiative is rolled only once there is a fight to order: one of the party
@@ -233,30 +217,12 @@ initiative_total_out_of_range = "An initiative total is a whole number from {low
 workbench_moved_on = "The workbench changed in another tab or window; here it is as it now stands. Choose again."
 workbench_option_not_offered = "That option is not one the actor has against this target now."
 workbench_response_not_offered = "That response is not one the target may take against this option."
-# The damage of a blow set by hand on the combat workbench, refused. Each is
-# shown in place of the control, and is the answer to a press.
-# {attacker}, {target}: the two the blow was between. {name}: one of them.
-# A blow of a turn before the one the table is in.
-damage_set_turn_passed = "A turn has begun since this blow: its damage can be set only in the turn it was struck."
-# A blow whose damage was set in its dice's panel, before it was accepted.
-damage_set_already = "The damage of this blow was set before it was accepted. Undo the blow to set it again."
-damage_set_shared = "This blow struck several figures, and their shares agree with one another: its damage cannot be set by hand."
-damage_set_dead = "{name} has died since this blow, and a death stands: the damage can no longer be set."
-damage_set_later = "Undo the later lines for {attacker} or {target} first: the damage of this blow can be set only while it is the last thing that touched them."
-# The two seats no longer hold what the blow left, though no line says why:
-# dice held for another blow have set a stance, for one.
-damage_set_changed = "{attacker} or {target} has changed since this blow (Start over any dice held for them): the damage can be set only while the blow is the last thing that touched them."
-damage_set_parted = "{attacker} is no longer set against {target}, so the blow cannot be played again with its damage set."
-# The blow played again with its own dice no longer plays out as it did:
-# someone beside them, or the pair's facts, have changed since.
-damage_set_replay = "The table around this blow has changed since, and it no longer plays out as it did: its damage cannot be set by hand."
+# The points lost, typed in the Action Resolution panel, refused. {target}: who
+# takes them.
 damage_set_not_aimed = "This action was aimed at nobody: there is no damage of it to set."
 damage_set_amount = "Set each loss to a whole number, 0 or more."
 # Far past any pool: more than the column that keeps the wounds can hold.
 damage_set_past_record = "That is more damage than {target}'s record can hold. Set a smaller loss."
-# Set from a page that showed the blow as it stood before another change
-# to it (another tab's setting, or an undo).
-damage_set_moved_on = "This blow has changed since the page was drawn; here it is as it now stands. Set the damage again."
 
 [list_page]
 title = "Adventure dashboard"
@@ -561,8 +527,9 @@ set_initiative_button = "Set total"
 # Said when Set total is pressed with the total the fighter has. {name}: the
 # fighter. {total}: it.
 initiative_total_same = "{name}'s initiative is already {total}."
-# {roll}, {accept}, {accept_rest}: the buttons of a roll ([roll] below).
-no_dice_note = "Each roll is thrown here and shown before it counts. “{accept}” takes it, “{roll}” throws it again, and a number typed over it, what a player's dice showed, is taken in its place. On the workbench, “{accept_rest}” takes it and rolls the rest of the blow at once."
+# {roll}: a roll's button. {accept}: the one that takes an action
+# ([action_panel] below).
+no_dice_note = "Dice are thrown here and shown before they count. “{roll}” throws one again, and a number from a player's dice can be typed over it. On the workbench, “{accept}” takes the whole action at once."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -616,8 +583,6 @@ from_down = "because the target is down"
 # count (skill, DEX, the weapon, wounds, a strike in close, the range).
 breakdown = "{bonus} to the roll: {position} {where}, {modifier} your modifier, {rest} from the other rules."
 range_label = "Range in hexes (empty: melee)"
-# Under that label in place of an empty box, while dice held fix the range.
-range_none = "Melee"
 modifier_label = "Your modifier"
 unpair_button = "Part them"
 # What a choice of the workbench is called and, in small text under it, its
@@ -696,7 +661,7 @@ left_off_joiner = ", "
 # Said when the same two figures paired the other way round are set at a
 # different distance, as a table set before the two pairings were kept in
 # step can be. {attacker}, {target}: the two on the workbench.
-distance_note = "{target} → {attacker} is set at a different distance. The first die held or blow resolved on the workbench between them, either way round, sets both to the range chosen there."
+distance_note = "{target} → {attacker} is set at a different distance. The next blow accepted between them, either way round, sets both to the range chosen there."
 # After an option's details, what it costs. {cost}: in the engine's words.
 option_cost = "Costs {cost}."
 end_combat_button = "End combat"
@@ -710,18 +675,8 @@ no_combat_to_end = "There is no fight to end"
 stance_unchanged = "Nothing to change: that is how they stand already"
 # Why a fight closed by itself, after "is closed:".
 closed_left = "they are no longer at the table"
-# {totals}: the dice accepted so far for the blow being entered.
-stated_so_far = "Accepted so far: {totals}"
-start_over_button = "Start over"
-started_over = "The dice are let go"
-nothing_held = "No dice are held for those two"
-# The dice held can go no further. {reason}: a refusal, or the words below.
-stated_stale = "The dice held no longer fit. {reason} Start over."
-stated_stale_changed = "The figures have changed since they were thrown."
-# Said when a die is taken and another is owed.
-owed_said = "Taken. Next: {dice} for the {purpose}"
 # What a die of a quick archer's second shot in one action is for, in the
-# roll's label and in owed_said. {purpose}: the rules' word for the roll
+# roll's label. {purpose}: the rules' word for the roll
 # (attack, damage, confirm, fumble).
 second_shot_purpose = "{purpose} of the second shot"
 # On the workbench, for a range chosen at which the actor has no shot and charges.
@@ -774,10 +729,11 @@ set_invalid = "The count is a whole number from 0 to {maximum}"
 # The dice of an action, all thrown before it is accepted.
 [action_panel]
 # A press from a page that shows other dice than are there now.
-moved_on = "These rolls changed in another window. Here they are now. Nothing was recorded."
+moved_on = "These rolls have changed. Here they are now. Nothing was recorded."
 # A press from a page whose dice are the same but do something else now: a
-# fighter was hurt, healed or changed meanwhile.
-result_moved_on = "The result changed after this page was drawn. Here it is now. Nothing was recorded."
+# fighter was hurt, healed or changed meanwhile, or Accept was pressed while a
+# number just typed was still on its way.
+result_moved_on = "The result has changed. Check it, then accept. Nothing was recorded."
 # Accept sent with a number typed in that brings another result.
 number_changed = "That number changed the result. Check it, then accept."
 # Accept with a roll of the action not thrown yet.
@@ -785,6 +741,68 @@ still_to_roll = "Some dice are still to be rolled. Roll them, then accept."
 # Beside a die thrown again because the action came to ask for other dice.
 # {was}, {dice}: the dice before and now.
 die_replaced = "Rolled again: the dice changed from {was} to {dice}."
+heading = "Action Resolution"
+# What each roll is called.
+attack_title = "Attack"
+confirm_title = "Second roll for the critical"
+damage_title = "Damage"
+# A critical hit's further damage rolls.
+second_damage_title = "Second damage roll"
+third_damage_title = "Third damage roll"
+# Any other roll. {purpose}: the rules' word for it (Fumble, Draw dagger).
+other_title = "{purpose} roll"
+# A roll of a quick archer's second shot. {title}: one of those above.
+second_shot_title = "Second shot: {title}"
+# What the attack needs on the d20, your modifier in it. {face}: the lowest that hits.
+# {highest}: the d20's highest. The second when nothing else hits.
+attack_needs = "Needs {face} or higher to hit. A {highest} is a critical."
+attack_needs_highest = "Only a {highest} hits, and it is a critical."
+# What the second roll of a critical is for, the same way.
+confirm_needs = "{face} or higher makes it severe."
+confirm_needs_highest = "Only a {highest} makes it severe."
+# What a roll throws. {dice}: the dice, which alone go in the box, or one of
+# the first two with what comes after them. {stops}: what armour takes off all
+# of a blow's damage.
+dice_then_added = "{dice}, then {modifier} is added"
+dice_then_taken_off = "{dice}, then {modifier} is taken off"
+throws = "{dice}."
+damage_less_armour = "{dice}. Armour stops {stops}."
+more_damage = "{dice} more."
+# In the gray damage row of an attack that did none.
+no_damage = "No damage."
+# Any other roll made against a number.
+other_needs = "{dice}. Needs {target} or higher."
+other_needs_or_less = "{dice}. Needs {target} or less."
+# What the second roll of a critical came to.
+severe = "Severe critical"
+not_severe = "Ordinary critical"
+# The points the target loses, after armour. The legend names the two boxes
+# where they stand under both shots of a quick archer.
+points_legend = "Points lost to both shots"
+fatigue_label = "Fatigue lost"
+body_label = "Body lost"
+# Beside them once other points are typed in.
+by_dice = "The dice give {fatigue} Fatigue and {body} Body."
+roll_button = "Roll"
+# Throws every die again.
+reroll_button = "Reroll"
+# In place of Accept while a die is still to be rolled.
+roll_owed_button = "Roll the dice"
+accept_button = "Accept and resolve action"
+# In place of a roll's result, for a number its dice cannot show.
+cannot_show = "{dice} shows {minimum} to {maximum}."
+# The same for the points.
+points_wrong = "Enter a whole number, 0 or more."
+# Beside a number typed that was refused or could not be sent, while the rest
+# of the panel is still for the one before it.
+not_saved = "Not saved yet. Press Enter in the box to save it."
+# Under Accept meanwhile.
+correct_first = "Correct the number marked above first."
+# Read out by a screen reader when the dice are thrown or changed: each roll
+# (the second for damage), then the points.
+row_said = "{title}: {total}, {verdict}."
+row_said_plain = "{title}: {total}."
+loss_said = "{fatigue} Fatigue and {body} Body lost."
 
 # How the dashboard and its log name dice. A die goes by its number of faces,
 # "1d10", as the rules write it; these are the dice with a name of their own.
@@ -809,8 +827,6 @@ roll_button = "Roll"
 accept_button = "Accept"
 # Where several rolls wait together: takes every one at the number shown.
 accept_all_button = "Accept all"
-# On the workbench: takes the number shown and rolls every die that follows it.
-accept_rest_button = "Accept, roll the rest"
 # Under Accept all where several rolls wait together and it takes them all: why
 # it is off, while the number in any of their boxes is none its dice can show.
 set_why_not = "A number above is one its dice cannot show. Its row says what they can show."
@@ -848,8 +864,6 @@ saves_newly_due = "A survival save is now waiting to be accepted: {names}"
 # The two together, when the press wrote a log line as well. {said}: that line;
 # {saves}: the words above.
 said_with_saves = "{said}. {saves}"
-# After it, when the roll adds to the die. {modifier}: signed.
-counted = "The {modifier} added to it is counted in that."
 # When a roll that cannot fail adds to the dice. {modifier}: signed.
 adds = "{modifier} is added to the dice."
 # And the rules' own word on the roll, when they give one.
@@ -1018,12 +1032,12 @@ undone = "Undone: {line}"
 # as they now stand.
 undo_pools_now = "{name} now has Fatigue {fatigue} and Body {body}"
 # And for one whose stance or weapon has changed since the line being undone;
-# and under the line of dice let go (by Start over or the turn moving on),
-# for a target whose stance has changed since the dice were held.
+# and under the line of old held dice let go, for a target whose stance has
+# changed since the dice were held.
 undo_left_table = "{name}'s stance or weapon has changed since, and is left as it is"
 # For a pairing the combat workbench set up for a blow, which holds other
-# facts or dice since, and is left at the table: under an undo of the blow,
-# or under the line of the dice let go.
+# facts since, and is left at the table: under an undo of the blow, or under
+# the line of old held dice let go.
 undo_pairing_left = "{attacker} against {target} has changed since, and is left as it is"
 # Above the log. The button, what it would undo, and why it cannot.
 undo_button = "Undo"
@@ -1090,33 +1104,17 @@ action_against = " at {target}"
 action_summary = "{summary}{stated}"
 # Between the summaries of one action that is two, a quick archer's two shots.
 action_summary_joiner = "; then "
-# Dice the site rolled for a blow on the combat workbench, set aside unused
-# by Start over, so that no roll is thrown away unseen. {totals}: each die's
+# Dice held for a blow by the release before the Action Resolution panel, typed
+# or rolled, set aside unused, so that no roll is thrown away unseen. {totals}: each die's
 # total, joined by dice_set_aside_joiner.
 dice_set_aside = "Dice rolled for {attacker}'s blow at {target} set aside unused: {totals}"
 dice_set_aside_joiner = ", "
-# Dice held for a blow, let go with what was set up to hold them: a line of
-# its own when Start over lets go of dice typed in and something set up is
-# left as it is; and under the turn's line, for dice still held when the
-# turn moved on.
-dice_let_go = "Dice held for {attacker}'s blow at {target} were let go"
-# The damage of a blow set by the {game_master}'s hand: the action played
-# again with the loss set. {attacker}, {target}: the two. {fatigue},
-# {body}: the loss set. {rules_fatigue}, {rules_body}: what the rules gave.
-# {replaces}: damage_set_replaces when it was set before, else nothing.
-# Under it, the rules' own lines for the action played again.
-damage_set = "The {game_master} set the damage of {attacker}'s blow on {target}: {fatigue} Fatigue and {body} Body; the rules gave {rules_fatigue} Fatigue and {rules_body} Body{replaces}"
-damage_set_replaces = ", in place of the {fatigue} Fatigue and {body} Body set before"
-# Among those lines, in place of the rules' line for the damage. {name}:
-# who takes it.
+# Under an action whose damage was set by hand before it was accepted, in place
+# of the rules' line for the damage. {name}: who takes it.
 damage_set_line = "{name} takes {fatigue} Fatigue and {body} Body, set by the {game_master}"
 # Under an action whose damage was set before it was accepted. {fatigue},
 # {body}: what its dice gave.
 damage_by_dice = "The dice gave {fatigue} Fatigue and {body} Body"
-# Under the setting's line, when the action played again asked for other
-# rolls than the blow did, and some of the blow's dice answered nothing.
-# {totals}: each die's total, joined by dice_set_aside_joiner.
-damage_set_left_over = "The blow's dice the setting no longer asked for, set aside: {totals}"
 # Ends the line when dice of it were thrown at the table and typed in, not
 # rolled here; else nothing.
 action_stated = ", dice typed in"
@@ -1191,9 +1189,6 @@ waiting = "Saving the last change before closing…"
 not_kept = "A change was not saved; the sheet says which. Close again to close it without that change."
 # Said when the sheet did not say in time that its saves had finished.
 no_answer = "The sheet did not say its saves had finished. Close again to close it anyway."
-# On a combat pairing whose dice are being stated, when the sheet of a
-# fighter in it was changed in the panel since: its figures may differ.
-held_dice_changed = "A sheet in this pairing was changed while these dice were held. Check the numbers, or Start over."
 
 # The combat workbench, in the combat panel: the Game Master chooses one
 # action at a time, an actor and a target, one of the actor's options and
@@ -1204,6 +1199,9 @@ actor_label = "Select actor"
 target_label = "Select target"
 # The first entry of either list, chosen while nobody is.
 choose_one = "Choose…"
+# A choice made while the page was still sending something else, whose answer
+# no longer offers it: another fighter's turn, or another option.
+choice_not_made = "Your last choice was not made: the workbench had moved on. Choose again."
 # The last entry of Select target: for an option aimed at nobody.
 nobody = "Nobody (an option aimed at nobody)"
 # An entry of Select actor, which lists the fighters in the turn's order, and
@@ -1218,14 +1216,12 @@ next_actor_button = "Next actor"
 select_pairing_button = "Select"
 # Beside Select when the pairing's two are already the actor and target.
 pairing_chosen = "These two are chosen on the workbench."
-# Beside a pairing on that list while dice are held for it.
-pairing_held = "dice held"
 # Select actor and Next actor run in the turn's order: the movement order
 # once initiative is rolled, the Actions order before. Next actor goes to the
 # next fighter who can act and has not yet acted this turn, round to the top
 # of the order; this when there is nobody else.
 next_actor_none = "Everyone else in the turn's order has acted this turn or cannot act."
-# Beside the dice and Resolve once the actor has taken their action for the
+# In place of the choices once the actor has taken their action for the
 # turn (one a turn). {next_actor}: next_actor_button. The second when
 # everyone else has acted or cannot act; {next_turn}: the combat panel's
 # next_turn_button.
@@ -1330,21 +1326,6 @@ target_has_acted = "{name} has acted this turn: a response now is the {game_mast
 response_spends_action = "{responses} now uses up {name}'s action for this turn."
 # {target}: who is attacked. {responses}: what they can choose.
 choose_response_first = "Choose {target}'s response: {responses}."
-# The dice held are every die the attack rolls.
-every_die_in = "Every die is in."
-rolls_no_dice = "The option chosen rolls no dice here."
-# Above the locked choices while dice are held for the pair.
-dice_held = "Dice are held for {actor} against {target}: Start over to change the choices."
-dice_legend = "Dice"
-# There only while pressing it would do something: the first once every die of
-# an attack is held; the second for an action that rolls no dice.
-resolve_button = "Resolve the attack"
-resolve_own_button = "Take this action"
-# Refused with, when either is asked for while a roll waits to be accepted.
-# {accept}, {accept_rest}: that roll's own buttons.
-resolve_waits = "Accepting the last roll resolves it: “{accept}”, or “{accept_rest}”."
-# Under the dice: what every die held would do, nothing written yet.
-outcome_before_heading = "If resolved now:"
 # Above the choices once an action is resolved, as its line was written,
 # while the workbench moves on to the next actor: until the next action is
 # resolved or this one undone. {actor}, {target}: whose it was, and at whom;
@@ -1355,11 +1336,3 @@ last_own_heading = "Last resolved: {actor}'s own action."
 outcome_would_take = "{name} would take {fatigue} Fatigue and {body} Body."
 outcome_took = "{name} took {fatigue} Fatigue and {body} Body."
 outcome_unhurt = "Nobody is hurt."
-# Under a blow resolved: the {game_master}'s override of its damage.
-# {target}: who it struck.
-set_summary = "Set the damage to {target} by hand"
-set_fatigue_label = "Fatigue"
-set_body_label = "Body"
-set_button = "Set"
-# Said when Set is pressed with what the blow already takes.
-set_same = "{target} already takes {fatigue} Fatigue and {body} Body from this blow."

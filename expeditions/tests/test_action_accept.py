@@ -13,7 +13,7 @@ from django.db.models import F
 
 from characters.models import MAX_INT_FIELD_VALUE, Character
 from characters.services import MAX_POOL_DAMAGE
-from expeditions import action_due, damage_set, workbench
+from expeditions import action_due, undo, workbench
 from expeditions.damage_set import (
     LOSS_BODY,
     LOSS_FATIGUE,
@@ -190,6 +190,36 @@ class RollTest(PressTestCase):
         )
         recorded = self.accept().payload[ROLLS][1]
         self.assertEqual((recorded[ROLL_STATED], recorded[ROLL_AGAIN]), (True, 1))
+
+    def test_the_line_says_rolled_or_typed_and_how_often_roll_was_pressed(self):
+        """More than none is said; none is not."""
+        log = words().log
+        miss = self.face - 1
+        for presses, typed, accepted in (
+            (0, None, log.rolled_faces.format(faces=miss, again="")),
+            (1, None, log.rolled_faces.format(faces=miss, again=log.rolled_again_once)),
+            (
+                3,
+                miss - 1,
+                log.stated_faces.format(
+                    total=miss - 1, again=log.rolled_again.format(times=3)
+                ),
+            ),
+        ):
+            with self.subTest(presses=presses):
+                ActionDue.objects.all().delete()
+                self.throw(miss)
+                for _press in range(presses):
+                    self.roll_again(ATTACK_SLOT, miss)
+                if typed is not None:
+                    self.change({ATTACK_SLOT: typed})
+                event = self.accept()
+                self.assertTrue(
+                    any(f"1d20: {accepted}" in line for line in event.lines),
+                    event.lines,
+                )
+                undo.undo(self.expedition.pk, self.game_master, event.sequence)
+                self.chosen()
 
     def test_an_action_the_sheet_took_away_is_refused_in_words(self):
         """The sword laid down on the sheet after the page was drawn."""
@@ -524,27 +554,6 @@ class AcceptTest(PressTestCase):
             str(refused.exception),
             words().refusals.damage_set_past_record.format(target="Kael"),
         )
-
-    def test_the_damage_set_by_hand_after_leaves_such_a_blow_alone(self):
-        self.bitten()
-        self.change(points=(1, 2))
-        event = self.accept()
-        left = self.pools()
-        already = words().refusals.damage_set_already
-        self.expedition.refresh_from_db()
-        control = damage_set.setting(self.expedition, event)
-        self.assertEqual(control.why_not, already)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            damage_set.set_damage(
-                self.expedition.pk,
-                self.game_master,
-                event.sequence,
-                event.sequence,
-                0,
-                0,
-            )
-        self.assertEqual(str(refused.exception), already)
-        self.assertEqual(self.pools(), left)
 
 
 @with_fixed_wording

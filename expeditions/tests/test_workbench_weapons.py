@@ -38,7 +38,7 @@ from expeditions.seating import (
     weapon_held,
     weapon_kept,
 )
-from expeditions.table import ENGINE_PAYLOAD
+from expeditions.table import ENGINE_PAYLOAD, play
 from expeditions.wording import words
 
 from .helpers import pair, with_fixed_wording
@@ -85,11 +85,9 @@ class WeaponsTestCase(ResolveTestCase):
         return {option.letter: option.name for option in read.shown_options}
 
     def take(self, letter: str, **facts: str):
-        """Choose Kael's option facing the wolf and press Resolve."""
+        """Choose Kael's option facing the wolf and accept it."""
         self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter, **facts)
-        return workbench.resolve_chosen(
-            self.expedition.pk, self.game_master, self.read().mark, 0, ""
-        )
+        return self.resolve_now()
 
     def kael_seat(self) -> Seat:
         return Seat.objects.get(member=self.kael)
@@ -138,7 +136,7 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         """The change is resolved on the pair's table, the menu it was read
         from: the mace in hand, the broadsword dropped at his feet. It is his
         action for the turn, aimed at nobody: the workbench moves on (#520),
-        the wolf's Defend is left as it was, and there is no damage to set."""
+        and the wolf's Defend is left as it was."""
         combat.set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
@@ -157,13 +155,13 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         read = self.read()
         self.assertNotEqual(read.actor, self.kael_ref)
         self.assertTrue(workbench._has_acted(self.expedition, self.kael_ref))
-        # Shown as his own action: no blow's heading, no losses, no setting.
+        # Shown as his own action: no blow's heading, no losses.
         last = read.last_blow
         assert last is not None
         self.assertEqual(
             last.heading, words().workbench.last_own_heading.format(actor="Kael")
         )
-        self.assertEqual((last.losses, last.setting), ((), None))
+        self.assertEqual(last.losses, ())
 
     def test_undo_takes_the_change_back(self):
         self.facing_the_wolf()
@@ -347,9 +345,7 @@ class MountedOnlyWeaponTest(WeaponsTestCase):
                     line = self.offered(self.choose(**alone))[letter]
                     self.assertIn(get_item_name(taken), line)
                     self.choose(**alone, letter=letter)
-                    event = workbench.resolve_chosen(
-                        self.expedition.pk, self.game_master, self.read().mark, 0, ""
-                    )
+                    event = self.resolve_now()
                     seat = self.kael_seat()
                     undo.undo(self.expedition.pk, self.game_master, event.sequence)
                     self.assertEqual(seated(seat, 1).weapon.item_id, taken)
@@ -361,8 +357,15 @@ class MountedOnlyWeaponTest(WeaponsTestCase):
                 with self.subTest(letter=letter, within_reach=within_reach):
                     pairing.attacker = self.arm(in_hand, within_reach, lying=lying)
                     pairing.range_hexes = int(facts["range"] or 0) or None
-                    played = combat.play_held(pairing, letter, HeldDice([]))
-                    told = [event[ENGINE_PAYLOAD] for event in played.told]
+                    laid, option = combat.laid_attack(pairing, letter)
+                    events = play(
+                        laid.state,
+                        laid.state.combatants[0],
+                        option,
+                        HeldDice([]),
+                        modifier=0,
+                    )
+                    told = [event[ENGINE_PAYLOAD] for event in events]
                     self.assertIn(
                         get_item_name(taken),
                         [payload.get("weapon") for payload in told if payload],
@@ -371,7 +374,7 @@ class MountedOnlyWeaponTest(WeaponsTestCase):
 
 class AStanceFacingATargetTest(WeaponsTestCase):
     """Defend and Dodge taken as his own action facing the wolf: the stance
-    is his, written on his seat when Resolve is pressed, and the wolf's own
+    is his, written on his seat when Accept is pressed, and the wolf's own
     stance is left as it was. The rules offer Defend in melee and Dodge
     from a range."""
 

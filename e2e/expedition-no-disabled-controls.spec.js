@@ -3,8 +3,10 @@
  * something (#582): one that would be refused or do nothing is left out, not
  * grayed. This walks the dashboard from an expedition with nobody in it to a
  * fight that is over, and at each step looks for a control that is there and
- * disabled. The one exception is the dice of an attack being set up, which
- * keep their place, gray, and say what to choose next.
+ * disabled. There are three exceptions, all in the Action Resolution panel: the
+ * whole panel while a choice is wanting, which keeps its place, gray, and says
+ * what to choose next; the Damage row of an attack that did none; and Accept
+ * beside a number that cannot be used.
  */
 
 const {
@@ -13,10 +15,10 @@ const {
 const { uniqueName } = require('./unique-name');
 const {
     BY_HAND, COMBAT, CONFIRM_YES, EXPEDITION_POSTS, INITIATIVE_ROLLS, NEXT_TURN, TURN_OVER, WORKBENCH, WORKBENCH_LINE,
-    WORKBENCH_ROLL, WORKBENCH_ROLL_THROWN, WORKBENCH_ROLL_WAITING,
     acceptEveryInitiative, addBeastNamed, addMember, armWith, armWithASword, chooseAndPaint, chooseOnTheWorkbench,
     chooseThePricedAttack, deleteBattlesNamed, deleteExpeditionsNamed, disabledControls, fighterRef, inTheDatabase,
-    onALiveBoard, openByHand, othersCards, partyCards, setFatigue, setMonsterBody, startExpedition, stateOnTheWorkbench, untilPainted,
+    onALiveBoard, openByHand, othersCards, partyCards, setFatigue, setMonsterBody, startExpedition, untilPainted,
+    ACTION, ACTION_WAITING, ACTION_THROWN, ACTION_ACCEPT, ACTION_REROLL, ACTION_WHY_NOT, ATTACK_ROLL, DAMAGE_ROLL, actionRow, actionBox, typeOnTheAction, resolveWithAttack,
 } = require('./expedition');
 
 const ACTOR = '#expedition-workbench-actor';
@@ -116,35 +118,46 @@ print("{}")
         await chooseOnTheWorkbench(page, { actor: beastRef, target: memberRef, letter: null });
         await noneDisabled(page, 'a target');
         await chooseAndPaint(page, () => bench.locator('[data-option-attack] input').first().check());
-        await expect(bench.locator(WORKBENCH_ROLL_WAITING)).toBeVisible();
-        await expect(bench.locator(`${WORKBENCH_ROLL}-accept`)).toBeDisabled();
-        await expect(bench.locator('#expedition-workbench-resolve')).toHaveCount(0);
+        // The one panel drawn gray (#594): while a choice is wanting, all of
+        // it, what to choose said over it.
+        await expect(bench.locator(ACTION_WAITING)).toBeVisible();
+        await expect(bench.locator(ACTION_WHY_NOT)).toHaveText(/\S/);
+        await expect(bench.locator(`${ACTION} :is(button[type="submit"], input:not([type="hidden"])):enabled`)).toHaveCount(0);
         await noneDisabled(page, 'the dice waiting for a response');
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
-        await expect(bench.locator(WORKBENCH_ROLL_THROWN)).toBeVisible();
-        await noneDisabled(page, 'everything chosen');
-        await page.locator(`${WORKBENCH_ROLL}-total`).fill('99');
-        await expect(bench.locator(`${WORKBENCH_ROLL}-accept`)).toBeHidden();
-        await noneDisabled(page, 'a number the die cannot show');
-
+        await expect(bench.locator(ACTION_THROWN)).toBeVisible();
         const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
         expect(face, 'a total that misses without a natural 1').toBeGreaterThan(2);
-        await stateOnTheWorkbench(page, face);
-        await expect(bench.locator('#expedition-workbench-held')).toBeVisible();
-        await noneDisabled(page, 'dice held');
+        await typeOnTheAction(page, face);
+        await expect(bench.locator(`${ACTION} :disabled`)).toHaveCount(0);
+        await noneDisabled(page, 'a hit');
 
-        // The beast felled, the dice held for it go no further: what is left
-        // is to start over. Then the member has nobody to attack, and Undo
+        // The damage of a miss, its row gray and saying there is none.
+        await typeOnTheAction(page, face - 1);
+        await expect(bench.locator(`${ACTION} :disabled`)).toHaveCount(4);
+        await expect(bench.locator(`${actionRow(DAMAGE_ROLL)}.is-off :disabled`)).toHaveCount(4);
+        await noneDisabled(page, 'a miss');
+
+        // And Accept beside a number that cannot be used, with why.
+        await bench.locator(actionBox(ATTACK_ROLL)).fill('99');
+        await expect(bench.locator(ACTION_ACCEPT)).toBeDisabled();
+        await expect(bench.locator(ACTION_ACCEPT)).toHaveAccessibleDescription(/\S/);
+        await expect(bench.locator(ACTION_REROLL)).toBeEnabled();
+        await noneDisabled(page, 'a number the die cannot show');
+        await bench.locator(actionBox(ATTACK_ROLL)).fill(String(face - 1));
+        await expect(bench.locator(ACTION_ACCEPT)).toBeEnabled();
+
+        // The beast felled, its dice go no further, and the page says to
+        // choose another. Then the member has nobody to attack, and Undo
         // stands the beast up again.
         await setMonsterBody(page, -99);
-        await expect(bench.locator('#expedition-workbench-dice-why-not')).toBeVisible();
-        await expect(bench.locator('#expedition-workbench-responses-why-not')).toHaveCount(0);
-        await noneDisabled(page, 'dice held for one who has fallen');
-        await untilPainted(page, EXPEDITION_POSTS.startOver, () => bench.locator('#expedition-workbench-start-over').click());
-        await noneDisabled(page, 'the dice let go');
+        await expect(bench.locator(ACTION_WHY_NOT)).toBeVisible();
+        await expect(bench.locator(ACTION_THROWN)).toHaveCount(0);
+        await expect(bench.locator('#expedition-workbench-responses-why-not')).toHaveText(await bench.locator(ACTION_WHY_NOT).innerText());
+        await noneDisabled(page, 'the actor fallen');
         await chooseAndPaint(page, () => bench.locator(ACTOR).selectOption(memberRef));
         await expect(bench.locator(`${TARGET} option:not([value=""])`)).toHaveCount(1);
-        await expect(bench.locator(WORKBENCH_ROLL_WAITING)).toHaveCount(0);
+        await expect(bench.locator(ACTION_WAITING)).toHaveCount(0);
         await expect(page.locator('#expedition-end-turn')).toBeVisible();
         await noneDisabled(page, 'the last enemy down');
         await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click(UNDO));
@@ -153,10 +166,10 @@ print("{}")
 
         // A whole turn of misses: the beast's, then the member's.
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
-        await stateOnTheWorkbench(page, face - 1);
+        await resolveWithAttack(page, face - 1);
         await noneDisabled(page, 'one has acted');
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
-        await stateOnTheWorkbench(page, Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face')) - 1);
+        await resolveWithAttack(page, Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face')) - 1);
         await expect(bench.locator(TURN_OVER)).toBeVisible();
         await expect(page.locator(`${COMBAT} [data-focus-key^="select-"]`)).toHaveCount(0);
         await noneDisabled(page, 'the turn over');

@@ -20,7 +20,7 @@ from django.db import transaction
 from django.test import SimpleTestCase
 
 from characters.models import Character
-from expeditions import combat, damage_set, encounters, seating, services, workbench
+from expeditions import combat, encounters, seating, services, workbench
 from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_FIGHT_CLOSED,
@@ -35,7 +35,8 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import Party, PartyMembership, seat_character
 
-from .helpers import hold_total, pair, response_wanted
+from .helpers import pair, response_wanted
+from .older_release import hold_the_old_way
 from .test_create_character import CreateCharacterTestCase
 from .test_resolve import Named
 from .test_workbench_resolve import DAMAGE_FACE
@@ -133,44 +134,16 @@ class TheWorkbenchAfterItsTargetHasLeftTest(MiraIsTheTargetTestCase):
                 )
                 self.assertEqual(moved.actor, read.next_actor)
 
-    def test_the_dice_and_resolve_ask_for_a_target_as_the_page_does(self):
+    def test_an_accept_asks_for_a_target_as_the_page_does(self):
         """Refused for what the page says is missing, and not as a page out
         of date, which this one is not."""
-        for name, press in (
-            (
-                "accept",
-                lambda mark: hold_total(
-                    self.expedition.pk, self.game_master, mark, 10, 0, ""
-                ),
-            ),
-            (
-                "accept all",
-                lambda mark: workbench.resolve_chosen(
-                    self.expedition.pk,
-                    self.game_master,
-                    mark,
-                    0,
-                    "",
-                    accepted=HeldDie(10),
-                ),
-            ),
-            (
-                "resolve",
-                lambda mark: workbench.resolve_chosen(
-                    self.expedition.pk, self.game_master, mark, 0, ""
-                ),
-            ),
-        ):
-            for response in self.RESPONSES:
-                with (
-                    self.subTest(press=name, response=response),
-                    self.mira_gone(response),
-                ):
-                    with self.assertRaises(ExpeditionRefusal) as refused:
-                        press(self.read().mark)
-                    self.assertEqual(
-                        str(refused.exception), words().workbench.choose_target_first
-                    )
+        for response in self.RESPONSES:
+            with self.subTest(response=response), self.mira_gone(response):
+                with self.assertRaises(ExpeditionRefusal) as refused:
+                    self.resolve_now()
+                self.assertEqual(
+                    str(refused.exception), words().workbench.choose_target_first
+                )
 
     def test_a_page_drawn_before_they_left_is_refused_once_and_drawn_again(self):
         self.aim_at_mira(DEFENDING)
@@ -202,56 +175,23 @@ class EveryOtherPressAfterAFighterHasLeftTest(MiraIsTheTargetTestCase):
         )
         self.leaves_on_the_party_page()
 
-    def start_the_dice_over(self) -> bool:
-        pairing = self.expedition.pairings.get(attacker__member=self.kael)
-        return combat.start_over(
-            self.expedition.pk,
-            self.game_master,
-            pairing.pk,
-            combat.stated_mark(pairing.stated),
-        )
-
     def assert_it_cleared_her(self) -> None:
         self.assertFalse(Seat.objects.filter(member=self.mira).exists())
         self.assertIn(KIND_FIGHT_CLOSED, self.kinds())
 
-    def test_dice_stated_and_rolled(self):
-        for hold in (
-            lambda: self.state(self.hit()),
-            lambda: self.roll(Named((self.hit(),), (DAMAGE_FACE,))),
-        ):
-            self.attack_chosen()
-            self.answers(workbench.RESPONSE_NONE)
-            self.mira_leaves_with_everything()
-            self.assertTrue(hold().held)
-            self.assert_it_cleared_her()
-            self.start_the_dice_over()
-            self.comes_back()
-
-    def test_resolve_and_the_damage_set_by_hand(self):
+    def test_an_action_accepted(self):
         self.attack_chosen()
         self.answers(workbench.RESPONSE_NONE)
         self.mira_leaves_with_everything()
-        action = self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
-        self.assert_it_cleared_her()
-        self.comes_back()
-        self.mira_leaves_with_everything()
-        shown = damage_set.setting(
-            Expedition.objects.get(pk=self.expedition.pk), action
-        )
-        assert shown is not None
-        self.assertEqual(shown.why_not, "")
-        damage_set.set_damage(
-            self.expedition.pk, self.game_master, action.sequence, shown.seen, 0, 0
-        )
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         self.assert_it_cleared_her()
 
-    def test_start_over(self):
+    def test_dice_held_the_old_way_let_go(self):
         self.attack_chosen()
         self.answers(workbench.RESPONSE_NONE)
-        self.state(self.hit())
+        hold_the_old_way(self.expedition.pk, self.game_master, HeldDie(self.hit()))
         self.mira_leaves_with_everything()
-        self.assertTrue(self.start_the_dice_over())
+        combat.let_go_of_old_dice(self.expedition.pk, self.game_master)
         self.assert_it_cleared_her()
 
     def test_a_stance_and_make_ready(self):
@@ -315,27 +255,15 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
     its press does, though the press takes the seat first."""
 
     def why_no_press(self) -> str:
-        """Why the action chosen cannot be taken: ``""`` with a roll to
-        accept, else as beside Resolve."""
-        read = self.read()
-        return read.resolve_why_not if read.dice_why_not else ""
+        """Why the action chosen cannot be taken, as the panel says."""
+        return workbench.action_why_not(self.read())
 
-    def assert_resolve_does_as_shown(self) -> None:
-        """Accept all, or Resolve where no roll waits, pressed is refused in
-        the words beside it, or, with none beside it, taken."""
-        read = self.read()
-        rolls = not read.dice_why_not
+    def assert_accept_does_as_shown(self) -> None:
+        """Accept pressed is refused in the words the panel shows, or, with
+        none shown, taken."""
         why_not = self.why_no_press()
         try:
-            workbench.resolve_chosen(
-                self.expedition.pk,
-                self.game_master,
-                read.mark,
-                0,
-                read.asked_mark,
-                accepted=HeldDie(A_HIT_FACE, (A_HIT_FACE,)) if rolls else None,
-                roller=Named((DAMAGE_FACE,)),
-            )
+            self.resolve_now(Named((A_HIT_FACE,), (DAMAGE_FACE,)))
         except ExpeditionRefusal as refusal:
             self.assertEqual(str(refusal), why_not)
         else:
@@ -374,7 +302,7 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
                     offered = self.offered()
                     self.assertNotEqual(offered, engaged)
                     with self.taken_back():
-                        self.assert_resolve_does_as_shown()
+                        self.assert_accept_does_as_shown()
                     # A press that takes her seat changes nothing of it.
                     self.change(modifier="1")
                     self.assertFalse(Seat.objects.filter(member=self.mira).exists())
@@ -382,7 +310,7 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
                     self.change(letter=self.the_attack(self.read()).letter)
                     self.answers(workbench.RESPONSE_NONE)
                     self.assertEqual(self.why_no_press(), "")
-                    self.assert_resolve_does_as_shown()
+                    self.assert_accept_does_as_shown()
 
     def test_an_archer_with_her_still_beside_him_stays_engaged(self):
         engaged = self.an_archer_held_by_mira()
@@ -393,49 +321,17 @@ class WhatThePageOffersThePressTakesTest(MiraIsTheTargetTestCase):
                 self.change(letter=letter)
                 if self.read().responses:
                     self.answers(workbench.RESPONSE_NONE)
-                self.assert_resolve_does_as_shown()
+                self.assert_accept_does_as_shown()
 
-    def test_the_damage_of_a_blow_on_her_is_not_set_once_she_has_left(self):
-        """Issue #558: off with its reason, and refused in the same words,
-        before the table has heard she left and after."""
+    def test_a_blow_on_her_is_not_shown_while_she_is_away(self):
         self.aim_at_mira(response=workbench.RESPONSE_NONE)
-        action = self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
-
-        def shown() -> damage_set.Setting:
-            return damage_set.setting(
-                Expedition.objects.get(pk=self.expedition.pk), action
-            )
-
-        self.assertEqual(shown().why_not, "")
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         for gone in self.ways_to_be_gone():
             with self.subTest(gone=gone.__name__), self.taken_back():
                 gone()
-                blow = self.read().last_blow
-                if gone == self.leaves_on_the_party_page:
-                    # Nor is the blow shown while she is away.
-                    self.assertIsNone(blow)
-                else:
-                    assert blow is not None
-                    self.assertEqual(blow.setting, shown())
-                for heard in (False, True):
-                    if heard:
-                        self.takes(combat.PRONE)
-                        self.lets_go(combat.PRONE)
-                        self.assertFalse(Seat.objects.filter(member=self.mira).exists())
-                    now = shown()
-                    self.assertEqual(now.why_not, words().refusals.damage_set_replay)
-                    if gone == self.gone_and_back_on_the_party_page:
-                        self.assertEqual(now.target, self.mira.name)
-                    with self.assertRaises(ExpeditionRefusal) as refused:
-                        damage_set.set_damage(
-                            self.expedition.pk,
-                            self.game_master,
-                            action.sequence,
-                            now.seen,
-                            0,
-                            0,
-                        )
-                    self.assertEqual(str(refused.exception), now.why_not)
+                self.assertEqual(
+                    self.read().last_blow is None, gone == self.leaves_on_the_party_page
+                )
 
     def test_an_encounter_cleared_ends_the_fight_whoever_else_has_left(self):
         """Mira, set against a figure of another encounter or it against her,
@@ -542,7 +438,8 @@ class AResponseGoesWithWhoeverLeavesTest(MiraIsTheTargetTestCase):
                     read = self.read()
                     self.assertEqual((read.target, read.response), (self.mira_ref, ""))
                     self.assertEqual(
-                        read.resolve_why_not, response_wanted("Mira", DEFENDING)
+                        workbench.action_why_not(read),
+                        response_wanted("Mira", DEFENDING),
                     )
 
     def test_one_back_before_the_table_heard_is_as_one_never_seated(self):

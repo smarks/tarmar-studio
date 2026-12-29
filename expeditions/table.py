@@ -36,7 +36,7 @@ from tarmar_engine.state import BattleState, CombatantState, GroundWeapon, Weapo
 from battle.mounted_only import OnFootRunner
 from battle.profiles import tarmar_engine_profile
 
-from .dice import DieOwed, StatedDice
+from .dice import DieOwed, HeldDice
 from .models import ARC_FRONT
 from .wording import words
 
@@ -399,8 +399,8 @@ def play(
         The engine's events, in order.
 
     Raises:
-        expeditions.dice.DieOwed: The dice are stated ones, and the engine
-            asked for one not stated yet. A die of a quick archer's second
+        expeditions.dice.DieOwed: The engine asked for a die the dice do not
+            hold, and they roll none. A die of a quick archer's second
             shot, which the engine looses in the same action as the first,
             is named as the second shot's (``second_shot_purpose``), so the
             box asks for it as a die of its own.
@@ -446,5 +446,5 @@ def begin_turn(state: BattleState) -> None:
     for figure in state.combatants:
         figure.reset_for_turn()
     TurnRunner(
-        state, StatedDice(), lambda event: None, tarmar_engine_profile()
+        state, HeldDice([]), lambda event: None, tarmar_engine_profile()
     ).start_of_turn_missile_state()

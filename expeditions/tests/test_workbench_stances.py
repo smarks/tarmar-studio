@@ -18,14 +18,16 @@ from contextlib import contextmanager
 from django.utils.html import escape
 
 from characters.models import Character
-from expeditions import combat, workbench
+from expeditions import action_due, combat, workbench
+from expeditions.dice import HeldDie
 from expeditions.models import ARC_REAR, Pairing, Seat
 from expeditions.resolve import PAYLOAD_SETUP
 from expeditions.seating import DEFENDING, DODGING, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import response_wanted
+from .helpers import action_shown, response_wanted
+from .older_release import hold_the_old_way
 from .test_encounter_views import found
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
@@ -88,7 +90,7 @@ class TheStanceShownIsKeptTest(AStanceAlreadyHeldTestCase):
                 self.takes(stance)
                 read = self.attack_chosen()
                 self.assertEqual(read.response, stance)
-                self.assertEqual(read.dice_why_not, "")
+                self.assertEqual(workbench.action_why_not(read), "")
                 held = next(one for one in read.shown_responses if one.chosen)
                 self.assertEqual((held.value, held.why_not), (stance, ""))
                 assert read.exchange is not None
@@ -130,24 +132,6 @@ class TheStanceShownIsKeptTest(AStanceAlreadyHeldTestCase):
         self.wolf.refresh_from_db()
         self.assertEqual((self.wolf.fatigue_damage, self.wolf.body_damage), (0, 0))
         self.assertTrue(any(f"[{face}]" in line for line in event.lines))
-
-    def test_roll_for_me_then_resolve_keeps_it_and_undo_hands_all_back(self):
-        self.takes(DEFENDING)
-        self.attack_chosen()
-        face = self.hit()
-        self.roll(Named((face,), (DAMAGE_FACE,)))
-        pairing = Pairing.objects.get()
-        self.assertEqual(pairing.held_response, DEFENDING)
-        self.assertNotIn(combat.SETUP_STANCE, pairing.held_setup)
-        self.assertEqual(self.wolf_stance(), STANCES[DEFENDING])
-        read = self.read()
-        self.assertEqual(read.response, DEFENDING)
-        assert read.outcome is not None
-        self.resolve_now()
-        self.assertEqual(self.wolf_stance(), STANCES[DEFENDING])
-        self.undo_last()
-        self.assertEqual(self.wolf_stance(), STANCES[DEFENDING])
-        self.assertFalse(Pairing.objects.exists())
 
     def test_none_is_still_the_way_to_drop_it(self):
         self.takes(DEFENDING)
@@ -212,22 +196,23 @@ class TheLastActIsShownTestCase(AStanceAlreadyHeldTestCase):
         self.assertEqual(self.draft().response, response)
 
     def change_each_fact(self, response: str, kept: str) -> None:
-        """Change the modifier, the arc and the range, and each back: the
-        draft keeps the response given throughout, and with the attack
-        priced as it was the workbench shows the one given."""
+        """Change the modifier and the arc, and each back: the draft keeps
+        the option and the response given throughout. (With a range the blow
+        is offered no longer: test_action_panel.)"""
+        blow = self.read().option_identity
         for fact, value in (
             (workbench.MODIFIER, "2"),
             (workbench.ARC, ARC_REAR),
-            (workbench.RANGE, "1"),
         ):
             with self.subTest(fact=fact, response=response):
                 before = self.read()
                 was = {
                     workbench.MODIFIER: str(before.modifier),
                     workbench.ARC: before.arc,
-                    workbench.RANGE: "",
                 }[fact]
-                self.change(**{fact: value})
+                changed = self.change(**{fact: value})
+                self.assertEqual(changed.option_identity, blow)
+                self.assertEqual(changed.response, response)
                 self.assertEqual(self.draft().response, kept)
                 self.assertEqual(self.change(**{fact: was}).response, response)
                 self.assertEqual(self.draft().response, kept)
@@ -271,7 +256,7 @@ class AResponseNobodyChoseTest(TheLastActIsShownTestCase):
         assert read.exchange is not None and defended is not None
         self.assertNotEqual(read.exchange.target_number, defended.target_number)
         wanted = response_wanted(self.wolf.display_name, DEFENDING)
-        self.assertEqual(read.resolve_why_not, wanted)
+        self.assertEqual(workbench.action_why_not(read), wanted)
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_now()
         self.assertEqual(str(refused.exception), wanted)
@@ -331,38 +316,31 @@ class AResponseChosenTest(TheLastActIsShownTestCase):
             self.assertEqual(self.draft().response, workbench.RESPONSE_NONE)
         self.assertEqual(self.read().response, workbench.RESPONSE_NONE)
 
-    def test_start_over_leaves_it_chosen_though_the_stance_is_handed_back(self):
-        """Holding the first die made it the wolf's stance, and Start over
-        hands the stance back: neither is a later act than the choice."""
+    def test_old_dice_let_go_leave_it_chosen_though_the_stance_is_handed_back(self):
+        """Holding the first die, as the release before did, made it the
+        wolf's stance, and letting go hands the stance back: neither is a
+        later act than the choice."""
         self.takes(DEFENDING)
         self.attack_chosen()
         self.answers(workbench.RESPONSE_NONE)
-        self.state(self.hit())
+        self.hold()
         self.assertEqual(self.wolf_stance(), (False, False))
-        pairing = Pairing.objects.get()
-        combat.start_over(
-            self.expedition.pk,
-            self.game_master,
-            pairing.pk,
-            combat.stated_mark(pairing.stated),
-        )
+        combat.let_go_of_old_dice(self.expedition.pk, self.game_master)
         self.assertEqual(self.wolf_stance(), STANCES[DEFENDING])
         self.assertEqual(self.read().response, workbench.RESPONSE_NONE)
 
     def test_a_stance_changed_while_dice_are_held_wins_once_they_are_let_go(self):
         self.attack_chosen()
         self.answers(DEFENDING)
-        self.state(self.hit())
+        self.hold()
         self.takes(DODGING)
-        pairing = Pairing.objects.get()
-        combat.start_over(
-            self.expedition.pk,
-            self.game_master,
-            pairing.pk,
-            combat.stated_mark(pairing.stated),
-        )
+        combat.let_go_of_old_dice(self.expedition.pk, self.game_master)
         self.assertEqual(self.wolf_stance(), STANCES[DODGING])
         self.assertEqual(self.read().response, DODGING)
+
+    def hold(self) -> None:
+        """A die held as the release before held it."""
+        hold_the_old_way(self.expedition.pk, self.game_master, HeldDie(self.hit()))
 
 
 class EveryWayAStanceChangesTest(TheLastActIsShownTestCase):
@@ -397,9 +375,7 @@ class EveryWayAStanceChangesTest(TheLastActIsShownTestCase):
             read = self.choose(
                 actor=self.wolf_ref, target=workbench.NOBODY, letter=option.letter
             )
-            workbench.resolve_chosen(
-                self.expedition.pk, self.game_master, read.mark, 0, ""
-            )
+            self.resolve_now()
             if any(self.wolf_stance()):
                 break
             self.undo_last()
@@ -444,7 +420,10 @@ class AStanceChangedUnderAPageTest(TheLastActIsShownTestCase):
             with self.subTest(since=stance_since):
                 self.takes(DEFENDING)
                 read = self.attack_chosen()
-                seen, held, asked = self.shown()
+                seen = read.mark
+                thrown = action_due.reading(self.expedition, read)
+                assert thrown is not None
+                accepted = action_shown(read, thrown)
                 if stance_since:
                     self.takes(stance_since)
                 else:
@@ -460,8 +439,8 @@ class AStanceChangedUnderAPageTest(TheLastActIsShownTestCase):
                             workbench.MODIFIER: "1",
                         },
                     ),
-                    lambda seen=seen, held=held, asked=asked: workbench.resolve_chosen(
-                        self.expedition.pk, self.game_master, seen, held, asked
+                    lambda accepted=accepted: action_due.accept(
+                        self.expedition.pk, self.game_master, accepted, {}
                     ),
                 ):
                     with self.assertRaises(ExpeditionRefusal) as refused:

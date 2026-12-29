@@ -14,12 +14,14 @@ from characters.embedding import embedded_sheet_address
 from characters.models import Character
 from common.wording import fill_with_markup, link_markup
 
+from ..action_view import ActionPanel, panel_of
 from ..dice import dice_in_words
 from ..log_entries import Coloured, LogEntry, coloured_entry_of, heading_of
 from ..models import Expedition, ExpeditionEvent
 from ..pickers import AddableRow, with_battles
 from ..saves_waiting import waiting_at
 from ..wording import words
+from ..workbench import WorkbenchReading
 
 register = template.Library()
 
@@ -35,6 +37,13 @@ def saves_waiting_at(context: Context, place: str) -> dict[str, object]:
     """The line that leads to the survival saves, at one place on the page
     (:func:`expeditions.saves_waiting.waiting_at`)."""
     return waiting_at(context, place)
+
+
+@register.simple_tag
+def action_panel(expedition: Expedition, bench: WorkbenchReading) -> ActionPanel:
+    """The Action Resolution panel for a workbench read
+    (:func:`expeditions.action_view.panel_of`)."""
+    return panel_of(expedition, bench)
 
 
 @register.filter

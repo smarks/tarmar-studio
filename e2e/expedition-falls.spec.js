@@ -26,7 +26,8 @@ const {
     expeditionIdOf, MONSTERS_PANEL, FIGHTER_CARD, OTHERS_CARD, LOG_UNDER, fighterRef,
     chooseOnTheWorkbench, expectOutcome, setMonsterBody, untilPainted,
     SAVES_PANEL, SAVE_ROW, SAVES_WAITING, SAVES_PLACES, savesLink, GRAVE, saveRow, savesWaiting, savesOf, acceptSave, rollSaveWithSeed,
-    beginNextTurn, WORKBENCH_ROLL_THROWN,
+    beginNextTurn,
+    ACTION_THROWN,
 } = require('./expedition');
 
 /**
@@ -206,8 +207,7 @@ test.describe('The adventure dashboard: who has fallen', () => {
         expect(record.figures[0].save_due).toBe(false);
         await expect(monsterCard(page).locator('.expedition-figure-fallen')).toHaveText(record.figures[0].state);
         await expect(beastCard(page).locator('.expedition-fighter-state')).toHaveText(record.figures[0].state);
-        await expect(combat.locator(WORKBENCH_ROLL_THROWN)).toHaveCount(0);
-        await expect(combat.locator('#expedition-workbench-resolve')).toHaveCount(0);
+        await expect(combat.locator(ACTION_THROWN)).toHaveCount(0);
         await expect(page.locator(SAVE_ROW)).toHaveCount(0);
 
         // Deep below nothing it owes a save: shown over the page, and named

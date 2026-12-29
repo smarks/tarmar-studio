@@ -1,31 +1,28 @@
-"""Resolving on the combat workbench (tarmar-studio #427, slice 3b).
+"""Taking an action on the combat workbench (tarmar-studio #427).
 
-With every die held, the workbench shows what the dice would do before
-anything is written; Resolve writes it, die by die as the dice were held,
-or with none held commits the choices and rolls every die in one press. The
-line carries what the workbench set up to hold the first die, and its undo
-hands it back. With Nobody the target, the actor's own action (Defend,
-Sheathe, Pick up) is taken with no die and no pairing, through the same
-resolving.
+Accept writes the action with every die of it thrown. The line carries what
+the workbench set up to take it, and its undo hands it back. The workbench
+moves on to the next actor. With Nobody the target, the actor's own action
+(Defend, Sheathe, Pick up) is taken with no die and no pairing, through the
+same resolving. The dice themselves are test_action_due.py's and
+test_action_accept.py's.
 """
 
-import re
 from unittest import mock
 
 from django.utils.html import escape
 
 from characters.models import Character
 from expeditions import (
+    action_due,
     combat,
-    damage_set,
-    due,
     initiative,
     resolve,
     services,
     undo,
     workbench,
 )
-from expeditions.dice import DieOwed, HeldDice, HeldDie, held_dice
+from expeditions.dice import HeldDice
 from expeditions.events import record_event
 from expeditions.log_entries import entry_of
 from expeditions.models import (
@@ -43,9 +40,9 @@ from expeditions.wording import words
 
 from .helpers import (
     LiveBoard,
-    accept_all,
-    accept_form,
-    bench_as_shown,
+    action_form,
+    action_shown,
+    boxes_in_use,
     pair,
     response_wanted,
     set_facts,
@@ -59,23 +56,18 @@ from .test_resolve import Named
 DAMAGE_FACE = 3
 
 
-def waits_for_a_roll() -> str:
-    """Why Resolve is off while a roll waits to be accepted."""
-    said = words().roll
-    return words().workbench.resolve_waits.format(
-        accept=said.accept_button, accept_rest=said.accept_rest_button
-    )
-
-
 class ResolveTestCase(HeldDiceTestCase):
-    def resolve_now(self, roller: Named | None = None):
-        """Press Resolve as a page just drawn would; or, while a roll waits
-        and dice are named to throw, Accept all."""
-        if roller is not None and not self.read().dice_why_not:
-            return accept_all(self.expedition, self.game_master, roller)
-        return workbench.resolve_chosen(
-            self.expedition.pk, self.game_master, *self.shown()
+    def resolve_now(self, roller: Named | None = None) -> ExpeditionEvent:
+        """Take the action chosen as a page just drawn would: its dice thrown
+        by ``roller`` and accepted as they show."""
+        read = self.read()
+        thrown = action_due.throw(self.expedition.pk, self.game_master, roller=roller)
+        shown = (
+            action_due.Shown(read.mark, "", 0, "")
+            if thrown is None
+            else action_shown(read, thrown)
         )
+        return action_due.accept(self.expedition.pk, self.game_master, shown, {})
 
     def strike(
         self, actor: str, target: str, response: str = workbench.RESPONSE_NONE
@@ -95,133 +87,62 @@ class ResolveTestCase(HeldDiceTestCase):
         return undo.undo(self.expedition.pk, self.game_master, offered)
 
 
-class TheOutcomeBeforeResolveTest(ResolveTestCase):
-    def test_every_die_held_shows_what_resolve_then_writes(self):
-        """The outcome shown before Resolve, read on scratch figures, is the
-        line Resolve writes and what it takes from each figure."""
-        self.chosen(DEFENDING)
-        self.roll(Named((self.hit(),), (DAMAGE_FACE,)))
-        kinds = self.kinds()
-        read = self.read()
-        before = read.outcome
-        assert before is not None
-        self.assertFalse(before.written)
-        self.assertTrue(before.entry.details)
-        self.assertEqual(read.resolve_why_not, "")
-        self.assertEqual(self.kinds(), kinds)
-        event = self.resolve_now()
-        self.assertEqual(entry_of(event), before.entry)
-        # Written, it is the last blow, kept as the workbench moves on.
-        after = self.read().last_blow
-        assert after is not None
-        self.assertTrue(after.written)
-        self.assertEqual(after.entry, before.entry)
-        # The same figures hurt by the same amounts, each said once as what
-        # it would take and then as what it took.
-        self.assertEqual(len(before.losses), len(after.losses))
-        self.assertEqual(
-            [re.findall(r"\d+", loss) for loss in before.losses],
-            [re.findall(r"\d+", loss) for loss in after.losses],
-        )
-
-    def test_partly_held_shows_no_outcome_and_resolve_waits_for_the_die(self):
-        self.chosen()
-        read = self.state(self.hit())
-        self.assertIsNone(read.outcome)
-        self.assertEqual(read.resolve_why_not, waits_for_a_roll())
-        kinds = self.kinds()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.resolve_now()
-        self.assertEqual(str(refused.exception), read.resolve_why_not)
-        self.assertEqual(self.kinds(), kinds)
-
-    def test_before_the_choices_resolve_waits_as_the_dice_do(self):
-        read = self.choose(actor="")
-        self.assertEqual(read.resolve_why_not, words().workbench.choose_actor_first)
-        self.assertEqual(read.resolve_why_not, read.dice_why_not)
-        self.choose(actor=self.wolf_ref)
-        read = self.choose(actor=self.wolf_ref, target=self.kael_ref)
-        letter = self.the_attack(read).letter
-        read = self.choose(actor=self.wolf_ref, target=self.kael_ref, letter=letter)
-        self.assertEqual(read.resolve_why_not, response_wanted("Kael", DEFENDING))
-        with self.assertRaises(ExpeditionRefusal):
-            self.resolve_now(Named((10,), (DAMAGE_FACE,)))
-        self.assertFalse(Pairing.objects.exists())
-
-
 class ResolveTest(ResolveTestCase):
     def test_rolled_dice_are_written_as_thrown_with_the_setup(self):
+        """One press commits the choices and writes every die as it was
+        thrown; the line keeps what was set up, and the stance stays until
+        the line is undone."""
         self.chosen(DEFENDING)
+        self.assertFalse(Seat.objects.exists())
         hit = self.hit()
-        self.roll(Named((hit,), (DAMAGE_FACE,)))
-        setup = dict(self.pairing().held_setup)
-        event = self.resolve_now()
+        dice = Named((hit,), (DAMAGE_FACE,))
+        event = self.resolve_now(dice)
+        self.assertEqual(dice.waiting, [])
         self.assertEqual(event.kind, KIND_ACTION)
-        self.assertEqual(event.payload[PAYLOAD_SETUP], setup)
-        self.assertTrue(event.payload[ROLLS])
+        setup = event.payload[PAYLOAD_SETUP]
+        self.assertTrue(setup[combat.SETUP_MADE])
+        self.assertEqual(
+            sorted(setup[combat.SETUP_SEATS]),
+            sorted(Seat.objects.values_list("pk", flat=True)),
+        )
+        self.assertEqual(len(event.payload[ROLLS]), 2)
         self.assertFalse(any(roll[ROLL_STATED] for roll in event.payload[ROLLS]))
         self.assertFalse(event.message.endswith(words().log.action_stated))
         self.assertTrue(any(f"[{hit}]" in line for line in event.lines))
-        # The dice are let go; the engagement and the stance stay until the
-        # line is undone.
-        pairing = self.pairing()
-        self.assertEqual((pairing.stated, pairing.held_setup), ([], {}))
+        # Nothing is held on the pairing the way the release before did.
+        self.assertEqual((self.pairing().stated, self.pairing().held_setup), ([], {}))
         self.assertEqual(self.kael_stance(), (True, False))
-        self.assertEqual(self.read().held, "")
 
     def test_a_typed_die_and_a_rolled_die_are_each_written_as_they_were(self):
         self.chosen()
         hit = self.hit()
-        self.state(hit)
-        self.roll(Named((DAMAGE_FACE,)))
-        event = self.resolve_now()
+        read = self.read()
+        thrown = action_due.throw(
+            self.expedition.pk,
+            self.game_master,
+            roller=Named((hit + 1,), (DAMAGE_FACE,)),
+        )
+        assert thrown is not None
+        event = action_due.accept(
+            self.expedition.pk,
+            self.game_master,
+            action_shown(read, thrown),
+            {thrown.rows[0].slot: hit},
+        )
         flags = [roll[ROLL_STATED] for roll in event.payload[ROLLS]]
-        self.assertEqual(flags[0], True)
-        self.assertFalse(any(flags[1:]))
+        self.assertEqual(flags, [True, False])
         self.assertTrue(event.message.endswith(words().log.action_stated))
         stated = words().log.stated_faces.format(total=hit, again="")
         self.assertEqual(sum(stated in line for line in event.lines), 1)
         self.assertTrue(any(f"[{DAMAGE_FACE}" in line for line in event.lines))
 
-    def test_with_no_die_held_one_press_commits_and_rolls_every_die(self):
-        """A monster's blow by one press: the choices committed and every
-        die rolled on the site's roller, the setup in the line."""
-        self.chosen(DEFENDING)
-        self.assertFalse(Seat.objects.exists())
-        # Resolve itself is off: the roll is there to accept.
-        self.assertEqual(self.read().resolve_why_not, waits_for_a_roll())
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.resolve_now()
-        self.assertEqual(str(refused.exception), waits_for_a_roll())
-        dice = Named((self.hit(),), (DAMAGE_FACE,))
-        event = self.resolve_now(dice)
-        self.assertEqual(dice.waiting, [])
-        setup = event.payload[PAYLOAD_SETUP]
-        self.assertTrue(setup[combat.SETUP_MADE])
-        self.assertEqual(len(setup[combat.SETUP_SEATS]), 2)
-        self.assertFalse(any(roll[ROLL_STATED] for roll in event.payload[ROLLS]))
-        self.assertEqual(self.pairing().stated, [])
-        self.assertEqual(self.kael_stance(), (True, False))
-
-    def test_a_page_that_showed_other_dice_is_refused(self):
-        """A page drawn before the dice were rolled in another tab would
-        roll them all afresh: it is refused, and nothing is written."""
-        self.chosen()
-        seen, held, asked = self.shown()
-        self.roll(Named((self.hit(),), (DAMAGE_FACE,)))
-        for given in ((self.read().mark, held, asked), (seen, held, asked)):
-            with self.subTest(given=given), self.assertRaises(MovedOn):
-                workbench.resolve_chosen(self.expedition.pk, self.game_master, *given)
-        self.assertNotIn(KIND_ACTION, self.kinds())
-        self.assertTrue(self.pairing().stated)
-
     def test_an_attack_no_longer_on_the_menu_is_refused(self):
-        """The held option gone from the menu: played on scratch figures,
-        the attack is refused in the configured words."""
+        """The option gone from the menu: laid on a scratch table, the attack
+        is refused in the configured words."""
         self.chosen()
-        self.state(self.hit())
+        self.resolve_now(Named((2,)))
         with self.assertRaises(ExpeditionRefusal) as refused:
-            combat.play_held(self.pairing(), "?", HeldDice([HeldDie(self.hit())]))
+            combat.laid_attack(self.pairing(), "?")
         self.assertEqual(
             str(refused.exception),
             words().refusals.not_on_the_menu.format(
@@ -272,20 +193,17 @@ class OneReadingOfALetterTest(ResolveTestCase):
                 )
                 meant = combat.option_meant(pairing, menu, letter)
                 self.assertEqual(meant is not None, on_dashboard)
-                try:
-                    combat.play_held(pairing, letter, HeldDice([]))
-                    played = True
-                except DieOwed:
-                    played = True
-                except ExpeditionRefusal as refusal:
-                    self.assertEqual(str(refusal), refused)
-                    played = False
-                self.assertEqual(played, on_dashboard)
                 if on_dashboard:
+                    _table, option = combat.laid_attack(pairing, letter)
+                    self.assertEqual(option.letter, letter)
                     self.assertIs(resolve._option_for(pairing, menu, letter), meant)
-                else:
+                    continue
+                for read_it in (
+                    lambda letter=letter: combat.laid_attack(pairing, letter),
+                    lambda letter=letter: resolve._option_for(pairing, menu, letter),
+                ):
                     with self.assertRaises(ExpeditionRefusal) as resolving:
-                        resolve._option_for(pairing, menu, letter)
+                        read_it()
                     self.assertEqual(str(resolving.exception), refused)
 
     def test_an_aimed_option_played_at_the_table_is_refused_before_any_die(self):
@@ -313,11 +231,14 @@ class OneReadingOfALetterTest(ResolveTestCase):
                 read = self.read()
                 self.assertEqual(read.letter, "")
                 self.assertEqual(
-                    read.resolve_why_not, words().workbench.choose_option_first
+                    workbench.action_why_not(read),
+                    words().workbench.choose_option_first,
                 )
                 with self.assertRaises(ExpeditionRefusal) as resolving:
                     self.resolve_now(Named((10,), (DAMAGE_FACE,)))
-                self.assertEqual(str(resolving.exception), read.resolve_why_not)
+                self.assertEqual(
+                    str(resolving.exception), workbench.action_why_not(read)
+                )
                 self.assertEqual(self.kinds(), kinds)
                 self.assertFalse(Pairing.objects.exists())
                 self.assertFalse(Seat.objects.exists())
@@ -325,7 +246,7 @@ class OneReadingOfALetterTest(ResolveTestCase):
 
 class OneActionATurnTest(ResolveTestCase):
     """A figure takes one action a turn: once the actor's line is written,
-    Resolve and the dice are off, pointing to Next actor."""
+    the action's dice are off, pointing to Next actor."""
 
     def acted_words(self) -> str:
         said = words().workbench
@@ -334,26 +255,22 @@ class OneActionATurnTest(ResolveTestCase):
         )
 
     def test_a_page_drawn_before_the_blow_is_refused(self):
-        """A second tab's page, drawn before Resolve, would write a second
-        blow: its mark holds the actor's action this turn, and is refused."""
+        """A second tab's page, drawn before the blow was accepted, would write
+        a second one: its mark holds the actor's action this turn."""
         self.chosen()
-        stale = self.shown()
-        hit = self.hit()
-        page, showing = bench_as_shown(self.expedition, self.game_master, Named((hit,)))
-        self.resolve_now(Named((DAMAGE_FACE,)))
-        for press in (
-            lambda: workbench.resolve_chosen(
-                self.expedition.pk,
-                self.game_master,
-                *stale,
-                accepted=HeldDie(hit),
-                roller=Named((DAMAGE_FACE,)),
-            ),
-            lambda: due.accept_all(self.expedition.pk, self.game_master, page, showing),
-            lambda: due.accept(self.expedition.pk, self.game_master, page, showing),
-        ):
+        thrown = action_due.throw(
+            self.expedition.pk,
+            self.game_master,
+            roller=Named((self.hit(),), (DAMAGE_FACE,)),
+        )
+        assert thrown is not None
+        stale = action_shown(self.read(), thrown)
+        self.resolve_now()
+        for press in (action_due.accept, action_due.change):
             with self.subTest(press=press), self.assertRaises(MovedOn):
-                press()
+                press(self.expedition.pk, self.game_master, stale, {})
+        with self.assertRaises(MovedOn):
+            action_due.roll(self.expedition.pk, self.game_master, stale)
         self.assertEqual(self.kinds().count(KIND_ACTION), 1)
 
     def test_the_page_drawn_after_says_the_actor_has_acted(self):
@@ -369,8 +286,7 @@ class OneActionATurnTest(ResolveTestCase):
             letter=letter,
             response=workbench.RESPONSE_NONE,
         )
-        self.assertEqual(read.resolve_why_not, self.acted_words())
-        self.assertEqual(read.dice_why_not, self.acted_words())
+        self.assertEqual(workbench.action_why_not(read), self.acted_words())
         self.assertEqual(read.next_actor_why_not, "")
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
@@ -386,7 +302,7 @@ class OneActionATurnTest(ResolveTestCase):
     def test_the_last_who_can_act_is_pointed_to_next_turn(self):
         """With everyone else acted or unable to act, Next actor is off; the
         reason points to Next turn instead. Mira is dead and the wolf has
-        bitten Kael, so a Resolve moves the workbench to Kael; once he has
+        bitten Kael, so accepting moves the workbench to Kael; once he has
         struck the wolf there is nobody left, and it stays on him."""
         Character.objects.filter(pk=self.mira.pk).update(
             is_alive=False, death_cause="a fall"
@@ -409,7 +325,7 @@ class OneActionATurnTest(ResolveTestCase):
         self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         # The rolls for initiative still owed hold the turn open (#583).
         self.assertEqual(
-            self.read().resolve_why_not,
+            workbench.action_why_not(self.read()),
             words().workbench.actor_has_acted_owed.format(
                 name=name, owed=words().workbench.initiative_still_owed
             ),
@@ -420,7 +336,7 @@ class OneActionATurnTest(ResolveTestCase):
         self.assertEqual((read.actor, read.target), (self.kael_ref, self.wolf_ref))
         self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
         self.assertEqual(
-            read.resolve_why_not,
+            workbench.action_why_not(read),
             words().workbench.actor_has_acted_last.format(
                 name=name, next_turn=words().combat_panel.next_turn_button
             ),
@@ -428,10 +344,10 @@ class OneActionATurnTest(ResolveTestCase):
 
 
 class AResolveMovesOnTest(ResolveTestCase):
-    """Issue #520: a Resolve that writes its line moves the workbench to the
-    next fighter in the turn's order who can act, as Next actor does, with
-    nothing chosen for them. The action stays shown above the choices, its
-    damage control with it, until the next Resolve or Undo; Undo puts the
+    """Issue #520: an action accepted moves the workbench to the next fighter
+    in the turn's order who can act, as Next actor does, with nothing chosen
+    for them. The action stays shown above the choices until the next is
+    accepted or this one undone; Undo puts the
     workbench back on its actor and target."""
 
     def blow(self, modifier: int = 0) -> ExpeditionEvent:
@@ -464,11 +380,11 @@ class AResolveMovesOnTest(ResolveTestCase):
             (workbench.ARC_FRONT, None, 0),
         )
 
-    def test_the_blow_stays_shown_until_the_next_resolve(self):
+    def test_the_blow_stays_shown_until_the_next_action(self):
         event = self.blow()
         read = self.read()
         last = read.last_blow
-        assert last is not None and last.setting is not None
+        assert last is not None
         self.assertEqual(
             last.heading,
             words().workbench.last_blow_heading.format(
@@ -476,8 +392,6 @@ class AResolveMovesOnTest(ResolveTestCase):
             ),
         )
         self.assertEqual(last.entry, entry_of(event))
-        self.assertEqual(last.setting.action, event.sequence)
-        self.assertIsNone(read.outcome)
         # A choice for the next actor leaves it shown.
         nxt = read.actor
         read = self.choose(actor=nxt, target=workbench.NOBODY)
@@ -487,9 +401,7 @@ class AResolveMovesOnTest(ResolveTestCase):
         assert read.actor_box is not None
         name = read.actor_box.card.name
         # Their own action resolved: it is the last blow now.
-        own = workbench.resolve_chosen(
-            self.expedition.pk, self.game_master, read.mark, 0, ""
-        )
+        own = self.resolve_now()
         last = self.read().last_blow
         assert last is not None
         self.assertEqual(
@@ -518,53 +430,12 @@ class AResolveMovesOnTest(ResolveTestCase):
         self.choose(actor=nxt, target=workbench.NOBODY)
         read = self.read()
         letter = next(option.letter for option in read.options if not option.why_not)
-        read = self.choose(actor=nxt, target=workbench.NOBODY, letter=letter)
-        workbench.resolve_chosen(self.expedition.pk, self.game_master, read.mark, 0, "")
+        self.choose(actor=nxt, target=workbench.NOBODY, letter=letter)
+        self.resolve_now()
         self.undo_last()
         read = self.read()
         self.assertEqual((read.actor, read.target), (nxt, workbench.NOBODY))
         self.assertIsNone(read.last_blow)
-
-    def test_undo_of_a_damage_setting_keeps_the_blow_shown(self):
-        """Undo takes back the newest line: the blow's damage set by hand,
-        not the blow. The blow stays shown, its damage as the rules left
-        it, and the workbench stays where it moved on to."""
-        event = self.blow()
-        moved_to = self.read().actor
-        setting = damage_set.setting(self.expedition, event)
-        damage_set.set_damage(
-            self.expedition.pk,
-            self.game_master,
-            event.sequence,
-            setting.seen,
-            setting.fatigue + 1,
-            setting.body,
-        )
-        self.undo_last()
-        read = self.read()
-        assert read.last_blow is not None and read.last_blow.setting is not None
-        self.assertEqual(read.last_blow.setting.fatigue, setting.fatigue)
-        self.assertEqual(read.actor, moved_to)
-
-    def test_undo_leaves_the_workbench_on_a_pair_holding_dice(self):
-        """Dice held for the next actor's pair lock the workbench on it, as
-        they lock Next actor: an Undo of the blow before takes the blow
-        back but leaves the workbench where the dice are."""
-        self.blow()
-        nxt = self.read().actor
-        target = self.wolf_ref if nxt != self.wolf_ref else self.kael_ref
-        read = self.choose(actor=nxt, target=target)
-        letter = self.the_attack(read).letter
-        self.choose(actor=nxt, target=target, letter=letter)
-        self.choose(
-            actor=nxt, target=target, letter=letter, response=workbench.RESPONSE_NONE
-        )
-        self.state(self.hit())
-        self.assertNotEqual(self.read().held, "")
-        self.undo_last()
-        read = self.read()
-        self.assertEqual((read.actor, read.target), (nxt, target))
-        self.assertNotEqual(read.held, "")
 
     def test_a_new_turn_shows_no_blow(self):
         self.blow()
@@ -626,7 +497,7 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
                         next_actor=said.next_actor_button,
                     ),
                 )
-                self.assertEqual(read.dice_why_not, read.actor_acted)
+                self.assertEqual(workbench.action_why_not(read), read.actor_acted)
                 read = self.mira_at_the_wolf()
                 self.assertEqual(
                     read.order_note,
@@ -795,87 +666,23 @@ class TheResolvingsRefusalsMirroredTest(LiveBoard, ResolveTestCase):
             reason=self.refusal_of("Kael")
         )
         read = self.read()
-        self.assertEqual(read.resolve_why_not, refused)
-        self.assertEqual(read.dice_why_not, refused)
+        self.assertEqual(workbench.action_why_not(read), refused)
         with self.assertRaises(ExpeditionRefusal) as resolving:
-            workbench.resolve_chosen(
-                self.expedition.pk, self.game_master, read.mark, 0, ""
-            )
+            self.resolve_now()
         self.assertEqual(str(resolving.exception), refused)
         self.assertFalse(Pairing.objects.exists())
-
-    def test_a_roll_the_commit_changes_is_refused_and_the_commit_undone(self):
-        """The roll asked for is read again after the commit; one the commit
-        changed (forced here: the pairing moved to a range, where the bite is
-        a charge and asks for no die) is refused, and the commit, its seats,
-        its facts and the stance are rolled back with it."""
-        made = pair(self.expedition.pk, self.mira_ref, self.wolf_ref)
-        letter = self.chosen(DEFENDING)
-        self.choose(
-            actor=self.wolf_ref,
-            target=self.kael_ref,
-            letter=letter,
-            response=DEFENDING,
-            modifier="2",
-        )
-        real_commit = workbench._commit
-
-        def commit_then_move(*given, **keywords):
-            pairing, setup = real_commit(*given, **keywords)
-            self.assertIn(combat.SETUP_LEFT, setup)
-            pairing.range_hexes = 3
-            pairing.save(update_fields=["range_hexes"])
-            return pairing, setup
-
-        kinds = self.kinds()
-        with (
-            mock.patch.object(workbench, "_commit", commit_then_move),
-            self.assertRaises(MovedOn),
-        ):
-            self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
-        self.assertEqual(self.kinds(), kinds)
-        self.assertEqual(list(Pairing.objects.values_list("pk", flat=True)), [made.pk])
-        self.assertFalse(Seat.objects.filter(member=self.kael).exists())
-        self.assertEqual(self.read().modifier, 2)
-
-    def test_dice_left_over_after_the_action_roll_the_line_back(self):
-        """The action written ending before the dice held ran out means the
-        figures changed under them: refused, and the line rolled back with
-        the dice still held. Forced here by writing the line on dice of its
-        own, so that none of those held is used."""
-        self.chosen(DEFENDING)
-        self.roll(Named((self.hit(),), (DAMAGE_FACE,)))
-        stored = self.pairing()
-        held = (list(stored.stated), list(stored.held_faces))
-        real = workbench.resolve_action
-
-        def on_dice_of_its_own(expedition, actor, pairing, letter, dice, **kwargs):
-            own = HeldDice(held_dice(pairing.stated, pairing.held_faces))
-            return real(expedition, actor, pairing, letter, own, **kwargs)
-
-        kinds = self.kinds()
-        with (
-            mock.patch.object(workbench, "resolve_action", on_dice_of_its_own),
-            self.assertRaises(ExpeditionRefusal) as refused,
-        ):
-            self.resolve_now()
-        self.assertEqual(str(refused.exception), combat.stale_words())
-        self.assertEqual(self.kinds(), kinds)
-        stored = self.pairing()
-        self.assertEqual((list(stored.stated), list(stored.held_faces)), held)
 
 
 class UndoHandsBackTheSetupTest(ResolveTestCase):
     def test_undo_takes_the_blow_the_stance_and_the_engagement_back(self):
         self.chosen(DEFENDING)
-        self.roll(Named((self.hit(),), (DAMAGE_FACE,)))
-        self.resolve_now()
+        self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         self.undo_last()
         # The pairing and both seats the commit made are gone, the stance
         # on Kael's seat with them.
         self.assertFalse(Pairing.objects.exists())
         self.assertFalse(Seat.objects.exists())
-        self.assertIsNone(self.read().outcome)
+        self.assertIsNone(self.read().last_blow)
 
     def test_a_stance_held_before_the_response_is_put_back(self):
         """Kael dodging already, Defend chosen as his response: undoing the
@@ -939,11 +746,9 @@ class OwnActionTest(ResolveTestCase):
         self.choose(actor=ref, target=workbench.NOBODY)
         return self.choose(actor=ref, target=workbench.NOBODY, letter=letter)
 
-    def resolve_own(self):
-        """Press Resolve as a page just drawn would: no die held or asked."""
-        return workbench.resolve_chosen(
-            self.expedition.pk, self.game_master, self.read().mark, 0, ""
-        )
+    def resolve_own(self) -> ExpeditionEvent:
+        """Press Accept as a page just drawn would, no die thrown."""
+        return self.resolve_now(Named())
 
     def kael_seat(self) -> Seat | None:
         return Seat.objects.filter(member=self.kael).first()
@@ -959,16 +764,13 @@ class OwnActionTest(ResolveTestCase):
         read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
         offered = [option.letter for option in read.options if not option.why_not]
         self.assertIn("k", offered)
-        said = words().workbench
         for letter in offered:
             with self.subTest(letter=letter):
                 kael_before = Seat.objects.filter(member=self.kael).values()[0]
                 read = self.choose(
                     actor=self.kael_ref, target=workbench.NOBODY, letter=letter
                 )
-                self.assertEqual(
-                    (read.dice_why_not, read.resolve_why_not), (said.rolls_no_dice, "")
-                )
+                self.assertEqual(workbench.action_why_not(read), "")
                 event = self.resolve_own()
                 payload = event.payload
                 self.assertEqual(event.kind, KIND_ACTION)
@@ -997,7 +799,7 @@ class OwnActionTest(ResolveTestCase):
                     (read.actor, read.target), (self.kael_ref, workbench.NOBODY)
                 )
         defended = self.own(self.kael_ref, "k")
-        self.assertEqual(defended.resolve_why_not, "")
+        self.assertEqual(workbench.action_why_not(defended), "")
         self.resolve_own()
         seat = self.kael_seat()
         assert seat is not None
@@ -1036,7 +838,7 @@ class OwnActionTest(ResolveTestCase):
         self.choose(actor=self.wolf_ref)
         read = self.choose(actor=self.wolf_ref, target=workbench.NOBODY)
         self.assertTrue(read.actor_acted)
-        self.assertEqual(read.resolve_why_not, read.actor_acted)
+        self.assertEqual(workbench.action_why_not(read), read.actor_acted)
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_own()
         self.assertEqual(str(refused.exception), read.actor_acted)
@@ -1056,7 +858,9 @@ class OwnActionTest(ResolveTestCase):
             self.assertRaises(ExpeditionRefusal) as refused,
             services.locked(self.expedition.pk, self.game_master) as expedition,
         ):
-            resolve.resolve_own_action(expedition, self.game_master, seat, "j")
+            resolve.resolve_own_action(
+                expedition, self.game_master, seat, "j", HeldDice([])
+            )
         self.assertEqual(str(refused.exception), words().refusals.own_action_rolls)
         self.assertEqual(
             (self.kinds(), list(Seat.objects.order_by("pk").values())), stood
@@ -1072,7 +876,9 @@ class OwnActionTest(ResolveTestCase):
                 self.assertRaises(ExpeditionRefusal) as refused,
                 services.locked(self.expedition.pk, self.game_master) as expedition,
             ):
-                resolve.resolve_own_action(expedition, self.game_master, seat, letter)
+                resolve.resolve_own_action(
+                    expedition, self.game_master, seat, letter, HeldDice([])
+                )
             self.assertEqual(
                 str(refused.exception),
                 words().refusals.not_on_own_menu.format(name="Kael"),
@@ -1083,35 +889,18 @@ class OwnActionTest(ResolveTestCase):
 
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         self.own(self.kael_ref, "k")
-        mark = self.read().mark
+        shown = action_due.Shown(self.read().mark, "", 0, "")
         with self.assertRaises(PermissionDenied):
-            workbench.resolve_chosen(self.expedition.pk, self.player, mark, 0, "")
+            action_due.accept(self.expedition.pk, self.player, shown, {})
         self.assertFalse(self.expedition.events.filter(kind=KIND_ACTION).exists())
 
-    def test_its_line_has_no_damage_to_set(self):
-        """A fighter's own action hurts nobody: setting its damage by hand
-        is refused before any part of the line is read for a target, and
-        the workbench shows its lines alone."""
+    def test_the_workbench_shows_its_line_and_no_loss(self):
         pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
         self.own(self.kael_ref, "k")
         event = self.resolve_own()
-        refusal = words().refusals.damage_set_not_aimed
-        self.assertEqual(damage_set.setting(self.expedition, event).why_not, refusal)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            damage_set.set_damage(
-                self.expedition.pk,
-                self.game_master,
-                event.sequence,
-                event.sequence,
-                0,
-                0,
-            )
-        self.assertEqual(str(refused.exception), refusal)
         outcome = self.read().last_blow
         assert outcome is not None
-        self.assertEqual(
-            (outcome.written, outcome.losses, outcome.setting), (True, (), None)
-        )
+        self.assertEqual(outcome.losses, ())
         self.assertEqual(outcome.entry, entry_of(event))
         self.assertEqual(
             outcome.heading,
@@ -1120,15 +909,14 @@ class OwnActionTest(ResolveTestCase):
 
 
 class ResolvePanelTest(HeldDicePanelTestCase):
-    def test_accept_all_from_the_page_writes_the_line_and_shows_it(self):
+    def test_accept_from_the_page_writes_the_line_and_shows_it(self):
         bench = self.chosen()
-        form = accept_form(bench)
+        form = action_form(bench)
         self.assertRegex(
             form,
-            r'id="expedition-workbench-roll-accept-all"[^>]* '
-            rf'formaction="{self.url("workbench_resolve")}"',
+            rf'formaction="{self.url("action_accept")}" id="expedition-action-accept"',
         )
-        answer = self.post("workbench_resolve", form_fields(form))
+        answer = self.post("action_accept", form_fields(boxes_in_use(form)))
         self.assertEqual(answer.status_code, 200)
         self.assertEqual(
             list(self.expedition.events.values_list("kind", flat=True)).count(
@@ -1137,13 +925,12 @@ class ResolvePanelTest(HeldDicePanelTestCase):
             1,
         )
         bench = self.bench(answer.json()["panels"]["combat"])
-        # The blow is drawn above the choices, with its damage control, and
-        # the workbench has moved on to the next actor, nothing chosen for
-        # them (issue #520).
+        # The blow is drawn above the choices, and the workbench has moved on to
+        # the next actor, nothing chosen for them (issue #520).
         said = words().workbench
         last = found(
             r'<div class="expedition-workbench-outcome" '
-            r'id="expedition-workbench-last-blow" data-written="true">.*?'
+            r'id="expedition-workbench-last-blow">.*?'
             r'id="expedition-workbench-form"',
             bench,
         )
@@ -1155,12 +942,10 @@ class ResolvePanelTest(HeldDicePanelTestCase):
             ),
             last,
         )
-        self.assertIn('id="expedition-workbench-set"', last)
-        self.assertNotIn('id="expedition-workbench-outcome"', bench)
         read = workbench.reading(self.expedition, self.game_master)
         self.assertNotIn(read.actor, ("", self.wolf_ref))
         self.assertEqual((read.target, read.letter, read.response), ("", "", ""))
-        self.assert_the_roll_waits(bench, said.choose_target_first)
+        self.assert_the_action_waits(bench, said.choose_target_first)
 
     def test_an_aimed_option_played_at_the_table_is_not_listed_and_is_refused(self):
         """Issue #518: the page lists only what can be chosen; a page that
@@ -1200,8 +985,8 @@ class ResolvePanelTest(HeldDicePanelTestCase):
                 )
                 self.assertEqual(draft.letter, "")
 
-    def test_wherever_there_is_no_resolve_the_page_says_what_to_do(self):
-        """From an empty workbench to a roll waiting, one choice at a time,
+    def test_wherever_there_is_no_accept_the_page_says_what_to_do(self):
+        """From an empty workbench to its dice thrown, one choice at a time,
         then on one who has acted. (After Next turn: test_workbench_next_turn.)"""
         said = words().workbench
         bench = self.bench()
@@ -1220,34 +1005,33 @@ class ResolvePanelTest(HeldDicePanelTestCase):
                     assert read.exchange is not None
                     given = {"letter": read.exchange.priced_letter}
                 bench = self.choose(bench, **given)
-                self.assert_the_roll_waits(bench, why_not)
+                self.assert_the_action_waits(bench, why_not)
         # The last choice made, the same element is live in the same place.
         bench = self.choose(bench, response=workbench.RESPONSE_NONE)
-        self.assertNotIn("data-roll-waiting", bench)
-        self.assertEqual(self.why_no_resolve(bench), "")
-        roll = found(
-            r'<div class="expedition-roll" id="expedition-workbench-roll".*?</div>',
-            bench,
-        )
-        self.assertNotIn(" disabled", roll)
-        self.assertIn(escape(words().roll.accept_rest_button), roll)
-        answer = self.post("workbench_resolve", form_fields(accept_form(bench)))
+        self.assertNotIn("data-action-waiting", bench)
+        self.assertEqual(self.why_no_accept(bench), "")
+        form = action_form(bench)
+        for button in ("1-attack-1-roll", "reroll", "accept"):
+            tag = found(rf'<button[^>]*id="expedition-action-{button}"[^>]*>', form)
+            self.assertNotIn(" disabled", tag)
+        answer = self.post("action_accept", form_fields(boxes_in_use(form)))
         bench = self.bench(answer.json()["panels"]["combat"])
         bench = self.choose(bench, actor=self.kael_ref)
         acted = workbench.reading(self.expedition, self.game_master).actor_acted
         self.assertTrue(acted)
-        self.assertEqual(self.why_no_resolve(bench), acted)
+        self.assertEqual(self.why_no_accept(bench), acted)
         self.assertNotIn("data-roll", bench)
 
-    def test_partly_held_there_is_no_resolve_but_the_next_die_s_own_buttons(self):
-        bench = self.chosen()
-        state = accept_form(bench)
-        face = re.search(r'id="expedition-workbench-line" data-face="(\d+)"', bench)
-        assert face is not None
-        answer = self.post(
-            "workbench_state", {**form_fields(state), "total": face.group(1)}
-        )
+    def test_a_number_that_brings_another_roll_shows_it_thrown_beside_accept(self):
+        """No die is asked for one at a time: a 20 typed has its confirming
+        roll and its second damage roll thrown already."""
+        fields = form_fields(boxes_in_use(action_form(self.chosen())))
+        answer = self.post("action_change", {**fields, "total:1-attack-1": "20"})
         bench = self.bench(answer.json()["panels"]["combat"])
-        self.assertEqual(self.why_no_resolve(bench), "")
-        for button in ("accept", "accept-all"):
-            self.assertIn(f'id="expedition-workbench-roll-{button}"', bench)
+        self.assertEqual(self.why_no_accept(bench), "")
+        shown = form_fields(boxes_in_use(action_form(bench)))
+        thrown = [name for name in shown if name.startswith("total:")]
+        self.assertGreaterEqual(len(thrown), 4)
+        for name in thrown:
+            with self.subTest(name=name):
+                self.assertRegex(shown[name], r"^\d+$")

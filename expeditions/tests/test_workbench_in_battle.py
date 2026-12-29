@@ -19,8 +19,9 @@ from characters import services as character_services
 from characters.models import Character
 from common.test_helpers import create_character
 from common.wording import fill_with_markup
-from expeditions import services, workbench
+from expeditions import combat, services, workbench
 from expeditions.combat import member_ref
+from expeditions.dice import HeldDie
 from expeditions.models import Pairing
 from expeditions.seating import DEFENDING
 from expeditions.services import ExpeditionRefusal
@@ -29,6 +30,7 @@ from gm.models import GMSession
 from parties.models import PartyMembership
 
 from .helpers import LiveBoard, pair
+from .older_release import hold_the_old_way
 from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_resolve import Named
@@ -163,7 +165,7 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
         # Mira is held already, so there is nobody else to attack.
         instead = said.nobody_to_attack.format(end_turn=said.end_turn_button)
         self.assertEqual(
-            read.resolve_why_not,
+            workbench.action_why_not(read),
             said.target_unchosen_last.format(reason=kael_held, instead=instead),
         )
         self.choose(actor=self.wolf_ref, target="")
@@ -173,7 +175,7 @@ class AHeldFighterIsNotChosenTest(InABattleTestCase):
         read = self.read()
         self.assertEqual(read.actor, "")
         self.assertEqual(
-            read.resolve_why_not, said.actor_unchosen.format(reason=kael_held)
+            workbench.action_why_not(read), said.actor_unchosen.format(reason=kael_held)
         )
 
 
@@ -203,7 +205,7 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.strike(self.kael_ref, self.wolf_ref)
         # The rolls for initiative still owed hold the turn open (#583).
         self.assertEqual(
-            self.read().resolve_why_not,
+            workbench.action_why_not(self.read()),
             words().workbench.actor_has_acted_owed.format(
                 name="Kael", owed=words().workbench.initiative_still_owed
             ),
@@ -214,7 +216,7 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.assertEqual(read.next_actor, "")
         self.assertEqual(read.next_actor_why_not, words().workbench.next_actor_none)
         self.assertEqual(
-            read.resolve_why_not,
+            workbench.action_why_not(read),
             words().workbench.actor_has_acted_last.format(
                 name="Kael", next_turn=words().combat_panel.next_turn_button
             ),
@@ -235,7 +237,7 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
             next_turn=words().combat_panel.next_turn_button
         )
         self.assertEqual((read.actor, read.next_actor), ("", ""))
-        self.assertEqual(read.resolve_why_not, over)
+        self.assertEqual(workbench.action_why_not(read), over)
         self.assertEqual(read.target_why_not, over)
 
 
@@ -253,11 +255,10 @@ class NobodyCanBeChosenTest(LiveBoard, ResolveTestCase):
             "target_why_not",
             "options_why_not",
             "responses_why_not",
-            "dice_why_not",
-            "resolve_why_not",
         ):
             with self.subTest(says=name):
                 self.assertEqual(getattr(read, name), over)
+        self.assertEqual(workbench.action_why_not(read), over)
 
     def test_with_the_whole_table_held_the_page_points_to_next_turn(self):
         self.on_a_live_board(self.kael, self.mira)
@@ -303,7 +304,7 @@ class UndoReturnsToOneNowHeldTest(LiveBoard, ResolveTestCase):
         read = self.read()
         self.assertEqual((read.actor, read.target), (self.wolf_ref, ""))
         self.assertEqual(
-            read.resolve_why_not,
+            workbench.action_why_not(read),
             words().workbench.target_unchosen.format(reason=self.refusal_of("Kael")),
         )
         Battle.objects.update(status=Battle.STATUS_FINISHED)
@@ -317,7 +318,7 @@ class UndoReturnsToOneNowHeldTest(LiveBoard, ResolveTestCase):
         read = self.read()
         self.assertEqual((read.actor, read.target), ("", ""))
         self.assertEqual(
-            read.resolve_why_not,
+            workbench.action_why_not(read),
             words().workbench.actor_unchosen.format(reason=self.refusal_of("Kael")),
         )
         Battle.objects.update(status=Battle.STATUS_FINISHED)
@@ -326,25 +327,17 @@ class UndoReturnsToOneNowHeldTest(LiveBoard, ResolveTestCase):
 
 
 class DiceAlreadyHeldTest(LiveBoard, ResolveTestCase):
-    def test_the_pair_stays_chosen_with_why_and_the_dice_can_be_let_go(self):
+    def test_dice_held_the_old_way_keep_no_fighter_a_battle_has_taken(self):
+        """They lock no choice, and the next press lets them go."""
         self.chosen()
-        self.state(self.hit())
+        hold_the_old_way(self.expedition.pk, self.game_master, HeldDie(self.hit()))
         self.on_a_live_board(self.kael)
-        held = self.refusal_of("Kael")
         read = self.read()
-        self.assertTrue(read.held)
-        self.assertEqual((read.actor, read.target), (self.wolf_ref, self.kael_ref))
-        self.assertEqual(read.dice_why_not, held)
-        self.assertEqual(read.resolve_why_not, held)
-        kael = next(one for one in read.targets if one.chosen)
-        self.assertEqual(kael.why_not, held)
-        # Said with the name where the choice is shown in words.
-        self.assertEqual(kael.said, f"{kael.words} ({held})")
+        self.assertEqual((read.actor, read.target), (self.wolf_ref, ""))
         with self.assertRaises(ExpeditionRefusal) as refused:
             self.resolve_now()
-        self.assertEqual(str(refused.exception), held)
-        self.start_over()
-        self.assertEqual(self.read().held, "")
+        self.assertEqual(str(refused.exception), workbench.action_why_not(read))
+        combat.let_go_of_old_dice(self.expedition.pk, self.game_master)
         self.assertFalse(Pairing.objects.exists())
 
 

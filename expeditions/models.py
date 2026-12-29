@@ -77,15 +77,16 @@ KIND_INITIATIVE_SET = "initiative_set"
 #: and the stances that took a fighter's action for it: undoable only until
 #: that turn is over (expeditions.combat.close_the_turn_s_lines).
 ONE_TURN_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET, KIND_STANCE)
-#: Dice the site rolled for a blow on the combat workbench, set aside unused
-#: by Start over: said, so that no roll is thrown away unseen.
+#: Dice held for a blow on the combat workbench, set aside unused: said, so
+#: that no roll is thrown away unseen. Written only for dice the release before
+#: the Action Resolution panel held (expeditions.combat.let_go_of_old_dice).
 KIND_DICE_SET_ASIDE = "dice_set_aside"
-#: Dice typed in for a blow on the combat workbench, let go by Start over
-#: while something set up to hold them is left as it is: said, as Undo says
-#: it (expeditions.combat.let_go_of_dice).
+#: Dice typed in for a blow and let go while something set up to hold them was
+#: left as it was. Written no more; older lines are still read.
 KIND_DICE_LET_GO = "dice_let_go"
-#: The damage of a blow resolved here set by the Game Master's hand: the
-#: action played again with the loss he set (expeditions.damage_set).
+#: The damage of a blow set by the Game Master's hand after it was accepted.
+#: Written no more, since the damage is now set before Accept; older lines are
+#: still read and undone (expeditions.damage_set).
 KIND_DAMAGE_SET = "damage_set"
 
 EVENT_KINDS: tuple[str, ...] = (
@@ -129,8 +130,9 @@ EVENT_KINDS: tuple[str, ...] = (
 
 #: Kinds no longer written, whose old lines are still read and undone, so
 #: they need no sentence: each line keeps the words it was written in. A
-#: figure varied by hand went when monsters began to arrive varied (#598).
-RETIRED_KINDS = frozenset({KIND_FIGURE_VARIED})
+#: figure varied by hand went when monsters began to arrive varied (#598); a
+#: blow's damage set after it, and dice let go, with the dice box (#594).
+RETIRED_KINDS = frozenset({KIND_FIGURE_VARIED, KIND_DAMAGE_SET, KIND_DICE_LET_GO})
 
 #: The kinds whose sentence is kept with the rest of its feature's words, in
 #: a table of its own under the kind's name, and not in ``[log]``: the
@@ -671,7 +673,8 @@ class Seat(models.Model):
         return f"seat {self.pk}"
 
 
-#: What a pairing's dice take with them when they are let go (Pairing.save).
+#: What a pairing's old held dice take with them when they are let go
+#: (Pairing.save).
 LET_GO_WITH_THE_DICE = (
     "sheet_changed_while_held",
     "stated_against",
@@ -705,52 +708,25 @@ class Pairing(models.Model):
     range_hexes = models.PositiveSmallIntegerField(null=True, blank=True)
     # The Game Master's own modifier to the attacker's roll.
     modifier = models.SmallIntegerField(default=0)
-    # Dice thrown at the table for the attack now being entered: the totals
-    # stated so far, in the order the engine asks for its rolls. Empty once
-    # the action is resolved or started over. While any are held the three
-    # facts the Game Master sets (arc, range_hexes, modifier) are locked, so
-    # that he cannot move the number a die was thrown against after the die
-    # is seen. Nothing else is: the figures' own records can still change
-    # under held dice, and the workbench then says the dice no longer fit.
+    # Every field from here to held_rolled_again held dice one at a time, on
+    # the pairing, for the release before the Action Resolution panel (#594).
+    # Nothing reads them now but expeditions.combat.let_go_of_old_dice, which
+    # clears them. They stay for one release because that one still runs beside
+    # this one while a deploy goes out. The release after this may drop them,
+    # with LET_GO_WITH_THE_DICE, save() below, let_go_of_old_dice and the old
+    # routes in expeditions.urls, once no pairing in production has any
+    # ``stated``.
     stated = models.JSONField(default=list, blank=True, db_default=[])
-    # Whether a sheet of either figure was changed in the dashboard's edit
-    # panel while dice were held here (#427): the numbers they were thrown
-    # against may have moved, and the panel says so until the dice are let
-    # go. Never true while none are held: save() clears it with them. It
-    # tells, and does not stop: stated_against below decides whether the
-    # dice go on. It still names a sheet edit as the cause, and is shown for
-    # an edit the table does not read and for dice held from before
-    # stated_against was kept (expeditions.combat.note_sheet_changed).
     sheet_changed_while_held = models.BooleanField(default=False, db_default=False)
-    # What the dice held were thrown against: a fingerprint of the pairing's
-    # table as the first of them was stated (expeditions.combat.table_mark).
-    # The workbench reads the table again against it each time it is drawn, and
-    # dice held against a table that has changed since are stale. Empty
-    # while none are held, and for dice held from before it was kept.
     stated_against = models.CharField(
         max_length=64, blank=True, default="", db_default=""
     )
-    # Dice held by the combat workbench (#427), cleared by save() with the
-    # dice. The attacker's option they are for, by the engine's letter: ""
-    # for dice held before the workbench, which were for the paired attack.
     held_letter = models.CharField(max_length=8, blank=True, default="", db_default="")
-    # The target's response they were thrown against: "none" or a stance by
-    # the engine's field name; "" for dice held before the workbench.
     held_response = models.CharField(
         max_length=16, blank=True, default="", db_default=""
     )
-    # What the workbench changed to hold the first die (the pairing made, its
-    # facts and the reverse's range, the target's stance, seats saved), so
-    # that letting the dice go hands it back
-    # (expeditions.combat.let_go_of_dice).
     held_setup = models.JSONField(default=dict, blank=True, db_default={})
-    # For each die held, in order: the faces the site rolled for it, or null
-    # for a total stated at the table (expeditions.dice.HeldDie). A release
-    # that predates it writes dice without it, which read as stated.
     held_faces = models.JSONField(default=list, blank=True, db_default=[])
-    # For each die held, in order: how many times Roll was pressed before it
-    # was accepted (#561), which the action's line says. A release that
-    # predates it writes dice without it, which read as never rolled again.
     held_rolled_again = models.JSONField(default=list, blank=True, db_default=[])
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -773,19 +749,17 @@ class Pairing(models.Model):
         return f"pairing {self.pk}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save the pairing; the dice let go take the sheet-changed mark, the
-        table they were thrown against and what the workbench held them for
-        with them, whichever path
-        resolved them or started over.
+        """Save the pairing; old held dice, let go, take with them everything
+        that was kept beside them.
 
-        The mark is written whenever no dice are left, whatever this copy of
-        the row held: the edit panel marks rows by an update of its own, which
-        a copy read before it has not seen.
+        It is written whenever no dice are left, whatever this copy of the row
+        held: the release before this one marks rows by an update of its own,
+        which a copy read before it has not seen.
 
         Args:
             *args: Passed to :meth:`models.Model.save`.
             **kwargs: Passed to it; a narrowed ``update_fields`` that saves
-                ``stated`` saves the mark too.
+                ``stated`` saves the rest too.
         """
         if not self.stated:
             self.sheet_changed_while_held = False

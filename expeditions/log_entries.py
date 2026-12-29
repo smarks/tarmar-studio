@@ -15,14 +15,13 @@ written, and still standing on live expeditions, read the same way; nothing
 stored is rewritten. A line whose payload does not hold what is needed is
 shown as it was stored.
 
-A setting of a blow's damage by hand keeps its own sentence as the heading,
-and under it the blow played again is drawn as an action's line is: its
-summary, with its dice under that.
+An older line that set a blow's damage by hand keeps its own sentence as the
+heading, and under it the blow played again is drawn as an action's line is:
+its summary, with its dice under that.
 
 Wherever else a line is named (what Undo would take back, the line an undo
 writes, what the page's live status says) it is named by its heading, and
-the combat workbench draws what an action would do, and did, the same way
-(:func:`played_entry`).
+the combat workbench draws what the last action did the same way.
 
 **Colour.** In the log, and only there, the words that say how a line came
 out are coloured by what they mean for the party (Spencer, 2026-12-26, #551):
@@ -540,20 +539,6 @@ def _each[Line, Drawn](
 def _in_words(entry: LogEntry[Coloured]) -> LogEntry:
     """An entry's words alone, nothing marked."""
     return _each(entry, lambda line: line.text)
-
-
-def played_entry(
-    told: Sequence[Mapping[str, Any]], lines: Sequence[str], *, stated: bool
-) -> LogEntry:
-    """What an action does, drawn as its log line will be: the summary as
-    the heading, the rest under it; for the combat workbench's outcome,
-    before the line is written. When the engine's events do not say which
-    line is the summary, the heading is empty and the lines are under it as
-    they are."""
-    blow = _blow(list(told), lines, _Sides(), stated=stated)
-    if blow is None:
-        return LogEntry(heading="", details=_flat(lines))
-    return _in_words(_summed(blow))
 
 
 def _save(event: ExpeditionEvent) -> LogEntry[Coloured]:

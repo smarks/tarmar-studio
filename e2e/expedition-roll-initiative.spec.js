@@ -24,8 +24,9 @@ const {
     EXPEDITION_POSTS, startExpedition, throwOtherNumbers, throwTheFirstNumbers, thrownFor, addMember, addBeastNamed, deleteExpeditionsNamed, expeditionIdOf,
     armWithASword, partyCards, othersCards, fighterRef, untilPainted, setFatigue, LOG_ENTRY, COMBAT,
     INITIATIVE_ROLLS, INITIATIVE_ROW, WORKBENCH_WAITS, DOUBLE_PRESS_DAY, acceptWithADoublePress, initiativeRow, initiativeWaiting,
-    acceptEveryInitiative, chooseThePricedAttack, onTheRecord, setOnTheWorkbench, WORKBENCH_ROLL,
+    acceptEveryInitiative, chooseThePricedAttack, onTheRecord, setOnTheWorkbench,
     beginNextTurn, SEED_OF_A_THIRD_SET, INITIATIVE_OTHERS, openOthersInitiative,
+    ATTACK_ROLL, actionBox, typeOnTheAction,
 } = require('./expedition');
 
 const ORDER = '#expedition-initiative .expedition-initiative-order li[data-initiative-total]';
@@ -285,28 +286,23 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         expect(kept(dashboard)).toEqual({ [memberRef]: typed });
         await acceptEveryInitiative(page);
 
-        // The blow's die is thrown on the first numbers, and all that draws it
-        // again is on the others.
+        // A blow's number goes in where it is typed, whatever another tab
+        // changed of the figures meanwhile: refused once, with the page drawn
+        // as it stands, and then taken.
         await throwTheFirstNumbers(page);
         const bench = await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: first });
         await throwOtherNumbers(page);
-        const total = bench.locator(`${WORKBENCH_ROLL}-total`);
-        const die = await thrownFor(page, WORKBENCH_ROLL);
-        const blow = die === 20 ? 19 : 20;
-        await total.fill(String(blow));
-        // The blow's modifier changes the number needed, and keeps its die.
+        const attack = bench.locator(actionBox(ATTACK_ROLL));
+        const die = await attack.inputValue();
+        const blow = die === '20' ? '19' : '20';
         await other.goto(dashboard);
         await setOnTheWorkbench(other, 'modifier', '1');
-        expect(await thrownFor(other, WORKBENCH_ROLL)).toBe(die);
-        const acceptTheBlow = (options) => untilPainted(page, EXPEDITION_POSTS.workbenchState, () => (
-            bench.locator(`${WORKBENCH_ROLL}-accept`).click()
-        ), options);
-        await acceptTheBlow({ expectStatus: 409 });
-        expect(onTheRecord(dashboard).held).toEqual([]);
-        await expect(total).toHaveValue(String(blow));
-        expect(await thrownFor(page, WORKBENCH_ROLL)).toBe(die);
-        await acceptTheBlow();
-        expect(onTheRecord(dashboard).held).toEqual([[blow]]);
+        await expect(other.locator(actionBox(ATTACK_ROLL))).toHaveValue(die);
+        await typeOnTheAction(page, blow, actionBox(ATTACK_ROLL), { expectStatus: 409 });
+        await expect(attack).toHaveValue(die);
+        await typeOnTheAction(page, blow);
+        await expect(attack).toHaveValue(blow);
+        expect(onTheRecord(dashboard)).toMatchObject({ actions: 0, pairings: 0 });
         await other.close();
     });
 

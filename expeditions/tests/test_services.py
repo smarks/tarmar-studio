@@ -27,7 +27,6 @@ from expeditions import (
     workbench,
 )
 from expeditions import days as day_count
-from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -66,7 +65,6 @@ from .helpers import (
     NO_SAVE,
     ExpeditionTestCase,
     roll_member_save,
-    start_over,
     survival_save_showing,
     with_fixed_wording,
 )
@@ -83,7 +81,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         """
         stranger = create_character(self.player, name="Stranger")
         (self.wolf,) = self.stand()
-        page_shown = due.BenchShown(seen="", held=0, asked="", key="", shown="")
         roll_shown = due.RollShown(key="", total=3, shown="", asked="")
         return {
             "create_expedition": lambda: services.create_expedition(
@@ -208,29 +205,12 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "next_actor": lambda: workbench.next_actor(
                 self.expedition.pk, self.player, ""
             ),
-            "hold_die": lambda: workbench.hold_die(
-                self.expedition.pk, self.player, "", HeldDie(10), 0, ""
-            ),
-            "accept": lambda: due.accept(
-                self.expedition.pk, self.player, page_shown, 10
-            ),
-            "accept_all": lambda: due.accept_all(
-                self.expedition.pk, self.player, page_shown, 10
-            ),
             "reroll": lambda: due.reroll(self.expedition.pk, self.player, "", ""),
-            "take": lambda: due.take(self.expedition.pk, self.player, "", 10, ""),
             "ensure": lambda: due.ensure(self.expedition, self.player),
-            "resolve_chosen": lambda: workbench.resolve_chosen(
-                self.expedition.pk, self.player, "", 0, ""
-            ),
-            "set_damage": lambda: damage_set.set_damage(
-                self.expedition.pk, self.player, 1, 1, 0, 0
-            ),
             "create_character": lambda: new_character.create_character(
                 self.expedition.pk, self.player
             ),
             "undo": lambda: undo.undo(self.expedition.pk, self.player, 1),
-            "start_over": lambda: start_over(self.expedition.pk, self.player, 1),
             "mark_dead": lambda: falls.mark_dead(
                 self.expedition.pk, self.player, "member-1", "a fall"
             ),
@@ -289,13 +269,15 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # is looking. reading, bench_drawn and draft_of only read for a
         # player (bench_drawn has tests of its own, in test_due). begin_turn
         # and return_to are the end of a turn begun and of an undo.
-        # save_for_character, make_accepted_save, close_fight, close_fights, clear_departed,
-        # let_go_of_dice, resolve_action, resolve_own_action, settle,
-        # draft_as_shown and take_action are parts of a change, each called by a service that has the row locked
-        # and the gate behind it, and take the actor only to name whose
-        # change it was; so are keep_initiative, leave_table, take_off_roster and
-        # roll_encounter_on, which roll_encounter and a day's check call with
-        # the row locked.
+        # let_go_of_old_dice holds the row with locked where there is anything
+        # to let go (test_held_dice tries it as a player).
+        # save_for_character, make_accepted_save, close_fight, close_fights,
+        # clear_departed, resolve_action, resolve_own_action, settle,
+        # draft_as_shown and take_action are parts of a change, each called by
+        # a service that has the row locked and the gate behind it, and take
+        # the actor only to name whose change it was; so are keep_initiative,
+        # leave_table, take_off_roster and roll_encounter_on, which
+        # roll_encounter and a day's check call with the row locked.
         elsewhere = {
             "require_game_master",
             "locked",
@@ -304,7 +286,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "close_fight",
             "close_fights",
             "clear_departed",
-            "let_go_of_dice",
+            "let_go_of_old_dice",
             "reading",
             "bench_drawn",
             "draft_of",
