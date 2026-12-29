@@ -14,13 +14,13 @@ turn still breaks off on the server -- the model failing part-way.
 import json
 from unittest.mock import patch
 
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, SignedInTestCase
 
 from .messages import build_interrupted_turn_message, resumes_interrupted_turn
 from .models import GMSession, GMTurnRecord
 from .refusal_words import refusal_words
 from .retrieval import INTERRUPTED_KIND, PROCEDURE_KIND
-from .testing import gm_replies
+from .testing import data_frames, gm_replies
 
 STREAM_URL = "/tarmar/gm/stream/"
 # A plan whose one action changes a character before any reply is written.
@@ -29,21 +29,7 @@ PLAN = json.dumps(
 )
 
 
-def _data_frames(chunks):
-    """Every SSE data frame in ``chunks``, decoded, as they arrive."""
-    for chunk in chunks:
-        text = chunk.decode() if isinstance(chunk, bytes) else chunk
-        for line in text.splitlines():
-            if line.startswith("data: "):
-                yield json.loads(line[len("data: ") :])
-
-
-class InterruptedTurnTest(BaseTestCase):
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
-
+class InterruptedTurnTest(SignedInTestCase):
     def _open(self, body: dict):
         response = self.client.post(
             STREAM_URL, json.dumps(body), content_type="application/json"
@@ -51,7 +37,7 @@ class InterruptedTurnTest(BaseTestCase):
         return response, iter(response.streaming_content)
 
     def _read_until(self, chunks, key: str) -> dict:
-        for frame in _data_frames(chunks):
+        for frame in data_frames(chunks):
             if key in frame:
                 return frame
         self.fail(f"the stream ended without a {key!r} frame")
@@ -109,7 +95,7 @@ class InterruptedTurnTest(BaseTestCase):
         stream.side_effect = gm_replies(RuntimeError("model went away"), plans=[PLAN])
 
         response, chunks = self._open({"message": "Roll Fatigue."})
-        frames = list(_data_frames(chunks))
+        frames = list(data_frames(chunks))
 
         self.assertEqual(frames[-1]["error"], refusal_words().views.server_error)
         session = GMSession.objects.get()
@@ -132,7 +118,7 @@ class InterruptedTurnTest(BaseTestCase):
         stream.side_effect = gm_replies(RuntimeError("model went away"), plans=[PLAN])
 
         _response, chunks = self._open({"message": "Roll Fatigue."})
-        frames = list(_data_frames(chunks))
+        frames = list(data_frames(chunks))
 
         # The failure comes after the procedure's frame, and names no session
         # of its own: the page already holds the entries from the one before.
@@ -156,7 +142,7 @@ class InterruptedTurnTest(BaseTestCase):
         _retry, retry_chunks = self._open(
             {"session_id": session_id, "message": "Roll Fatigue.", "retry": True}
         )
-        frames = list(_data_frames(retry_chunks))
+        frames = list(data_frames(retry_chunks))
 
         self.assertTrue(frames[-1]["done"])
         for frame in frames:
@@ -212,7 +198,7 @@ class InterruptedTurnTest(BaseTestCase):
         retry, retry_chunks = self._open(
             {"session_id": session_id, "message": "Make Wren.", "retry": True}
         )
-        frames = list(_data_frames(retry_chunks))
+        frames = list(data_frames(retry_chunks))
 
         self.assertEqual(stream.call_count, 3, "one narration, no follow-up")
         self.assertFalse([frame for frame in frames if "procedure" in frame])

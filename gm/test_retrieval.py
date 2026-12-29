@@ -31,6 +31,7 @@ from common.test_helpers import (
     BaseTestCase,
     FakeMonotonicClock,
     HandFiredDeadlines,
+    SignedInTestCase,
     StallingOllama,
     client_clock,
     clock_in,
@@ -1254,13 +1255,11 @@ class ModelMessagesTest(SimpleTestCase):
             model_messages(self.history, num_ctx=32768)
 
 
-class GMStreamRetrievalTest(BaseTestCase):
+class GMStreamRetrievalTest(SignedInTestCase):
     """The web endpoint files excerpts into the session, hidden from readers."""
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self._temp = tempfile.TemporaryDirectory()
         root = Path(self._temp.name) / "corpus"
         root.mkdir()

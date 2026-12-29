@@ -537,13 +537,7 @@ class CastableSetAgreesWithPolicyTest(SimpleTestCase):
     def assert_sets_agree(self, state):
         assert_stage_agrees_with_menu(self, state)
 
-    def test_agreement_with_a_full_pool(self):
-        self.assert_sets_agree(wizard_state())
-
-    def test_agreement_when_mana_runs_short(self):
-        self.assert_sets_agree(wizard_state(mana=1))
-
-    def test_agreement_for_a_caster_who_holds_a_counter(self):
+    def test_agreement(self):
         # tarmar-studio#208: a Counter is on neither side, with a full pool
         # (it would otherwise be a castable row) or an empty one (a
         # borrowable row).
@@ -551,38 +545,29 @@ class CastableSetAgreesWithPolicyTest(SimpleTestCase):
             "spells": [*WIZARD_SPELLS, "counter_1"],
             "spell_skill_levels": {**WIZARD_SPELL_LEVELS, "counter_1": 1},
         }
-        self.assert_sets_agree(wizard_state(**holds_a_counter))
-        self.assert_sets_agree(wizard_state(mana=0, **holds_a_counter))
-
-    def test_agreement_when_a_continuing_spell_is_up(self):
-        self.assert_sets_agree(wizard_state(active_spells=["shield"]))
-
-    def test_agreement_when_the_channel_withholds_a_spell(self):
-        self.assert_sets_agree(
-            wizard_state(
-                spell_skill_levels={**WIZARD_SPELL_LEVELS, "lightning_bolt": 1}
-            )
-        )
-
-    def test_agreement_when_nothing_is_recorded(self):
-        # No recorded level: Channel 0, every cast withheld on both sides.
-        self.assert_sets_agree(wizard_state(spell_skill_levels={}))
-
-    def test_agreement_with_an_empty_pool(self):
-        self.assert_sets_agree(wizard_state(mana=0))
-
-    def test_agreement_when_the_debt_cap_is_near(self):
-        self.assert_sets_agree(wizard_state(mana=0, debt=2))
-
-    def test_agreement_when_the_debt_cap_is_reached(self):
-        self.assert_sets_agree(wizard_state(mana=0, debt=3))
-
-    def test_agreement_when_the_channel_bounds_a_borrowing(self):
-        self.assert_sets_agree(
-            wizard_state(
-                mana=1, spell_skill_levels={**WIZARD_SPELL_LEVELS, "lightning_bolt": 1}
-            )
-        )
+        bolt_at_one = {**WIZARD_SPELL_LEVELS, "lightning_bolt": 1}
+        for name, wizard in (
+            ("with a full pool", {}),
+            ("when mana runs short", {"mana": 1}),
+            ("for a caster who holds a counter", holds_a_counter),
+            (
+                "for a caster who holds a counter, pool empty",
+                {"mana": 0, **holds_a_counter},
+            ),
+            ("when a continuing spell is up", {"active_spells": ["shield"]}),
+            ("when the channel withholds a spell", {"spell_skill_levels": bolt_at_one}),
+            # No recorded level: Channel 0, every cast withheld on both sides.
+            ("when nothing is recorded", {"spell_skill_levels": {}}),
+            ("with an empty pool", {"mana": 0}),
+            ("when the debt cap is near", {"mana": 0, "debt": 2}),
+            ("when the debt cap is reached", {"mana": 0, "debt": 3}),
+            (
+                "when the channel bounds a borrowing",
+                {"mana": 1, "spell_skill_levels": bolt_at_one},
+            ),
+        ):
+            with self.subTest(name):
+                self.assert_sets_agree(wizard_state(**wizard))
 
     def test_agreement_with_two_foes_to_aim_at(self):
         state = wizard_state()

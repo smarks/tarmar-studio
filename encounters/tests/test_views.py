@@ -14,7 +14,7 @@ from django.urls import reverse
 
 from bestiary.models import Beast
 from common.rolling import RollRecord
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, GameMasterPageMixin
 from encounters.generation import generate_encounter
 from encounters.tests.test_generation import every_entry
 
@@ -25,16 +25,8 @@ class EncounterViewTestCase(BaseTestCase):
         call_command("loaddata", "beasts", verbosity=0)
 
 
-class GatingTest(EncounterViewTestCase):
-    def test_anonymous_is_redirected_to_login(self):
-        response = self.client.get(reverse("encounters:generator"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("login", response.url)
-
-    def test_player_is_refused(self):
-        self.login_as(self.create_player())
-        response = self.client.get(reverse("encounters:generator"))
-        self.assertEqual(response.status_code, 403)
+class GatingTest(GameMasterPageMixin, EncounterViewTestCase):
+    page_name = "encounters:generator"
 
 
 class GeneratorPageTest(EncounterViewTestCase):
@@ -120,33 +112,20 @@ class GeneratorPageTest(EncounterViewTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("seed=", response.url)
 
-    def test_a_terrain_with_no_seed_is_still_checked_for_being_real(self):
+    def test_a_url_naming_something_wrong_is_a_404(self):
         self.login_dm()
-        response = self.client.get(
-            reverse("encounters:generator"), {"terrain": "swamp"}
+        cases = (
+            ("a terrain with no seed is still checked", {"terrain": "swamp"}),
+            # The 404 is for a URL that names something wrong, which this one
+            # does — it asks for an encounter in no terrain at all.
+            ("a seed with no terrain", {"seed": "11"}),
+            ("unknown terrain", {"terrain": "swamp", "seed": "1"}),
+            ("non-numeric seed", {"terrain": "plains", "seed": "banana"}),
         )
-        self.assertEqual(response.status_code, 404)
-
-    def test_a_seed_with_no_terrain_is_still_a_404(self):
-        """The 404 is for a URL that names something wrong, which this one
-        does — it asks for an encounter in no terrain at all."""
-        self.login_dm()
-        response = self.client.get(reverse("encounters:generator"), {"seed": "11"})
-        self.assertEqual(response.status_code, 404)
-
-    def test_unknown_terrain_is_a_404(self):
-        self.login_dm()
-        response = self.client.get(
-            reverse("encounters:generator"), {"terrain": "swamp", "seed": "1"}
-        )
-        self.assertEqual(response.status_code, 404)
-
-    def test_non_numeric_seed_is_a_404(self):
-        self.login_dm()
-        response = self.client.get(
-            reverse("encounters:generator"), {"terrain": "plains", "seed": "banana"}
-        )
-        self.assertEqual(response.status_code, 404)
+        for name, query in cases:
+            with self.subTest(name):
+                response = self.client.get(reverse("encounters:generator"), query)
+                self.assertEqual(response.status_code, 404)
 
     def test_post_with_unknown_terrain_is_a_404(self):
         self.login_dm()

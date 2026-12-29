@@ -29,7 +29,7 @@ from django.test import SimpleTestCase
 
 from common.test_helpers import (
     CANON_EXPECTATIONS,
-    BaseTestCase,
+    SignedInTestCase,
     skip_unless_canon_expects,
 )
 from reference.paths import CANON_NAME, DEFAULT_CANON_DIR, TARMAR_CANON_NAME
@@ -575,13 +575,8 @@ class DetectPlaceTest(TestCanonMapsMixin, SimpleTestCase):
         )
 
 
-class MapStreamFrameTest(TestCanonMapsMixin, BaseTestCase):
+class MapStreamFrameTest(TestCanonMapsMixin, SignedInTestCase):
     """The ``map`` entry of the ``done`` frame."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def _done_frame(self, response) -> dict:
         frames = [
@@ -692,7 +687,7 @@ class PartyPlaceTest(TestCanonMapsMixin, SimpleTestCase):
         self.assertIsNone(party_place("", ""))
 
 
-class PartyMapFrameTest(TestCanonMapsMixin, BaseTestCase):
+class PartyMapFrameTest(TestCanonMapsMixin, SignedInTestCase):
     """The Map tab follows the party's record, not the prose (issue #579).
 
     ``place_key`` was recorded from the first turn this issue shipped and
@@ -702,8 +697,6 @@ class PartyMapFrameTest(TestCanonMapsMixin, BaseTestCase):
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.session = GMSession.objects.create(user=self.user, name="the well")
 
     def _done_frame(self, response) -> dict:
@@ -778,13 +771,8 @@ class PartyMapFrameTest(TestCanonMapsMixin, BaseTestCase):
         )
 
 
-class MapTabTest(TestCanonMapsMixin, BaseTestCase):
+class MapTabTest(TestCanonMapsMixin, SignedInTestCase):
     """The Map tab of the chat page."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_map_tab_lists_every_map(self):
         response = self.client.get(CHAT_URL)
@@ -846,13 +834,8 @@ class MapTabTest(TestCanonMapsMixin, BaseTestCase):
         self.assertIsNone(response.context["map_config"]["storyMap"])
 
 
-class MapPageTest(TestCanonMapsMixin, BaseTestCase):
+class MapPageTest(TestCanonMapsMixin, SignedInTestCase):
     """The map on its own page (issue #351), where the Map pane pops out to."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_the_page_renders_the_panel_partial_from_the_registry(self):
         response = self.client.get(MAP_URL)

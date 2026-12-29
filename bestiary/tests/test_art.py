@@ -10,6 +10,7 @@ from bestiary.art import (
     scale_for_size,
 )
 from bestiary.models import CATEGORY_CHOICES, Beast
+from bestiary.tests.test_views import BestiaryViewTestCase
 from common.test_helpers import BaseTestCase
 
 
@@ -39,20 +40,10 @@ class CoverageTest(BaseTestCase):
                     self.assertNotIn("z", details)
 
 
-class PlateTest(BaseTestCase):
-    @classmethod
-    def setUpTestData(cls):
-        call_command("loaddata", "beasts", verbosity=0)
-
-    def a_beast(self, **filters) -> Beast:
-        beast = Beast.objects.filter(is_generated=False, **filters).first()
-        if beast is None:
-            self.fail(f"the beast fixture has nothing matching {filters}")
-        return beast
-
+class PlateTest(BestiaryViewTestCase):
     def test_a_plate_is_the_same_on_every_render(self):
         """The tint is identity, so it cannot change between page loads."""
-        beast = self.a_beast()
+        beast = self.catalog_beast()
         self.assertEqual(plate_for(beast), plate_for(beast))
 
     def test_two_beasts_in_a_category_do_not_look_identical(self):
@@ -61,24 +52,24 @@ class PlateTest(BaseTestCase):
         self.assertGreater(len(grounds), 1)
 
     def test_a_plate_draws_its_own_category(self):
-        beast = self.a_beast(category="dragons")
+        beast = self.catalog_beast(category="dragons")
         self.assertEqual(plate_for(beast).shapes, _SILHOUETTES["dragons"][0])
 
     def test_an_unknown_category_falls_back_rather_than_drawing_nothing(self):
-        beast = self.a_beast()
+        beast = self.catalog_beast()
         beast.category = "cryptids"
         plate = plate_for(beast)
         self.assertEqual(plate.shapes, _FALLBACK_SILHOUETTE[0])
         self.assertTrue(plate.ground.startswith("hsl("))
 
     def test_the_label_names_the_beast_and_says_it_is_a_silhouette(self):
-        beast = self.a_beast(category="dragons")
+        beast = self.catalog_beast(category="dragons")
         label = plate_for(beast).label
         self.assertIn(beast.name, label)
         self.assertIn("silhouette", label)
 
     def test_a_beast_with_no_slug_still_gets_a_plate(self):
-        beast = self.a_beast()
+        beast = self.catalog_beast()
         beast.slug = ""
         self.assertTrue(plate_for(beast).ground)
 

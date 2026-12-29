@@ -149,7 +149,14 @@ def test_coverage_is_none_when_the_run_reported_no_total():
     assert coverage is None
 
 
-def test_main_fails_when_pytest_returncode_nonzero_even_if_coverage_holds():
+@pytest.mark.parametrize(
+    ("measured", "exit_status"),
+    [
+        pytest.param((1, 95), 1, id="fails-when-pytest-returncode-nonzero"),
+        pytest.param((0, 90), 0, id="succeeds-when-pytest-returncode-zero"),
+    ],
+)
+def test_main_exit_status_follows_pytests_when_coverage_holds(measured, exit_status):
     with (
         patch.object(
             update_coverage_threshold, "get_current_threshold", return_value=90
@@ -157,26 +164,12 @@ def test_main_fails_when_pytest_returncode_nonzero_even_if_coverage_holds():
         patch.object(
             update_coverage_threshold,
             "get_actual_coverage",
-            return_value=(1, 95),
+            return_value=measured,
         ),
     ):
         result = update_coverage_threshold.main()
 
-    assert result == 1
-
-
-def test_main_succeeds_when_pytest_returncode_zero_and_coverage_holds():
-    with (
-        patch.object(
-            update_coverage_threshold, "get_current_threshold", return_value=90
-        ),
-        patch.object(
-            update_coverage_threshold, "get_actual_coverage", return_value=(0, 90)
-        ),
-    ):
-        result = update_coverage_threshold.main()
-
-    assert result == 0
+    assert result == exit_status
 
 
 def _main_with_measurement(monkeypatch, *, measured, current):

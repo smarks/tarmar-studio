@@ -2,6 +2,8 @@ import ast
 import functools
 import json
 import logging
+import math
+import os
 import re
 import string
 import subprocess
@@ -22,7 +24,12 @@ from unittest import skip
 from unittest.mock import Mock, patch
 
 import httpx
-from django.test import Client, TestCase, override_settings
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.db.migrations.state import ProjectState
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -32,11 +39,13 @@ from common.refusal_words import refusal_words as common_refusal_words
 from common.rolling import Roller, RollRecord
 from common.services import ollama_client
 from common.theme import CLASSIC_ARENA_THEME
-from reference.paths import CANON_TESTS_DIR_NAME, DM_RULES_DIR, REPO_ROOT
+from reference.paths import CANON_DIR_ENV, CANON_TESTS_DIR_NAME, DM_RULES_DIR, REPO_ROOT
 
 if TYPE_CHECKING:
     # The test client's response type exists only in django-stubs.
     from django.test.client import _MonkeyPatchedWSGIResponse as TestResponse
+
+    from characters.models import Character
 
 # What the Tarmar-only tests expect of the loaded canon (issue #921). The
 # names they pin are the canon's secrets, so the canon supplies them in this
@@ -260,6 +269,30 @@ def assert_weasyprint_loads(environment: Mapping[str, str]) -> None:
             "on Linux install scripts/ci-runner-linux/weasyprint-apt-packages.txt."
             f"\n{imported.stderr}"
         )
+
+
+def run_python(*arguments: str, canon_dir: Path | None = None) -> str:
+    """Run ``python *arguments`` from the repository root, in its own process.
+
+    Args:
+        *arguments: What follows ``python`` on the command line.
+        canon_dir: The canon the process loads, in place of the environment's.
+
+    Returns:
+        The process's standard output and then its standard error.
+    """
+    environment = {**os.environ, "DEBUG": "true"}
+    if canon_dir is not None:
+        environment[CANON_DIR_ENV] = str(canon_dir)
+    completed = subprocess.run(
+        [sys.executable, *arguments],
+        cwd=REPO_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return completed.stdout + completed.stderr
 
 
 def without_per_request_tokens(page: bytes) -> bytes:
@@ -727,6 +760,43 @@ def create_character(user, **overrides):
     return Character.objects.create(user=user, **fields)
 
 
+def tire_to(character: "Character", fatigue_left: int) -> None:
+    """Leave ``character`` with ``fatigue_left`` Fatigue and Body untouched."""
+    fatigue = character.fatigue
+    assert fatigue is not None
+    character.fatigue_damage = fatigue - fatigue_left
+    character.save()
+
+
+def make_dying(character: "Character") -> None:
+    """Body at minus half its starting value: a save is due, unpenalized."""
+    body = character.body
+    assert body is not None
+    character.body_damage = body + math.ceil(body / 2)
+    character.save()
+
+
+def post_character_file(client: Client, body: bytes) -> "TestResponse":
+    """Send ``body`` through the character import form, as ``client``'s user."""
+    upload = SimpleUploadedFile("character.json", body, content_type="application/json")
+    return client.post(reverse("characters:import"), {"file": upload})
+
+
+def imported_character(response: "TestResponse") -> "Character":
+    """The character an import's ``response`` says it made; fails if refused."""
+    from characters.models import Character
+
+    assert response.status_code == 200, response.content.decode()[:400]
+    return Character.objects.get(pk=json.loads(response.content)["character_id"])
+
+
+def import_character(client: Client, payload: dict[str, Any]) -> "Character":
+    """Import ``payload``, an export as its JSON reads, as ``client``'s user."""
+    return imported_character(
+        post_character_file(client, json.dumps(payload).encode("utf-8"))
+    )
+
+
 class FakeMonotonicClock:
     """A stand-in for ``time.monotonic`` that moves only when told to.
 
@@ -901,6 +971,92 @@ class BaseTestCase(TestCase):
     def post_json(self, url, data):
         """POST JSON data to a URL."""
         return self.client.post(url, json.dumps(data), content_type="application/json")
+
+
+class SignedInTestCase(BaseTestCase):
+    """A test signed in as an ordinary user, ``self.user``."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.user = self.create_user()
+        self.login_as(self.user)
+
+
+class GmChatFightTestCase(BaseTestCase):
+    """A Game Master on the GM chat of a session whose fight is under way."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from gm.fight import start_fight
+        from gm.models import GMSession
+
+        self.game_master = self.create_dm(username="session-gm")
+        self.login_as(self.game_master)
+        self.session = GMSession.objects.create(name="Road", user=self.game_master)
+        self.session.characters.add(create_character(self.game_master, name="Aldwin"))
+        self.battle = start_fight(self.session, foes_text="gray wolf", seed=11).battle
+        self.chat = f"/tarmar/gm/?session={self.session.pk}"
+
+
+class GameMasterPageMixin:
+    """A page only a Game Master or an admin may open.
+
+    Mixed in ahead of :class:`BaseTestCase`; not a ``TestCase`` itself, so it
+    is never collected on its own.
+    """
+
+    page_name: str
+    """The page's URL name, for ``reverse()``."""
+
+    def open_page(self) -> "TestResponse":
+        """GET the page as whoever is signed in."""
+        return self.client.get(reverse(self.page_name))
+
+    def test_anonymous_is_redirected_to_login(self) -> None:
+        response = self.open_page()
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("login", response.url)
+
+    def test_player_is_refused(self) -> None:
+        # An authenticated non-DM gets PermissionDenied (AccessMixin raises
+        # rather than redirecting a user who is already signed in).
+        self.login_as(self.create_player())
+        self.assertEqual(self.open_page().status_code, 403)
+
+    def test_dm_sees_the_page(self) -> None:
+        self.login_dm()
+        self.assertEqual(self.open_page().status_code, 200)
+
+    def test_admin_sees_the_page(self) -> None:
+        self.login_as(self.create_admin())
+        self.assertEqual(self.open_page().status_code, 200)
+
+
+class MigrationTestCase(TransactionTestCase):
+    """Runs one app's migrations forwards and back, and leaves the newest applied."""
+
+    #: The executor needs every app's migrations, not only this test's.
+    available_apps = None
+
+    migrated_app: str
+    """The label of the app :meth:`migrate_to` runs, set by each subclass."""
+
+    def migrate_to(self, target: str) -> ProjectState:
+        """Run :attr:`migrated_app` to ``target`` and return the project state."""
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        state = executor.migrate([(self.migrated_app, target)])
+        executor.loader.build_graph()
+        return state
+
+    def tearDown(self) -> None:
+        """Leave the database where the rest of the suite expects it."""
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        # Every app's: running one back takes back the migrations of other
+        # apps that depend on it.
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
 
 
 # --- GM retrieval fakes (issue #325) ---

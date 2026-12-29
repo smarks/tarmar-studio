@@ -7,10 +7,8 @@ record of the roll, as they were.
 """
 
 from django.conf import settings
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.db.migrations.state import ProjectState
-from django.test import TransactionTestCase
+
+from common.test_helpers import MigrationTestCase
 
 #: The migrations either side of the rename.
 BEFORE_RENAME = "0032_last_survival_save_pools"
@@ -22,27 +20,10 @@ NEW_LABEL = "Consult DM"
 ROLLED_LOG = f"Location: d100=100 -> {OLD_LABEL}"
 
 
-class ConsultDmMigrationTest(TransactionTestCase):
+class ConsultDmMigrationTest(MigrationTestCase):
     """Migration 0033 run forwards and back on stored origins and drafts."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        """Run the characters app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("characters", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = executor.loader.graph.leaf_nodes("characters")
-        self.migrate_to(newest[0][1])
-        super().tearDown()
+    migrated_app = "characters"
 
     def test_stored_origins_and_drafts_move_both_ways(self) -> None:
         before = self.migrate_to(BEFORE_RENAME)

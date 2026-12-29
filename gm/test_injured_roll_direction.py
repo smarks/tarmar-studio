@@ -17,12 +17,11 @@ makes, and no direction the model writes changes any total.
 from unittest.mock import patch
 
 from characters.refusal_words import game_master_call_note
-from common.test_helpers import create_character
+from common.test_helpers import create_character, tire_to
 
 from .character_sheet import CharacterSheet, pools_line
 from .engine import MODE_AIDE, MODE_PLAY
 from .refusal_words import refusal_words
-from .test_aide_roll_condition import hurt_to
 from .test_turn_engine_executor import ExecutorTestCase, plan
 from .turn_engine import events
 from .turn_engine.plan import PLAYER_ATTRIBUTE_CHECK_ERROR
@@ -50,7 +49,7 @@ class InjuredCharacterTestCase(ExecutorTestCase):
         self.session.characters.add(self.dain)
         fatigue = self.dain.fatigue
         assert fatigue is not None
-        hurt_to(self.dain, fatigue_left=fatigue // 2)
+        tire_to(self.dain, fatigue_left=fatigue // 2)
 
     def run_plan(self, *actions: dict):
         outcome, yielded, _model, _turn = self.play(plan(*actions))
@@ -167,7 +166,7 @@ class ABackwardsDirectionIsNoBonusTest(InjuredCharacterTestCase):
         self.assertIn("3d6: [10] = 10 ≤ 11", result.result)
 
     def test_an_unconscious_characters_check_is_refused_for_a_player(self):
-        hurt_to(self.dain, fatigue_left=0)
+        tire_to(self.dain, fatigue_left=0)
         outcome, _rejected = self.run_plan(
             {
                 "action": "attribute_check",
@@ -208,7 +207,7 @@ class AGameMasterOverridesTest(ExecutorTestCase):
         )
 
     def test_a_game_master_may_call_an_unconscious_characters_check(self):
-        hurt_to(self.dain, fatigue_left=0)
+        tire_to(self.dain, fatigue_left=0)
         with patch(ROLL_3D6, return_value=three_dice(9)):
             outcome, *_rest = self.play(
                 plan(

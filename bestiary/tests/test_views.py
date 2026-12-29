@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from bestiary.models import Beast
 from bestiary.views import CATALOG_PAGE_SIZE, VARIANT_PAGE_PARAM
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, GameMasterPageMixin
 
 
 class BestiaryViewTestCase(BaseTestCase):
@@ -25,28 +25,8 @@ class BestiaryViewTestCase(BaseTestCase):
         return beast
 
 
-class GatingTest(BestiaryViewTestCase):
-    def test_anonymous_is_redirected_to_login(self):
-        response = self.client.get(reverse("bestiary:catalog"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("login", response.url)
-
-    def test_player_is_refused(self):
-        # An authenticated non-DM gets PermissionDenied (AccessMixin raises
-        # rather than redirecting a user who is already signed in).
-        self.login_as(self.create_player())
-        response = self.client.get(reverse("bestiary:catalog"))
-        self.assertEqual(response.status_code, 403)
-
-    def test_dm_sees_catalog(self):
-        self.login_dm()
-        response = self.client.get(reverse("bestiary:catalog"))
-        self.assertEqual(response.status_code, 200)
-
-    def test_admin_sees_catalog(self):
-        self.login_as(self.create_admin())
-        response = self.client.get(reverse("bestiary:catalog"))
-        self.assertEqual(response.status_code, 200)
+class GatingTest(GameMasterPageMixin, BestiaryViewTestCase):
+    page_name = "bestiary:catalog"
 
     def test_detail_and_generate_are_gated_too(self):
         beast = Beast.objects.filter(is_generated=False).earliest("pk")

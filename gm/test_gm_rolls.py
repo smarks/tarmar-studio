@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, override_settings
 
 from common.roles import AI_DM
 from common.rolling import Roller
-from common.test_helpers import BaseTestCase
+from common.test_helpers import SignedInTestCase
 
 from .engine import SECTION_OUTCOMES, roll_dice_record, section_character_creation
 from .roll_service import (
@@ -157,13 +157,8 @@ class DicePromptTest(SimpleTestCase):
 
 
 @override_settings(GM_RETRIEVAL_ENABLED=False)
-class GMRollTurnTest(BaseTestCase):
+class GMRollTurnTest(SignedInTestCase):
     """A turn whose plan rolls dice, and the player's own /roll."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def post(self, body: dict, stream) -> list[dict]:
         with patch(

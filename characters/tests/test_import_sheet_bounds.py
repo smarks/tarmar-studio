@@ -13,8 +13,6 @@ import json
 import random
 from decimal import Decimal
 
-from django.core.files.uploadedfile import SimpleUploadedFile
-
 from character_export.export_utils import generate_character_json
 from characters import magic, purse, services
 from characters.import_service import (
@@ -31,7 +29,7 @@ from characters.models import (
     Character,
 )
 from characters.skills import track_keys
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, import_character
 from gm.character_schema import extraction_to_import_payload
 
 from .test_import import _build_payload
@@ -191,14 +189,9 @@ class SheetBuiltGameMasterCharacterRoundTripTest(BaseTestCase):
         self.login_as(self.game_master)
 
     def _round_trip(self, built: Character) -> None:
-        upload = SimpleUploadedFile(
-            "character.json",
-            generate_character_json(built).encode("utf-8"),
-            content_type="application/json",
+        imported = import_character(
+            self.client, json.loads(generate_character_json(built))
         )
-        response = self.client.post("/tarmar/characters/import/", {"file": upload})
-        self.assertEqual(response.status_code, 200, response.content.decode()[:400])
-        imported = Character.objects.get(pk=response.json()["character_id"])
         self.assertEqual(_exported(imported), _exported(built))
 
     def test_round_trip(self):

@@ -9,7 +9,7 @@ from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.dice import build_point_buy_character_stats, starting_coin_for_wealth
 from characters.models import Character
 from characters.rules import character_rules
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, SignedInTestCase
 
 CREATE_URL = "/tarmar/characters/create/"
 
@@ -52,13 +52,8 @@ class CreationPageAccessTest(BaseTestCase):
         self.assertEqual(Character.objects.count(), 0)
 
 
-class PointBuyCreationTest(BaseTestCase):
+class PointBuyCreationTest(SignedInTestCase):
     """Creating a character by dividing 65 points."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_valid_buy_sums_to_the_budget(self):
         """The fixture buy is actually legal — guards the other tests."""
@@ -152,13 +147,8 @@ class PointBuyCreationTest(BaseTestCase):
         self.assertEqual(names, ["Bought", "Bought"])
 
 
-class PointBuyValidationTest(BaseTestCase):
+class PointBuyValidationTest(SignedInTestCase):
     """Server-side rejection of illegal buys. The JS is convenience only."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def assert_rejected(self, post_body, expected_fragment):
         """POST is refused with 400, an on-page reason, and no character.
@@ -176,64 +166,35 @@ class PointBuyValidationTest(BaseTestCase):
         self.assertEqual(Character.objects.filter(user=self.user).count(), 0)
         return response
 
-    def test_rejects_a_total_below_the_budget(self):
-        """64 points is not 65."""
-        self.assert_rejected(buy_post(charisma=5), "yours total 64")
-
-    def test_rejects_a_total_above_the_budget(self):
-        """66 points is not 65."""
-        self.assert_rejected(buy_post(charisma=7), "yours total 66")
-
-    def test_rejects_an_attribute_above_the_maximum(self):
-        """19 is outside what 3d6 can produce."""
-        self.assert_rejected(
-            buy_post(strength=19, dexterity=7),
-            f"STR must be between {character_rules().attributes.point_buy.minimum} and "
-            f"{character_rules().attributes.point_buy.maximum}",
-        )
-
-    def test_rejects_an_attribute_below_the_minimum(self):
-        """2 is outside what 3d6 can produce."""
-        self.assert_rejected(
-            buy_post(charisma=2, strength=18),
-            f"CHR must be between {character_rules().attributes.point_buy.minimum} and "
-            f"{character_rules().attributes.point_buy.maximum}",
-        )
-
-    def test_rejects_a_zero_attribute(self):
-        """Zero is rejected by the range check, not silently coerced."""
-        self.assert_rejected(
-            buy_post(wisdom=0, strength=18, dexterity=17),
-            f"WIS must be between {character_rules().attributes.point_buy.minimum} and "
-            f"{character_rules().attributes.point_buy.maximum}",
-        )
-
-    def test_rejects_a_fractional_attribute(self):
-        """A decimal is not a whole number; the client blocks it too."""
-        self.assert_rejected(buy_post(strength="14.5"), "STR must be a whole")
-
-    def test_rejects_a_non_numeric_attribute(self):
-        """Garbage in a number field is a validation error, not a 500."""
-        self.assert_rejected(buy_post(intelligence="eleven"), "INT must be a whole")
-
-    def test_rejects_a_missing_attribute(self):
-        """An omitted attribute is not defaulted."""
-        body = buy_post()
-        del body["constitution"]
-        self.assert_rejected(body, "CON must be a whole")
-
-    def test_rejects_an_unknown_creation_method(self):
-        """A POST with no usable method creates nothing."""
-        self.assert_rejected(
-            {"method": "telepathy"},
-            "The form did not say whether to roll the attributes or buy them",
-        )
-
-    def test_rejects_a_post_with_no_method(self):
-        """A bare POST creates nothing."""
-        self.assert_rejected(
-            {}, "The form did not say whether to roll the attributes or buy them"
-        )
+    def test_rejects_an_illegal_buy(self):
+        point_buy = character_rules().attributes.point_buy
+        outside = f"must be between {point_buy.minimum} and {point_buy.maximum}"
+        no_method = "The form did not say whether to roll the attributes or buy them"
+        no_con = buy_post()
+        del no_con["constitution"]
+        cases = [
+            ("total_below_budget", buy_post(charisma=5), "yours total 64"),
+            ("total_above_budget", buy_post(charisma=7), "yours total 66"),
+            # 19 is outside what 3d6 can produce.
+            ("above_maximum", buy_post(strength=19, dexterity=7), f"STR {outside}"),
+            # 2 is outside what 3d6 can produce.
+            ("below_minimum", buy_post(charisma=2, strength=18), f"CHR {outside}"),
+            # Zero is rejected by the range check, not silently coerced.
+            ("zero", buy_post(wisdom=0, strength=18, dexterity=17), f"WIS {outside}"),
+            # A decimal is not a whole number; the client blocks it too.
+            ("fractional", buy_post(strength="14.5"), "STR must be a whole"),
+            # Garbage in a number field is a validation error, not a 500.
+            ("non_numeric", buy_post(intelligence="eleven"), "INT must be a whole"),
+            # An omitted attribute is not defaulted.
+            ("missing_attribute", no_con, "CON must be a whole"),
+            # A POST with no usable method creates nothing.
+            ("unknown_creation_method", {"method": "telepathy"}, no_method),
+            # A bare POST creates nothing.
+            ("no_method", {}, no_method),
+        ]
+        for name, post_body, fragment in cases:
+            with self.subTest(name):
+                self.assert_rejected(post_body, fragment)
 
     def test_method_error_is_not_the_pages_own_intro_copy(self):
         """Guards the assertions above from matching static page copy.
@@ -258,13 +219,8 @@ class PointBuyValidationTest(BaseTestCase):
         self.assertEqual(submitted["charisma"], "5")
 
 
-class RollPathUnchangedTest(BaseTestCase):
+class RollPathUnchangedTest(SignedInTestCase):
     """The rolled path must behave exactly as it did before point-buy existed."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_roll_creates_character_with_3d6_attributes(self):
         """Every core attribute lands in the 3d6 range."""

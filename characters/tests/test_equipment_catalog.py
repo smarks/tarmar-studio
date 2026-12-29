@@ -66,24 +66,21 @@ class EncumbranceTests(SimpleTestCase):
 
     encumbrance = DEFAULT_EQUIPMENT_RULES.encumbrance
 
-    def test_unencumbered_at_str_weight(self):
-        self.assertEqual(self.encumbrance.level_for(10.0, 10), "unencumbered")
-
-    def test_light_above_str(self):
-        # STR 10 -> light is 10 < w <= 15.
-        self.assertEqual(self.encumbrance.level_for(11.0, 10), "light")
-        self.assertEqual(self.encumbrance.level_for(15.0, 10), "light")
-
-    def test_medium_threshold(self):
-        # STR 10 -> medium is 15 < w <= 20.
-        self.assertEqual(self.encumbrance.level_for(20.0, 10), "medium")
-
-    def test_heavy_threshold(self):
-        # STR 10 -> heavy is 20 < w <= 25.
-        self.assertEqual(self.encumbrance.level_for(25.0, 10), "heavy")
-
-    def test_overloaded(self):
-        self.assertEqual(self.encumbrance.level_for(100.0, 10), "overloaded")
+    def test_level_for_a_weight_at_str_10(self):
+        cases = [
+            ("unencumbered_at_str_weight", 10.0, "unencumbered"),
+            # STR 10 -> light is 10 < w <= 15.
+            ("light_above_str", 11.0, "light"),
+            ("light_at_its_top", 15.0, "light"),
+            # STR 10 -> medium is 15 < w <= 20.
+            ("medium_threshold", 20.0, "medium"),
+            # STR 10 -> heavy is 20 < w <= 25.
+            ("heavy_threshold", 25.0, "heavy"),
+            ("overloaded", 100.0, "overloaded"),
+        ]
+        for name, weight, level in cases:
+            with self.subTest(name):
+                self.assertEqual(self.encumbrance.level_for(weight, 10), level)
 
     def test_movement_penalty_matches_level(self):
         self.assertEqual(self.encumbrance.penalty("unencumbered"), 0)
@@ -117,19 +114,21 @@ class ArmorMovementRestrictionTests(SimpleTestCase):
         self.assertEqual(get_armor_movement_restrictions([]), [])
         self.assertEqual(get_armor_movement_restrictions(None), [])
 
-    def test_leather_restricts_sprint_only(self):
-        equipment = [
-            {"item_id": "leather_armor", "category": "armor", "equipped": True}
+    def test_equipped_armor_restricts_by_its_kind(self):
+        cases = [
+            ("leather_armor", ["sprint"]),
+            ("chainmail", ["run", "sprint"]),
+            ("plate_armor", ["run", "sprint"]),
+            ("cloth_armor", []),
         ]
-        self.assertEqual(get_armor_movement_restrictions(equipment), ["sprint"])
-
-    def test_chainmail_restricts_run_and_sprint(self):
-        equipment = [{"item_id": "chainmail", "category": "armor", "equipped": True}]
-        self.assertEqual(get_armor_movement_restrictions(equipment), ["run", "sprint"])
-
-    def test_plate_restricts_run_and_sprint(self):
-        equipment = [{"item_id": "plate_armor", "category": "armor", "equipped": True}]
-        self.assertEqual(get_armor_movement_restrictions(equipment), ["run", "sprint"])
+        for item_id, restrictions in cases:
+            with self.subTest(item_id):
+                equipment = [
+                    {"item_id": item_id, "category": "armor", "equipped": True}
+                ]
+                self.assertEqual(
+                    get_armor_movement_restrictions(equipment), restrictions
+                )
 
     def test_unequipped_armor_imposes_nothing(self):
         equipment = [{"item_id": "plate_armor", "category": "armor", "equipped": False}]
@@ -137,10 +136,6 @@ class ArmorMovementRestrictionTests(SimpleTestCase):
 
     def test_armor_without_equipped_key_defaults_to_unequipped(self):
         equipment = [{"item_id": "plate_armor", "category": "armor"}]
-        self.assertEqual(get_armor_movement_restrictions(equipment), [])
-
-    def test_cloth_armor_has_no_restriction(self):
-        equipment = [{"item_id": "cloth_armor", "category": "armor", "equipped": True}]
         self.assertEqual(get_armor_movement_restrictions(equipment), [])
 
     def test_non_armor_equipment_ignored(self):

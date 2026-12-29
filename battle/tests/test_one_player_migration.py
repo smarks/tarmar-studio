@@ -12,10 +12,8 @@ leaves the names, which the code before never reads.
 """
 
 from django.conf import settings
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.db.migrations.state import ProjectState
-from django.test import TransactionTestCase
+
+from common.test_helpers import MigrationTestCase
 
 #: The migrations either side of the change.
 BEFORE = "0022_setup_seats_its_maker"
@@ -31,28 +29,11 @@ PLAYS_KEY = "plays"
 MALFORMED = "malformed"
 
 
-class OnePlayerMigrationTest(TransactionTestCase):
+class OnePlayerMigrationTest(MigrationTestCase):
     """Migration 0023 run forwards and back on battles and drafts of both
     modes."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        """Run the battle app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("battle", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = executor.loader.graph.leaf_nodes("battle")
-        self.migrate_to(newest[0][1])
-        super().tearDown()
+    migrated_app = "battle"
 
     def test_following_rows_take_their_battles_mode_both_ways(self) -> None:
         before = self.migrate_to(BEFORE)

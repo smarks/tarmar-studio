@@ -14,7 +14,7 @@ from django.test import override_settings
 
 from battle.services import unarmed_line
 from battle.wording import words
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, SignedInTestCase, create_character
 
 from .character_sheet import CharacterSheet
 from .models import GMSession
@@ -386,13 +386,11 @@ class GMCharacterEndpointsTest(BaseTestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class GMChatPagePanelTest(BaseTestCase):
+class GMChatPagePanelTest(SignedInTestCase):
     """The Characters tab as the chat page renders it."""
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.session = GMSession.objects.create(name="Quest", user=self.user)
 
     def _panel_config(self, response) -> dict:
@@ -696,7 +694,7 @@ class GameMasterPickerTest(BaseTestCase):
         self.assertNotContains(response, ">Ansel</option>")
 
 
-class GMStreamStateBlockTest(BaseTestCase):
+class GMStreamStateBlockTest(SignedInTestCase):
     """Attached characters reach the model in each call's state block (#590).
 
     The old hidden sheet block was filed into the history; the state block is
@@ -706,8 +704,6 @@ class GMStreamStateBlockTest(BaseTestCase):
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.character = create_character(self.user, name="Aldwin", strength=16)
         self.session = GMSession.objects.create(name="Quest", user=self.user)
         self.session.characters.add(self.character)

@@ -831,31 +831,26 @@ class ColoursComeFromBaseTokensTest(SimpleTestCase):
                 self.assertNotIn("*/", outside)
                 self.assertNotIn("/*", outside)
 
-    def test_a_literal_in_a_declaration_is_caught(self):
-        self.assertEqual(
-            colour_literals(".x { color: #666; }", allow_custom_properties=False),
-            ["#666"],
-        )
-
-    def test_a_token_reference_is_not_a_literal(self):
-        css = ".x { color: var(--colour-ink-muted); }"
-        self.assertEqual(colour_literals(css, allow_custom_properties=False), [])
-
-    def test_an_issue_number_in_a_comment_is_not_a_colour(self):
-        css = "/* issue #312 */ .x { color: var(--colour-ink); } /* #abc */"
-        self.assertEqual(colour_literals(css, allow_custom_properties=False), [])
+    def test_what_counts_as_a_literal_in_a_component_sheet(self):
+        cases = {
+            "a literal in a declaration": (".x { color: #666; }", ["#666"]),
+            "a token reference": (".x { color: var(--colour-ink-muted); }", []),
+            "an issue number in a comment": (
+                "/* issue #312 */ .x { color: var(--colour-ink); } /* #abc */",
+                [],
+            ),
+            "a private token set": (".page { --ink: #2b2b2b; }", ["#2b2b2b"]),
+        }
+        for label, (css, literals) in cases.items():
+            with self.subTest(label):
+                found = colour_literals(css, allow_custom_properties=False)
+                self.assertEqual(found, literals)
 
     def test_a_theme_may_define_its_own_token_but_not_paint_directly(self):
         css = '[data-theme="x"] { --accent: #443a86; } .y { color: #666; }'
         self.assertEqual(colour_literals(css, allow_custom_properties=True), ["#666"])
         self.assertEqual(
             colour_literals(css, allow_custom_properties=False), ["#443a86", "#666"]
-        )
-
-    def test_a_private_token_set_in_a_component_sheet_is_caught(self):
-        css = ".page { --ink: #2b2b2b; }"
-        self.assertEqual(
-            colour_literals(css, allow_custom_properties=False), ["#2b2b2b"]
         )
 
 
@@ -1181,10 +1176,13 @@ class AFadedElementIsMeasuredAsBlendedTest(SimpleTestCase):
             [pairing.selector for pairing in audit_faded(sheet)], [".note"]
         )
 
-    def test_a_percentage_opacity_is_read(self):
-        sheet = self.PAGE + ".note { opacity: 40%; }"
-
-        self.assertEqual([p.selector for p in failures(sheet, "", "tarmar")], [".note"])
+    def test_however_a_fade_is_written_it_is_read(self):
+        # A percentage opacity is read; !important does not hide a fade.
+        for opacity in ("40%", "0.4 !important"):
+            with self.subTest(opacity=opacity):
+                sheet = self.PAGE + f".note {{ opacity: {opacity}; }}"
+                found = [p.selector for p in failures(sheet, "", "tarmar")]
+                self.assertEqual(found, [".note"])
 
     def test_a_painted_component_fades_its_ground_with_its_text(self):
         """White on black at half opacity is white on #808080, not on black."""
@@ -1222,18 +1220,31 @@ class AFadedElementIsMeasuredAsBlendedTest(SimpleTestCase):
         self.assertEqual([p.selector for p in unreadable], [".outer .inner"])
         self.assertAlmostEqual(unreadable[0].opacity, 0.64)
 
-    def test_text_inside_a_faded_modifier_is_faded_with_it(self):
-        """The rename note on the downed card, not the card, was the 2.25:1."""
-        sheet = (
-            self.PAGE
-            + ".row { background: #ffffff; }\n"
-            + ".row .weight { color: #666666; }\n"
-            + ".row.dropped { opacity: 0.5; }"
-        )
+    def test_what_stands_inside_a_faded_modifier_is_faded_with_it(self):
+        cases = {
+            # The rename note on the downed card, not the card, was the 2.25:1.
+            "text": (".row .weight { color: #666666; }", ".row.dropped .weight"),
+            "a state rule": (
+                ".row .action:hover { color: #666666; }",
+                ".row.dropped .action:hover",
+            ),
+            "a descendant that only fades": (
+                ".row .hint { opacity: 0.9; }",
+                ".row.dropped .hint",
+            ),
+        }
+        for label, (rule, selector) in cases.items():
+            with self.subTest(label):
+                sheet = (
+                    self.PAGE
+                    + ".row { background: #ffffff; }\n"
+                    + f"{rule}\n"
+                    + ".row.dropped { opacity: 0.5; }"
+                )
 
-        unreadable = failures(sheet, "", "tarmar")
+                unreadable = failures(sheet, "", "tarmar")
 
-        self.assertIn(".row.dropped .weight", [p.selector for p in unreadable])
+                self.assertIn(selector, [p.selector for p in unreadable])
 
     def test_a_disabled_control_may_be_faded(self):
         """WCAG 1.4.3 exempts inactive components, as the rest of the audit does."""
@@ -1320,30 +1331,6 @@ class AFadedElementIsMeasuredAsBlendedTest(SimpleTestCase):
         self.assertEqual([p.selector for p in unreadable], [".chip"])
         self.assertIn("max-width: 600px", unreadable[0].theme)
 
-    def test_a_state_rule_inside_a_faded_modifier_is_faded_with_it(self):
-        sheet = (
-            self.PAGE
-            + ".row { background: #ffffff; }\n"
-            + ".row .action:hover { color: #666666; }\n"
-            + ".row.dropped { opacity: 0.5; }"
-        )
-
-        unreadable = failures(sheet, "", "tarmar")
-
-        self.assertIn(".row.dropped .action:hover", [p.selector for p in unreadable])
-
-    def test_a_descendant_that_only_fades_is_measured_inside_a_faded_modifier(self):
-        sheet = (
-            self.PAGE
-            + ".row { background: #ffffff; }\n"
-            + ".row .hint { opacity: 0.9; }\n"
-            + ".row.dropped { opacity: 0.5; }"
-        )
-
-        unreadable = failures(sheet, "", "tarmar")
-
-        self.assertIn(".row.dropped .hint", [p.selector for p in unreadable])
-
     def test_a_descendant_reports_the_ground_it_was_measured_on(self):
         sheet = (
             self.PAGE
@@ -1359,11 +1346,6 @@ class AFadedElementIsMeasuredAsBlendedTest(SimpleTestCase):
         ]
 
         self.assertEqual(weight.background, "#f5f5f5")
-
-    def test_important_does_not_hide_a_fade(self):
-        sheet = self.PAGE + ".note { opacity: 0.4 !important; }"
-
-        self.assertEqual([p.selector for p in failures(sheet, "", "tarmar")], [".note"])
 
     def test_fully_transparent_text_is_invisible_not_a_failure(self):
         sheet = self.PAGE + ".hidden { color: #333333; opacity: 0; }"

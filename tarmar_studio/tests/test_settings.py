@@ -391,41 +391,23 @@ class ProductionSettingsFailFastTest(DotenvStagingMixin, TestCase):
             check=False,
         )
 
-    def test_fails_when_secret_key_missing_in_production(self):
-        result = self._import_settings({"DEBUG": "False", "ALLOWED_HOSTS": "x.test"})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SECRET_KEY", result.stderr)
-
-    def test_fails_when_secret_key_is_dev_sentinel_in_production(self):
-        result = self._import_settings(
-            {
-                "DEBUG": "False",
-                "ALLOWED_HOSTS": "x.test",
-                "SECRET_KEY": "django-insecure-dev-only-key-do-not-use-in-production",
-            }
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SECRET_KEY", result.stderr)
-
-    def test_fails_when_allowed_hosts_missing_in_production(self):
-        result = self._import_settings(
-            {"DEBUG": "False", "SECRET_KEY": "real-prod-key-12345"}
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("ALLOWED_HOSTS", result.stderr)
-
-    def test_fails_when_default_from_email_missing_in_production(self):
-        # Issue #929: without a sender, a reset message is refused or goes
-        # out from webmaster@localhost, and the failure is only logged.
-        result = self._import_settings(
-            {
-                "DEBUG": "False",
-                "SECRET_KEY": "real-prod-key-12345",
-                "ALLOWED_HOSTS": "example.com",
-            }
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("DEFAULT_FROM_EMAIL must be set", result.stderr)
+    def test_fails_when_a_required_setting_is_missing_in_production(self):
+        sentinel = "django-insecure-dev-only-key-do-not-use-in-production"
+        hosts = {"DEBUG": "False", "ALLOWED_HOSTS": "x.test"}
+        key = {"DEBUG": "False", "SECRET_KEY": "real-prod-key-12345"}
+        no_sender = {**key, "ALLOWED_HOSTS": "example.com"}
+        for name, env, wanted in (
+            ("secret key missing", hosts, "SECRET_KEY"),
+            ("dev sentinel key", {**hosts, "SECRET_KEY": sentinel}, "SECRET_KEY"),
+            ("allowed hosts missing", key, "ALLOWED_HOSTS"),
+            # Issue #929: without a sender, a reset message is refused or goes
+            # out from webmaster@localhost, and the failure is only logged.
+            ("sender missing", no_sender, "DEFAULT_FROM_EMAIL must be set"),
+        ):
+            with self.subTest(name):
+                result = self._import_settings(env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(wanted, result.stderr)
 
     def test_passes_with_real_secret_key_and_hosts_in_production(self):
         result = self._import_settings(

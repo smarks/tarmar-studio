@@ -15,11 +15,10 @@ from django.test import SimpleTestCase
 
 from characters.skill_rules import skill_rules
 from common.signed_numbers import signed
-from common.test_helpers import create_character
+from common.test_helpers import create_character, tire_to
 
 from . import rules_lookup
 from .engine import MODE_PLAY, system_prompt_for
-from .test_aide_roll_condition import hurt_to
 from .test_injured_roll_direction import ROLL_3D6, three_dice
 from .test_turn_engine_executor import ExecutorTestCase, plan
 from .turn_engine import events
@@ -73,7 +72,7 @@ class AGameMasterSetsTheModifierTest(ExecutorTestCase):
     def test_it_comes_after_the_injury_penalty(self):
         fatigue = self.dain.fatigue
         assert fatigue is not None
-        hurt_to(self.dain, fatigue_left=fatigue // 2)
+        tire_to(self.dain, fatigue_left=fatigue // 2)
         result = self.run_check(7, modifier=-4)
         self.assertIn(
             "= 7 ≤ 7 (CON 12 −1 injured −4 modifier set by a Game Master): passes",

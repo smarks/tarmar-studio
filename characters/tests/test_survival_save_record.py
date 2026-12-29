@@ -13,16 +13,10 @@ a history that lost it.
 
 import importlib
 import json
-import math
 from datetime import timedelta
 
 from django.apps import apps
 from django.conf import settings
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.db.migrations.state import ProjectState
-from django.test import TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -37,7 +31,14 @@ from characters.services import (
     survival_save_already_rolled,
     survival_save_refusal,
 )
-from common.test_helpers import BaseTestCase, FacesRoller, create_character
+from common.test_helpers import (
+    BaseTestCase,
+    FacesRoller,
+    MigrationTestCase,
+    create_character,
+    import_character,
+    make_dying,
+)
 
 #: The migration that moved the save's pools out of the history.
 MIGRATION = importlib.import_module(
@@ -52,14 +53,6 @@ SURVIVING_FACES = (1, 1, 1)
 
 #: An age whose aging penalties take a point of CON (aging.md: from 40).
 AGE_WITH_A_CON_PENALTY = 40
-
-
-def make_dying(character: Character) -> None:
-    """Body at minus half its starting value: a save is due, unpenalized."""
-    body = character.body
-    assert body is not None
-    character.body_damage = body + math.ceil(body / 2)
-    character.save()
 
 
 def save_entries(character: Character) -> list[dict]:
@@ -480,16 +473,6 @@ class ImportedSaveRecordTest(BaseTestCase):
     def exported(self) -> dict:
         return json.loads(generate_character_json(self.source))
 
-    def import_file(self, payload: dict) -> Character:
-        upload = SimpleUploadedFile(
-            "character.json",
-            json.dumps(payload).encode("utf-8"),
-            content_type="application/json",
-        )
-        response = self.client.post(reverse("characters:import"), {"file": upload})
-        self.assertEqual(response.status_code, 200, response.content.decode()[:400])
-        return Character.objects.get(pk=response.json()["character_id"])
-
     def test_the_export_carries_the_record(self) -> None:
         self.assertIn(RECORD_FIELD, EXPORTABLE_FIELDS)
         self.assertEqual(
@@ -500,7 +483,7 @@ class ImportedSaveRecordTest(BaseTestCase):
         self.assertNotIn(RECORD_FIELD, PLAYER_KEPT_FIELDS)
         self.login_as(self.player)
 
-        copy = self.import_file(self.exported())
+        copy = import_character(self.client, self.exported())
 
         self.assertEqual(copy.last_survival_save_pools, "")
         self.assertEqual(copy.body_damage, 0)
@@ -510,7 +493,7 @@ class ImportedSaveRecordTest(BaseTestCase):
         self.login_as(self.create_dm("save-gm"))
         before = timezone.now()
 
-        copy = self.import_file(self.exported())
+        copy = import_character(self.client, self.exported())
 
         self.assertEqual(
             copy.last_survival_save_pools, self.source.last_survival_save_pools
@@ -531,7 +514,7 @@ class ImportedSaveRecordTest(BaseTestCase):
         payload["data"]["body_damage"] = self.source.body_damage + 1
         self.login_as(self.create_dm("save-gm-other"))
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertEqual(copy.body_damage, self.source.body_damage + 1)
         self.assertEqual(copy.last_survival_save_pools, "")
@@ -646,27 +629,10 @@ BEFORE_SAVE_TIME = "0034_mounted_only_weapons_put_down"
 WITH_SAVE_TIME = "0035_last_survival_save_at"
 
 
-class MigrationRunTest(TransactionTestCase):
+class MigrationRunTest(MigrationTestCase):
     """Migrations 0032 and 0035 run forwards and back on stored characters."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        """Run the characters app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("characters", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        # Every app's: going back takes other apps' migrations with it.
-        executor.migrate(executor.loader.graph.leaf_nodes())
-        super().tearDown()
+    migrated_app = "characters"
 
     def test_a_save_with_no_time_is_given_the_time_it_runs(self) -> None:
         """Nobody who saved just before a release is asked again after it

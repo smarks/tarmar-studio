@@ -16,7 +16,7 @@ from django.core.management import CommandError, call_command
 from django.test import override_settings
 
 from common.roles import AI_GAME_MASTER
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, SignedInTestCase
 from gm.engine import dm_system_prompt, system_prompt
 from gm.models import GMEvent, GMPromptSnapshot, GMSession, GMTurnRecord
 from gm.retrieval import CANON_KIND, CHUNK_IDS_KEY, PROCEDURE_KIND
@@ -88,13 +88,8 @@ def _recorder(**overrides) -> TurnRecorder:
     return TurnRecorder(**values)
 
 
-class TurnRecordStreamTest(BaseTestCase):
+class TurnRecordStreamTest(SignedInTestCase):
     """Every way a turn ends leaves exactly one record."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     @override_settings(GM_MODEL="test-model", GM_NUM_CTX=1024, GM_TEMPERATURE=0.5)
     @patch("gm.turn_engine.model.ollama_client.stream_chat")
@@ -310,11 +305,9 @@ class TranscriptBlocksTest(BaseTestCase):
         self.assertIsInstance(blocks[0], Block)
 
 
-class TranscriptDownloadTest(BaseTestCase):
+class TranscriptDownloadTest(SignedInTestCase):
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.session = GMSession.objects.create(
             user=self.user, name="The Broken Wheel", mode="aide"
         )

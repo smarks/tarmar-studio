@@ -4,7 +4,6 @@ import json
 from dataclasses import replace
 
 from django.core.exceptions import ValidationError
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase
 
 from battle.tests.rulings_words import with_fixed_words
@@ -32,7 +31,7 @@ from characters.rules import (
     WealthTable,
     character_rules,
 )
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, imported_character, post_character_file
 
 from .rules_fixtures import seated_character_rules
 from .test_rules import INVENTED_CHARACTER_RULES
@@ -116,10 +115,7 @@ class CharacterImportTest(BaseTestCase):
         self.user = self.create_user("import-user")
 
     def _post_import(self, body_bytes):
-        upload = SimpleUploadedFile(
-            "character.json", body_bytes, content_type="application/json"
-        )
-        return self.client.post("/tarmar/characters/import/", {"file": upload})
+        return post_character_file(self.client, body_bytes)
 
     # ---- happy paths ----
 
@@ -195,11 +191,7 @@ class CharacterImportTest(BaseTestCase):
                 # A fresh login flushes the session, gate pass and all.
                 self.logout()
                 self.login_as(importer)
-                response = self._post_import(body)
-
-                self.assertEqual(response.status_code, 200)
-                data = response.json()
-                imported = Character.objects.get(pk=data["character_id"])
+                imported = imported_character(self._post_import(body))
                 self.assertEqual(imported.user, importer)
                 self.assertEqual(imported.name, "Round Trip")
                 # issue #137: free_spell_points predated EXPORTABLE_FIELDS and
@@ -234,10 +226,9 @@ class CharacterImportTest(BaseTestCase):
         self.logout()
         self.login_as(self.create_dm("old-shape-dm"))
 
-        response = self._post_import(generate_character_json(source).encode("utf-8"))
-
-        self.assertEqual(response.status_code, 200, response.content)
-        imported = Character.objects.get(pk=response.json()["character_id"])
+        imported = imported_character(
+            self._post_import(generate_character_json(source).encode("utf-8"))
+        )
         self.assertEqual(imported.equipment, old_shape)
 
     def test_round_trip_export_then_import_with_the_free_text_rolls_cleared(self):
@@ -277,12 +268,7 @@ class CharacterImportTest(BaseTestCase):
                 # A fresh login flushes the session, gate pass and all.
                 self.logout()
                 self.login_as(importer)
-                response = self._post_import(body)
-
-                self.assertEqual(
-                    response.status_code, 200, msg=response.content.decode()[:400]
-                )
-                imported = Character.objects.get(pk=response.json()["character_id"])
+                imported = imported_character(self._post_import(body))
                 self.assertEqual(imported.appearance_roll, "")
                 self.assertEqual(imported.height_roll, "")
                 self.assertEqual(imported.weight_roll, "")
@@ -333,12 +319,7 @@ class CharacterImportTest(BaseTestCase):
                 # A fresh login flushes the session, gate pass and all.
                 self.logout()
                 self.login_as(importer)
-                response = self._post_import(body)
-
-                self.assertEqual(
-                    response.status_code, 200, msg=response.content.decode()[:400]
-                )
-                imported = Character.objects.get(pk=response.json()["character_id"])
+                imported = imported_character(self._post_import(body))
                 self.assertEqual(imported.skills, skills)
                 history = [
                     (entry["field"], entry["new"], entry["by"])
@@ -394,12 +375,7 @@ class CharacterImportTest(BaseTestCase):
                 # A fresh login flushes the session, gate pass and all.
                 self.logout()
                 self.login_as(importer)
-                response = self._post_import(body)
-
-                self.assertEqual(
-                    response.status_code, 200, msg=response.content.decode()[:400]
-                )
-                imported = Character.objects.get(pk=response.json()["character_id"])
+                imported = imported_character(self._post_import(body))
                 for field in EXPORTABLE_FIELDS:
                     expected = (
                         cleared[field] if field in cleared else getattr(source, field)
@@ -503,11 +479,7 @@ class CharacterImportTest(BaseTestCase):
                 # A fresh login flushes the session, gate pass and all.
                 self.logout()
                 self.login_as(importer)
-                response = self._post_import(body)
-                self.assertEqual(
-                    response.status_code, 200, msg=response.content.decode()[:400]
-                )
-                character = Character.objects.get(pk=response.json()["character_id"])
+                character = imported_character(self._post_import(body))
                 self.assertEqual(getattr(character, field), kept)
 
     def test_import_rejects_a_fatigue_roll_two_dice_cannot_produce(self):
@@ -555,22 +527,20 @@ class CharacterImportTest(BaseTestCase):
         response = self._post_import(body)
         self.assertEqual(response.status_code, 400)
 
-    def test_rejects_payload_with_emoji_name(self):
+    def test_rejects_a_bad_name_in_the_sheets_words(self):
         self.login_as(self.user)
-        body = json.dumps(_build_payload(name="Hero \U0001f600")).encode("utf-8")
-        response = self._post_import(body)
-        self.assertEqual(response.status_code, 400)
         # The sheet's words since the import asks the sheet's rule (#786
         # review); this pinned the import's own copy of the rule's wording.
-        self.assertIn("Name may contain letters", response.json()["error"])
-
-    def test_rejects_empty_name(self):
-        self.login_as(self.user)
-        body = json.dumps(_build_payload(name="   ")).encode("utf-8")
-        response = self._post_import(body)
-        self.assertEqual(response.status_code, 400)
-        # As above: the sheet's words, "Name cannot be empty".
-        self.assertIn("Name cannot be empty", response.json()["error"])
+        cases = [
+            ("emoji_name", "Hero \U0001f600", "Name may contain letters"),
+            ("empty_name", "   ", "Name cannot be empty"),
+        ]
+        for case_name, name, words in cases:
+            with self.subTest(case_name):
+                body = json.dumps(_build_payload(name=name)).encode("utf-8")
+                response = self._post_import(body)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(words, response.json()["error"])
 
     def test_a_refused_name_reads_as_the_sheet_says_it(self):
         """One name rule, one set of words: the import asks the sheet's
@@ -622,14 +592,8 @@ class CharacterImportTest(BaseTestCase):
             with self.subTest(importer=importer.username):
                 self.logout()
                 self.login_as(importer)
-                response = self._post_import(body)
-                self.assertEqual(
-                    response.status_code, 200, msg=response.content.decode()[:400]
-                )
-                self.assertEqual(
-                    Character.objects.get(pk=response.json()["character_id"]).is_alive,
-                    alive,
-                )
+                imported = imported_character(self._post_import(body))
+                self.assertEqual(imported.is_alive, alive)
 
     def test_rejects_equipment_with_out_of_range_modifier(self):
         # Import must not bypass the add/update modifier bounds.
@@ -680,11 +644,7 @@ class CharacterImportTest(BaseTestCase):
                 # A fresh login flushes the session, gate pass and all.
                 self.logout()
                 self.login_as(importer)
-                response = self._post_import(body)
-                self.assertEqual(
-                    response.status_code, 200, msg=response.content.decode()[:400]
-                )
-                character = Character.objects.get(pk=response.json()["character_id"])
+                character = imported_character(self._post_import(body))
                 self.assertEqual([item["name"] for item in character.equipment], names)
 
     def test_rejects_equipment_notes_over_length_cap(self):
@@ -986,18 +946,9 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
 
     def _import(self, importer, overrides=None):
         self.login_as(importer)
-        upload = SimpleUploadedFile(
-            "character.json",
-            json.dumps(
-                _build_payload(overrides={**self.STATED, **(overrides or {})})
-            ).encode("utf-8"),
-            content_type="application/json",
-        )
-        response = self.client.post("/tarmar/characters/import/", {"file": upload})
-        self.assertEqual(response.status_code, 200, msg=response.content.decode()[:400])
-        return response.json(), Character.objects.get(
-            pk=response.json()["character_id"]
-        )
+        payload = _build_payload(overrides={**self.STATED, **(overrides or {})})
+        response = post_character_file(self.client, json.dumps(payload).encode("utf-8"))
+        return response.json(), imported_character(response)
 
     def test_a_player_keeps_only_what_a_player_sets_on_the_sheet(self):
         stated = _build_payload(overrides=self.STATED)["data"]
@@ -1117,16 +1068,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
     def _post(self, importer, body: bytes):
         self.logout()
         self.login_as(importer)
-        response = self.client.post(
-            "/tarmar/characters/import/",
-            {
-                "file": SimpleUploadedFile(
-                    "character.json", body, content_type="application/json"
-                )
-            },
-        )
-        self.assertEqual(response.status_code, 200, msg=response.content.decode()[:400])
-        return Character.objects.get(pk=response.json()["character_id"])
+        return imported_character(post_character_file(self.client, body))
 
     def _dead_export(self, owner) -> bytes:
         fallen = Character.objects.create(
@@ -1296,13 +1238,9 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
         """Cleared or not, the file is held to the bounds: an impossible
         roll is a bad file, not a value to drop quietly."""
         self.login_as(self.create_user("impossible-player"))
-        upload = SimpleUploadedFile(
-            "character.json",
-            json.dumps(_build_payload(overrides={"literacy_roll": 19})).encode("utf-8"),
-            content_type="application/json",
-        )
+        payload = _build_payload(overrides={"literacy_roll": 19})
 
-        response = self.client.post("/tarmar/characters/import/", {"file": upload})
+        response = post_character_file(self.client, json.dumps(payload).encode("utf-8"))
 
         self.assertEqual(response.status_code, 400)
 

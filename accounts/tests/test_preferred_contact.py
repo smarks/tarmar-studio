@@ -15,15 +15,12 @@ from contextlib import redirect_stdout
 from io import StringIO
 
 from django.contrib.admin.sites import site as admin_site
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.forms import modelform_factory
 from django.test import (
     Client,
     RequestFactory,
     SimpleTestCase,
     TestCase,
-    TransactionTestCase,
 )
 from django.urls import reverse
 
@@ -34,7 +31,7 @@ from accounts.models import (
     settled_preferred_contact,
 )
 from accounts.wording import pages_words
-from common.test_helpers import TEST_PASSWORD, BaseTestCase
+from common.test_helpers import TEST_PASSWORD, BaseTestCase, MigrationTestCase
 
 #: The methods, by name: each is also the column that holds it.
 EMAIL_METHOD, PHONE_METHOD, DISCORD_METHOD = CONTACT_METHOD_FIELDS
@@ -287,26 +284,12 @@ class DjangoAdminTest(TestCase):
         self.assertEqual(stored_preference(account), EMAIL_METHOD)
 
 
-class MigrationSettlesStoredRowsTest(TransactionTestCase):
+class MigrationSettlesStoredRowsTest(MigrationTestCase):
     """Migration 0013 settles every preference stored before #238."""
 
-    available_apps = None
+    migrated_app = "accounts"
     BEFORE = "0012_user_email_verification"
     AFTER = "0013_preferred_contact_settled"
-
-    def migrate_to(self, target: str):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("accounts", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = [name for _app, name in executor.loader.graph.leaf_nodes("accounts")]
-        self.migrate_to(newest[0])
-        super().tearDown()
 
     def test_each_row_holds_its_settled_choice(self) -> None:
         before = self.migrate_to(self.BEFORE)

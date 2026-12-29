@@ -11,11 +11,10 @@ chose cannot be told from one the migration wrote.
 """
 
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.state import ProjectState
-from django.test import TransactionTestCase
 from django.utils import timezone
 
+from common.test_helpers import MigrationTestCase
 from encounters.generation import PLAINS, TERRAINS
 
 #: The migrations either side of the change.
@@ -26,28 +25,11 @@ ON_THE_PLAINS = "0014_new_expeditions_start_on_the_plains"
 FOREST = TERRAINS[1]
 
 
-class PlainsMigrationTest(TransactionTestCase):
+class PlainsMigrationTest(MigrationTestCase):
     """Migration 0014 run forwards and back on expeditions with and without
     a terrain."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        """Run the expeditions app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("expeditions", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        """Leave the database where the rest of the suite expects it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = executor.loader.graph.leaf_nodes("expeditions")
-        self.migrate_to(newest[0][1])
-        super().tearDown()
+    migrated_app = "expeditions"
 
     def insert_without_a_terrain(self, name: str) -> None:
         """Write an expedition whose insert names no terrain column: the

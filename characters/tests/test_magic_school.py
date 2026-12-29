@@ -37,7 +37,12 @@ from characters.services import (
     roll_on_sheet,
     sheet_rolls_for,
 )
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import (
+    BaseTestCase,
+    create_character,
+    imported_character,
+    post_character_file,
+)
 
 #: Where the module-default roller draws its faces (characters.dice's note).
 RANDINT = "characters.dice.random.randint"
@@ -368,7 +373,6 @@ class SchoolExportImportTest(LoadedTableTestCase):
             f"**School of Magic:** {school}", generate_character_markdown(source)
         )
         payload = generate_character_json(source).encode()
-        from django.core.files.uploadedfile import SimpleUploadedFile
 
         imported = {}
         for label, user in (
@@ -376,10 +380,9 @@ class SchoolExportImportTest(LoadedTableTestCase):
             ("dm", self.create_dm()),
         ):
             self.login_as(user)
-            upload = SimpleUploadedFile("c.json", payload, "application/json")
-            response = self.client.post(reverse("characters:import"), {"file": upload})
-            self.assertEqual(response.status_code, 200, response.content)
-            imported[label] = Character.objects.get(pk=response.json()["character_id"])
+            imported[label] = imported_character(
+                post_character_file(self.client, payload)
+            )
             self.logout()
         self.assertEqual(
             (imported["player"].magic_school_roll, imported["player"].magic_school),

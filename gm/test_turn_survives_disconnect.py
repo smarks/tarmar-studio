@@ -15,13 +15,13 @@ from django.conf import settings
 from django.test import override_settings
 from django.utils import timezone
 
-from common.test_helpers import BaseTestCase, FakeMonotonicClock
+from common.test_helpers import BaseTestCase, FakeMonotonicClock, SignedInTestCase
 
 from . import views
 from .models import PLACEHOLDER_SESSION_NAME, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
 from .retrieval import INTERRUPTED_KIND, PROCEDURE_KIND
-from .testing import gm_replies
+from .testing import data_frames, gm_replies
 from .tests import SlowFakeStream, turn_clock
 from .turn_record import (
     REFUSED_SESSION_BUSY,
@@ -41,20 +41,7 @@ PLAN = json.dumps(
 REPLY = "You came through the year."
 
 
-def _data_frames(chunks):
-    for chunk in chunks:
-        text = chunk.decode() if isinstance(chunk, bytes) else chunk
-        for line in text.splitlines():
-            if line.startswith("data: "):
-                yield json.loads(line[len("data: ") :])
-
-
-class TurnSurvivesDisconnectTest(BaseTestCase):
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
-
+class TurnSurvivesDisconnectTest(SignedInTestCase):
     def _open(self, body: dict):
         response = self.client.post(
             STREAM_URL, json.dumps(body), content_type="application/json"
@@ -62,7 +49,7 @@ class TurnSurvivesDisconnectTest(BaseTestCase):
         return response, iter(response.streaming_content)
 
     def _read_until(self, chunks, key: str) -> dict:
-        for frame in _data_frames(chunks):
+        for frame in data_frames(chunks):
             if key in frame:
                 return frame
         self.fail(f"the stream ended without a {key!r} frame")
@@ -332,7 +319,7 @@ class DisconnectedTurnBudgetTest(BaseTestCase):
                 content_type="application/json",
             )
             chunks = iter(response.streaming_content)
-            first = next(_data_frames(chunks))
+            first = next(data_frames(chunks))
             response.close()
 
         # The stall comes while the turn plans, so nothing was written yet.
@@ -346,7 +333,7 @@ class DisconnectedTurnBudgetTest(BaseTestCase):
         self.assertEqual(record.error, settings.GM_STREAM_TOO_SLOW_MESSAGE)
 
 
-class BlankPageDoesNotAdoptAnotherTabsTurnTest(BaseTestCase):
+class BlankPageDoesNotAdoptAnotherTabsTurnTest(SignedInTestCase):
     """A session-less turn belongs to the tab that sent it (issue #650).
 
     A turn that is the first message of a new session keeps ``session_id``
@@ -358,11 +345,6 @@ class BlankPageDoesNotAdoptAnotherTabsTurnTest(BaseTestCase):
     never refuses a session-less turn, so the server would have allowed the
     second new game the page would not offer.
     """
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def running_turn(self, session_id: int | None) -> GMTurnRecord:
         """A turn recorded as running, with or without a session."""
@@ -434,7 +416,7 @@ class BlankPageDoesNotAdoptAnotherTabsTurnTest(BaseTestCase):
         self.assertIsNone(state["session_id"])
 
 
-class ReloadAsTheTurnLandsTest(BaseTestCase):
+class ReloadAsTheTurnLandsTest(SignedInTestCase):
     """A reload that lands as the turn saves shows it, one way or the other.
 
     Issue #880: the page read the session's history and then asked whether a
@@ -452,11 +434,6 @@ class ReloadAsTheTurnLandsTest(BaseTestCase):
 
     # The running-turn helper of the class above, not its tests.
     running_turn = BlankPageDoesNotAdoptAnotherTabsTurnTest.running_turn
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def test_a_turn_that_lands_between_the_reads_is_waited_for(self):
         session = GMSession.objects.create(user=self.user, name="s")

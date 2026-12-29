@@ -11,15 +11,7 @@ from characters.services import CharacterChangeError
 from characters.skill_checks import AttributeCheck, attribute_check
 from characters.skill_rules import skill_rules
 from common.signed_numbers import signed
-from common.test_helpers import BaseTestCase, FacesRoller, create_character
-
-
-def hurt_to(character, *, fatigue_left: int) -> None:
-    """Leave ``character`` with ``fatigue_left`` Fatigue and Body untouched."""
-    fatigue = character.fatigue
-    assert fatigue is not None
-    character.fatigue_damage = fatigue - fatigue_left
-    character.save()
+from common.test_helpers import BaseTestCase, FacesRoller, create_character, tire_to
 
 
 class AttributeCheckTest(BaseTestCase):
@@ -50,7 +42,7 @@ class AttributeCheckTest(BaseTestCase):
         assert fatigue is not None
         for fatigue_left, penalty in ((fatigue // 2, -1), (5, -2)):
             with self.subTest(penalty=penalty):
-                hurt_to(self.character, fatigue_left=fatigue_left)
+                tire_to(self.character, fatigue_left=fatigue_left)
                 check = self.check(4, 4, 4)
                 self.assertEqual(check.injury_penalty, penalty)
                 self.assertEqual(check.target, 12 + penalty)
@@ -98,7 +90,7 @@ class AttributeCheckTest(BaseTestCase):
                 )
 
     def test_only_a_game_master_calls_an_unconscious_characters_check(self) -> None:
-        hurt_to(self.character, fatigue_left=0)
+        tire_to(self.character, fatigue_left=0)
         with self.assertRaisesMessage(CharacterChangeError, "unconscious"):
             self.check(1, 1, 1)
         called = self.check(1, 1, 1, is_game_master=True)
@@ -144,7 +136,7 @@ class AGameMastersModifierTest(BaseTestCase):
         )
 
     def test_the_modifier_comes_after_the_injury_penalty(self) -> None:
-        hurt_to(self.character, fatigue_left=5)
+        tire_to(self.character, fatigue_left=5)
         check = self.check(4, 4, 1, modifier=-2, is_game_master=True)
         self.assertEqual((check.injury_penalty, check.target), (-2, 8))
         self.assertIn(

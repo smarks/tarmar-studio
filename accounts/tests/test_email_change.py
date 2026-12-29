@@ -23,14 +23,11 @@ from django.contrib.admin.sites import site as admin_site
 from django.contrib.auth.models import AnonymousUser
 from django.core import mail
 from django.core.management import CommandError, call_command
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.forms import modelform_factory
 from django.test import (
     Client,
     RequestFactory,
     TestCase,
-    TransactionTestCase,
     override_settings,
 )
 
@@ -40,7 +37,7 @@ from accounts.models import User
 from accounts.views import EmailChangeView
 from accounts.wording import pages_words
 from common.public_paths import is_public_path
-from common.test_helpers import TEST_PASSWORD, BaseTestCase
+from common.test_helpers import TEST_PASSWORD, BaseTestCase, MigrationTestCase
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse as TestResponse
@@ -874,26 +871,12 @@ class SetEmailVerifiedCommandTest(TestCase):
             self.run_command("blank", "true")
 
 
-class MigrationMarksExistingAddressesTest(TransactionTestCase):
+class MigrationMarksExistingAddressesTest(MigrationTestCase):
     """Migration 0012 keeps every address already on file a reset route."""
 
-    available_apps = None
+    migrated_app = "accounts"
     BEFORE = "0011_add_phone_discord_validators"
     AFTER = "0012_user_email_verification"
-
-    def migrate_to(self, target: str):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("accounts", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self) -> None:
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = [name for app, name in executor.loader.graph.leaf_nodes("accounts")]
-        self.migrate_to(newest[0])
-        super().tearDown()
 
     def test_existing_addresses_are_verified_and_blank_ones_are_not(self) -> None:
         before = self.migrate_to(self.BEFORE)

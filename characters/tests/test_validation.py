@@ -419,53 +419,28 @@ class UniqueCharacterNameTest(BaseTestCase):
 class ParseDemonDieValidationTest(TestCase):
     """Tests for parse_demon_die input validation."""
 
-    def test_valid_single_roll(self):
-        """Valid single roll returns correct list."""
+    def test_parse_demon_die(self):
         from characters.dice import parse_demon_die
 
-        self.assertEqual(parse_demon_die("3"), [3])
-        self.assertEqual(parse_demon_die("6"), [6])
-
-    def test_valid_exploding_roll(self):
-        """Valid exploding roll returns correct list."""
-        from characters.dice import parse_demon_die
-
-        self.assertEqual(parse_demon_die("1.1.4"), [1, 1, 4])
-        self.assertEqual(parse_demon_die("6.6.2"), [6, 6, 2])
-
-    def test_empty_string_returns_default(self):
-        """Empty string returns default [3]."""
-        from characters.dice import parse_demon_die
-
-        self.assertEqual(parse_demon_die(""), [3])
-
-    def test_none_returns_default(self):
-        """None returns default [3]."""
-        from characters.dice import parse_demon_die
-
-        self.assertEqual(parse_demon_die(None), [3])
-
-    def test_invalid_die_value_returns_default(self):
-        """Die value outside 1-6 returns default."""
-        from characters.dice import parse_demon_die
-
-        self.assertEqual(parse_demon_die("7"), [3])
-        self.assertEqual(parse_demon_die("0"), [3])
-        self.assertEqual(parse_demon_die("1.7.3"), [3])
-
-    def test_non_numeric_returns_default(self):
-        """Non-numeric input returns default."""
-        from characters.dice import parse_demon_die
-
-        self.assertEqual(parse_demon_die("abc"), [3])
-        self.assertEqual(parse_demon_die("1.a.3"), [3])
-
-    def test_non_string_returns_default(self):
-        """Non-string input returns default."""
-        from characters.dice import parse_demon_die
-
-        self.assertEqual(parse_demon_die(123), [3])
-        self.assertEqual(parse_demon_die([1, 2, 3]), [3])
+        cases = [
+            ("valid_single_roll_3", "3", [3]),
+            ("valid_single_roll_6", "6", [6]),
+            ("valid_exploding_roll_1_1_4", "1.1.4", [1, 1, 4]),
+            ("valid_exploding_roll_6_6_2", "6.6.2", [6, 6, 2]),
+            ("empty_string_returns_default", "", [3]),
+            ("none_returns_default", None, [3]),
+            # A die value outside 1-6 returns the default.
+            ("die_value_7_returns_default", "7", [3]),
+            ("die_value_0_returns_default", "0", [3]),
+            ("die_value_7_in_a_chain_returns_default", "1.7.3", [3]),
+            ("non_numeric_returns_default", "abc", [3]),
+            ("non_numeric_in_a_chain_returns_default", "1.a.3", [3]),
+            ("integer_returns_default", 123, [3]),
+            ("list_returns_default", [1, 2, 3], [3]),
+        ]
+        for name, value, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(parse_demon_die(value), expected)
 
 
 class ModelValidatorTest(BaseTestCase):
@@ -475,51 +450,29 @@ class ModelValidatorTest(BaseTestCase):
         super().setUp()
         self.user = self.create_user("player")
 
-    def test_attribute_validators_reject_over_30(self):
-        """Attribute values over 30 should fail validation."""
+    def test_attribute_validators_reject_out_of_range(self):
         from django.core.exceptions import ValidationError
 
-        char = Character(
-            user=self.user,
-            name="Test",
-            strength=31,  # Over max
-            dexterity=10,
-            intelligence=10,
-            wisdom=10,
-            constitution=10,
-            charisma=10,
-            appearance_roll="3",
-            height_roll="3",
-            weight_roll="3",
-            fatigue_roll=7,
-            skills={},
-            experience_log=[],
-        )
-        with self.assertRaises(ValidationError):
-            char.full_clean(exclude=["skills", "experience_log"])
-
-    def test_attribute_validators_reject_under_1(self):
-        """Attribute values under 1 should fail validation."""
-        from django.core.exceptions import ValidationError
-
-        char = Character(
-            user=self.user,
-            name="Test",
-            strength=0,  # Under min
-            dexterity=10,
-            intelligence=10,
-            wisdom=10,
-            constitution=10,
-            charisma=10,
-            appearance_roll="3",
-            height_roll="3",
-            weight_roll="3",
-            fatigue_roll=7,
-            skills={},
-            experience_log=[],
-        )
-        with self.assertRaises(ValidationError):
-            char.full_clean(exclude=["skills", "experience_log"])
+        for name, strength in [("over_30", 31), ("under_1", 0)]:
+            with self.subTest(name):
+                char = Character(
+                    user=self.user,
+                    name="Test",
+                    strength=strength,
+                    dexterity=10,
+                    intelligence=10,
+                    wisdom=10,
+                    constitution=10,
+                    charisma=10,
+                    appearance_roll="3",
+                    height_roll="3",
+                    weight_roll="3",
+                    fatigue_roll=7,
+                    skills={},
+                    experience_log=[],
+                )
+                with self.assertRaises(ValidationError):
+                    char.full_clean(exclude=["skills", "experience_log"])
 
     def test_valid_attributes_pass(self):
         """Valid attribute values pass validation."""

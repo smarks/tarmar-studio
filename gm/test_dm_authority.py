@@ -87,16 +87,15 @@ class PromptPerRoleTest(SimpleTestCase):
             f"{system_prompt()}\n\n{SECTION_GM_ONLY_BACKGROUND}\n\n",
         )
 
-    def test_the_dm_prompt_shares_the_players_cacheable_prefix(self):
-        """Issues #330/#331: the addendum must not move the shared prefix."""
-        self.assertTrue(dm_system_prompt().startswith(system_prompt()))
-
     def test_the_player_prompt_does_not_carry_the_addendum(self):
         self.assertNotIn(section_dm_authority(), system_prompt())
         self.assertNotIn("Game Master of this campaign", system_prompt())
 
     def test_each_role_gets_the_same_object_every_time(self):
-        """Nothing is assembled per call; both are module constants."""
+        """Nothing is assembled per call; both are module constants.
+
+        Asked with no mode, each role gets its default's.
+        """
         self.assertIs(system_prompt_for(False), system_prompt())
         self.assertIs(system_prompt_for(True), dm_system_prompt())
         self.assertIs(system_prompt_for(True), system_prompt_for(True))

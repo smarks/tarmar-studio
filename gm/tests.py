@@ -23,6 +23,7 @@ from common.test_helpers import (
     CANON_EXPECTATIONS,
     BaseTestCase,
     FakeMonotonicClock,
+    SignedInTestCase,
     clock_in,
     skip_unless_canon_expects,
     tracked_text_files,
@@ -471,14 +472,9 @@ class GMServiceTest(TestCase):
 # ---------- View tests ----------
 
 
-class GMViewTest(BaseTestCase):
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
-
+class GMViewTest(SignedInTestCase):
     def test_chat_page_requires_login(self):
-        """GM chat page requires authentication."""
+        """The chat page, which carries the session list, requires authentication."""
         self.logout()
         response = self.client.get("/tarmar/gm/")
         self.assertEqual(response.status_code, 302)
@@ -946,21 +942,20 @@ class GMViewTest(BaseTestCase):
         session.refresh_from_db()
         self.assertEqual(session.name, "New Name")
 
-    def test_save_no_session_id(self):
-        """Save without session_id returns error."""
-        response = self.client.post(
-            "/tarmar/gm/save/",
-            json.dumps({}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-
-    def test_save_rejects_malformed_json(self):
-        """A non-JSON save body is rejected with 400 rather than a 500."""
-        response = self.client.post(
-            "/tarmar/gm/save/", "not json", content_type="application/json"
-        )
-        self.assertEqual(response.status_code, 400)
+    def test_save_rejects_a_bad_body(self):
+        for label, body in (
+            # Save without session_id returns error.
+            ("no session_id", "{}"),
+            # A non-JSON save body is rejected with 400 rather than a 500.
+            ("malformed json", "not json"),
+            # A non-numeric session_id returns 400, not a 500 (issue #148).
+            ("non-numeric session_id", '{"session_id": "abc", "name": "New Name"}'),
+        ):
+            with self.subTest(label):
+                response = self.client.post(
+                    "/tarmar/gm/save/", body, content_type="application/json"
+                )
+                self.assertEqual(response.status_code, 400)
 
     def test_save_rejects_non_string_name(self):
         """A non-string name returns 400, not a 500 (issue #148 sweep)."""
@@ -968,15 +963,6 @@ class GMViewTest(BaseTestCase):
         response = self.client.post(
             "/tarmar/gm/save/",
             json.dumps({"session_id": session.pk, "name": 123}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-
-    def test_save_rejects_non_numeric_session_id(self):
-        """A non-numeric session_id returns 400, not a 500 (issue #148)."""
-        response = self.client.post(
-            "/tarmar/gm/save/",
-            json.dumps({"session_id": "abc", "name": "New Name"}),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
@@ -1003,30 +989,20 @@ class GMViewTest(BaseTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(GMSession.objects.count(), 0)
 
-    def test_delete_no_session_id(self):
-        """Delete without session_id returns error."""
-        response = self.client.post(
-            "/tarmar/gm/delete/",
-            json.dumps({}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-
-    def test_delete_rejects_malformed_json(self):
-        """A non-JSON delete body is rejected with 400 rather than a 500."""
-        response = self.client.post(
-            "/tarmar/gm/delete/", "not json", content_type="application/json"
-        )
-        self.assertEqual(response.status_code, 400)
-
-    def test_delete_rejects_non_numeric_session_id(self):
-        """A non-numeric session_id returns 400, not a 500 (issue #148)."""
-        response = self.client.post(
-            "/tarmar/gm/delete/",
-            json.dumps({"session_id": "abc"}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
+    def test_delete_rejects_a_bad_body(self):
+        for label, body in (
+            # Delete without session_id returns error.
+            ("no session_id", "{}"),
+            # A non-JSON delete body is rejected with 400 rather than a 500.
+            ("malformed json", "not json"),
+            # A non-numeric session_id returns 400, not a 500 (issue #148).
+            ("non-numeric session_id", '{"session_id": "abc"}'),
+        ):
+            with self.subTest(label):
+                response = self.client.post(
+                    "/tarmar/gm/delete/", body, content_type="application/json"
+                )
+                self.assertEqual(response.status_code, 400)
 
     def test_delete_rejects_nonexistent_session_id(self):
         """A well-formed but nonexistent session_id is a clean JSON 404 (issue #165)."""
@@ -1084,12 +1060,6 @@ class GMViewTest(BaseTestCase):
             404,
         )
         self.assertTrue(GMSession.objects.filter(pk=session.pk).exists())
-
-    def test_sessions_requires_login(self):
-        """The chat page, which carries the session list, requires authentication."""
-        self.logout()
-        response = self.client.get("/tarmar/gm/")
-        self.assertEqual(response.status_code, 302)
 
     @patch("gm.turn_engine.model.ollama_client.stream_chat")
     def test_stream_state_command(self, mock_stream):
@@ -1990,7 +1960,7 @@ class SlowFakeStream:
 
 
 @override_settings(GM_STREAM_BUDGET_SECONDS=0.05)
-class GMStreamBudgetTest(BaseTestCase):
+class GMStreamBudgetTest(SignedInTestCase):
     """A slow model must end the turn with a message, not a dead connection.
 
     Regression test for issue #361, where gunicorn's 30 s sync-worker timeout
@@ -2002,8 +1972,6 @@ class GMStreamBudgetTest(BaseTestCase):
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.clock = FakeMonotonicClock()
         self.slow_stream = SlowFakeStream(
             before=["The dust ", "settles"],

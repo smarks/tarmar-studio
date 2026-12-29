@@ -34,6 +34,7 @@ from common.services.ollama_client import StreamDeadlinePassed
 from common.test_helpers import (
     BaseTestCase,
     FakeMonotonicClock,
+    SignedInTestCase,
     assert_failure_answered_in_json,
     create_character,
     format_refusal,
@@ -1534,7 +1535,7 @@ class FightSeatsOnlyWhatTheOwnerMayChangeTest(BaseTestCase):
         self.assertEqual(Battle.objects.count(), 0)
 
 
-class PlayersFoesAreTheGameMastersTest(BaseTestCase):
+class PlayersFoesAreTheGameMastersTest(SignedInTestCase):
     """A player's ``/fight`` text is a request the Game Master answers (#841).
 
     #762 ruled a session fight's foes the Game Master's (coordinator's ruling
@@ -1546,8 +1547,6 @@ class PlayersFoesAreTheGameMastersTest(BaseTestCase):
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
         self.session = GMSession.objects.create(name="Quest", user=self.user)
         self.session.history = [
             {"role": "assistant", "content": "Three gray wolves leap from the ditch."}

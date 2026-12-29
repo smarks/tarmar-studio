@@ -10,7 +10,6 @@ import keeping a height chain no player may choose.
 
 import json
 
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from character_export.export_utils import generate_character_json
@@ -22,8 +21,7 @@ from characters.import_service import (
     save_imported_character,
     validate_import_payload,
 )
-from characters.models import Character
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, import_character
 from gm.character_schema import extraction_to_import_payload
 
 from .test_import import _build_payload
@@ -188,15 +186,9 @@ class CustomItemRoundTripTest(BaseTestCase):
         character.refresh_from_db()
         self.assertEqual(len(character.equipment), 4)
 
-        upload = SimpleUploadedFile(
-            "character.json",
-            generate_character_json(character).encode("utf-8"),
-            content_type="application/json",
+        imported = import_character(
+            self.client, json.loads(generate_character_json(character))
         )
-        response = self.client.post("/tarmar/characters/import/", {"file": upload})
-
-        self.assertEqual(response.status_code, 200, response.content.decode()[:400])
-        imported = Character.objects.get(pk=response.json()["character_id"])
         self.assertEqual(imported.equipment, character.equipment)
 
 

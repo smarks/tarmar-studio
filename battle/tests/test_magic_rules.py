@@ -1339,15 +1339,18 @@ class EngineValidationTest(MagicRulesFileTestCase):
         self.assertIsInstance(error.__cause__, ValueError)
         self.assertIn(engine_words, str(error))
 
+    def assert_rejects(self, block: str, words: str, **changes: Any) -> None:
+        rules = invented_rules()
+        rules[block].update(changes)
+        self.assert_engine_refused(rules, block, words)
+
     def test_non_contiguous_failure_bands(self) -> None:
         rules = invented_rules()
         rules["push"]["failure_bands"][1]["lowest_margin"] = 4
         self.assert_engine_refused(rules, "push", "contiguous")
 
     def test_an_unknown_control_attribute(self) -> None:
-        rules = invented_rules()
-        rules["push"]["control_attribute"] = "STR"
-        self.assert_engine_refused(rules, "push", "control_attribute")
+        self.assert_rejects("push", "control_attribute", control_attribute="STR")
 
     def test_two_tiers_sharing_a_natural_total(self) -> None:
         rules = invented_rules()
@@ -1355,9 +1358,7 @@ class EngineValidationTest(MagicRulesFileTestCase):
         self.assert_engine_refused(rules, "casting_success_tiers", "repeats")
 
     def test_a_kind_of_magic_with_no_derivation(self) -> None:
-        rules = invented_rules()
-        rules["channel"]["default_kind"] = "wild"
-        self.assert_engine_refused(rules, "channel", "no Channel derivation")
+        self.assert_rejects("channel", "no Channel derivation", default_kind="wild")
 
     def test_bad_debt_dice(self) -> None:
         rules = invented_rules()
@@ -1370,19 +1371,13 @@ class EngineValidationTest(MagicRulesFileTestCase):
         self.assert_engine_refused(rules, "borrowing", "debt_attributes")
 
     def test_no_debt_attributes(self) -> None:
-        rules = invented_rules()
-        rules["borrowing"]["debt_attributes"] = []
-        self.assert_engine_refused(rules, "borrowing", "at least one attribute")
+        self.assert_rejects("borrowing", "at least one attribute", debt_attributes=[])
 
     def test_a_negative_debt_penalty(self) -> None:
-        rules = invented_rules()
-        rules["borrowing"]["penalty_per_debt"] = -1
-        self.assert_engine_refused(rules, "borrowing", "penalty")
+        self.assert_rejects("borrowing", "penalty", penalty_per_debt=-1)
 
     def test_a_negative_debt_cap(self) -> None:
-        rules = invented_rules()
-        rules["borrowing"]["max_debt"] = -1
-        self.assert_engine_refused(rules, "borrowing", "cap")
+        self.assert_rejects("borrowing", "cap", max_debt=-1)
 
     def test_borrowing_with_no_cap_and_no_channel(self) -> None:
         rules = invented_rules()
@@ -1392,9 +1387,7 @@ class EngineValidationTest(MagicRulesFileTestCase):
         self.assert_engine_refused(rules, "borrowing", "Channel")
 
     def test_an_unknown_overflow_pool(self) -> None:
-        rules = invented_rules()
-        rules["runaway"]["overflow_pool"] = "mana"
-        self.assert_engine_refused(rules, "runaway", "overflow_pool")
+        self.assert_rejects("runaway", "overflow_pool", overflow_pool="mana")
 
     def test_a_negative_runaway_multiplier(self) -> None:
         rules = invented_rules()
@@ -1427,9 +1420,7 @@ class EngineValidationTest(MagicRulesFileTestCase):
         self.assert_engine_refused(rules, "counterspell", "opposed_attribute")
 
     def test_a_bonus_step_of_nothing(self) -> None:
-        rules = invented_rules()
-        rules["counterspell"]["mana_per_bonus"] = 0
-        self.assert_engine_refused(rules, "counterspell", "greater than 0")
+        self.assert_rejects("counterspell", "greater than 0", mana_per_bonus=0)
 
     def test_a_negative_least_commitment(self) -> None:
         rules = invented_rules()
@@ -1501,9 +1492,7 @@ class EngineValidationTest(MagicRulesFileTestCase):
         )
 
     def test_true_magic_with_no_effects(self) -> None:
-        rules = invented_rules()
-        rules["true_magic"]["effects"] = []
-        self.assert_engine_refused(rules, "true_magic", "at least one working effect")
+        self.assert_rejects("true_magic", "at least one working effect", effects=[])
 
     def test_true_magic_numbers_the_engine_refuses(self) -> None:
         for field_name, value, engine_words in (

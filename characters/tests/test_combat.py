@@ -130,32 +130,25 @@ class WeaponSkillTransferTests(SimpleTestCase):
         self.assertEqual(combat.weapon_skill_bonus(4, skill_weapon_id="broadsword"), 4)
         self.assertEqual(combat.weapon_skill_bonus(4, attack_weapon_id="mace"), 4)
 
-    def test_to_hit_bonus_applies_the_same_class_half(self):
-        # DEX 14 (+2), skill 5 taken on a broadsword, swinging a mace (+2).
-        self.assertEqual(
-            combat.to_hit_bonus(
-                effective_dexterity=14,
-                skill_level=5,
-                effective_strength=12,
-                str_req=11,
-                skill_weapon_id="broadsword",
-                attack_weapon_id="mace",
-            ),
-            4,
-        )
-
-    def test_to_hit_bonus_gives_nothing_for_a_different_class(self):
-        self.assertEqual(
-            combat.to_hit_bonus(
-                effective_dexterity=14,
-                skill_level=5,
-                effective_strength=12,
-                str_req=11,
-                skill_weapon_id="broadsword",
-                attack_weapon_id="longbow",
-            ),
-            2,
-        )
+    def test_to_hit_bonus_applies_the_class_transfer(self):
+        cases = [
+            # DEX 14 (+2), skill 5 taken on a broadsword, swinging a mace (+2).
+            ("applies_the_same_class_half", "mace", 4),
+            ("gives_nothing_for_a_different_class", "longbow", 2),
+        ]
+        for name, attack_weapon_id, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(
+                    combat.to_hit_bonus(
+                        effective_dexterity=14,
+                        skill_level=5,
+                        effective_strength=12,
+                        str_req=11,
+                        skill_weapon_id="broadsword",
+                        attack_weapon_id=attack_weapon_id,
+                    ),
+                    expected,
+                )
 
 
 class UnderStrengthRuleTests(SimpleTestCase):
@@ -233,24 +226,19 @@ class ResolveTests(SimpleTestCase):
 class HybridArmourDamageTests(SimpleTestCase):
     """§8 Hybrid: stops apply, but heavy impact weapons halve them vs Heavy."""
 
-    def test_ordinary_weapon_subtracts_full_stops(self):
-        self.assertEqual(combat.damage_after_armour(9, 5, "Striking", "Heavy"), 4)
-
-    def test_heavy_weapon_vs_heavy_armour_ignores_half_stops(self):
-        # Great hammer 9 vs plate stops 5 -> applies 5//2 = 2 -> 7 (spec §9).
-        self.assertEqual(combat.damage_after_armour(9, 5, "Heavy Striking", "Heavy"), 7)
-        self.assertEqual(
-            combat.damage_after_armour(9, 5, "Heavy Thrusting", "Heavy"), 7
-        )
-
-    def test_carveout_only_applies_against_heavy_armour(self):
-        # Heavy weapon vs Medium armour gets no break: full stops.
-        self.assertEqual(
-            combat.damage_after_armour(9, 3, "Heavy Striking", "Medium"), 6
-        )
-
-    def test_damage_floored_at_zero(self):
-        self.assertEqual(combat.damage_after_armour(2, 5, "Piercing", "Heavy"), 0)
+    def test_damage_after_armour(self):
+        cases = [
+            ("ordinary_weapon_takes_full_stops", (9, 5, "Striking", "Heavy"), 4),
+            # Great hammer 9 vs plate stops 5 -> applies 5//2 = 2 -> 7 (spec §9).
+            ("heavy_striking_halves_stops", (9, 5, "Heavy Striking", "Heavy"), 7),
+            ("heavy_thrusting_halves_stops", (9, 5, "Heavy Thrusting", "Heavy"), 7),
+            # Heavy weapon vs Medium armour gets no break: full stops.
+            ("no_carveout_vs_medium", (9, 3, "Heavy Striking", "Medium"), 6),
+            ("floored_at_zero", (2, 5, "Piercing", "Heavy"), 0),
+        ]
+        for name, arguments, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(combat.damage_after_armour(*arguments), expected)
 
 
 # Published balance surface (spec §6.1). Locked so a matrix edit that moves

@@ -202,16 +202,15 @@ class EngagementTest(SimpleTestCase):
         body = hexes.footprint((0, 0), 0, 1)
         self.assertTrue(hexes.figure_engaged(body, 1, [one_hex_enemy((1, 0), 3)]))
 
-    def test_one_hex_figure_not_engaged_in_enemy_rear_hex(self):
+    def test_one_hex_figure_not_engaged(self):
         body = hexes.footprint((0, 0), 0, 1)
-        self.assertFalse(hexes.figure_engaged(body, 1, [one_hex_enemy((1, 0), 0)]))
-
-    def test_one_hex_figure_not_engaged_when_not_adjacent(self):
-        body = hexes.footprint((0, 0), 0, 1)
-        self.assertFalse(hexes.figure_engaged(body, 1, [one_hex_enemy((3, 0), 3)]))
-
-    def test_not_engaged_with_no_enemies(self):
-        self.assertFalse(hexes.figure_engaged(hexes.footprint((0, 0), 0, 1), 1, []))
+        for name, enemies in (
+            ("in enemy rear hex", [one_hex_enemy((1, 0), 0)]),
+            ("when not adjacent", [one_hex_enemy((3, 0), 3)]),
+            ("with no enemies", []),
+        ):
+            with self.subTest(name):
+                self.assertFalse(hexes.figure_engaged(body, 1, enemies))
 
     def test_three_hex_figure_needs_two_one_hex_engagers(self):
         # movement.md: 3-6 hex figure engaged in front hexes of 2+ one-hex

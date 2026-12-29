@@ -40,11 +40,17 @@ class ResolverRuleTest(BaseTestCase):
         self.assertEqual(skill.bonus, 1)
         self.assertEqual(skill.effective_level, 1)
 
-    def test_another_class_gets_nothing(self):
-        self.assertEqual(
-            resolve_weapon_skill({"weapon (broadsword)": LEVEL_THREE}, "spear_2h"),
-            UNTRAINED,
-        )
+    def test_a_skill_that_teaches_nothing_about_the_weapon_adds_nothing(self):
+        # The issue's evidence: Knowledge V added +5 to a broadsword.
+        others = {"knowledge": points_for_level(5), "weapon parry": LEVEL_THREE}
+        cases = [
+            ("another_class", {"weapon (broadsword)": LEVEL_THREE}, "spear_2h"),
+            ("no_other_skill_adds_to_an_attack", others, "broadsword"),
+            ("untied_weapon_skill_until_tied", {"weapon": LEVEL_THREE}, "broadsword"),
+        ]
+        for name, skills, weapon_id in cases:
+            with self.subTest(name):
+                self.assertEqual(resolve_weapon_skill(skills, weapon_id), UNTRAINED)
 
     def test_an_unusual_weapon_shares_no_training(self):
         """Quarterstaff is Striking but Unusual: nothing transfers either way."""
@@ -55,16 +61,6 @@ class ResolverRuleTest(BaseTestCase):
         self.assertEqual(
             resolve_weapon_skill({"weapon (mace)": LEVEL_THREE}, "quarterstaff").bonus,
             0,
-        )
-
-    def test_no_other_skill_adds_to_an_attack(self):
-        """The issue's evidence: Knowledge V added +5 to a broadsword."""
-        skills = {"knowledge": points_for_level(5), "weapon parry": LEVEL_THREE}
-        self.assertEqual(resolve_weapon_skill(skills, "broadsword"), UNTRAINED)
-
-    def test_an_untied_weapon_skill_adds_nothing_until_tied(self):
-        self.assertEqual(
-            resolve_weapon_skill({"weapon": LEVEL_THREE}, "broadsword"), UNTRAINED
         )
 
     def test_archery_covers_both_missile_classes(self):

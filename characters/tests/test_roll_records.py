@@ -18,12 +18,7 @@ from unittest.mock import patch
 from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
 from django.db.migrations import RunPython
-from django.db.migrations.executor import MigrationExecutor
-from django.db.migrations.state import ProjectState
-from django.test import TransactionTestCase
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -46,7 +41,12 @@ from characters.import_service import PLAYER_KEPT_FIELDS
 from characters.models import DICE_LOG_FIELDS, MAX_DICE_LOG_LINES, Character
 from characters.refusal_words import refusal_words
 from characters.views.characters import sheet_repaint
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import (
+    BaseTestCase,
+    MigrationTestCase,
+    create_character,
+    import_character,
+)
 
 from .fixed_refusals import with_fixed_refusals
 from .test_point_buy import VALID_BUY
@@ -413,16 +413,6 @@ class ImportedRecordsTest(BaseTestCase):
     def exported(self) -> dict:
         return json.loads(generate_character_json(self.source))
 
-    def import_file(self, payload: dict) -> Character:
-        upload = SimpleUploadedFile(
-            "character.json",
-            json.dumps(payload).encode("utf-8"),
-            content_type="application/json",
-        )
-        response = self.client.post(reverse("characters:import"), {"file": upload})
-        self.assertEqual(response.status_code, 200, response.content.decode()[:400])
-        return Character.objects.get(pk=response.json()["character_id"])
-
     def test_the_export_carries_the_records(self):
         data = self.exported()["data"]
         for field_name in RECORD_FIELDS:
@@ -435,7 +425,7 @@ class ImportedRecordsTest(BaseTestCase):
         self.assertFalse(set(RECORD_FIELDS) & PLAYER_KEPT_FIELDS)
         self.login_as(self.create_user("records-stranger"))
 
-        copy = self.import_file(self.exported())
+        copy = import_character(self.client, self.exported())
 
         self.assertEqual(
             (copy.scores_bought, copy.rolled_fields, copy.dice_log_lines_dropped),
@@ -454,7 +444,7 @@ class ImportedRecordsTest(BaseTestCase):
         payload["data"].update(scores_bought=False, rolled_fields=[])
         self.login_as(self.player)
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertFalse(copy.scores_bought)
         self.assertEqual(copy.rolled_fields, list(ROLLED_ONCE_FIELDS))
@@ -467,7 +457,7 @@ class ImportedRecordsTest(BaseTestCase):
         payload["data"]["weight_roll"] = "2"
         self.login_as(self.player)
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertEqual(copy.rolled_fields, [])
 
@@ -476,7 +466,7 @@ class ImportedRecordsTest(BaseTestCase):
         payload["data"].update(rolled_fields=["location"], dice_log_lines_dropped=4)
         self.login_as(self.create_dm("records-gm"))
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertEqual(
             (copy.scores_bought, copy.rolled_fields, copy.dice_log_lines_dropped),
@@ -491,7 +481,7 @@ class ImportedRecordsTest(BaseTestCase):
             del payload["data"][field_name]
         self.login_as(self.create_dm("records-older-gm"))
 
-        copy = self.import_file(payload)
+        copy = import_character(self.client, payload)
 
         self.assertTrue(copy.scores_bought)
         self.assertEqual(copy.rolled_fields, list(ROLLED_ONCE_FIELDS))
@@ -556,29 +546,11 @@ WITH_ROLL_RECORDS = "0031_dice_log_cap_and_roll_records"
 LONG_LOG_LINES = MAX_DICE_LOG_LINES * 3
 
 
-class MigrationRunTest(TransactionTestCase):
+class MigrationRunTest(MigrationTestCase):
     """Migration 0031 run forwards and back on stored characters with logs
     far past the cap, whose oldest lines hold a buy and the rolls."""
 
-    #: The executor needs every app's migrations, not only this test's.
-    available_apps = None
-
-    def migrate_to(self, target: str) -> ProjectState:
-        """Run the characters app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("characters", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self):
-        """Leave the database where the rest of the suite expects it."""
-        self.migrate_to(WITH_ROLL_RECORDS)
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = executor.loader.graph.leaf_nodes("characters")
-        self.migrate_to(newest[0][1])
-        super().tearDown()
+    migrated_app = "characters"
 
     def test_long_logs_keep_their_records_both_ways(self):
         before = self.migrate_to(BEFORE_ROLL_RECORDS)

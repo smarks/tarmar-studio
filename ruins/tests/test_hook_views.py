@@ -6,7 +6,12 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from common.refusal_words import refusal_words as common_words
-from common.test_helpers import BaseTestCase, create_character, sentence_parts
+from common.test_helpers import (
+    BaseTestCase,
+    GameMasterPageMixin,
+    create_character,
+    sentence_parts,
+)
 from parties.models import Party, PartyMembership
 from ruins.hook_generation import generate_hook
 from ruins.pickers import chosen_party
@@ -28,27 +33,12 @@ class HookViewTestCase(BaseTestCase):
         return party
 
 
-class GatingTest(HookViewTestCase):
-    def test_anonymous_is_redirected_to_login(self):
-        response = self.client.get(reverse("hooks:generate"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("login", response.url)
+class GatingTest(GameMasterPageMixin, HookViewTestCase):
+    page_name = "hooks:generate"
 
-    def test_player_is_refused(self):
-        self.login_as(self.create_player())
-        response = self.client.get(reverse("hooks:generate"))
-        self.assertEqual(response.status_code, 403)
-
-    def test_dm_sees_the_generator(self):
+    def test_dm_sees_the_page(self):
         self.login_dm()
-        response = self.client.get(reverse("hooks:generate"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Hook Generator")
-
-    def test_admin_sees_the_generator(self):
-        self.login_as(self.create_admin())
-        response = self.client.get(reverse("hooks:generate"))
-        self.assertEqual(response.status_code, 200)
+        self.assertContains(self.open_page(), "Hook Generator")
 
 
 class GenerateFlowTest(HookViewTestCase):

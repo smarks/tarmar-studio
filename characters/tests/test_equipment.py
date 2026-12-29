@@ -49,12 +49,6 @@ class EquipmentCatalogTest(TestCase):
         assert item is not None  # Type narrowing for pyright
         self.assertEqual(item["name"], "Broadsword")
 
-    def test_get_item_returns_none_for_missing(self):
-        """get_item returns None for missing items."""
-        from characters.equipment import get_item
-
-        self.assertIsNone(get_item("nonexistent_item"))
-
     def test_encumbrance_calculation(self):
         """Encumbrance level calculation, on the default canon's levels."""
         from characters.tests.rules_fixtures import DEFAULT_EQUIPMENT_RULES
@@ -340,8 +334,22 @@ class EquipmentViewsTest(BaseTestCase):
 
     def as_game_master(self):
         """A custom weapon, armour or shield is a Game Master's to add (#845)."""
-        self.logout()
+        self.logout()  # switching users; keeps the site gate passed
         self.login_as(self.create_dm())
+
+    def assert_refused(self, action, body):
+        """POST ``body`` to the equipment ``action`` and see it refused."""
+        response = self.post_json(
+            f"/tarmar/characters/{self.character.pk}/equipment/{action}/", body
+        )
+        self.assertEqual(response.status_code, 400)
+        return response
+
+    def carry(self, item_id, **fields):
+        """Put one of ``item_id`` on the sheet, outside the pack."""
+        item = {"item_id": item_id, "quantity": 1, "in_pack": False, "notes": ""}
+        self.character.equipment = [{**item, **fields}]
+        self.character.save()
 
     def setUp(self):
         super().setUp()
@@ -408,11 +416,7 @@ class EquipmentViewsTest(BaseTestCase):
 
     def test_add_equipment_invalid_item(self):
         """Adding invalid item fails."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "nonexistent"},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.assert_refused("add", {"item_id": "nonexistent"})
 
     def test_equipment_responses_carry_the_attack_weapon_choices(self):
         """Add, update and remove all return the Attack Resolution panel's
@@ -690,19 +694,16 @@ class EquipmentViewsTest(BaseTestCase):
 
     def test_add_custom_item_empty_name_fails(self):
         """Custom item requires a name."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"is_custom": True, "name": "", "category": "gear", "weight": 1.0},
+        self.assert_refused(
+            "add", {"is_custom": True, "name": "", "category": "gear", "weight": 1.0}
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_item_name_too_long_fails(self):
         """Custom item name cannot exceed 100 characters."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.assert_refused(
+            "add",
             {"is_custom": True, "name": "x" * 101, "category": "gear", "weight": 1.0},
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_item_non_string_name_fails_cleanly(self):
         """A non-string name (e.g. a JSON number) returns 400, not a 500.
@@ -722,40 +723,38 @@ class EquipmentViewsTest(BaseTestCase):
 
     def test_add_custom_item_invalid_category_fails(self):
         """Custom item requires valid category."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.assert_refused(
+            "add",
             {"is_custom": True, "name": "Test", "category": "invalid", "weight": 1.0},
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_item_invalid_weight_fails(self):
         """Custom item weight must be valid."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.assert_refused(
+            "add",
             {"is_custom": True, "name": "Test", "category": "gear", "weight": "abc"},
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_item_weight_too_high_fails(self):
         """Custom item weight cannot exceed MAX_EQUIPMENT_WEIGHT_LBS (#938)."""
         from characters.constants import MAX_EQUIPMENT_WEIGHT_LBS
 
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        too_heavy = MAX_EQUIPMENT_WEIGHT_LBS + 1
+        response = self.assert_refused(
+            "add",
             {
                 "is_custom": True,
                 "name": "Test",
                 "category": "gear",
-                "weight": MAX_EQUIPMENT_WEIGHT_LBS + 1,
+                "weight": too_heavy,
             },
         )
-        self.assertEqual(response.status_code, 400)
         self.assertIn(str(MAX_EQUIPMENT_WEIGHT_LBS), response.json()["error"])
 
     def test_add_custom_item_invalid_cost_fails(self):
         """Custom item cost must be valid."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.assert_refused(
+            "add",
             {
                 "is_custom": True,
                 "name": "Test",
@@ -764,12 +763,11 @@ class EquipmentViewsTest(BaseTestCase):
                 "cost": "abc",
             },
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_item_negative_cost_fails(self):
         """Custom item cost cannot be negative."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.assert_refused(
+            "add",
             {
                 "is_custom": True,
                 "name": "Test",
@@ -778,7 +776,6 @@ class EquipmentViewsTest(BaseTestCase):
                 "cost": -10,
             },
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_weapon_with_modifiers(self):
         """Custom weapon can have combat modifiers."""
@@ -858,33 +855,16 @@ class EquipmentViewsTest(BaseTestCase):
     def test_update_custom_weapon_modifier_invalid_fails(self):
         """Editing a custom weapon's modifiers validates like catalog weapons."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        self.character.equipment = [
-            {
-                "item_id": "custom",
-                "name": "Magic Dagger",
-                "category": "weapons",
-                "quantity": 1,
-                "in_pack": False,
-                "notes": "",
-            },
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/update/",
-            {"index": 0, "to_hit_mod": 15},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.as_game_master()
+        self.carry("custom", name="Magic Dagger", category="weapons")
+        self.assert_refused("update", {"index": 0, "to_hit_mod": 15})
 
     def test_add_custom_weapon_modifier_too_high_fails(self):
         """Custom weapon modifiers cannot exceed +/- 10."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.as_game_master()
+        self.assert_refused(
+            "add",
             {
                 "is_custom": True,
                 "name": "OP Sword",
@@ -893,7 +873,6 @@ class EquipmentViewsTest(BaseTestCase):
                 "to_hit_mod": 15,
             },
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_armor_with_stats(self):
         """Custom armor can have stops and dex penalty."""
@@ -916,8 +895,8 @@ class EquipmentViewsTest(BaseTestCase):
 
     def test_add_custom_armor_stops_too_high_fails(self):
         """Custom armor stops cannot exceed 10."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.assert_refused(
+            "add",
             {
                 "is_custom": True,
                 "name": "OP Armor",
@@ -926,29 +905,27 @@ class EquipmentViewsTest(BaseTestCase):
                 "stops": 15,
             },
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_armor_dex_penalty_invalid_fails(self):
         """Custom armor dex penalty must be 0 to -10."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        # A dex penalty should be negative or 0.
+        self.assert_refused(
+            "add",
             {
                 "is_custom": True,
                 "name": "Bad Armor",
                 "category": "armor",
                 "weight": 20.0,
-                "dex_penalty": 5,  # Should be negative or 0
+                "dex_penalty": 5,
             },
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_custom_armor_modifier_too_high_fails(self):
         """Custom armor modifiers cannot exceed +/- 10."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
+        self.as_game_master()
+        self.assert_refused(
+            "add",
             {
                 "is_custom": True,
                 "name": "OP Armor",
@@ -957,41 +934,25 @@ class EquipmentViewsTest(BaseTestCase):
                 "stops_mod": 15,
             },
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_add_catalog_item_invalid_quantity_fails(self):
         """Catalog item quantity must be at least 1."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "torch", "quantity": 0},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.assert_refused("add", {"item_id": "torch", "quantity": 0})
 
     def test_add_catalog_item_quantity_too_high_fails(self):
         """Catalog item quantity cannot exceed MAX_EQUIPMENT_QUANTITY (#938)."""
         from characters.constants import MAX_EQUIPMENT_QUANTITY
 
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "torch", "quantity": MAX_EQUIPMENT_QUANTITY + 1},
-        )
-        self.assertEqual(response.status_code, 400)
+        too_many = MAX_EQUIPMENT_QUANTITY + 1
+        self.assert_refused("add", {"item_id": "torch", "quantity": too_many})
 
     def test_add_catalog_item_invalid_quantity_type_fails(self):
         """Catalog item quantity must be a number."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "torch", "quantity": "abc"},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.assert_refused("add", {"item_id": "torch", "quantity": "abc"})
 
     def test_add_catalog_item_notes_too_long_fails(self):
         """Catalog item notes cannot exceed 200 characters."""
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "torch", "notes": "x" * 201},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.assert_refused("add", {"item_id": "torch", "notes": "x" * 201})
 
     def test_add_catalog_weapon_with_modifiers(self):
         """Catalog weapon can have combat modifiers."""
@@ -1010,24 +971,14 @@ class EquipmentViewsTest(BaseTestCase):
     def test_add_catalog_weapon_modifier_too_high_fails(self):
         """Catalog weapon modifiers cannot exceed +/- 10."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "broadsword", "to_hit_mod": 15},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.as_game_master()
+        self.assert_refused("add", {"item_id": "broadsword", "to_hit_mod": 15})
 
     def test_add_catalog_weapon_modifier_invalid_type_fails(self):
         """Catalog weapon modifiers must be numbers."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "broadsword", "to_hit_mod": "abc"},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.as_game_master()
+        self.assert_refused("add", {"item_id": "broadsword", "to_hit_mod": "abc"})
 
     def test_add_catalog_armor_with_modifiers(self):
         """Catalog armor can have modifiers."""
@@ -1046,76 +997,34 @@ class EquipmentViewsTest(BaseTestCase):
     def test_add_catalog_armor_modifier_too_high_fails(self):
         """Catalog armor modifiers cannot exceed +/- 10."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "chainmail", "stops_mod": 15},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.as_game_master()
+        self.assert_refused("add", {"item_id": "chainmail", "stops_mod": 15})
 
     def test_add_catalog_armor_modifier_invalid_type_fails(self):
         """Catalog armor modifiers must be numbers."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/add/",
-            {"item_id": "chainmail", "stops_mod": "abc"},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.as_game_master()
+        self.assert_refused("add", {"item_id": "chainmail", "stops_mod": "abc"})
 
     def test_update_equipment_invalid_index_fails(self):
         """Update with invalid index fails."""
-        self.character.equipment = [
-            {"item_id": "torch", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/update/",
-            {"index": 5, "quantity": 10},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.carry("torch")
+        self.assert_refused("update", {"index": 5, "quantity": 10})
 
     def test_update_equipment_negative_index_fails(self):
         """Update with negative index fails."""
-        self.character.equipment = [
-            {"item_id": "torch", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/update/",
-            {"index": -1, "quantity": 10},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.carry("torch")
+        self.assert_refused("update", {"index": -1, "quantity": 10})
 
     def test_update_equipment_invalid_quantity_fails(self):
         """Update with invalid quantity fails."""
-        self.character.equipment = [
-            {"item_id": "torch", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/update/",
-            {"index": 0, "quantity": 0},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.carry("torch")
+        self.assert_refused("update", {"index": 0, "quantity": 0})
 
     def test_update_equipment_notes_too_long_fails(self):
         """Update with notes too long fails."""
-        self.character.equipment = [
-            {"item_id": "torch", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/update/",
-            {"index": 0, "notes": "x" * 201},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.carry("torch")
+        self.assert_refused("update", {"index": 0, "notes": "x" * 201})
 
     def test_update_armor_modifiers(self):
         """Update armor modifiers works."""
@@ -1138,60 +1047,26 @@ class EquipmentViewsTest(BaseTestCase):
     def test_update_armor_modifier_invalid_fails(self):
         """Update armor with invalid modifier fails."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        self.character.equipment = [
-            {"item_id": "chainmail", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/update/",
-            {"index": 0, "stops_mod": 15},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.as_game_master()
+        self.carry("chainmail")
+        self.assert_refused("update", {"index": 0, "stops_mod": 15})
 
     def test_update_weapon_modifier_invalid_fails(self):
         """Update weapon with invalid modifier fails."""
         # Item modifiers are a Game Master's grant (issue #752).
-        self.logout()  # switching users; keeps the site gate passed
-        self.login_as(self.create_dm("equipment-gm"))
-        self.character.equipment = [
-            {"item_id": "broadsword", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/update/",
-            {"index": 0, "to_hit_mod": 15},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.as_game_master()
+        self.carry("broadsword")
+        self.assert_refused("update", {"index": 0, "to_hit_mod": 15})
 
     def test_remove_equipment_invalid_index_fails(self):
         """Remove with invalid index fails."""
-        self.character.equipment = [
-            {"item_id": "torch", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/remove/",
-            {"index": 5},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.carry("torch")
+        self.assert_refused("remove", {"index": 5})
 
     def test_remove_equipment_missing_index_fails(self):
         """Remove without index fails."""
-        self.character.equipment = [
-            {"item_id": "torch", "quantity": 1, "in_pack": False, "notes": ""}
-        ]
-        self.character.save()
-
-        response = self.post_json(
-            f"/tarmar/characters/{self.character.pk}/equipment/remove/",
-            {},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.carry("torch")
+        self.assert_refused("remove", {})
 
     def test_add_equipment_marks_character_played(self):
         """Adding equipment marks character as played."""

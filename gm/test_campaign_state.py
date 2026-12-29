@@ -16,11 +16,9 @@ about the records that now hold all of it.
 import json
 
 from django.conf import settings
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, MigrationTestCase
 from gm.models import CampaignState, GMSession, SceneEntity, StoryThread, SupplyItem
 from gm.retrieval import REPLY_RESERVE_TOKENS
 from gm.summary import (
@@ -98,17 +96,42 @@ class ReadingCampaignActionsTest(TestCase):
             [(1, ""), (0, "evening"), (2, "dawn")],
         )
 
-    def test_the_clock_needs_something_to_move(self):
-        reading = self.read({"action": "advance_time"})
+    def test_an_action_the_reader_cannot_take_is_refused_saying_why(self):
+        for label, (action, error) in {
+            "the clock needs something to move": (
+                {"action": "advance_time"},
+                "days, time_of_day, or both",
+            ),
+            "an hour that is not a time of day is refused": (
+                {"action": "advance_time", "time_of_day": "teatime"},
+                "time_of_day must be one of",
+            ),
+            "a supply with no name is refused": (
+                {"action": "adjust_supplies", "amount": "4 days"},
+                "item must be a non-empty string",
+            ),
+            "spent is true or false and nothing else": (
+                {"action": "adjust_supplies", "item": "torches", "spent": "yes"},
+                "spent must be true or false",
+            ),
+            "a thing does not want anything": (
+                {
+                    "action": "record_object",
+                    "name": "iron box",
+                    "wants": "to be opened",
+                },
+                "use condition",
+            ),
+            "a thread closed by name is refused": (
+                {"action": "resolve_thread", "thread_id": "the Sleeper"},
+                "thread_id must be a thread id",
+            ),
+        }.items():
+            with self.subTest(label):
+                reading = self.read(action)
 
-        self.assertFalse(reading.ok)
-        self.assertIn("days, time_of_day, or both", " ".join(reading.errors))
-
-    def test_an_hour_that_is_not_a_time_of_day_is_refused(self):
-        reading = self.read({"action": "advance_time", "time_of_day": "teatime"})
-
-        self.assertFalse(reading.ok)
-        self.assertIn("time_of_day must be one of", " ".join(reading.errors))
+                self.assertFalse(reading.ok)
+                self.assertIn(error, " ".join(reading.errors))
 
     def test_a_year_in_one_action_is_refused(self):
         """A typo is not a season (MAX_DAYS_ADVANCED)."""
@@ -139,34 +162,12 @@ class ReadingCampaignActionsTest(TestCase):
             {"action": "adjust_supplies", "item": "torches", "spent": True},
         )
 
-    def test_a_supply_with_no_name_is_refused(self):
-        reading = self.read({"action": "adjust_supplies", "amount": "4 days"})
-
-        self.assertFalse(reading.ok)
-        self.assertIn("item must be a non-empty string", " ".join(reading.errors))
-
-    def test_spent_is_true_or_false_and_nothing_else(self):
-        reading = self.read(
-            {"action": "adjust_supplies", "item": "torches", "spent": "yes"}
-        )
-
-        self.assertFalse(reading.ok)
-        self.assertIn("spent must be true or false", " ".join(reading.errors))
-
     def test_the_planning_guidance_teaches_the_action_it_reads(self):
         """A bullet naming an action the reader does not know is a dead letter."""
         from gm.engine import section_plan_schema
 
         self.assertIn('"action": "adjust_supplies"', section_plan_schema())
         self.assertNotIn("record_supplies", section_plan_schema())
-
-    def test_a_thing_does_not_want_anything(self):
-        reading = self.read(
-            {"action": "record_object", "name": "iron box", "wants": "to be opened"}
-        )
-
-        self.assertFalse(reading.ok)
-        self.assertIn("use condition", " ".join(reading.errors))
 
     def test_a_thread_is_opened_with_words_and_closed_by_id(self):
         reading = self.read(
@@ -181,12 +182,6 @@ class ReadingCampaignActionsTest(TestCase):
         self.assertTrue(reading.ok, reading.errors)
         self.assertEqual(reading.actions[0].text, "the Sleeper must not wake")
         self.assertEqual(reading.actions[1].thread_id, 2)
-
-    def test_a_thread_closed_by_name_is_refused(self):
-        reading = self.read({"action": "resolve_thread", "thread_id": "the Sleeper"})
-
-        self.assertFalse(reading.ok)
-        self.assertIn("thread_id must be a thread id", " ".join(reading.errors))
 
 
 class ThreadsAPlanMayCloseTest(TestCase):
@@ -478,7 +473,7 @@ class CampaignPanelTest(BaseTestCase):
                 self.assertIn(fact, told)
 
 
-class SupplyMigrationTest(TransactionTestCase):
+class SupplyMigrationTest(MigrationTestCase):
     """The free-text supplies line becomes rows, and rows become it again.
 
     Production carries sessions whose supplies are one sentence, so the
@@ -487,24 +482,7 @@ class SupplyMigrationTest(TransactionTestCase):
     is the only way to see what a rollback would actually do.
     """
 
-    #: Both migrations are in this app; the executor needs the whole plan.
-    available_apps = None
-
-    def migrate_to(self, target: str):
-        """Run the gm app to ``target`` and return its project state."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        state = executor.migrate([("gm", target)])
-        executor.loader.build_graph()
-        return state
-
-    def tearDown(self):
-        """Leave the database where the rest of the suite expects it."""
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        newest = [name for app, name in executor.loader.graph.leaf_nodes("gm")]
-        self.migrate_to(newest[0])
-        super().tearDown()
+    migrated_app = "gm"
 
     def test_a_supplies_line_splits_into_rows_and_joins_back(self):
         before = self.migrate_to(BEFORE_SUPPLY_ITEMS)

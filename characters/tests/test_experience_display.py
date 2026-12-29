@@ -15,7 +15,7 @@ from django.test import TestCase
 from characters.models import Character
 from characters.templatetags.dice_display import survival_roll
 from common.signed_numbers import MINUS_SIGN
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, SignedInTestCase
 
 CHARACTER_DEFAULTS = {
     "strength": 12,
@@ -86,13 +86,8 @@ def _term(years, *, term=1, track="merchant", alive=True):
     }
 
 
-class ExperienceHistorySurvivalDisplayTest(BaseTestCase):
+class ExperienceHistorySurvivalDisplayTest(SignedInTestCase):
     """The server-rendered Experience History shows every year's dice."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def _render_with_log(self, experience_log, **extra):
         character = Character.objects.create(
@@ -161,13 +156,8 @@ class ExperienceHistorySurvivalDisplayTest(BaseTestCase):
         self.assertIn("survival 2d6 [2, 3] + 1 = 6 vs 4: survived", html)
 
 
-class FatalSurvivalCheckTest(BaseTestCase):
+class FatalSurvivalCheckTest(SignedInTestCase):
     """``Character.fatal_survival_check`` and the deceased banner (issue #175)."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = self.create_user()
-        self.login_as(self.user)
 
     def _dead_character(self, experience_log, death_cause):
         return Character.objects.create(

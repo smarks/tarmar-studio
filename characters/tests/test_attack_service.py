@@ -132,30 +132,32 @@ class AttackServiceTestBase(TestCase):
 
 
 class AttackValidationTest(AttackServiceTestBase):
-    def test_index_outside_the_equipment_list_is_refused(self):
-        with self.assertRaises(attack.AttackValidationError):
-            self.resolve(ScriptedRoller(), weapon_index=99)
+    def test_an_unusable_parameter_is_refused(self):
+        cases = [
+            ("index_outside_the_equipment_list", {"weapon_index": 99}),
+            ("non_integer_index", {"weapon_index": "dagger"}),
+            ("unknown_armour_tier", {"armour_tier": "Adamantine"}),
+            ("unknown_shield", {"shield_item_id": "hubcap"}),
+            ("a_non_shield_catalog_item_is_not_a_shield", {"shield_item_id": "saber"}),
+        ]
+        for name, params in cases:
+            with self.subTest(name):
+                with self.assertRaises(attack.AttackValidationError):
+                    self.resolve(ScriptedRoller(), **params)
 
-    def test_non_integer_index_is_refused(self):
-        with self.assertRaises(attack.AttackValidationError):
-            self.resolve(ScriptedRoller(), weapon_index="dagger")
-
-    def test_a_non_weapon_item_is_refused(self):
-        with self.assertRaises(attack.AttackValidationError) as caught:
-            self.resolve(ScriptedRoller(), weapon_index=2)
-        self.assertIn("not a weapon", str(caught.exception))
-
-    def test_a_custom_weapon_has_no_class_and_is_refused_cleanly(self):
-        """The design's explicit case: a 400, not a MATRIX KeyError."""
-        with self.assertRaises(attack.AttackValidationError) as caught:
-            self.resolve(ScriptedRoller(), weapon_index=3)
-        self.assertIn("no combat class", str(caught.exception))
-
-    def test_ammunition_is_a_catalog_weapon_with_no_class_and_is_refused(self):
-        """Arrows sit in the weapons group but carry no ``weapon_class``."""
-        with self.assertRaises(attack.AttackValidationError) as caught:
-            self.resolve(ScriptedRoller(), weapon_index=4)
-        self.assertIn("no combat class", str(caught.exception))
+    def test_an_item_that_cannot_attack_is_refused_and_says_why(self):
+        cases = [
+            ("a_non_weapon_item", 2, "not a weapon"),
+            # The design's explicit case: a 400, not a MATRIX KeyError.
+            ("a_custom_weapon_has_no_class", 3, "no combat class"),
+            # Arrows sit in the weapons group but carry no ``weapon_class``.
+            ("ammunition_has_no_class", 4, "no combat class"),
+        ]
+        for name, weapon_index, reason in cases:
+            with self.subTest(name):
+                with self.assertRaises(attack.AttackValidationError) as caught:
+                    self.resolve(ScriptedRoller(), weapon_index=weapon_index)
+                self.assertIn(reason, str(caught.exception))
 
     def test_a_weapon_whose_damage_does_not_parse_is_refused_not_crashed(self):
         """Club's damage is the string "varies" — a 400, never a 500.
@@ -197,10 +199,6 @@ class AttackValidationTest(AttackServiceTestBase):
         saber = DEFAULT_EQUIPMENT_CATALOG.as_dict()["weapons"]["saber"]
         self.assertTrue(attack.damage_is_rollable(saber))
 
-    def test_unknown_armour_tier_is_refused(self):
-        with self.assertRaises(attack.AttackValidationError):
-            self.resolve(ScriptedRoller(), armour_tier="Adamantine")
-
     def test_a_named_skill_cannot_change_the_bonus(self):
         """Issue #753: the request used to pick the skill, so Knowledge V added
         +5 to a broadsword. The record decides now; a named skill is not read."""
@@ -209,14 +207,6 @@ class AttackValidationTest(AttackServiceTestBase):
         named = self.resolve(ScriptedRoller(d20s=[10]), skill_name="knowledge")
         self.assertEqual(named["skill"]["name"], "weapon (saber)")
         self.assertEqual(named["to_hit"]["skill_bonus"], 1)
-
-    def test_unknown_shield_is_refused(self):
-        with self.assertRaises(attack.AttackValidationError):
-            self.resolve(ScriptedRoller(), shield_item_id="hubcap")
-
-    def test_a_non_shield_catalog_item_is_not_a_shield(self):
-        with self.assertRaises(attack.AttackValidationError):
-            self.resolve(ScriptedRoller(), shield_item_id="saber")
 
     def test_a_requested_skill_weapon_is_not_read(self):
         """Which weapon the skill was taken for is the record's, not the

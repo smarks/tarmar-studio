@@ -100,11 +100,15 @@ INVENTED_CATALOG = EquipmentCatalog(
 )
 
 
-class SeatedCatalogTest(SimpleTestCase):
+class SeatedCatalogBase(SimpleTestCase):
     """Seats :data:`INVENTED_CATALOG` for every test of the class."""
 
     def setUp(self) -> None:
         self.enterContext(seated_equipment_catalog(INVENTED_CATALOG))
+
+
+class SeatedCatalogTest(SeatedCatalogBase):
+    """The invented canon differs from the default one."""
 
     def test_the_invented_ids_are_not_the_default_canon_s(self) -> None:
         self.assertFalse(
@@ -112,7 +116,7 @@ class SeatedCatalogTest(SimpleTestCase):
         )
 
 
-class ReadersFollowTheSeatedCatalogTest(SeatedCatalogTest):
+class ReadersFollowTheSeatedCatalogTest(SeatedCatalogBase):
     def test_an_item_is_read_from_the_seated_file(self) -> None:
         self.assertEqual(
             get_item("lodestone"), INVENTED_CATALOG.gear["lodestone"].as_dict()

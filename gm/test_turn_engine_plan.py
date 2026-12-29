@@ -1252,24 +1252,17 @@ class NamingACharacterThePlanStartedTest(SimpleTestCase):
     def _read(self, plan: dict) -> object:
         return read_plan(json.dumps(plan), roster_ids=set(), policy=GAME_MASTER)
 
-    def test_new_character_ref_names_a_character_the_plan_started(self):
-        reading = self._read(self._twins("new_character_ref"))
+    def test_either_key_names_a_character_the_plan_started(self):
+        # new_character_ref, and character_id: the older shape keeps working.
+        for key in ("new_character_ref", "character_id"):
+            with self.subTest(key=key):
+                reading = self._read(self._twins(key))
 
-        self.assertTrue(reading.ok, reading.errors)
-        self.assertEqual(
-            [action.new_character_ref for action in reading.actions[2:]],
-            ["Brother", "Sister"],
-        )
-
-    def test_character_id_names_one_too(self):
-        """The older shape keeps working."""
-        reading = self._read(self._twins("character_id"))
-
-        self.assertTrue(reading.ok, reading.errors)
-        self.assertEqual(
-            [action.new_character_ref for action in reading.actions[2:]],
-            ["Brother", "Sister"],
-        )
+                self.assertTrue(reading.ok, reading.errors)
+                self.assertEqual(
+                    [action.new_character_ref for action in reading.actions[2:]],
+                    ["Brother", "Sister"],
+                )
 
     def test_a_plan_reads_back_in_the_shape_it_is_written_out_in(self):
         """The round trip the missing key broke."""
