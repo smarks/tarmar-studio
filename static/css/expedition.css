@@ -1041,6 +1041,16 @@
     border-bottom: 1px solid var(--colour-hairline);
 }
 
+/* Everybody else's rolls for initiative, folded under one line: opened, their
+   rows are the party's, ruled off from the line above them. */
+.expedition-roll-set > details > summary {
+    font-weight: 600;
+}
+
+.expedition-roll-set > details[open] > summary {
+    border-bottom: 1px solid var(--colour-hairline);
+}
+
 .expedition-roll-set .expedition-control-form {
     padding: 0;
 }

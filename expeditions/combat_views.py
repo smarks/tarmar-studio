@@ -20,8 +20,8 @@ from common.helpers import _parse_json_body
 
 from . import combat, damage_set, due, falls, workbench
 from . import undo as undoing
-from .due import ASKED, HELD, KEY, SEEN, SET_OF_ROLLS, SHOWN, TOTAL
-from .log_entries import heading_of
+from .due import ASKED, HELD, KEY, OTHER_ROLLS, SEEN, SET_OF_ROLLS, SHOWN, TOTAL
+from .log_entries import heading_of, said_together
 from .models import Expedition, ExpeditionEvent
 from .panels import (
     ACTION_PANELS,
@@ -184,8 +184,14 @@ def roll_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
     Next turn does, since both are begun from the same page.
 
     Accept sends one fighter's roll as the page showed it (``key``,
-    ``shown``, ``asked``) and the number in its box (``total``). Accept all
-    sends every one of them together (``rolls``, a list of the same)."""
+    ``shown``, ``asked``) and the number in its box (``total``), and one of
+    the party's sends the folded rolls beside it (``others``, a list of the
+    same), which the last of the party's takes with it. Accept all sends
+    every one of them together (``rolls``, likewise).
+
+    What it leaves waiting goes on waiting: these are the presses that say
+    which rolls to take, so nothing more is taken after them
+    (:func:`expeditions.due.take_the_others_initiative`)."""
     data, error = _parse_json_body(request)
     if error:
         return error
@@ -194,8 +200,13 @@ def roll_initiative(request: HttpRequest, pk: int) -> HttpResponseBase:
             pk, request.user, _set_shown(data[SET_OF_ROLLS])
         )
     else:
-        event = due.accept_initiative(pk, request.user, _roll_shown(data))
-    return panels_answer(request, pk, event, TURN_PANELS)
+        event = due.accept_initiative(
+            pk,
+            request.user,
+            _roll_shown(data),
+            _set_shown(data[OTHER_ROLLS]) if OTHER_ROLLS in data else None,
+        )
+    return said_answer(request, pk, heading_of(event), TURN_PANELS)
 
 
 def _roll_shown(data: dict[str, Any]) -> due.RollShown:
@@ -391,7 +402,7 @@ def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
     if SET_OF_ROLLS in data:
         lines = due.accept_all_saves(pk, request.user, _set_shown(data[SET_OF_ROLLS]))
         return said_answer(
-            request, pk, "; ".join(map(heading_of, lines)), ACTION_PANELS
+            request, pk, said_together(*map(heading_of, lines)), ACTION_PANELS
         )
     event = due.accept_save(pk, request.user, _roll_shown(data))
     return panels_answer(request, pk, event, ACTION_PANELS)

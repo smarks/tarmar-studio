@@ -345,6 +345,16 @@ class CombatPanelWords:
     initiative_none: str = sentence("turn")
     initiative_note: str = sentence("next_turn", "end_turn", "accept_all")
     initiative_waiting: str = sentence()
+    initiative_others: str = sentence("others", "count", required=("others", "count"))
+    initiative_others_one: str = sentence(
+        "others", "count", required=("others", "count")
+    )
+    initiative_others_why_not: str = sentence(
+        "others", "names", required=("others", "names")
+    )
+    initiative_others_why_not_one: str = sentence(
+        "others", "names", required=("others", "names")
+    )
     initiative_cannot_act: str = sentence("reason", required=("reason",))
     set_initiative_summary: str = sentence()
     set_initiative_fighter_label: str = sentence()
@@ -550,6 +560,7 @@ class LogWords:
     none: str = sentence()
     shown: str = sentence("shown", "total")
     by: str = sentence("who")
+    headings_joiner: str = sentence()
     started: str = sentence()
     ended: str = sentence()
     party_chosen: str = sentence("party")

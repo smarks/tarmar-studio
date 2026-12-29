@@ -32,7 +32,7 @@ drawn), combat_words, workbench_words, roll_words, edit_panel_words, party_words
     {% endif %}
 </div>
 {% saves_waiting_at "turn" %}
-{# The turn's movement order as the engine gives it for the rolls accepted so far (expeditions.initiative), then whoever has not rolled; under it the rolls still owed, a row a fighter, which name who they are (_roll_set.html). Why the first to move is not chosen meanwhile is the workbench's to say. #}
+{# The turn's movement order as the engine gives it for the rolls accepted so far (expeditions.initiative), then whoever has not rolled; under it the rolls still owed, a row for each of the party and everybody else's folded under one line, which name who they are (_roll_set.html). Why the first to move is not chosen meanwhile is the workbench's to say. #}
 <div class="expedition-initiative" id="expedition-initiative" data-initiative-rolled="{{ table.initiative.rolled|yesno:'1,0' }}">
     {% with reading=table.initiative %}
     {% if bench.order %}

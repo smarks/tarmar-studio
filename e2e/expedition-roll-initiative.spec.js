@@ -4,7 +4,8 @@
  * Accept takes one, Roll throws one again, a number typed over it is what a
  * player's dice showed, and one Accept all takes every one as it stands. Who
  * moves first is not known, and the workbench chooses nobody, until all are
- * in.
+ * in. The party's rows are listed; everybody else's are folded under one line,
+ * and are taken with the party's last (issue #596).
  *
  * No order and no total is worked out here: the page is held to what the
  * server keeps, and its words to those the server sent with each roll
@@ -24,7 +25,7 @@ const {
     armWithASword, partyCards, othersCards, fighterRef, untilPainted, setFatigue, LOG_ENTRY, COMBAT,
     INITIATIVE_ROLLS, INITIATIVE_ROW, WORKBENCH_WAITS, DOUBLE_PRESS_DAY, acceptWithADoublePress, initiativeRow, initiativeWaiting,
     acceptEveryInitiative, chooseThePricedAttack, onTheRecord, setOnTheWorkbench, WORKBENCH_ROLL,
-    beginNextTurn,
+    beginNextTurn, SEED_OF_A_THIRD_SET, INITIATIVE_OTHERS, openOthersInitiative,
 } = require('./expedition');
 
 const ORDER = '#expedition-initiative .expedition-initiative-order li[data-initiative-total]';
@@ -55,31 +56,35 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     });
 
     /**
-     * A member and two beasts, the first turn begun, a roll waiting for each.
-     * @returns {Promise<{dashboard: string, member: string, beast: string, refs: string[]}>}
-     *     refs: the member's and the beasts', in the order the rows stand.
+     * Two members and two beasts, the first turn begun, a roll waiting for
+     * each, the beasts' folded.
+     * @returns {Promise<{dashboard: string, members: string[], beast: string, refs: string[]}>}
+     *     refs: the members' and the beasts', in the order the rows stand.
      */
     async function aTurnBegun(page, prefix) {
-        const member = uniqueName('Swordhand');
+        const members = [uniqueName('Swordhand'), uniqueName('Shieldhand')];
         await loginAs(page, TEST_ADMIN);
-        await createNamedCharacter(page, member);
-        armWithASword(member);
+        for (const member of members) {
+            await createNamedCharacter(page, member);
+            armWithASword(member);
+        }
         const name = uniqueName(prefix);
         expeditionNames.push(name);
         const dashboard = await startExpedition(page, name);
-        await addMember(page, member);
+        for (const member of members) await addMember(page, member);
         const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
         await addBeastNamed(page, beast, 2);
         await beginNextTurn(page);
         const refs = [
-            await fighterRef(partyCards(page).first()),
+            await fighterRef(partyCards(page).nth(0)),
+            await fighterRef(partyCards(page).nth(1)),
             await fighterRef(othersCards(page).nth(0)),
             await fighterRef(othersCards(page).nth(1)),
         ];
-        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(3);
+        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(4);
         expect(Object.keys(await initiativeWaiting(page))).toEqual(refs);
         return {
-            dashboard, member, beast, refs,
+            dashboard, members, beast, refs,
         };
     }
 
@@ -99,8 +104,9 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     test('one accepted, one typed, one rolled again and the rest taken together', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative rolls');
-        const [memberRef, first, second] = refs;
+        const [memberRef, another, first, second] = refs;
         const actor = page.locator(ACTOR);
+        await openOthersInitiative(page);
 
         // Nothing counts yet, nobody is chosen, and why is written once.
         expect(kept(dashboard)).toEqual({});
@@ -115,12 +121,13 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
 
         // Typed over for the first beast; the member's accepted beside it.
         await box(page, first).fill('6');
-        await throwOtherNumbers(page);
+        // The second of the seeds gives a d6 that the second beast has now.
+        await throwOtherNumbers(page, SEED_OF_A_THIRD_SET);
         await expect(page.locator(`${initiativeRow(first)}-verdict`)).toHaveText(await wordsFor(page, first, 6));
         await accept(page, memberRef);
         expect(kept(dashboard)).toEqual({ [memberRef]: thrown[memberRef] });
         expect(await inOrder(page)).toEqual([memberRef]);
-        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(2);
+        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(3);
         await expect(box(page, first)).toHaveValue('6');
         for (const ref of [first, second]) {
             expect(await thrownFor(page, initiativeRow(ref))).toBe(thrown[ref]);
@@ -142,9 +149,11 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         await expect(page.locator(LOG_ENTRY)).toHaveCount(lines);
 
         // The rest together, each at the number in its box.
-        await box(page, first).fill('5');
+        await box(page, first).fill('4');
         await acceptEveryInitiative(page);
-        expect(kept(dashboard)).toEqual({ [memberRef]: thrown[memberRef], [first]: 5, [second]: again });
+        expect(kept(dashboard)).toEqual({
+            [memberRef]: thrown[memberRef], [another]: thrown[another], [first]: 4, [second]: again,
+        });
         const order = await inOrder(page);
         expect([...order].sort()).toEqual([...refs].sort());
         await expect(actor).toHaveValue(order[0]);
@@ -155,7 +164,8 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     test('a number the die cannot show holds back its own row and Accept all, and says why', async ({ page }) => {
         test.setTimeout(120000);
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative impossible');
-        const [memberRef, first] = refs;
+        const [memberRef, , first] = refs;
+        await openOthersInitiative(page);
         const why = await page.locator(initiativeRow(first)).getAttribute('data-cannot-show');
         const thrown = await initiativeWaiting(page);
         await throwOtherNumbers(page);
@@ -198,7 +208,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     test('a refresh shows the same rolls, and Undo takes back one press at a time', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative refresh');
-        const [memberRef, first, second] = refs;
+        const [memberRef, ...others] = refs;
         const thrown = await initiativeWaiting(page);
         await throwOtherNumbers(page);
         await page.reload();
@@ -210,7 +220,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         const undo = () => untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
         await undo();
         expect(await inOrder(page)).toEqual([memberRef]);
-        expect(Object.keys(await initiativeWaiting(page))).toEqual([first, second]);
+        expect(Object.keys(await initiativeWaiting(page))).toEqual(others);
         await expect(page.locator(ACTOR)).toHaveValue('');
         await undo();
         await expect(page.locator(ORDER)).toHaveCount(0);
@@ -220,11 +230,12 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     test('a second tab out of step is refused and drawn again, what was typed kept', async ({ page, context }) => {
         test.setTimeout(150000);
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative two tabs');
-        const [memberRef, first, second] = refs;
+        const [memberRef, , first, second] = refs;
         const thrown = await initiativeWaiting(page);
         const other = await context.newPage();
         await throwOtherNumbers(other);
         await other.goto(dashboard);
+        for (const tab of [page, other]) await openOthersInitiative(tab);
         expect(await initiativeWaiting(other)).toEqual(thrown);
 
         await accept(page, memberRef);
@@ -252,8 +263,8 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
 
     test('Accept refused after a change in another tab keeps the number typed, on a set and on the workbench', async ({ page, context }) => {
         test.setTimeout(150000);
-        const { dashboard, member, refs } = await aTurnBegun(page, 'E2E Initiative wounded');
-        const [memberRef, first] = refs;
+        const { dashboard, members: [member], refs } = await aTurnBegun(page, 'E2E Initiative wounded');
+        const [memberRef, , first] = refs;
         const other = await context.newPage();
         for (const tab of [page, other]) await throwOtherNumbers(tab);
         const thrown = await initiativeWaiting(page);
@@ -302,26 +313,30 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     test('one who joins has a roll of their own, and one who falls owes none', async ({ page }) => {
         test.setTimeout(150000);
         const {
-            dashboard, member, beast, refs,
+            dashboard, members, beast, refs,
         } = await aTurnBegun(page, 'E2E Initiative joiner');
+        const [, another, first, second] = refs;
+        await openOthersInitiative(page);
         await accept(page, refs[0]);
         const thrown = await initiativeWaiting(page);
-        await box(page, refs[1]).fill('4');
+        await box(page, first).fill('4');
         await throwOtherNumbers(page);
         await addBeastNamed(page, beast, 1);
         const joined = await fighterRef(othersCards(page).nth(2));
-        expect(Object.keys(await initiativeWaiting(page))).toEqual([refs[1], refs[2], joined]);
-        await expect(box(page, refs[1])).toHaveValue('4');
-        for (const ref of [refs[1], refs[2]]) {
+        expect(Object.keys(await initiativeWaiting(page))).toEqual([another, first, second, joined]);
+        await expect(box(page, first)).toHaveValue('4');
+        for (const ref of [another, first, second]) {
             expect(await thrownFor(page, initiativeRow(ref))).toBe(thrown[ref]);
         }
         await acceptEveryInitiative(page);
         expect(Object.keys(kept(dashboard)).sort()).toEqual([...refs, joined].sort());
 
-        // The next turn: the member down, nobody is left to fight the beasts.
+        // The next turn: the members down, nobody is left to fight the beasts.
         await beginNextTurn(page);
+        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(5);
+        await setFatigue(page, members[0], 0);
         await expect(page.locator(INITIATIVE_ROW)).toHaveCount(4);
-        await setFatigue(page, member, 0);
+        await setFatigue(page, members[1], 0);
         await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
         await expect(page.locator('#expedition-initiative-why-not')).toBeVisible();
     });
@@ -330,7 +345,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
         test.setTimeout(240000);
         await page.clock.install({ time: DOUBLE_PRESS_DAY });
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative double press');
-        const [memberRef, first, second] = refs;
+        const [memberRef, another, first, second] = refs;
         let hour = 0;
         for (const by of ['click', 'Enter']) {
             for (const late of [false, true]) {
@@ -338,10 +353,10 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
                 const thrown = await initiativeWaiting(page);
                 await throwOtherNumbers(page);
                 await acceptWithADoublePress(page, {
-                    row: initiativeRow(memberRef), next: initiativeRow(first), post: EXPEDITION_POSTS.rollInitiative, by, late, hour,
+                    row: initiativeRow(memberRef), next: initiativeRow(another), post: EXPEDITION_POSTS.rollInitiative, by, late, hour,
                 });
                 expect(kept(dashboard)).toEqual({ [memberRef]: thrown[memberRef] });
-                for (const ref of [first, second]) {
+                for (const ref of [another, first, second]) {
                     expect(await thrownFor(page, initiativeRow(ref))).toBe(thrown[ref]);
                 }
                 await throwTheFirstNumbers(page);
@@ -354,7 +369,7 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     test('the keyboard alone: from one Accept to the next, and on to the workbench', async ({ page }) => {
         test.setTimeout(150000);
         const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative keyboard');
-        const [memberRef, first, second] = refs;
+        const [memberRef, another, first, second] = refs;
         const part = (ref, name) => page.locator(`${initiativeRow(ref)}-${name}`);
         const press = (key, post) => untilPainted(page, post, () => page.keyboard.press(key));
 
@@ -376,7 +391,17 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
             }
         };
         await press('Enter', EXPEDITION_POSTS.rollInitiative);
-        await tabThrough(first);
+        await tabThrough(another);
+        // Past it, the line the others are folded under, which Enter opens.
+        const fold = page.locator(INITIATIVE_OTHERS);
+        await page.keyboard.press('Tab');
+        await expect(fold.locator('summary')).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(fold).toHaveAttribute('open', '');
+        for (const name of ['again', 'total', 'accept']) {
+            await page.keyboard.press('Tab');
+            await expect(part(first, name)).toBeFocused();
+        }
         await press('Space', EXPEDITION_POSTS.rollInitiative);
         await tabThrough(second);
         await page.keyboard.press('Tab');
@@ -392,7 +417,8 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
     test('a row to a fighter, tall enough to touch, and nothing past the edge of any screen', async ({ page }) => {
         test.setTimeout(150000);
         const { refs } = await aTurnBegun(page, 'E2E Initiative widths');
-        await box(page, refs[1]).fill('9');
+        const fold = await openOthersInitiative(page);
+        await box(page, refs[2]).fill('9');
         for (const screen of [LAPTOP_SCREEN, TABLET_SCREEN, PHONE_SCREEN, SMALL_PHONE_SCREEN]) {
             await page.setViewportSize(screen);
             await inEitherFont(page, async (font) => {
@@ -420,8 +446,108 @@ test.describe('The rolls a turn\'s initiative asks for', () => {
                 }
                 if (screen.width <= TABLET_SCREEN.width) {
                     await expectTouchTarget(page.locator(ACCEPT_ALL), `Accept all ${at}`);
+                    await expectTouchTarget(fold.locator('summary'), `the fold's line ${at}`);
                 }
             });
         }
+    });
+
+    test('everyone outside the party is folded and counted, and taken with the last of the party\'s', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative folded');
+        const [memberRef, another, first, second] = refs;
+        const thrown = await initiativeWaiting(page);
+        const fold = page.locator(INITIATIVE_OTHERS);
+        const line = fold.locator('summary');
+        await expect(fold).not.toHaveAttribute('open', '');
+        await expect(line).toContainText('2');
+        for (const ref of [memberRef, another]) await expect(page.locator(initiativeRow(ref))).toBeVisible();
+        for (const ref of [first, second]) await expect(page.locator(initiativeRow(ref))).toBeHidden();
+
+        // Opened, its rows can be written in; open or shut, it is left so by
+        // a redraw, and what was typed in it stands.
+        await openOthersInitiative(page);
+        const typed = thrown[first] === 6 ? 5 : 6;
+        await box(page, first).fill(String(typed));
+        const rollAgain = () => untilPainted(page, EXPEDITION_POSTS.reroll, () => (
+            page.click(`${initiativeRow(another)}-again`)
+        ));
+        await rollAgain();
+        await expect(box(page, first)).toBeVisible();
+        await line.click();
+        await expect(box(page, first)).toBeHidden();
+        await rollAgain();
+        await expect(fold).not.toHaveAttribute('open', '');
+        await expect(box(page, first)).toHaveValue(String(typed));
+
+        // Not the last of the party's: its own alone. The last: the fold too,
+        // in one line of the log.
+        const lines = await page.locator(LOG_ENTRY).count();
+        const last = Number(await box(page, another).inputValue());
+        await accept(page, memberRef);
+        expect(kept(dashboard)).toEqual({ [memberRef]: thrown[memberRef] });
+        await accept(page, another);
+        await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
+        expect(kept(dashboard)).toEqual({
+            [memberRef]: thrown[memberRef], [another]: last, [first]: typed, [second]: thrown[second],
+        });
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(lines + 2);
+        await expect(page.locator(ACTOR)).toBeFocused();
+    });
+
+    test('a number the dice cannot show, in the shut fold, is named where it can be read', async ({ page }) => {
+        test.setTimeout(120000);
+        const { dashboard, refs } = await aTurnBegun(page, 'E2E Initiative folded wrong');
+        const [memberRef, another, first] = refs;
+        const fold = await openOthersInitiative(page);
+        const whose = await page.locator(initiativeRow(first)).getAttribute('data-roll-name');
+        await box(page, first).fill('9');
+        const why = page.locator(WHY_NOT);
+        await expect(why).toBeVisible();
+        await expect(why).not.toContainText(whose);
+        await fold.locator('summary').click();
+        await expect(box(page, first)).toBeHidden();
+        await expect(why).toContainText(whose);
+        await expect(page.locator(ACCEPT_ALL)).toBeHidden();
+        // One of the party's goes on while it is not the last, which would
+        // take the fold with it.
+        await accept(page, memberRef);
+        await expect(why).toContainText(whose);
+        await expect(page.locator(`${initiativeRow(another)}-accept`)).toBeHidden();
+        await openOthersInitiative(page);
+        await box(page, first).fill('3');
+        await expect(why).toBeHidden();
+        await accept(page, another);
+        await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
+        expect(kept(dashboard)[first]).toBe(3);
+    });
+
+    test('a beast that joins in the middle of a turn is in the order at once, and after Undo waits', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, beast, refs } = await aTurnBegun(page, 'E2E Initiative at once');
+        await acceptEveryInitiative(page);
+        const before = kept(dashboard);
+        await addBeastNamed(page, beast, 1);
+        const joined = await fighterRef(othersCards(page).nth(2));
+        await expect(page.locator(INITIATIVE_ROLLS)).toHaveCount(0);
+        expect([...await inOrder(page)].sort()).toEqual([...refs, joined].sort());
+        const now = kept(dashboard);
+        expect(now).toEqual({ ...before, [joined]: now[joined] });
+        // Nothing showed its die, so the log gives the number.
+        const line = page.locator(LOG_ENTRY).first();
+        await expect(line).toHaveAttribute('data-event-kind', 'initiative_rolled');
+        await expect(line).toContainText(new RegExp(`\\b${now[joined]}\\b`));
+
+        // Taken back, it waits in the fold, and so does the next to join.
+        await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        expect(kept(dashboard)).toEqual(before);
+        expect(Object.keys(await initiativeWaiting(page))).toEqual([joined]);
+        await expect(page.locator(INITIATIVE_OTHERS)).toBeVisible();
+        await expect(page.locator(ACCEPT_ALL)).toBeVisible();
+        await addBeastNamed(page, beast, 1);
+        await expect(page.locator(INITIATIVE_ROW)).toHaveCount(2);
+        expect(kept(dashboard)).toEqual(before);
+        await acceptEveryInitiative(page);
+        expect(Object.keys(kept(dashboard))).toHaveLength(6);
     });
 });

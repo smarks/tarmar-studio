@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import re
 import time
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from typing import Any
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
+from django.db import DatabaseError
 from django.db.models import F
 from django.http import (
     Http404,
@@ -65,7 +67,7 @@ from . import days as day_count
 from . import initiative, person_tables, services
 from .cards import CardFinder, member_cards
 from .combat import arc_choices, combat_table, note_sheet_changed
-from .due import bench_drawn
+from .due import bench_drawn, take_the_others_initiative
 from .encounters import (
     MAX_ADDED_AT_ONCE,
     MIN_ADDED_AT_ONCE,
@@ -74,7 +76,7 @@ from .encounters import (
 )
 from .events import newest_events
 from .forms import ExpeditionForm
-from .log_entries import heading_of
+from .log_entries import heading_of, said_together
 from .models import (
     FIGURE_NAME_MAX_LENGTH,
     MAX_DAYS_IN_WILDERNESS,
@@ -90,6 +92,7 @@ from .new_character import create_character
 from .panels import (
     ARRANGED_PANELS,
     DAYS_PANELS,
+    HAPPENED_PANELS,
     PANEL_COMBAT,
     PANEL_DAYS,
     PANEL_ENCOUNTERS,
@@ -114,6 +117,8 @@ from .saves_waiting import WAITING_PLACES, WAITING_TEMPLATE, waiting_at
 from .seating import figure_ref, member_ref
 from .undo import offer
 from .wording import words
+
+logger = logging.getLogger(__name__)
 
 #: The ``active_page`` every expedition page marks in the site menu.
 ACTIVE_PAGE = "expeditions"
@@ -596,7 +601,10 @@ def set_answer(
 def panels_answer(
     request: HttpRequest, pk: int, event: ExpeditionEvent, names: tuple[str, ...]
 ) -> JsonResponse:
-    """The answer to a change: the panels it touched, drawn again from the records.
+    """The answer to a change: the panels it touched, drawn again from the
+    records. One that draws the combat panel may have left only those outside
+    the party owing a roll for initiative, which are then taken first
+    (:func:`_with_the_others_initiative`).
 
     ``said`` is the log line the change wrote, by the heading the log draws
     it with (:func:`expeditions.log_entries.heading_of`), which the page reads
@@ -608,7 +616,49 @@ def panels_answer(
         event: The log line the change wrote.
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
-    return said_answer(request, pk, heading_of(event), names)
+    said = heading_of(event)
+    if PANEL_COMBAT in names:
+        said = _with_the_others_initiative(request, pk, said)
+    return said_answer(request, pk, said, names)
+
+
+def _with_the_others_initiative(request: HttpRequest, pk: int, said: str) -> str:
+    """Take the rolls for initiative that a change just made has left only
+    monsters and people outside the party owing
+    (:func:`expeditions.due.take_the_others_initiative`), before the answer
+    to it is read.
+
+    Every answer to a change that may have done so comes through here, so no
+    change need know of it. The page itself, which is only read, does not, and
+    nor does a press refused or one that changed nothing.
+
+    The change is on the record by now, so nothing that goes wrong here may
+    answer that it was not made: pressed again, it would be made twice. A
+    refusal, a database error or the expedition gone is logged with its
+    traceback, none of the rolls is taken, and they wait folded on the page
+    to be accepted. An expedition that is truly gone, or a database that goes
+    on failing, still fails the answer when the page is then read again.
+
+    Args:
+        request: The request, for whose press it was.
+        pk: The expedition's primary key.
+        said: What the page says of the change; ``""`` for nothing.
+
+    Returns:
+        That, and the initiative's own line after it when any was taken.
+    """
+    try:
+        taken = take_the_others_initiative(pk, request.user)
+    except (
+        services.ExpeditionRefusal,
+        DatabaseError,
+        Expedition.DoesNotExist,
+    ):
+        logger.exception(
+            "The others' initiative on expedition %s was not taken after a change", pk
+        )
+        return said
+    return said if taken is None else said_together(said, heading_of(taken))
 
 
 def _drawn_cards(
@@ -647,6 +697,8 @@ def card_answer(
             log: no panel but the survival saves, which the card links to, is
             then drawn again.
     """
+    if logged:
+        said = _with_the_others_initiative(request, pk, said)
     context = _read_again(request, pk)
     cards = _drawn_cards(request, context, card_context)
     drawn_again = _rendered(
@@ -671,7 +723,9 @@ def sheet_changed_answer(
     the character in it is marked
     (:func:`expeditions.combat.note_sheet_changed`) and says its figures may
     have changed until its dice are let go. No log line is written, so the log
-    is not sent.
+    is not sent, unless healing somebody left only those outside the party
+    owing a roll for initiative, whose line is then said
+    (:func:`_with_the_others_initiative`).
 
     Args:
         request: The request, for who is looking.
@@ -684,6 +738,7 @@ def sheet_changed_answer(
         NotAMember: They left the dashboard while the answer was drawn.
     """
     note_sheet_changed(expedition, character_id)
+    said = _with_the_others_initiative(request, expedition.pk, "")
     context = _read_again(request, expedition.pk)
     cards = _drawn_cards(request, context, card_context)
     if not cards:
@@ -692,7 +747,8 @@ def sheet_changed_answer(
         {
             "success": True,
             "cards": cards,
-            **_rendered(request, context, ARRANGED_PANELS),
+            **({"said": said} if said else {}),
+            **_rendered(request, context, HAPPENED_PANELS if said else ARRANGED_PANELS),
         }
     )
 

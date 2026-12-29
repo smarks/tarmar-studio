@@ -534,10 +534,20 @@ initiative_none = "No initiative has been rolled for turn {turn}."
 # Under it all, and what a screen reader hears of Next turn. {next_turn}:
 # next_turn_button. {end_turn}: the workbench's end_turn_button. {accept_all}:
 # the button of that name ([roll] below).
-initiative_note = "Every fighter who can act rolls for initiative as a fight is set up, and again each time “{next_turn}” or “{end_turn}” begins a turn. A roll counts once it is accepted, and “{accept_all}” takes every one as it stands. Initiative sets the order the fighters move in. Blows are struck in order of adjusted DEX, highest first."
-# Over the rolls for initiative thrown and not yet accepted, a row a fighter:
-# it says what they are for, and each row only whose it is and the dice.
+initiative_note = "Every fighter who can act owes a roll for initiative when a fight is set up, and again each time “{next_turn}” or “{end_turn}” begins a turn. A roll counts once it is accepted. “{accept_all}” takes everyone's, and so does accepting the last of the party's. Initiative sets the order of movement; blows go in order of adjusted dexterity, highest first."
+# Over the rolls for initiative thrown and not yet accepted, a row for each of
+# the party and the rest folded: it says what they are for, and each row only
+# whose it is and the dice.
 initiative_waiting = "Rolls for initiative, waiting to be accepted"
+# The line everybody else's rolls are folded under, below the party's.
+# {others}: others_heading below. {count}: how many. The _one for one alone.
+initiative_others = "{others}: {count} rolls"
+initiative_others_one = "{others}: {count} roll"
+# Why nothing can be accepted while a number in that fold is none its dice can
+# show and the fold is shut, so its own row cannot be read. {names}: whose,
+# joined as in the order. The _one for one alone.
+initiative_others_why_not = "Open “{others}”: the numbers for {names} are ones their dice cannot show."
+initiative_others_why_not_one = "Open “{others}”: the number for {names} is one its dice cannot show."
 # Beside a fighter in the order who can do nothing now. {reason}: unconscious
 # or dead, or the workbench's held_by_a_battle or not_playable.
 initiative_cannot_act = "Cannot act: {reason}"
@@ -883,6 +893,9 @@ none = "Nothing recorded yet."
 shown = "The newest {shown} of {total} lines"
 # After each line. {who}: the account that did it.
 by = "by {who}"
+# Between the headings of lines the page's live status says together, when one
+# press wrote more than one.
+headings_joiner = "; "
 started = "The expedition began"
 ended = "The expedition ended"
 # {party}: the party's name.

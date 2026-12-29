@@ -271,6 +271,38 @@ class TwoConnectionsTest(TransactionTestCase):
             {roll.key for roll in rolls[1:]},
         )
 
+    def test_the_last_two_of_the_party_at_once_take_the_fold_once(self) -> None:
+        """Neither page knew its roll was the last: the second finds it is,
+        once the first is in, and takes the fold it sent."""
+        kael, mira, wolf = self.initiative_owed()
+        another = self.table.create_dm(username="another-gm")
+        before = self.initiative_lines()
+
+        def accept(game_master: Any, roll: due.RollShown) -> Any:
+            return due.accept_initiative(
+                self.table.expedition.pk, game_master, roll, [wolf]
+            )
+
+        line = self.while_held(
+            lambda: accept(self.table.game_master, kael), lambda: accept(another, mira)
+        )
+        self.assertEqual(line.kind, KIND_INITIATIVE_ROLLED)
+        self.assertEqual((self.rolled(), self.initiative_lines()), (3, before + 2))
+        self.assertFalse(RollDue.objects.exists())
+
+    def test_the_others_two_presses_take_at_once_are_taken_once(self) -> None:
+        self.accept_all_initiative(self.initiative_owed())
+        self.table.stand()
+        before = self.initiative_lines()
+
+        def take() -> Any:
+            return due.take_the_others_initiative(
+                self.table.expedition.pk, self.table.game_master
+            )
+
+        self.assertIsNone(self.while_held(take, take))
+        self.assertEqual((self.rolled(), self.initiative_lines()), (4, before + 1))
+
     def test_the_set_accepted_while_one_waits_refuses_the_one(self) -> None:
         rolls = self.initiative_owed()
         before = self.initiative_lines()

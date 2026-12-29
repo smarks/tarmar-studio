@@ -189,6 +189,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "accept_all_initiative": lambda: due.accept_all_initiative(
                 self.expedition.pk, self.player, [roll_shown]
             ),
+            "take_the_others_initiative": lambda: due.take_the_others_initiative(
+                self.expedition.pk, self.player
+            ),
             "accept_save": lambda: due.accept_save(
                 self.expedition.pk, self.player, roll_shown
             ),
