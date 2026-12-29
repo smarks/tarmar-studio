@@ -217,7 +217,7 @@ class AFigureRemovedTest(KeptTestCase):
         not, which the undo says; one with no place has nothing said."""
 
         def end_combat() -> None:
-            combat.end_combat(self.expedition.pk, self.game_master)
+            self.combat_ended_for_good()
 
         def next_turn() -> None:
             self.expedition.refresh_from_db()
@@ -387,7 +387,7 @@ class AnEncounterClearedTest(KeptTestCase):
         line = self.clear(self.wolf.encounter_id)
         (other,) = self.stand()
         self.act(A_BLOW, pair(self.expedition.pk, figure_ref(other.pk), self.kael_ref))
-        combat.end_combat(self.expedition.pk, self.game_master)
+        self.combat_ended_for_good()
         self.undo()  # The other's arrival.
         reached = undo._walk_back(self.expedition)
         self.assertIn(line, reached.passed_over[undo.PassedOver.SEALED])
@@ -463,6 +463,20 @@ COLUMNS_KEPT: dict[type[Model], set[str]] = {
         "held_faces",
         "held_rolled_again",
         "created_at",
+    },
+    Workbench: {
+        "id",
+        "expedition",
+        "game_master",
+        "first_mover_open",
+        "actor",
+        "target",
+        "letter",
+        "response",
+        "arc",
+        "range_hexes",
+        "modifier",
+        "updated_at",
     },
 }
 
@@ -596,6 +610,18 @@ class OnPostgresTest(TransactionTestCase):
         self.assertGreater(attack.attacker_id, rows[1].pk)
         self.assertGreater(attack.pk, held.pk)
         table.undo()
+
+        # The whole table, a workbench with it.
+        Workbench.objects.create(
+            expedition=table.expedition, game_master=table.game_master
+        )
+        rows = (*rows, *Workbench.objects.all())
+        before = as_they_stand(rows)
+        ended = combat.end_combat(table.expedition.pk, table.game_master)
+        assert ended is not None
+        self.assertFalse(Seat.objects.exists() or Workbench.objects.exists())
+        table.assert_undoes(ended)
+        self.assertEqual(as_they_stand(rows), before)
         table.assert_undoes(blow)
 
     def test_a_member_comes_back_under_the_key_their_place_had(self) -> None:

@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from battle.models import Battle
 from characters.models import Character
+from common.test_helpers import create_character
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
@@ -46,6 +47,7 @@ from expeditions.models import (
     Pairing,
     Seat,
 )
+from expeditions.payload_keys import KEPT
 from expeditions.refine import WAS
 from expeditions.seating import LAST_SHOT_SPENT, OFF_BALANCE
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, locked
@@ -93,6 +95,13 @@ class FightTestCase(ResolveTestCase):
         who = Character.objects.get(pk=(character or self.kael).pk)
         return who.fatigue_damage, who.body_damage
 
+    def combat_ended_for_good(self) -> ExpeditionEvent:
+        """End combat, its line as one from before Undo took it back: it
+        stands, and so does the history line it wrote."""
+        line = combat.end_combat(self.expedition.pk, self.game_master)
+        assert line is not None
+        return keeping_nothing(line)
+
     def undo(self):
         """Undo, as a page just drawn would ask for it: naming the line
         it says Undo would take back."""
@@ -126,7 +135,7 @@ class ClosingTest(FightTestCase):
         assert left is not None
         self.assertIn(left.pools, line["new"])
         self.assertEqual(event.kind, KIND_COMBAT_ENDED)
-        self.assertFalse(event.undoable)
+        self.assertTrue(event.undoable)
         self.assertEqual(event.payload[PAYLOAD_CLOSED], [self.kael.pk])
         self.assertEqual(event.message, words().log.combat_ended.format(turn=1))
         self.assertEqual(Seat.objects.count(), 0)
@@ -186,17 +195,22 @@ class ClosingTest(FightTestCase):
         # The table is kept as it was left, for the record.
         self.assertEqual(Pairing.objects.count(), 1)
         services.reopen_expedition(self.expedition.pk, self.game_master)
+        # One line more, that the fight is open again.
+        self.assertEqual(len(self.fight_lines()), 2)
         self.act(A_BLOW)
         services.delete_expedition(self.expedition.pk, self.game_master)
-        self.assertEqual(len(self.fight_lines()), 2)
+        self.assertEqual(len(self.fight_lines()), 3)
 
     def test_a_fight_closed_with_its_seat_kept_is_closed_once(self):
         """Ending the expedition keeps the table as it was left, seats and
         all: the pools the fight found are forgotten at the close, so a
         second close writes no second line and the next hurt opens a new
-        fight from the pools it finds."""
+        fight from the pools it finds. (Reopen opens the fight again unless
+        the line that ended the expedition is one from before it kept it.)"""
         self.act(A_BLOW)
-        services.end_expedition(self.expedition.pk, self.game_master)
+        ended = services.end_expedition(self.expedition.pk, self.game_master)
+        del ended.payload[KEPT]
+        ended.save(update_fields=["payload"])
         self.assertIsNone(Seat.objects.get(member=self.kael).started_pools)
         services.reopen_expedition(self.expedition.pk, self.game_master)
         ended_again = services.end_expedition(self.expedition.pk, self.game_master)
@@ -724,7 +738,7 @@ class SealedTest(FightTestCase):
         monsters_only = self.act(A_BLOW, at_mate)
         at_kael = self.act(A_BLOW)
         taken = self.damage()
-        combat.end_combat(self.expedition.pk, self.game_master)
+        self.combat_ended_for_good()
 
         # The blow at Kael is passed over; the one between monsters is not.
         candidate, _why = next_undo(self.expedition)
@@ -760,7 +774,7 @@ class SealedTest(FightTestCase):
             undoable=False
         )
         self.act(A_BLOW)
-        combat.end_combat(self.expedition.pk, self.game_master)
+        self.combat_ended_for_good()
         self.assertEqual(
             next_undo(self.expedition), (None, words().refusals.undo_sealed)
         )
@@ -930,6 +944,19 @@ class UndoEveryKindTest(FightTestCase):
             services.remove_member(self.expedition.pk, self.game_master, self.mira.pk),
             services.add_member(self.expedition.pk, self.game_master, self.mira.pk),
         ]
+        # A fight closed since its fighter left on the party's page, by the
+        # end of combat. They are nobody the lines above are about, whom it
+        # would seal; and no other fight is open for the end to close.
+        Seat.objects.update(started_pools=None)
+        tarn = create_character(self.player, name="Tarn")
+        seat_character(self.party, tarn.pk, by=self.player)
+        self.act(
+            A_BLOW,
+            pair(self.expedition.pk, self.wolf_ref, combat.member_ref(tarn.pk)),
+        )
+        self.party.memberships.filter(character=tarn).delete()
+        ended = combat.end_combat(self.expedition.pk, self.game_master)
+        made += [self.expedition.events.get(kind=KIND_FIGHT_CLOSED), ended]
         return {event.kind: event for event in made if event is not None}
 
     def test_undo_asks_first_for_a_line_that_stood_figures_and_for_no_other(self):
@@ -1047,7 +1074,7 @@ class UndoEveryKindTest(FightTestCase):
             (nothing.event, nothing.why_not, nothing.question), (None, "", "")
         )
         self.act(A_BLOW)
-        combat.end_combat(self.expedition.pk, self.game_master)
+        self.combat_ended_for_good()
         stopped = undo.offer(self.expedition)
         self.assertEqual(
             (stopped.event, stopped.why_not, stopped.question),
@@ -1130,7 +1157,7 @@ class UndoEveryKindTest(FightTestCase):
         )
         self.act(A_BLOW)
         newest = self.act(A_BLOW)
-        combat.end_combat(self.expedition.pk, self.game_master)
+        self.combat_ended_for_good()
         offered = undo.offer(self.expedition)
         why = words().refusals.undo_sealed
 

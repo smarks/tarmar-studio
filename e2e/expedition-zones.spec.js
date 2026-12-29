@@ -716,7 +716,8 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         // The page has not heard of it, so its Undo is refused, with the page as it now stands.
         const giveTheAnswer = await undoAndHoldTheAnswer(page);
         await openExpeditionMenu(page);
-        await page.fill(NAME, named('E2E Undo Typed Mine'));
+        const mine = named('E2E Undo Typed Mine');
+        await page.fill(NAME, mine);
         await giveTheAnswer();
         await expect(heading).toHaveText(theirs);
         await untilAnswered(page, EXPEDITION_POSTS.field, () => page.locator(NAME).blur(), { expectStatus: 400 });
@@ -725,9 +726,8 @@ Party.objects.filter(name=${JSON.stringify(name)}).update(is_deleted=False)
         await elsewhere.reload();
         await expect(elsewhere.locator('#expedition-top-bar h1')).toHaveText(theirs);
         await elsewhere.close();
-        await openExpeditionMenu(page);
-        await page.focus(NAME);
-        await expect(page.locator(NAME)).toHaveValue(theirs);
+        // The refusal says to copy what was typed, so it is there to copy.
+        await expect(page.locator(NAME)).toHaveValue(mine);
     });
 
     test('Escape shuts the menu, and so does a press or the focus going elsewhere, but not while it asks a question', async ({ page }) => {

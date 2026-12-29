@@ -3,7 +3,10 @@
 
 A figure removed is deleted, and with it its place at the combat table and
 the attacks set up from and against it; an encounter cleared loses those
-places too, and a member removed theirs, with their place in the party. The
+places too, and a member removed theirs, with their place in the party. Combat
+ended clears the table whole, the combat workbenches with it; one who left on
+another page loses their place when the next change here closes their fight; and
+an expedition ended closes every fight and leaves the table as it is. The
 fights of characters close, and people nobody has taken up have their
 characters deleted. The line of the log that says so keeps, under one key of
 its payload (:data:`expeditions.payload_keys.KEPT`):
@@ -23,7 +26,8 @@ set up and never on the table, so it is asked for again, as it is of anyone who
 comes back (:func:`expeditions.services.leave_table`, #546).
 
 Only the expedition's own rows are kept, and a member's place in its party,
-which holds keys and a date. A character's record is never copied: it is named
+which holds keys and a date. A workbench holds its Game Master's key and what
+they had chosen. A character's record is never copied: it is named
 by its key and restored where it lies, so a payload holds nothing from a sheet
 but what the expedition's rows held already (a person's name, the Fatigue and
 Body a fight found, a weapon on the ground).
@@ -31,8 +35,7 @@ Body a fight found, a weapon on the ground).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
 from typing import Any
@@ -44,9 +47,17 @@ from characters import services as character_services
 from characters.models import Character
 from parties.models import PartyMembership
 
-from .models import Expedition, ExpeditionEvent, ExpeditionFigure, Pairing, Seat
+from .models import (
+    Expedition,
+    ExpeditionEvent,
+    ExpeditionFigure,
+    Pairing,
+    Seat,
+    Workbench,
+)
 from .payload_keys import KEPT
 from .services import (
+    PAYLOAD_REOPENED,
     TAKEN_CHARACTER,
     ClosedFight,
     restore_retired,
@@ -81,7 +92,7 @@ PLACE_PARTY = "party"
 
 
 def _rows(
-    rows: Iterable[PartyMembership | ExpeditionFigure | Seat | Pairing],
+    rows: Iterable[PartyMembership | ExpeditionFigure | Seat | Pairing | Workbench],
 ) -> list[dict[str, Any]]:
     """Rows of the expedition's own, or a place in its party, as a payload
     holds them: every column, in plain JSON. No other kind of row is written
@@ -110,7 +121,14 @@ def place_rows(membership: PartyMembership) -> list[dict[str, Any]]:
     return _rows([membership])
 
 
-def table_rows(expedition: Expedition, seats: Iterable[Seat]) -> list[dict[str, Any]]:
+def workbench_rows(expedition: Expedition) -> list[dict[str, Any]]:
+    """Every combat workbench of the expedition's, about to be cleared."""
+    return _rows(expedition.workbenches.all())
+
+
+def table_rows(
+    expedition: Expedition, seats: Iterable[Seat], *, but_with: Collection[int] = ()
+) -> list[dict[str, Any]]:
     """Some seats at the combat table, and every attack set up from or against
     them, read before their fighters leave it
     (:func:`expeditions.services.leave_table`). The seats come first, since
@@ -118,9 +136,17 @@ def table_rows(expedition: Expedition, seats: Iterable[Seat]) -> list[dict[str, 
 
     A fight open on a seat is left out: it closes as the fighter leaves, and
     is kept as a fight closed.
+
+    Args:
+        expedition: The expedition.
+        seats: The seats.
+        but_with: Seats, by primary key, whose attacks with these another line
+            keeps.
     """
     seats = list(seats)
-    pairings = expedition.pairings.filter(Q(attacker__in=seats) | Q(target__in=seats))
+    pairings = expedition.pairings.filter(
+        Q(attacker__in=seats) | Q(target__in=seats)
+    ).exclude(Q(attacker__in=but_with) | Q(target__in=but_with))
     rows = _rows([*seats, *pairings])
     for row in rows:
         if STARTED_POOLS in row[ROW_FIELDS]:
@@ -132,7 +158,7 @@ def keep(
     *,
     places: Sequence[dict[str, Any]] = (),
     figures: Sequence[dict[str, Any]] = (),
-    table: Sequence[dict[str, Any]],
+    table: Sequence[dict[str, Any]] = (),
     closed: Iterable[ClosedFight],
     retired: Mapping[int, datetime] = MappingProxyType({}),
 ) -> dict[str, Any]:
@@ -141,7 +167,8 @@ def keep(
     Args:
         places: The row of a member's place in the party (:func:`place_rows`).
         figures: The rows of figures deleted (:func:`figure_rows`).
-        table: The rows of the combat table (:func:`table_rows`).
+        table: The rows of the combat table (:func:`table_rows`), and of its
+            workbenches (:func:`workbench_rows`).
         closed: The fights the change closed.
         retired: The characters it deleted, and when.
     """
@@ -176,22 +203,13 @@ def characters_kept(event: ExpeditionEvent) -> list[int]:
     ]
 
 
-@dataclass(frozen=True)
-class PutBack:
-    """What came of putting back what a line kept.
-
-    Attributes:
-        reopened: The characters whose fights are open again.
-        lines: What the undo's line says beside its own words.
-    """
-
-    reopened: list[int]
-    lines: list[str]
-
-
-def restore_kept(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> PutBack:
+def restore_kept(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> list[str]:
     """Put back what a line kept: the characters it deleted, the rows, and
-    the fights it closed.
+    the fights it closed; and note on it whose fights are open again
+    (:data:`expeditions.services.PAYLOAD_REOPENED`), since it seals them no
+    longer (:mod:`expeditions.undo`).
 
     The places at the combat table belong to the turn they were left in.
     Once that turn is over, or combat has ended, they are not put back (a
@@ -206,19 +224,26 @@ def restore_kept(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> 
             (:func:`expeditions.services.lock_everybody`).
         actor: The account taking the change back.
         event: The line, which holds :data:`KEPT`.
+
+    Returns:
+        What the undo's line says beside its own words.
     """
     held = event.payload[KEPT]
     restore_retired(held[KEPT_CHARACTERS])
     _put_rows_back(held[KEPT_PLACES])
     _put_rows_back(held[KEPT_FIGURES])
     lines = []
-    if turn_began(expedition) < event.sequence:
+    # Combat ended is itself where its turn is over, and puts that turn back.
+    if turn_began(expedition) <= event.sequence:
         lost = _put_rows_back(held[KEPT_TABLE])
         if any(isinstance(row, Pairing) for row in lost):
             lines.append(words().log.undo_attacks_not_put_back)
     elif held[KEPT_TABLE]:
         lines.append(words().log.undo_places_not_put_back)
-    return PutBack(_reopen(expedition, actor, held[KEPT_FIGHTS]), lines)
+    reopened = _reopen(expedition, actor, held[KEPT_FIGHTS])
+    event.payload = {**event.payload, PAYLOAD_REOPENED: reopened}
+    event.save(update_fields=["payload"])
+    return lines
 
 
 def _put_rows_back(rows: Sequence[dict[str, Any]]) -> list[Model]:

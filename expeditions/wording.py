@@ -109,6 +109,7 @@ class RefusalWords:
     undo_name_taken: str = sentence("name")
     undo_nobody_named: str = sentence()
     undo_readied_turn_passed: str = sentence("name")
+    undo_table_dice_held: str = sentence("attacker", "target")
     undo_stance_dice_held: str = sentence("attacker", "target")
     initiative_already_rolled: str = sentence("turn")
     initiative_no_party: str = sentence()

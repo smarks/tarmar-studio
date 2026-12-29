@@ -201,6 +201,9 @@ undo_readied_turn_passed = "A turn has begun since {name} was made ready to shoo
 # stance, keep it to hand back. {attacker}, {target}: the two the dice are held
 # for, the target being the fighter.
 undo_stance_dice_held = "Dice are held on {attacker} → {target}, with a response that changed {target}'s stance. Start that attack over before undoing this."
+# Undo of combat ended, or of a fight closed, while dice are held for an attack
+# set up since. {attacker}, {target}: the two they are held for.
+undo_table_dice_held = "Dice are held on {attacker} → {target}, set up since. Start that attack over before undoing this."
 # {turn}: the turn the table is in.
 initiative_already_rolled = "Initiative is already rolled for turn {turn}."
 # Initiative is rolled only once there is a fight to order: one of the party
@@ -675,7 +678,7 @@ option = "{letter}: {line}"
 # After it, what it costs. {cost}: in the engine's words.
 option_cost = "costs {cost}"
 end_combat_button = "End combat"
-end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
+end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, and the table is cleared. Undo can take it back until the next turn begins."
 # Said when a page drawn before the fight ended asks to end it: nobody is
 # seated, no turn is counted and no initiative is rolled. The page has no End
 # combat then.
@@ -1025,12 +1028,12 @@ undo_passes_over = "Undo passes over a line that still stands: {line}. {reason}"
 undo_passes_over_several = "Undo passes over {count} lines that still stand, the newest of them: {line}. {reason}"
 # Said of the last line alone, which undo_last_stands has just named.
 undo_last_stands_why = "Why that line stands: {reason}"
-# Why it is passed over: it is a survival save that was failed; it set the
-# initiative of a turn that is over, or took a fighter's action in one; or it
-# was set aside, which the log keeps without saying what stood in the way, so
-# these words claim no more than that.
+# Why it is passed over: it is a survival save that was failed; it belongs to a
+# turn that is over (its initiative, a stance taken in it, combat ended or a
+# fight closed there); or it was set aside, which the log keeps without saying
+# what stood in the way, so these words claim no more than that.
 undo_passed_failed_save = "A failed survival save is a death, and only Revive reverses one."
-undo_passed_turn_over = "It counted only in its own turn, which is over."
+undo_passed_turn_over = "It could be taken back only until the next turn began, or combat ended."
 undo_passed_set_aside = "Undo was tried on it and could not take it back, or it was written before Undo could take back lines of its kind. Set by hand what should change."
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
 # the combat panel's closed_ words.
@@ -1104,7 +1107,8 @@ save_failed_outcome = "failed, and dies"
 # The line a character's history gains when Undo takes back a save.
 save_taken_back = "taken back by the {game_master} on the adventure dashboard"
 # The line a character's history gains when Undo opens a fight again that a
-# figure or a member removed or an encounter cleared had closed.
+# figure or a member removed, an encounter cleared or combat ended had closed, or
+# their leaving on another page; or Reopen one that the expedition's end had.
 # {expedition}: its name.
 fight_open_again = "the fight in {expedition} is open again: the {game_master} took back what had closed it"
 # Under an undo's line, for each other save accepted by the same Accept all:

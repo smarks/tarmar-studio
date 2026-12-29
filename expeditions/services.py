@@ -486,8 +486,12 @@ def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     one line in its character's history. The turn and the initiative stay as
     they were left, so a fight under way goes on if the expedition is
     reopened; until then none is on
-    (:func:`expeditions.initiative.fight_is_on`).
+    (:func:`expeditions.initiative.fight_is_on`). The line keeps the fights
+    closed, for :func:`reopen_expedition` to open again.
     """
+    # kept.py reads this module as it loads, so it is read here.
+    from .kept import keep
+
     with locked(expedition_id, actor) as expedition:
         lock_everybody(expedition)
         closed = close_fights(expedition, actor, open_fights(expedition))
@@ -497,22 +501,41 @@ def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
             expedition,
             KIND_ENDED,
             actor=actor,
-            payload={PAYLOAD_CLOSED: characters_of(closed)},
+            payload={
+                PAYLOAD_CLOSED: characters_of(closed),
+                KEPT: keep(closed=closed),
+            },
         )
 
 
 def reopen_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
     """Reopen an expedition that was ended, so it takes changes again.
 
-    The way back from End. Nothing of the record is changed but the end
-    itself: the log keeps the line that ended it and gains one for this.
+    The way back from End, which it undoes: the fights that End closed are
+    open again (:func:`expeditions.kept.restore_kept`), but for one whose
+    character has died, been deleted or lost their seat since. The log keeps
+    the line that ended it, marked undone, and gains one for this. An End from
+    before its line kept the fights (#592) is left as it stands.
 
     Raises:
         ExpeditionRefusal: The expedition is under way already.
     """
+    # kept.py reads this module as it loads, so it is read here.
+    from .kept import characters_kept, restore_kept
+
     with locked(expedition_id, actor, under_way=False) as expedition:
         if expedition.is_under_way:
             raise ExpeditionRefusal(words().refusals.not_ended)
+        ended = (
+            expedition.events.filter(kind=KIND_ENDED)
+            .order_by(f"-{EVENT_SEQUENCE}")
+            .first()
+        )
+        if ended is not None and KEPT in ended.payload:
+            lock_everybody(expedition, characters_kept(ended))
+            restore_kept(expedition, actor, ended)
+            ended.undone_at = timezone.now()
+            ended.save(update_fields=["undone_at"])
         expedition.ended_at = None
         expedition.save(update_fields=["ended_at", "updated_at"])
         return record_event(expedition, KIND_REOPENED, actor=actor)
@@ -698,12 +721,18 @@ def close_fights(
         actor: The account whose change closes them.
         seats: The seats to close.
         reason: Why, in the log's words; each fight closed then writes a
-            line of its own. Left empty by a caller whose own line says it.
+            line of its own, which keeps the fighter's place at the table for
+            Undo to put back: the caller takes it away next
+            (:func:`leave_table`). Left empty by a caller whose own line says
+            it.
 
     Returns:
         The fights closed, in the seats' order.
     """
-    closed = []
+    # kept.py reads this module as it loads, so it is read here.
+    from .kept import keep, table_rows
+
+    closed: list[ClosedFight] = []
     for seat in seats:
         name = seat.figure.display_name if seat.figure is not None else None
         if name is None and seat.member is not None:
@@ -711,13 +740,22 @@ def close_fights(
         fight = close_fight(expedition, seat, actor)
         if fight is None:
             continue
+        # An attack between two who leave together is the first one's to keep,
+        # whose line is undone last, when both are back.
+        with_lines = [earlier.seat_id for earlier in closed]
         closed.append(fight)
         if reason:
             record_event(
                 expedition,
                 KIND_FIGHT_CLOSED,
                 actor=actor,
-                payload={PAYLOAD_CLOSED: characters_of([fight])},
+                payload={
+                    PAYLOAD_CLOSED: characters_of([fight]),
+                    KEPT: keep(
+                        table=table_rows(expedition, [seat], but_with=with_lines),
+                        closed=[fight],
+                    ),
+                },
                 name=name,
                 reason=reason,
             )
@@ -1267,9 +1305,10 @@ TURN_BOUNDARIES = (KIND_TURN, KIND_COMBAT_ENDED)
 
 def turn_began(expedition: Expedition) -> int:
     """Where the turn the table is in began in the log: the sequence of the
-    newest turn begun or combat ended, or 0 when there is neither."""
+    newest turn begun or combat ended, or 0 when there is neither. One undone
+    began nothing: the table is in the turn before it again."""
     return (
-        expedition.events.filter(kind__in=TURN_BOUNDARIES)
+        expedition.events.filter(kind__in=TURN_BOUNDARIES, undone_at__isnull=True)
         .order_by(f"-{EVENT_SEQUENCE}")
         .values_list(EVENT_SEQUENCE, flat=True)
         .first()

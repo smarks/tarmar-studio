@@ -1092,6 +1092,10 @@ def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
     ``error`` shown beside the box. A rename also carries the log line it
     wrote (``said``) and the log drawn again; no other panel, so nothing a
     Game Master is in the middle of is drawn over by a save he has left.
+
+    Every answer to a save taken carries the expedition's name and when it was
+    read (:func:`_name_as_read`), one that wrote no line as well, so the page
+    can tell a late answer from the newest.
     """
     data, error = _parse_json_body(request)
     if error:

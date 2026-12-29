@@ -11,8 +11,10 @@ kinds of line seal a character: a survival save that cannot itself be undone
 (one that was failed, or set aside), a death, a revive, and one that closed
 their fight, which has written a line in the character's history. A save
 that was made is a line Undo takes back in its turn, so it is reached before
-anything older; so is a figure or a member removed or an encounter cleared,
-whose undo opens again the fights it closed, and they seal nobody then.
+anything older; so is a figure or a member removed, an encounter cleared,
+combat ended or a fight closed, whose undo opens again the fights it closed, and
+they seal nobody then. Reopening an expedition does the same for the line that
+ended it.
 A line that touched a character sealed since is not undone, and is passed
 over too: a blow is not handed back across a death, and one player's fight
 closing does not take Undo from the rest of the table. The page says which
@@ -54,6 +56,14 @@ figure, or the member's place in the party, the place at the combat table while
 its turn lasts, the fights that closed and the characters that were deleted. So
 the lines before it find the figure they name, and are undone in their turn.
 
+Combat ended is put back the same way, whole: every place at the table and every
+attack between them, dice held included, the turn, its initiative and each Game
+Master's workbench. So is the fight of one who left on another page, closed by
+the next change here: their place is put back though they are gone, for the blows
+before it to be undone, and the next change to the table closes it again. Both
+are undone only until the next turn begins, and only while what has been set up
+at the table since can give way (:func:`_give_way`).
+
 A member added is taken out of the party again, and a party chosen is let go:
 the expedition has none, as before, and its members leave this table and no
 other. What they do in a battle or on another expedition is not touched.
@@ -75,6 +85,7 @@ from enum import Enum, auto
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from battle.models import Battle
@@ -84,6 +95,10 @@ from parties.models import PartyMembership
 
 from . import initiative, workbench
 from .combat import (
+    PAIRING_FIGHTERS,
+    PAYLOAD_INITIATIVE_LEFT,
+    PAYLOAD_LINES_OVER,
+    PAYLOAD_TURN,
     SETUP_SEATS,
     SETUP_STANCE,
     STANCE_OF_ITS_OWN,
@@ -103,6 +118,7 @@ from .events import record_event
 from .kept import (
     KEPT_FIGURES,
     KEPT_PLACES,
+    KEPT_TABLE,
     PLACE_PARTY,
     ROW_FIELDS,
     characters_kept,
@@ -114,11 +130,13 @@ from .models import (
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_CHARACTER_CREATED,
+    KIND_COMBAT_ENDED,
     KIND_DAMAGE_SET,
     KIND_DAYS,
     KIND_DEATH,
     KIND_ENCOUNTER_CLEARED,
     KIND_ENCOUNTER_ROLLED,
+    KIND_FIGHT_CLOSED,
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REFINED,
     KIND_FIGURE_REMOVED,
@@ -243,6 +261,8 @@ def _touched(event: ExpeditionEvent) -> set[int]:
         KIND_FIGURE_REMOVED,
         KIND_ENCOUNTER_CLEARED,
         KIND_MEMBER_REMOVED,
+        KIND_COMBAT_ENDED,
+        KIND_FIGHT_CLOSED,
     ):
         # Whose fights it closed, which its undo opens again.
         return _fights_closed(event)
@@ -430,7 +450,7 @@ class Offer:
         why_not: Why Undo is stopped, in words, when it is; else ``""``.
             With an ``event``, the undo of that line waits: a live battle on
             the hex board holds a character it would write to, or dice held
-            on the workbench keep a stance it took.
+            at the table keep a stance it took or a seat it would take away.
         question: What the page asks before it sends the undo, when the
             line stood figures or made a character for the party: it names
             the line and what goes with it.
@@ -616,7 +636,22 @@ def _held_by_dice(expedition: Expedition, event: ExpeditionEvent) -> str:
     this line's: undone meanwhile, it would come back with nobody's action
     spent on it. One the fighter holds is taken from them by the undo, and
     the dice hand nothing back over what is there instead.
+
+    Dice held at the table since combat ended, or for one whose fight was
+    closed, would go with the seats the undo takes away (:func:`_give_way`):
+    they are let go by hand first.
     """
+    if event.kind in PUT_THE_TABLE_BACK:
+        since = _seats_since(expedition, event)
+        for pairing in expedition.pairings.filter(
+            Q(attacker__in=since) | Q(target__in=since)
+        ).select_related(*PAIRING_FIGHTERS):
+            if pairing.stated:
+                return words().refusals.undo_table_dice_held.format(
+                    attacker=seat_name(pairing.attacker),
+                    target=seat_name(pairing.target),
+                )
+        return ""
     for seat, stance in _stances_taken(expedition, event):
         for pairing, under, _given in held_with_a_stance(seat):
             if stance == under != stance_held(seat):
@@ -943,7 +978,7 @@ def _undo_generated(expedition: Expedition, actor: Any, event: ExpeditionEvent) 
 def _undo_removed(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
-    """Put back a figure removed (:func:`_put_back_what_it_took`).
+    """Put back a figure removed (:func:`expeditions.kept.restore_kept`).
 
     Raises:
         SetAside: The encounter it stood in is off the dashboard; or another
@@ -957,14 +992,14 @@ def _undo_removed(
         expedition,
         [row[ROW_FIELDS]["display_name"] for row in event.payload[KEPT][KEPT_FIGURES]],
     )
-    return _put_back_what_it_took(expedition, actor, event)
+    return restore_kept(expedition, actor, event)
 
 
 def _undo_cleared(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
     """Put back an encounter cleared, whose figures stayed on the record
-    (:func:`_put_back_what_it_took`).
+    (:func:`expeditions.kept.restore_kept`).
 
     Raises:
         SetAside: The encounter is gone; or another figure standing here has
@@ -980,14 +1015,14 @@ def _undo_cleared(
     )
     encounter.cleared_at = None
     encounter.save(update_fields=["cleared_at"])
-    return _put_back_what_it_took(expedition, actor, event)
+    return restore_kept(expedition, actor, event)
 
 
 def _undo_member_removed(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
     """Put a member removed back in the party, as if never gone
-    (:func:`_put_back_what_it_took`): the same place in it, added when and by
+    (:func:`expeditions.kept.restore_kept`): the same place in it, added when and by
     whom it was.
 
     Raises:
@@ -1008,7 +1043,7 @@ def _undo_member_removed(
     # Back on the party's page since, seated here and gone again there: that
     # seat leaves first, as at every change to the table.
     clear_departed(expedition, actor)
-    return _put_back_what_it_took(expedition, actor, event)
+    return restore_kept(expedition, actor, event)
 
 
 def _undo_member_added(
@@ -1057,9 +1092,12 @@ def _undo_figure_renamed(
     """Give a figure the name it had.
 
     Raises:
-        SetAside: Another figure standing here has taken that name since; or
-            as the undo of any field of a figure (:func:`_put_figure_back`).
+        SetAside: The figure is gone, or has another name by now, the one it
+            had included; or another standing here has taken that name since.
     """
+    figure = _standing(expedition, event.payload[PAYLOAD_FIGURE])
+    if figure.display_name != event.payload[PAYLOAD_AFTER]:
+        raise _changed_since()
     _refuse_names_taken(expedition, [event.payload[PAYLOAD_BEFORE]])
     _undo_figure_field("display_name")(expedition, actor, event)
 
@@ -1081,16 +1119,89 @@ def _refuse_names_taken(expedition: Expedition, names: Iterable[str]) -> None:
             raise SetAside(words().refusals.undo_name_taken.format(name=name))
 
 
-def _put_back_what_it_took(
+#: The kinds of line whose undo puts seats back at the combat table for
+#: fighters who may have taken others there since.
+PUT_THE_TABLE_BACK: frozenset[str] = frozenset({KIND_COMBAT_ENDED, KIND_FIGHT_CLOSED})
+
+
+def _seats_since(expedition: Expedition, event: ExpeditionEvent) -> QuerySet[Seat]:
+    """The seats taken since combat ended, or since a fight closed, that
+    stand where its undo puts back the ones it took: every one at the table, or
+    the one of the fighter whose fight it was."""
+    if event.kind == KIND_COMBAT_ENDED:
+        return expedition.seats.all()
+    whose = event.payload[KEPT][KEPT_TABLE][0][ROW_FIELDS]
+    return expedition.seats.filter(member=whose["member"], figure=whose["figure"])
+
+
+def _give_way(expedition: Expedition, event: ExpeditionEvent) -> None:
+    """Take away the seats that stand where an undo puts back those a line took
+    (:func:`_seats_since`), with the attacks set up from and against them: a
+    fighter has one seat.
+
+    Raises:
+        ExpeditionRefusal: Dice are held for one of them (:func:`_held_by_dice`).
+        SetAside: One of them holds something of the table's own: a stance, a
+            weapon on the ground, a fight open.
+    """
+    if waits := _held_by_dice(expedition, event):
+        raise ExpeditionRefusal(waits)
+    since = _seats_since(expedition, event)
+    if any(
+        seat.table_state or seat.ground_weapons or seat.started_pools is not None
+        for seat in since
+    ):
+        raise _changed_since()
+    since.delete()
+
+
+def _undo_combat_ended(
     expedition: Expedition, actor: Any, event: ExpeditionEvent
 ) -> list[str]:
-    """Put back what a line took off the dashboard
-    (:func:`expeditions.kept.restore_kept`), and note on it the fights that are
-    open again, whose characters it seals no longer (:func:`_walk_back`)."""
-    back = restore_kept(expedition, actor, event)
-    event.payload = {**event.payload, PAYLOAD_REOPENED: back.reopened}
-    event.save(update_fields=["payload"])
-    return back.lines
+    """Put the fight back as End combat found it: the turn and its
+    initiative, each Game Master's workbench, everybody's place at the table,
+    the attacks between them with the dice held for them, and the fights it
+    closed. The lines it left with no turn to count in
+    (:func:`expeditions.combat.close_the_turn_s_lines`) can be undone again.
+
+    Raises:
+        SetAside: Another fight is on since.
+        ExpeditionRefusal: Dice are held at the table (:func:`_give_way`).
+    """
+    if expedition.turn or expedition.initiative:
+        raise _changed_since()
+    _give_way(expedition, event)
+    expedition.workbenches.all().delete()
+    expedition.turn = event.payload[PAYLOAD_TURN]
+    expedition.initiative = event.payload[PAYLOAD_INITIATIVE_LEFT]
+    expedition.save(update_fields=["turn", "initiative", "updated_at"])
+    lines = restore_kept(expedition, actor, event)
+    expedition.events.filter(pk__in=event.payload[PAYLOAD_LINES_OVER]).update(
+        undoable=True
+    )
+    return lines
+
+
+def _undo_fight_closed(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> list[str]:
+    """Open again the fight of one who had left the table, closed by the next
+    change here, with their place at it and the attacks set up from and against
+    them. They are still gone: the page does not show them, and the next change
+    to the table closes it again (:func:`expeditions.combat.clear_departed`).
+
+    Raises:
+        SetAside: They have died since, or their record or figure is gone; or
+            they have a place at the table that something has come of.
+        ExpeditionRefusal: Dice are held for them (:func:`_give_way`).
+    """
+    # Only their history is written, which no battle's turns write.
+    _living(event.payload[PAYLOAD_CLOSED], fights={})
+    _give_way(expedition, event)
+    lines = restore_kept(expedition, actor, event)
+    if not event.payload[PAYLOAD_REOPENED]:
+        raise _changed_since()
+    return lines
 
 
 def _place_in_the_party(expedition: Expedition, **which: int) -> PartyMembership:
@@ -1617,6 +1728,8 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_CHARACTER_CREATED: _undo_created,
     KIND_FIGURE_REMOVED: _undo_removed,
     KIND_ENCOUNTER_CLEARED: _undo_cleared,
+    KIND_COMBAT_ENDED: _undo_combat_ended,
+    KIND_FIGHT_CLOSED: _undo_fight_closed,
     KIND_MEMBER_ADDED: _nothing_to_say(_undo_member_added),
     KIND_MEMBER_REMOVED: _undo_member_removed,
     KIND_PARTY_CHOSEN: _nothing_to_say(_undo_party_chosen),

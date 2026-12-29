@@ -227,7 +227,7 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
                     <div data-expedition-panel="log" data-expedition-error-scope><p id="expedition-log-none">Nothing recorded yet.</p></div>
                     <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">${daysPanel(days)}</div>
                     <div data-field="notes"><textarea id="expedition-notes" class="autosave" data-keeps-refused-text>as the page drew them</textarea></div>
-                    <div data-field="name"><input type="text" id="expedition-name" class="autosave" value="Into the Hills"></div>
+                    <div data-field="name"><input type="text" id="expedition-name" class="autosave" data-keeps-refused-text value="Into the Hills"></div>
                 </div>
             </div>
         </main>
@@ -1640,14 +1640,13 @@ describe('the boxes that save themselves', () => {
             expect(savedText.name).toBe('Into the Hills');
         });
 
-        test('once that is refused and taken out of the box, the box has the name on the record', () => {
-            nameBox().value = 'Home Aga';
-            expedition.paint({ name: 'Another Game Master\'s', read_at: 10, panels: {} });
-            // As autosave.js does on a refusal.
-            nameBox().value = savedText.name;
-            nameBox().dispatchEvent(new Event('focus'));
+        test('a rename taken back in the box before it is answered leaves the box as a later answer has it', () => {
+            // Sent, and the old name typed again before either answer comes.
+            nameBox().value = 'Into the Hills';
+            expedition.paint({ name: 'Into the Hills', read_at: 20, panels: {} });
+            renamed('Over the Pass', 10);
 
-            expectName('Another Game Master\'s');
+            expectName('Into the Hills');
         });
 
         test('a space typed round the name is not a name typed', () => {

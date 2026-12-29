@@ -27,7 +27,7 @@ const {
     PHONE_SCREEN, TABLET_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, addMember, addBeastNamed,
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, endExpedition, reopenExpedition, addMember, addBeastNamed,
     deleteExpeditionsNamed, armWithASword, faceNeeded, onTheRecord, LOG_ENTRY, COMBAT,
     PAIRING, WORKBENCH_LINE, WORKBENCH_ROLL,
     WORKBENCH_LAST_BLOW, PARTY_SIDE, OTHERS_SIDE,
@@ -303,6 +303,45 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await page.reload();
         await expect(page.locator(`${PARTY_PANEL} .expedition-member`, { hasText: member })
             .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
+
+        // Undo puts the fight back: the attack is at the table again, and the
+        // blow in it can be handed back in its turn.
+        const undo = () => untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await undo();
+        await expect(combat.locator(PAIRING)).toHaveCount(1);
+        await expect(page.locator('#expedition-end-combat')).toBeEnabled();
+        record = onTheRecord(dashboard);
+        expect(record.pairings).toBe(1);
+        expect(record.members[0].fight_lines).toBe(2);
+        await undo();
+        await expect(pool).toHaveText(`${whole}/${whole}`);
+        expect(onTheRecord(dashboard).members[0].fatigue_damage).toBe(0);
+    });
+
+    test('an expedition reopened has its fight open again, and the blow before its end can be undone', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, member, memberRef, beastRef } = await aTable(page, 'E2E Reopened Fight');
+        const combat = page.locator(COMBAT);
+        const pool = page.locator(`${PARTY_PANEL} .expedition-member`, { hasText: member })
+            .locator('.expedition-pool-fatigue .expedition-pool-figure');
+        const whole = onTheRecord(dashboard).members[0].fatigue_maximum;
+        await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
+        await stateOnTheWorkbench(page, onTheRecord(dashboard).bench.face);
+        const total = combat.locator(`${WORKBENCH_ROLL} input[name="total"]`);
+        while (await combat.locator(WORKBENCH_ROLL_THROWN).count()) {
+            await stateOnTheWorkbench(page, await total.getAttribute('max'));
+        }
+        await expect(pool).not.toHaveText(`${whole}/${whole}`);
+
+        await endExpedition(page);
+        expect(onTheRecord(dashboard).members[0].fight_lines).toBe(1);
+        await reopenExpedition(page);
+        expect(onTheRecord(dashboard).members[0].fight_lines).toBe(2);
+        // The end is marked as taken back, and the blow is what Undo offers.
+        await expect(page.locator(`${LOG_ENTRY}[data-event-kind="ended"]`)).toHaveClass(/expedition-log-undone/);
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(pool).toHaveText(`${whole}/${whole}`);
+        expect(onTheRecord(dashboard).members[0].fatigue_damage).toBe(0);
     });
 
     test('End combat is not there until there is a fight to end, and is gone once it is ended, moving nothing', async ({ page }) => {

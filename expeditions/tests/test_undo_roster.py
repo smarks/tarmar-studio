@@ -153,7 +153,7 @@ class AMemberRemovedTest(RosterUndoTestCase):
         line = self.remove_kael()
         seat_character(self.party, self.kael.pk, by=self.player)
         self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
-        combat.end_combat(self.expedition.pk, self.game_master)
+        self.combat_ended_for_good()
         reached = undo._walk_back(self.expedition)
         self.assertIn(line, reached.passed_over[undo.PassedOver.SEALED])
 
@@ -380,6 +380,8 @@ class ANameChangedTest(NameChangedTestCase):
             ("update_field", notes),
         ):
             with self.subTest(body=body.__name__):
+                # Another name than the last case left on the record.
+                Expedition.objects.filter(pk=self.expedition.pk).update(name="Before")
                 sent = body()
                 with mock.patch.object(
                     views.time, "time_ns", side_effect=renamed_as_the_time_is_taken
@@ -404,6 +406,14 @@ class ANameChangedTest(NameChangedTestCase):
         ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(display_name="By hand")
         self.assert_set_aside(line)
         self.assertEqual(self.wolf_s_name(), "By hand")
+
+    def test_one_that_has_its_old_name_by_hand_is_no_other_figure(self):
+        """Changed since, and by nobody else's taking of the name."""
+        before = self.wolf_s_name()
+        line = self.rename_wolf("Old One-Eye")
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(display_name=before)
+        self.assert_set_aside(line, words().refusals.undo_changed_since)
+        self.assertEqual(self.wolf_s_name(), before)
 
     def test_a_name_another_figure_here_has_taken_is_not_taken_from_it(self):
         before = self.wolf_s_name()
@@ -444,6 +454,20 @@ class ANameChangedTest(NameChangedTestCase):
                 standing = services.standing_figures(self.expedition)
                 self.assertEqual(standing.filter(display_name=name).count(), 1)
                 self.wolf = mate
+
+    def test_nor_by_any_figure_of_an_encounter_but_the_first(self):
+        """Every figure that would come back is asked of, not the first alone."""
+        mates = self.stand(3)
+        line = self.clear(mates[0].encounter_id)
+        encounters.rename_figure(
+            self.expedition.pk, self.game_master, self.wolf.pk, mates[2].display_name
+        )
+        ExpeditionEvent.objects.filter(sequence__gt=line.sequence).update(
+            undoable=False
+        )
+        self.assert_set_aside(
+            line, words().refusals.undo_name_taken.format(name=mates[2].display_name)
+        )
 
 
 class ALineFromBeforeTest(PartyChosenTestCase, NameChangedTestCase):

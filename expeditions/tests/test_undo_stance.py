@@ -24,7 +24,12 @@ from expeditions.seating import (
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import roll_member_save, start_over, survival_save_showing
+from .helpers import (
+    keeping_nothing,
+    roll_member_save,
+    start_over,
+    survival_save_showing,
+)
 from .test_turn_end import TurnEndTestCase
 from .test_workbench_resolve import DAMAGE_FACE
 
@@ -132,6 +137,26 @@ class TheActionGoesBackTest(UndoStanceTestCase):
         self.assertEqual(self.read().actor, self.kael_ref)
 
 
+class WithCombatEndedSinceTest(UndoStanceTestCase):
+    def test_who_has_acted_and_who_is_next_are_as_they_were(self) -> None:
+        self.strike(self.kael_ref, self.wolf_ref)
+        self.takes(self.mira_ref, DEFENDING)
+        acted, reading = self.acted(), self.read()
+        self.assertEqual(acted, [self.kael_ref, self.mira_ref])
+        combat.end_combat(self.expedition.pk, self.game_master)
+        self.undo_last()
+        self.assertEqual(self.acted(), acted)
+        after = self.read()
+        self.assertEqual((after.actor, after.target), (reading.actor, reading.target))
+        # And the stance, whose turn is not over after all, goes back next.
+        offered = self.offered()
+        assert offered is not None
+        self.assertEqual(offered.kind, KIND_STANCE)
+        self.undo_last()
+        self.assertEqual(self.acted(), [self.kael_ref])
+        self.assertEqual(self.state_of(self.mira_ref), {})
+
+
 class WhatStaysPassedOverTest(UndoStanceTestCase):
     def passes_over_in_silence(self) -> None:
         self.expedition.refresh_from_db()
@@ -167,7 +192,10 @@ class WhatStaysPassedOverTest(UndoStanceTestCase):
             combat.next_turn(self.expedition.pk, self.game_master, self.turn())
 
         def end_combat() -> None:
-            combat.end_combat(self.expedition.pk, self.game_master)
+            line = combat.end_combat(self.expedition.pk, self.game_master)
+            assert line is not None
+            # As one from before Undo took it back, which stands.
+            keeping_nothing(line)
 
         for over in (next_turn, end_combat):
             with self.subTest(over=over.__name__):

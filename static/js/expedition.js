@@ -57,11 +57,12 @@
  * - A box marked `autosave` (the expedition's name, the notes) saves itself
  *   when it is left, through autosave.js, to the address the page names in
  *   `data-update-url`. Each save says what its box started from, so a page
- *   gone stale is refused and cannot write over newer text; the notes keep
- *   what was typed when a save is refused (`data-keeps-refused-text`). A saved name is written into each place marked
- *   `data-expedition-name`, the breadcrumb and the page's title, and the log
- *   line the rename wrote is drawn in. The boxes sit outside the panels a
- *   change draws again, so what is being typed is never drawn over.
+ *   gone stale is refused and cannot write over newer text; both keep what
+ *   was typed when a save is refused (`data-keeps-refused-text`). A saved
+ *   name is written into each place marked `data-expedition-name`, the
+ *   breadcrumb and the page's title, and the log line the rename wrote is
+ *   drawn in. The boxes sit outside the panels a change draws again, so what
+ *   is being typed is never drawn over.
  * - Choosing a terrain in the days panel's list (`data-expedition-days-terrain`)
  *   sets it, one post at a time, the last chosen last. Gone through by the
  *   keyboard while it is shut, it is set when it is left or Enter is pressed. A
@@ -1635,11 +1636,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!updateUrl || typeof root.initAutosave !== 'function') return;
     page.querySelectorAll(SAVED_BOX).forEach((box) => {
       const holder = box.closest(root.AUTOSAVE_FIELD);
-      if (!holder) return;
-      startedFrom[holder.dataset.field] = box.defaultValue;
-      // A name refused goes back to the one it was typed over (autosave.js),
-      // which may have been changed since.
-      if (holder.dataset.field === NAME_FIELD) box.addEventListener('focus', nameBoxCatchesUp);
+      if (holder) startedFrom[holder.dataset.field] = box.defaultValue;
     });
     savedBoxes = root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });
   }

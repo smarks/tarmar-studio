@@ -73,10 +73,17 @@ KIND_INITIATIVE_ROLLED = "initiative_rolled"
 #: One fighter's initiative total for a turn set by the Game Master's hand,
 #: and everyone ordered again by the engine.
 KIND_INITIATIVE_SET = "initiative_set"
-#: The lines that matter only in the turn they were written in, its initiative
-#: and the stances that took a fighter's action for it: undoable only until
+#: The lines that matter only in the turn they were written in: its initiative,
+#: the stances that took a fighter's action for it, and what took a whole
+#: table, or one fighter's place, away as it stood in it. Undoable only until
 #: that turn is over (expeditions.combat.close_the_turn_s_lines).
-ONE_TURN_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET, KIND_STANCE)
+ONE_TURN_KINDS = (
+    KIND_INITIATIVE_ROLLED,
+    KIND_INITIATIVE_SET,
+    KIND_STANCE,
+    KIND_COMBAT_ENDED,
+    KIND_FIGHT_CLOSED,
+)
 #: Dice the site rolled for a blow on the combat workbench, set aside unused
 #: by Start over: said, so that no roll is thrown away unseen.
 KIND_DICE_SET_ASIDE = "dice_set_aside"
@@ -144,8 +151,9 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: and the terrain set on the days panel the terrain before and after;
 #: figures generated, by an encounter's roll or by hand, beasts or people,
 #: name the encounter they stand in; a character made at random for the party
-#: names the character. A figure removed, an encounter cleared and a member
-#: removed keep what they took off the dashboard (expeditions.kept); a member
+#: names the character. A figure removed, an encounter cleared, a member
+#: removed, combat ended and the fight closed of one who had left keep what they
+#: took off the dashboard (expeditions.kept); a member
 #: added names their place in the party, and a party chosen the party; the
 #: expedition renamed, or a figure, holds the name before and after. A line of
 #: any of these written before Undo took its kind back is passed over
@@ -153,7 +161,8 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #:
 #: The rest are not undone here. A survival save, a death and a revive: a
 #: roll stands, and only an explicit revive reverses a death (Spencer's
-#: ruling on #854). An expedition ended is reopened and one started is deleted.
+#: ruling on #854). An expedition ended is reopened, which marks its line undone
+#: and opens again the fights it closed, and one started is deleted.
 #: A turn begun stands: the count is a tally of what the table has played.
 #:
 #: A stance has its own way back, the same button on the fighter's card, and
@@ -176,8 +185,10 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: before and after.
 #:
 #: A fight closed has written its one line in a character's history. Where a
-#: figure or a member removed or an encounter cleared closed it, their undo
-#: opens it again and the history says so. Closed any other way it stands,
+#: figure or a member removed, an encounter cleared or combat ended closed it,
+#: or its fighter had left on another page, the undo of that line opens it
+#: again, as Reopen does what the expedition's end closed, and the history says
+#: so. Closed any other way (a save made, a death) it stands,
 #: and nothing before it that touched that character is undone
 #: (expeditions.undo).
 #:
@@ -212,6 +223,8 @@ UNDOABLE_KINDS = frozenset(
         KIND_PARTY_CHOSEN,
         KIND_RENAMED,
         KIND_FIGURE_RENAMED,
+        KIND_COMBAT_ENDED,
+        KIND_FIGHT_CLOSED,
     }
 )
 
@@ -227,6 +240,8 @@ HELD_FOR_UNDO: dict[str, str] = {
     KIND_PARTY_CHOSEN: PARTY,
     KIND_RENAMED: UNDO_KNOWS_IT,
     KIND_FIGURE_RENAMED: UNDO_KNOWS_IT,
+    KIND_COMBAT_ENDED: KEPT,
+    KIND_FIGHT_CLOSED: KEPT,
 }
 
 #: The most days the count holds. No rule reads the count (it is the Game

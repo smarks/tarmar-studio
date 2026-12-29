@@ -23,6 +23,7 @@ from expeditions.models import (
     KIND_DEATH,
     KIND_ENCOUNTER_CLEARED,
     KIND_ENCOUNTER_ROLLED,
+    KIND_ENDED,
     KIND_FIGHT_CLOSED,
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REFINED,
@@ -39,6 +40,7 @@ from expeditions.models import (
     KIND_POOLS,
     KIND_READIED,
     KIND_RENAMED,
+    KIND_REOPENED,
     KIND_REVIVE,
     KIND_SENTENCE_TABLES,
     KIND_STANCE,
@@ -200,6 +202,10 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 KIND_PARTY_CHOSEN,
                 KIND_RENAMED,
                 KIND_FIGURE_RENAMED,
+                # Combat ended, and the fight closed of one who had left: each
+                # keeps the places at the table it took away.
+                KIND_COMBAT_ENDED,
+                KIND_FIGHT_CLOSED,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -264,9 +270,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
             & {
                 KIND_DEATH,
                 KIND_REVIVE,
-                # A fight closed has written a history line, which stands.
-                KIND_FIGHT_CLOSED,
-                KIND_COMBAT_ENDED,
+                # Reopen is the way back from the end.
+                KIND_ENDED,
+                KIND_REOPENED,
             }
         )
 

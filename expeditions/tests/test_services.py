@@ -1298,6 +1298,8 @@ class ReopenTest(ExpeditionTestCase):
         self.assertFalse(event.undoable)
         # The log keeps the end and gains the reopening.
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_ENDED, KIND_REOPENED])
+        # And marks it undone, as any line taken back is.
+        self.assertIsNotNone(self.expedition.events.get(kind=KIND_ENDED).undone_at)
         day_count.step_days(self.expedition.pk, self.game_master, 1, **self.shown())
         services.set_member_pools(
             self.expedition.pk, self.game_master, self.kael.pk, fatigue=5

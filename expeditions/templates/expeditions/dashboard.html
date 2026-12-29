@@ -37,7 +37,7 @@
                     {% if can_change %}
                     <div class="expedition-field" data-field="name">
                         <label class="party-field-label" for="expedition-name">{{ create_words.name_label }} <span class="field-required" title="{{ create_words.required_mark }}">*</span></label>
-                        <input type="text" id="expedition-name" class="autosave" maxlength="{{ name_max_length }}" value="{{ expedition.name }}" required aria-describedby="expedition-name-note">
+                        <input type="text" id="expedition-name" class="autosave" data-keeps-refused-text maxlength="{{ name_max_length }}" value="{{ expedition.name }}" required aria-describedby="expedition-name-note">
                     </div>
                     <p class="expedition-saves-note" id="expedition-name-note">{{ words.saves_note }} {{ create_words.name_note }}</p>
                     {% endif %}
