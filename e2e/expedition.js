@@ -34,7 +34,6 @@ const EXPEDITION_POSTS = {
     /** A person's sheet saved in the edit panel. */
     figureSheetChanged: /\/figures\/\d+\/sheet\/changed\/$/,
     figureRename: /\/figures\/\d+\/rename\/$/,
-    figureVary: /\/figures\/\d+\/vary\/$/,
     figureRefine: /\/figures\/\d+\/refine\/$/,
     figureTables: /\/figures\/\d+\/tables\/$/,
     // The combat panel.

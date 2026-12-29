@@ -21,11 +21,12 @@ from common.framing import FRAME_ANCESTORS, FRAME_SOURCES
 from common.test_helpers import create_character
 from common.tests.test_csp import ENFORCED_HEADER, directives
 from expeditions import combat, services
+from expeditions.cards import member_card_name
 from expeditions.combat import read_exchange
 from expeditions.dice import Owed
 from expeditions.models import Pairing
 from expeditions.panels import drawn
-from expeditions.views import PANEL_COMBAT, member_card_name
+from expeditions.views import PANEL_COMBAT
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
 

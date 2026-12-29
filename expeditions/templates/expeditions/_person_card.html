@@ -3,9 +3,10 @@ One person's card among the monsters (issue #427): a head of a band the
 canon's group tables made. A person is a real generated character, so every
 figure here is the character's own record's (Character.condition), as a party
 member's is; the template computes none. The name opens the whole sheet in
-the edit panel, as a member's does (_editor_name.html). A person
-whose character has been deleted is a name and a Remove button. One a live battle on the hex board holds says so, the battle linked
-(_in_battle.html, issue #522).
+the edit panel, as a member's does (_editor_name.html). A person whose
+character has been deleted is a name, a line that says so (and one for their
+death, if they had died), Rename and Remove. One a live battle on the hex
+board holds says so, the battle linked (_in_battle.html, issue #522).
 
 Who they are is the loaded canon's to say: where it has a page of tables for
 a person met, a button rolls each of them once for this person, and the rows
@@ -37,8 +38,10 @@ this card (data-expedition-error-scope); each control names itself
     <p class="expedition-member-state">{{ person.condition.state|capfirst }}</p>
     {% saves_waiting_at card.ref %}
     <p class="expedition-member-weapon">{% include "expeditions/_weapon_in_hand.html" with carries_none=person.carries_no_weapon weapon=person.weapon_in_hand %}</p>
-    {% elif not person.shown %}
-    <p class="expedition-member-state">{{ monsters_words.person_gone }}</p>
+    {% else %}
+    {% if not person.shown %}<p class="expedition-member-state">{{ monsters_words.person_gone }}</p>{% endif %}
+    {# A death outlasts the sheet: the heading counts it, so the card says it. #}
+    {% if card.fall.is_dead %}<p class="expedition-member-state expedition-figure-fallen">{{ card.fall.state }}</p>{% endif %}
     {% endif %}
     {% if person.shown and card.battles %}{% include "expeditions/_in_battle.html" with name=figure.display_name battles=card.battles %}{% endif %}
     {% if person.shown and figure.person_tables %}
@@ -70,7 +73,7 @@ this card (data-expedition-error-scope); each control names itself
             </form>
         </details>
         {% endif %}
-        {% include "expeditions/_fall_controls.html" %}
+        {% if person.shown %}{% include "expeditions/_fall_controls.html" %}{% endif %}
         <details class="expedition-control" data-expedition-details="figure-rename-{{ figure.pk }}">
             <summary data-focus-key="figure-rename-{{ figure.pk }}">{{ monsters_words.rename_summary }}</summary>
             <form method="post" action="{% url 'expeditions:figure_rename' expedition.pk figure.pk %}" class="expedition-control-form" data-expedition-action>

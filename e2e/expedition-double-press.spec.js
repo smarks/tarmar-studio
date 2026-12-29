@@ -336,8 +336,7 @@ Expedition.objects.filter(pk=${Number(dashboard.match(/(\d+)\/$/)[1])}).update(i
                 await untilPainted(page, post, () => dead.locator('button[type="submit"]').click());
             }
             await beginNextTurn(page);
-            // The newest line stood a figure, which Undo asks about, and it is
-            // a beast on its feet, which Vary is for.
+            // The newest line stood a figure, which Undo asks about.
             const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
             await addBeastNamed(page, beast, 1);
             await untilNothingPending(page);
@@ -348,7 +347,7 @@ Expedition.objects.filter(pk=${Number(dashboard.match(/(\d+)\/$/)[1])}).update(i
                 .map((form) => form.getAttribute('action')));
             for (const path of [
                 /\/\d+\/revive\/$/, /\/combat\/revive\/$/, /\/combat\/end\/$/, /\/combat\/end-turn\/$/, /\/figures\/\d+\/remove\/$/,
-                /\/party\/\d+\/remove\/$/, /\/vary\/$/, /\/clear\/$/, /\/undo\/$/, /\/delete\/$/, /\/\d+\/end\/$/,
+                /\/party\/\d+\/remove\/$/, /\/clear\/$/, /\/undo\/$/, /\/delete\/$/, /\/\d+\/end\/$/,
             ]) {
                 expect(asking.some((action) => path.test(action)), `something asks before ${path}: ${asking}`).toBe(true);
             }

@@ -20,11 +20,13 @@ from battle.return_links import battle_address
 from battle.services import create_battle
 from bestiary.generation import catalog_queryset
 from bestiary.models import Beast
+from bestiary.translation import derive_pools, tier_for_stops
 from characters import services as character_services
 from characters.combat import MATRIX
+from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import Character
 from common.prose_list import listed_in_words
-from common.rolling import Roller, RollRecord
+from common.rolling import Roller, RollerDraws, RollRecord
 from common.test_helpers import (
     BaseTestCase,
     FacesRoller,
@@ -37,6 +39,7 @@ from expeditions import (
     due,
     encounter_checks,
     encounters,
+    events,
     initiative,
     resolve,
     services,
@@ -56,6 +59,7 @@ from expeditions.figures import (
     block_mark,
 )
 from expeditions.models import (
+    KIND_FIGURE_VARIED,
     KIND_INITIATIVE_ROLLED,
     Encounter,
     Expedition,
@@ -173,6 +177,82 @@ def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
         given[attack_field(spare, ATTACK_DAMAGE)] = ""
         given[attack_field(spare, ATTACK_WEAPON_CLASS)] = next(iter(MATRIX))
     return given
+
+
+class _MiddleFaces(RollerDraws):
+    """Draws whose every die lands on its middle face."""
+
+    def _one_of(self, outcomes: int) -> int:
+        if outcomes > 1:
+            self._roller = FacesRoller(outcomes // 2 + 1)
+        return super()._one_of(outcomes)
+
+
+def _draws_for(roller: Roller, *, purpose: str) -> RollerDraws:
+    """The site's draws, but those that vary a monster held to the middle."""
+    if purpose == encounters.VARIATION_PURPOSE:
+        return _MiddleFaces(roller, purpose=purpose)
+    return RollerDraws(roller, purpose=purpose)
+
+
+@contextmanager
+def bestiary_numbers() -> Iterator[None]:
+    """Hold the dice that vary a monster to the faces that give the
+    bestiary's own numbers.
+
+    A monster arrives varied (#598). For every number, the middle face of
+    its die is the beast's own, so inside this a test knows what each one
+    arrives with. Its dice are of no other roll's sequence: a pinned seed
+    gives the tables and the checks what it did without them.
+    """
+    with patch.object(encounters, "RollerDraws", new=_draws_for):
+        yield
+
+
+def consistent_beast(**beast_fields: Any) -> Beast:
+    """``make_beast``'s test beast, its pools and armour read off its
+    attributes and stops as every catalog beast's are, so that the beast's
+    own numbers are among those one of it can arrive with."""
+    drawn = make_beast(save=False, **beast_fields)
+    fatigue_pool, body_pool = derive_pools(
+        {name: getattr(drawn, name) for name in CHARACTER_ATTRIBUTE_FIELDS}
+    )
+    return make_beast(
+        **{
+            "fatigue_pool": fatigue_pool,
+            "body_pool": body_pool,
+            "armour_tier": tier_for_stops(drawn.stops),
+            **beast_fields,
+        }
+    )
+
+
+def line_of_a_vary(
+    figure: ExpeditionFigure, actor: Any, stats: dict[str, Any]
+) -> ExpeditionEvent:
+    """A figure varied by hand, and its line, as the dashboard wrote them
+    before monsters arrived varied (#598) and the control went: nothing
+    writes one now, and those on record are still read and undone."""
+    before = dict(figure.stats)
+    saved = services.save_on_record(figure)
+    figure.stats = stats
+    figure.save(update_fields=["stats"])
+    return ExpeditionEvent.objects.create(
+        expedition=figure.expedition,
+        sequence=events.last_sequence(figure.expedition) + 1,
+        kind=KIND_FIGURE_VARIED,
+        message=f"{figure.display_name}: varied from the bestiary's {figure.species}",
+        lines=["Stops: varied"],
+        payload={
+            encounters.PAYLOAD_FIGURE: figure.pk,
+            services.PAYLOAD_BEFORE: before,
+            services.PAYLOAD_AFTER: stats,
+            encounters.PAYLOAD_ROLLS: [],
+            **services.last_save_change(saved, figure),
+        },
+        undoable=True,
+        created_by=actor,
+    )
 
 
 def base_of(figure: ExpeditionFigure) -> Beast:
@@ -358,14 +438,18 @@ class ExpeditionTestCase(BaseTestCase):
         Through the service a Game Master's "add by name" calls, so the log
         holds its line. The beast is ``common.test_helpers.make_beast``'s,
         with ``beast_fields`` over its defaults; one of the same slug is used
-        again.
+        again. Each arrives with the beast's own numbers
+        (:func:`bestiary_numbers`).
         """
         target = expedition or self.expedition
         slug = str(beast_fields.get("slug", "test-wolf"))
-        beast = Beast.objects.filter(slug=slug).first() or make_beast(**beast_fields)
-        event = encounters.add_beasts(
-            target.pk, self.game_master, count=count, name=beast.slug
+        beast = Beast.objects.filter(slug=slug).first() or consistent_beast(
+            **beast_fields
         )
+        with bestiary_numbers():
+            event = encounters.add_beasts(
+                target.pk, self.game_master, count=count, name=beast.slug
+            )
         return list(
             ExpeditionFigure.objects.filter(
                 encounter_id=event.payload[encounters.PAYLOAD_ENCOUNTER]

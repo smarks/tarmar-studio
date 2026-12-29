@@ -40,6 +40,7 @@ from expeditions.models import (
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
     KIND_TERRAIN_SET,
+    RETIRED_KINDS,
     UNDOABLE_KINDS,
     ExpeditionEvent,
 )
@@ -107,7 +108,10 @@ class SequenceTest(ExpeditionTestCase):
 class WordsAndFlagsTest(ExpeditionTestCase):
     def test_every_kind_has_its_sentence_in_the_log_table_or_its_own(self):
         sentences = set(LogWords.__dataclass_fields__)
-        self.assertLessEqual(set(EVENT_KINDS) - set(KIND_SENTENCE_TABLES), sentences)
+        self.assertLessEqual(
+            set(EVENT_KINDS) - set(KIND_SENTENCE_TABLES) - RETIRED_KINDS, sentences
+        )
+        self.assertEqual(RETIRED_KINDS & sentences, set())
         # A kind whose sentence is kept in its own feature's table has it
         # there, under the kind's name, and not in [log] as well.
         for kind, table in KIND_SENTENCE_TABLES.items():
@@ -222,7 +226,7 @@ class WordsAndFlagsTest(ExpeditionTestCase):
             ),
             "x",
         )
-        for kind in EVENT_KINDS:
+        for kind in set(EVENT_KINDS) - RETIRED_KINDS:
             with self.subTest(kind=kind):
                 event = record_event(
                     self.expedition, kind, actor=self.game_master, **blanks

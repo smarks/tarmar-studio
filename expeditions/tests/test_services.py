@@ -153,9 +153,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "set_figure_pools": lambda: encounters.set_figure_pools(
                 self.expedition.pk, self.player, self.wolf.pk, fatigue=1
             ),
-            "vary_figure": lambda: encounters.vary_figure(
-                self.expedition.pk, self.player, self.wolf.pk
-            ),
             "remove_figure": lambda: encounters.remove_figure(
                 self.expedition.pk, self.player, self.wolf.pk
             ),

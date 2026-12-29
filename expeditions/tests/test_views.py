@@ -24,6 +24,7 @@ from encounters.generation import TERRAINS
 from expeditions import combat, saves_waiting, services, views, workbench
 from expeditions import days as day_count
 from expeditions import urls as expedition_urls
+from expeditions.cards import member_card_name
 from expeditions.events import LOG_LINES_SHOWN
 from expeditions.figures import ATTACKS, NUMBER_LEASTS, stats_of
 from expeditions.models import (
@@ -51,7 +52,6 @@ from expeditions.views import (
     PANEL_DAYS,
     PANEL_LOG,
     PANEL_PARTY,
-    member_card_name,
 )
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
@@ -153,7 +153,6 @@ class GatingTest(ExpeditionTestCase):
                 "update_field",
                 "reopen",
                 "encounter_roll",
-                "figure_vary",
             },
             set(found),
         )

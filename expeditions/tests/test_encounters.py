@@ -6,6 +6,7 @@ the generator itself says of the same dice, and a figure to the beast it was
 copied from.
 """
 
+import json
 from unittest.mock import patch
 
 from battle.refusal_words import refusal_words as battle_refusal_words
@@ -47,8 +48,8 @@ from expeditions.encounters import (
 )
 from expeditions.figures import (
     ATTACKS,
-    BODY_POOL,
     FATIGUE_POOL,
+    SIZE_HEXES,
     SPECIAL_ABILITIES,
     StatsInvalid,
     stats_of,
@@ -62,7 +63,6 @@ from expeditions.models import (
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REMOVED,
     KIND_FIGURE_RENAMED,
-    KIND_FIGURE_VARIED,
     KIND_STARTED,
     STARTING_TERRAIN,
     Encounter,
@@ -84,12 +84,28 @@ from .helpers import (
     NO_SAVE,
     ExpeditionTestCase,
     base_of,
+    bestiary_numbers,
+    consistent_beast,
     first_catalog_beast,
     with_fixed_wording,
 )
 
 #: How many seeds a test looks through for dice of the kind it needs.
 SEEDS_SEARCHED = 400
+
+
+def arrivals(beast, terrain, seed, count):
+    """The stat blocks ``count`` of ``beast`` arrive with when an encounter
+    is rolled for ``terrain`` under ``pinned_dice(seed)``, and the dice that
+    varied them: drawn after the tables', on the same roller, by the
+    bestiary generator's own arithmetic."""
+    roller = Roller(seed=seed)
+    generate_encounter(terrain, roller=roller)
+    draws = RollerDraws(roller, purpose=VARIATION_PURPOSE)
+    stats = [
+        {**stats_of(beast), **varied_fields(beast, draws)} for _each in range(count)
+    ]
+    return stats, draws.records
 
 
 def seed_for(terrain, wanted):
@@ -148,7 +164,8 @@ class RollTest(ExpeditionTestCase):
 
     def test_a_pack_is_the_row_s_beast_as_many_times_as_its_dice_said(self):
         terrain = TERRAINS[1]
-        event, encounter, expected = self.roll(terrain, seed_for(terrain, a_pack))
+        seed = seed_for(terrain, a_pack)
+        event, encounter, expected = self.roll(terrain, seed)
         beast = catalog_queryset().get(slug=expected.entry.beast_slug)
         figures = list(encounter.figures.all())
 
@@ -160,10 +177,13 @@ class RollTest(ExpeditionTestCase):
         self.assertTrue(encounter.stood_figures)
         self.assertFalse(encounter.by_hand)
         self.assertEqual(encounter.created_by, self.game_master)
-        for figure in figures:
+        arrived, _dice = arrivals(beast, terrain, seed, len(figures))
+        for figure, stats in zip(
+            sorted(figures, key=lambda figure: figure.pk), arrived, strict=True
+        ):
             self.assertEqual(figure.beast, beast)
             self.assertEqual(figure.species, beast.name)
-            self.assertEqual(figure.stats, stats_of(beast))
+            self.assertEqual(figure.stats, stats)
             self.assertEqual((figure.fatigue_damage, figure.body_damage), (0, 0))
             self.assertEqual(figure.expedition, self.expedition)
         self.assertEqual(
@@ -174,20 +194,14 @@ class RollTest(ExpeditionTestCase):
         """The stored chain is the roll itself, not something worked out
         again later from tables that may have changed."""
         terrain = TERRAINS[0]
-        event, encounter, expected = self.roll(
-            terrain, seed_for(terrain, through_a_subtable)
-        )
+        seed = seed_for(terrain, through_a_subtable)
+        event, encounter, expected = self.roll(terrain, seed)
+        beast = catalog_queryset().get(slug=expected.entry.beast_slug)
+        _arrived, varying = arrivals(beast, terrain, seed, expected.count)
+        # The tables' dice, then those that varied each monster's numbers.
         self.assertEqual(
             event.payload[PAYLOAD_ROLLS],
-            [
-                {
-                    "purpose": record.purpose,
-                    "specification": record.specification,
-                    "faces": list(record.faces),
-                    "total": record.total,
-                }
-                for record in expected.rolls
-            ],
+            roll_payload([*expected.rolls, *varying]),
         )
         # One line for each roll: each table consulted, then how many.
         self.assertEqual(len(encounter.chain), len(expected.rolls))
@@ -223,8 +237,10 @@ class RollTest(ExpeditionTestCase):
         self.assertEqual(encounter.chain, lines)
         self.assertEqual(
             event.message,
-            said.encounter_rolled.format(
-                terrain=terrain, entry=expected.entry.name, count=expected.count
+            said.numbers_varied.format(
+                line=said.encounter_rolled.format(
+                    terrain=terrain, entry=expected.entry.name, count=expected.count
+                )
             ),
         )
 
@@ -424,13 +440,20 @@ class AddByHandTest(ExpeditionTestCase):
         super().setUp()
         self.beast: Beast = first_catalog_beast()
 
-    def test_a_beast_named_is_the_catalog_s_own(self):
-        event, encounter = self.add(name=self.beast.name, count=3)
-        figures = list(encounter.figures.all())
+    def test_a_beast_named_is_the_catalog_s_own_and_each_arrives_varied(self):
+        draws = RollerDraws(Roller(seed=12), purpose=VARIATION_PURPOSE)
+        arrived = [
+            {**stats_of(self.beast), **varied_fields(self.beast, draws)}
+            for _each in range(3)
+        ]
+        with pinned_dice(12):
+            event, encounter = self.add(name=self.beast.name, count=3)
+        figures = list(encounter.figures.order_by("pk"))
         self.assertEqual(len(figures), 3)
-        for figure in figures:
+        for figure, stats in zip(figures, arrived, strict=True):
             self.assertEqual(figure.beast, self.beast)
-            self.assertEqual(figure.stats, stats_of(self.beast))
+            self.assertEqual(figure.stats, stats)
+        self.assertEqual(event.payload[PAYLOAD_ROLLS], roll_payload(draws.records))
         self.assertTrue(encounter.by_hand)
         self.assertTrue(encounter.stood_figures)
         self.assertEqual(encounter.entry_name, self.beast.name)
@@ -441,7 +464,9 @@ class AddByHandTest(ExpeditionTestCase):
         self.assertTrue(event.undoable)
         self.assertEqual(
             event.message,
-            words().log.beasts_added.format(name=self.beast.name, count=3),
+            words().log.numbers_varied.format(
+                line=words().log.beasts_added.format(name=self.beast.name, count=3)
+            ),
         )
 
     def test_a_name_is_found_whatever_its_case_or_by_its_slug(self):
@@ -469,7 +494,7 @@ class AddByHandTest(ExpeditionTestCase):
     def test_a_block_that_is_not_one_is_never_stood(self):
         """The figures of an add are written many at once, which passes the
         model's own check by; the path that stands them checks the block."""
-        broken = {**stats_of(self.beast), "stops": -1}
+        broken = {**stats_of(self.beast), SIZE_HEXES: 0}
         with (
             patch.object(encounters, "stats_of", return_value=broken),
             self.assertRaises(StatsInvalid),
@@ -482,23 +507,31 @@ class AddByHandTest(ExpeditionTestCase):
     def test_the_random_pick_is_one_die_of_the_site_s_roller(self):
         """Pinned as a browser test pins a roll: the beast is the one the
         bestiary's own pick names for that die, and the die is kept."""
-        expected_draws = RollerDraws(Roller(seed=77), purpose=RANDOM_BEAST_PURPOSE)
+        drawn = Roller(seed=77)
+        expected_draws = RollerDraws(drawn, purpose=RANDOM_BEAST_PURPOSE)
         expected = pick_base(rng=expected_draws)
+        varying = RollerDraws(drawn, purpose=VARIATION_PURPOSE)
+        for _each in range(2):
+            varied_fields(expected, varying)
         with pinned_dice(77):
             event, encounter = self.add(count=2)
         self.assertEqual(
             {figure.beast for figure in encounter.figures.all()}, {expected}
         )
         self.assertEqual(
-            event.payload[PAYLOAD_ROLLS], roll_payload(expected_draws.records)
+            event.payload[PAYLOAD_ROLLS],
+            roll_payload([*expected_draws.records, *varying.records]),
         )
-        (die,) = event.payload[PAYLOAD_ROLLS]
+        die = event.payload[PAYLOAD_ROLLS][0]
         self.assertEqual(die["specification"], f"1d{catalog_queryset().count()}")
         self.assertEqual(die["purpose"], RANDOM_BEAST_PURPOSE)
 
-    def test_a_beast_named_rolls_no_die(self):
+    def test_a_beast_named_rolls_no_die_to_pick_it(self):
         event, _encounter = self.add(name=self.beast.name)
-        self.assertNotIn(PAYLOAD_ROLLS, event.payload)
+        self.assertEqual(
+            {die["purpose"] for die in event.payload[PAYLOAD_ROLLS]},
+            {VARIATION_PURPOSE},
+        )
 
     def test_a_name_the_bestiary_lacks_is_refused(self):
         with self.assertRaises(ExpeditionRefusal) as refused:
@@ -511,7 +544,7 @@ class AddByHandTest(ExpeditionTestCase):
 
     def test_a_generated_variant_is_not_offered_by_its_name(self):
         """Only the catalog's own beasts: a figure's ``beast`` is always
-        what Vary may start from."""
+        the catalog's, which is what it is varied from."""
         variant = generate_variant(self.beast)
         with self.assertRaises(ExpeditionRefusal):
             self.add(name=variant.name)
@@ -540,9 +573,10 @@ class AddByHandTest(ExpeditionTestCase):
                 if not pool.exists():
                     continue
                 with self.subTest(category=category, difficulty=difficulty):
-                    _event, encounter = self.add(
-                        category=category, difficulty=difficulty
-                    )
+                    with bestiary_numbers():
+                        _event, encounter = self.add(
+                            category=category, difficulty=difficulty
+                        )
                     figure = encounter.figures.get()
                     assert figure.beast is not None
                     self.assertIn(figure.beast, pool)
@@ -922,11 +956,22 @@ class FigurePoolsTest(FigureTestCase):
             self.assertEqual(self.fresh(figure).fatigue_damage, 0)
 
 
-class VaryTest(FigureTestCase):
-    def vary(self, figure=None):
-        return encounters.vary_figure(
-            self.expedition.pk, self.game_master, (figure or self.wolf).pk
+class ArrivalTest(ExpeditionTestCase):
+    """A monster arrives with its numbers varied from its beast's (#598)."""
+
+    def arrive(self, count=1, seed=31, **beast_fields):
+        """Stand beasts by hand with the site's own dice, pinned: the line,
+        the beast and the figures."""
+        slug = str(beast_fields.get("slug", "test-wolf"))
+        beast = Beast.objects.filter(slug=slug).first() or consistent_beast(
+            **beast_fields
         )
+        with pinned_dice(seed):
+            event = encounters.add_beasts(
+                self.expedition.pk, self.game_master, name=beast.slug, count=count
+            )
+        encounter = Encounter.objects.get(pk=event.payload[PAYLOAD_ENCOUNTER])
+        return event, beast, list(encounter.figures.order_by("pk"))
 
     def assert_within_the_bounds_of(self, base, stats):
         """Every varied number is within the bestiary's bound of the base's."""
@@ -938,50 +983,35 @@ class VaryTest(FigureTestCase):
                 self.assertGreaterEqual(stats[name], min(low, high))
                 self.assertLessEqual(stats[name], max(low, high))
 
-    def test_a_varied_figure_is_within_the_bestiary_s_bounds_of_its_beast(self):
-        base = base_of(self.wolf)
-        event = self.vary()
-        wolf = self.fresh()
-        self.assert_within_the_bounds_of(base, wolf.stats)
-        self.assertEqual(event.kind, KIND_FIGURE_VARIED)
+    def test_each_is_within_the_bestiary_s_bounds_and_has_its_own_draw(self):
+        event, beast, figures = self.arrive(count=8)
+        for figure in figures:
+            self.assert_within_the_bounds_of(beast, figure.stats)
+        self.assertGreater(
+            len({json.dumps(figure.stats, sort_keys=True) for figure in figures}), 1
+        )
         self.assertTrue(event.undoable)
-        self.assertEqual(event.payload[PAYLOAD_BEFORE], stats_of(base))
-        self.assertEqual(event.payload[PAYLOAD_AFTER], wolf.stats)
         # Nothing was saved to the bestiary, and its beast is untouched.
         self.assertEqual(Beast.objects.filter(is_generated=True).count(), 0)
-        self.assertEqual(stats_of(Beast.objects.get(pk=base.pk)), stats_of(base))
-        # Its packmate keeps the catalog's numbers.
-        self.assertEqual(self.fresh(self.mate).stats, stats_of(base))
+        self.assertEqual(stats_of(Beast.objects.get(pk=beast.pk)), stats_of(beast))
 
     def test_the_variation_is_drawn_with_the_site_s_roller_and_every_die_kept(self):
-        """Pinned as a browser test pins a roll: the figure's numbers are
-        the bestiary generator's for those dice, and the dice are in the
-        event. A Vary that changed nothing, or drew from anywhere else,
-        fails this."""
-        base = base_of(self.wolf)
+        event, beast, (wolf,) = self.arrive(seed=31)
         expected_draws = RollerDraws(Roller(seed=31), purpose=VARIATION_PURPOSE)
-        expected = varied_fields(base, expected_draws)
-        self.assertNotEqual({**stats_of(base), **expected}, stats_of(base))
-
-        with pinned_dice(31):
-            event = self.vary()
-
-        self.assertEqual(self.fresh().stats, {**stats_of(base), **expected})
+        expected = varied_fields(beast, expected_draws)
+        self.assertNotEqual({**stats_of(beast), **expected}, stats_of(beast))
+        self.assertEqual(wolf.stats, {**stats_of(beast), **expected})
         self.assertEqual(
             event.payload[PAYLOAD_ROLLS], roll_payload(expected_draws.records)
         )
-        self.assertTrue(event.payload[PAYLOAD_ROLLS])
         for die in event.payload[PAYLOAD_ROLLS]:
             self.assertEqual(die["purpose"], VARIATION_PURPOSE)
-        # The same dice again give the same figure: nothing else was drawn on.
-        with pinned_dice(31):
-            self.vary()
-        self.assertEqual(self.fresh().stats, {**stats_of(base), **expected})
 
     def test_a_number_with_one_value_it_could_come_to_rolls_no_die(self):
         """A stat too small to vary (its band is a single number) is not
-        rolled for, so no die is shown that decided nothing."""
-        (small,) = self.stand(
+        rolled for, so no die is shown that decided nothing, and the line
+        does not say numbers were varied when none could be."""
+        event, beast, (mite,) = self.arrive(
             slug="test-mite",
             name="Test Mite",
             strength=2,
@@ -992,130 +1022,43 @@ class VaryTest(FigureTestCase):
             charisma=1,
             movement=2,
         )
-        base = base_of(small)
-        self.assertEqual(base.stops, 0)
-        with pinned_dice(5):
-            event = self.vary(small)
-        # Every one of its numbers has a band of one value; nothing to roll.
+        self.assertEqual(beast.stops, 0)
         self.assertEqual(event.payload[PAYLOAD_ROLLS], [])
+        self.assertEqual(mite.stats, stats_of(beast))
         self.assertEqual(
-            {name: self.fresh(small).stats[name] for name in ("strength", "movement")},
-            {"strength": 2, "movement": 2},
+            event.message,
+            words().log.beasts_added.format(name=beast.name, count=1),
         )
 
     def test_what_is_varied_is_the_bestiary_generator_s_own_arithmetic(self):
-        base = base_of(self.wolf)
+        beast = consistent_beast()
         varied = {
-            "strength": base.strength + 1,
-            "dexterity": base.dexterity,
-            "intelligence": base.intelligence,
-            "wisdom": base.wisdom,
-            "constitution": base.constitution,
-            "charisma": base.charisma,
-            "movement": base.movement,
-            "stops": base.stops,
-            FATIGUE_POOL: base.fatigue_pool + 2,
-            BODY_POOL: base.body_pool,
-            "armour_tier": base.armour_tier,
+            "strength": beast.strength + 1,
+            FATIGUE_POOL: beast.fatigue_pool + 2,
         }
         with patch.object(encounters, "varied_fields", return_value=varied) as vary:
-            event = self.vary()
+            _event, _beast, (wolf,) = self.arrive()
         ((asked_of, _rng),) = (call.args for call in vary.call_args_list)
-        self.assertEqual(asked_of, base)
-        self.assertEqual(self.fresh().stats, {**stats_of(base), **varied})
-        # One line for each number that changed, and none for the rest.
-        self.assertEqual(len(event.lines), 2)
+        self.assertEqual(asked_of, beast)
+        self.assertEqual(wolf.stats, {**stats_of(beast), **varied})
 
     @with_fixed_wording
-    def test_the_log_names_each_number_that_changed(self):
-        base = base_of(self.wolf)
-        varied = {
-            **{
-                name: getattr(base, name)
-                for name in (
-                    "strength",
-                    "dexterity",
-                    "intelligence",
-                    "wisdom",
-                    "constitution",
-                    "charisma",
-                    "movement",
-                    "stops",
-                    BODY_POOL,
-                    "armour_tier",
-                )
-            },
-            FATIGUE_POOL: base.fatigue_pool + 2,
-        }
-        with patch.object(encounters, "varied_fields", return_value=varied):
-            event = self.vary()
-        said = words()
-        self.assertEqual(
-            event.lines,
-            [
-                said.log.stat_change.format(
-                    stat=said.party_panel.fatigue,
-                    before=base.fatigue_pool,
-                    after=base.fatigue_pool + 2,
-                )
-            ],
-        )
+    def test_the_encounter_s_own_line_says_once_that_numbers_were_varied(self):
+        event, beast, _figures = self.arrive(count=3)
+        said = words().log
         self.assertEqual(
             event.message,
-            said.log.figure_varied.format(
-                name=self.wolf.display_name, species=base.name
+            said.numbers_varied.format(
+                line=said.beasts_added.format(name=beast.name, count=3)
             ),
         )
+        self.assertEqual(event.lines, [])
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED])
 
-    def test_varying_again_starts_from_the_catalog_and_never_compounds(self):
-        base = base_of(self.wolf)
-        for _again in range(25):
-            self.vary()
-            self.assert_within_the_bounds_of(base, self.fresh().stats)
-
-    def test_its_attacks_abilities_and_wounds_stay_as_they_were(self):
-        encounters.set_figure_pools(
-            self.expedition.pk, self.game_master, self.wolf.pk, fatigue=4
-        )
-        lost = self.fresh().fatigue_damage
-        self.vary()
-        wolf = self.fresh()
-        self.assertEqual(wolf.stats[ATTACKS], base_of(self.wolf).attacks)
-        self.assertEqual(
-            wolf.stats[SPECIAL_ABILITIES], base_of(self.wolf).special_abilities
-        )
-        self.assertEqual(wolf.fatigue_damage, lost)
-        self.assertEqual(wolf.display_name, self.wolf.display_name)
-
-    def test_a_figure_whose_beast_is_gone_keeps_its_numbers_and_is_not_varied(self):
-        before = dict(self.wolf.stats)
-        base_of(self.wolf).delete()
-        wolf = self.fresh()
-        self.assertIsNone(wolf.beast)
-        self.assertEqual(wolf.stats, before)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.vary()
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.vary_no_base.format(name=wolf.display_name),
-        )
-        # It still fights from its own numbers: its pools are still its own.
-        encounters.set_figure_pools(
-            self.expedition.pk, self.game_master, wolf.pk, body=1
-        )
-        self.assertEqual(self.fresh().current_body, 1)
-        (group,) = encounter_groups(self.expedition)
-        self.assertEqual([card.can_vary for card in group.cards], [False, False])
-
-    def test_a_figure_that_does_not_stand_here_is_not_found(self):
-        for whose, figure in self.not_standing_here().items():
-            before = dict(figure.stats)
-            with (
-                self.subTest(whose=whose),
-                self.assertRaises(ExpeditionFigure.DoesNotExist),
-            ):
-                self.vary(figure)
-            self.assertEqual(self.fresh(figure).stats, before)
+    def test_its_attacks_and_abilities_are_its_beast_s(self):
+        _event, beast, (wolf,) = self.arrive(special_abilities="Howls.")
+        self.assertEqual(wolf.stats[ATTACKS], beast.attacks)
+        self.assertEqual(wolf.stats[SPECIAL_ABILITIES], beast.special_abilities)
 
 
 class RemoveTest(FigureTestCase):
@@ -1165,7 +1108,6 @@ class GroupsTest(ExpeditionTestCase):
             [figure.pk for figure in second],
         )
         card = oldest.cards[0]
-        self.assertTrue(card.can_vary)
         self.assertEqual(
             [reading.score for reading in card.attributes],
             [

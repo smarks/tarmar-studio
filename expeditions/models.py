@@ -127,15 +127,20 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_DAMAGE_SET,
 )
 
+#: Kinds no longer written, whose old lines are still read and undone, so
+#: they need no sentence: each line keeps the words it was written in. A
+#: figure varied by hand went when monsters began to arrive varied (#598).
+RETIRED_KINDS = frozenset({KIND_FIGURE_VARIED})
+
 #: The kinds whose sentence is kept with the rest of its feature's words, in
 #: a table of its own under the kind's name, and not in ``[log]``: the
 #: wording file's table for each, by kind.
 KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_character"}
 
 #: The kinds a later undo may hand back, each with a payload that says what
-#: to put back: a pool set (a member's or a monster's), a figure varied, a
-#: stat block refined and a person's table roll hold what was there before
-#: and after; a change to the day count holds the count before and after,
+#: to put back: a pool set (a member's or a monster's), a figure varied (on an
+#: old line), a stat block refined and a person's table roll hold what was
+#: there before and after; a change to the day count holds the count before and after,
 #: and the terrain set on the days panel the terrain before and after;
 #: figures generated, by an encounter's roll or by hand, beasts or people,
 #: name the encounter they stand in; a character made at random for the party
@@ -348,7 +353,7 @@ class ExpeditionEvent(models.Model):
     kind = models.CharField(max_length=40)
     message = models.TextField()
     # What the log shows under the message, each line as the server wrote
-    # it: the rolls that led to an encounter, a varied figure's new numbers,
+    # it: the rolls that led to an encounter, a refined figure's new numbers,
     # and later the engine's own event lines for an action.
     lines = models.JSONField(default=list, blank=True)
     payload = models.JSONField(default=dict, blank=True)
@@ -456,11 +461,12 @@ class ExpeditionFigure(models.Model):
 
     **A monster** has a stat block of its own. ``stats`` is a copy of the
     beast's numbers taken when the figure is generated
-    (:mod:`expeditions.figures`), and the figure is read from that copy
-    alone: the ``beast`` link is provenance, and what Vary starts from. So
-    deleting a beast from the bestiary cannot disarm a figure, and changing a
-    figure changes nothing in the bestiary. The board's ``BattleCombatant``
-    treats a beast the same way. Its wounds are stored here as the loss, for
+    (:mod:`expeditions.figures`), with those the bestiary varies drawn again
+    for it as it arrives (:mod:`expeditions.encounters`), and the figure is
+    read from that copy alone: the ``beast`` link is provenance. So deleting
+    a beast from the bestiary cannot disarm a figure, and changing a figure
+    changes nothing in the bestiary. The board's ``BattleCombatant`` treats a
+    beast the same way. Its wounds are stored here as the loss, for
     the reason ``Character`` stores them that way.
 
     **A person** is a real generated character (``character``), as the board's

@@ -1,0 +1,9 @@
+{% comment %}
+One encounter's heading: what it is and who is on its list now, with the dead
+named (#591). Drawn with the monsters panel, and again, as a card of its own,
+with the answer to a person's sheet saved in the edit panel, where the death
+it counts can be recorded and only their card is redrawn. Takes group
+(expeditions.encounters.EncounterGroup) and monsters_words.
+{% endcomment %}
+{% load wording %}
+<h3 class="expedition-encounter-title" data-expedition-card="encounter-title-{{ group.encounter.pk }}">{% if group.listed is None %}{{ group.encounter.entry_name }}{% else %}{% filled monsters_words.encounter_title entry=group.encounter.entry_name count=group.listed as title %}{% if group.dead %}{% filled monsters_words.encounter_title_dead title=title dead=group.dead %}{% else %}{{ title }}{% endif %}{% endif %}</h3>

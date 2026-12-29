@@ -10,7 +10,6 @@ from django.utils import timezone
 
 from battle.models import Battle
 from characters.models import Character
-from common.rolling import pinned_dice
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
@@ -56,6 +55,7 @@ from expeditions.wording import words
 from .helpers import (
     LiveBoard,
     begin_next_turn,
+    line_of_a_vary,
     pair,
     roll_member_save,
     survival_save_showing,
@@ -863,7 +863,12 @@ class UndoEveryKindTest(FightTestCase):
                 self.wolf.pk,
                 {WAS: block_mark(before), STOPS: before[STOPS] + 2},
             ),
-            encounters.vary_figure(self.expedition.pk, self.game_master, self.wolf.pk),
+            # One written by the Vary control, which is gone (#598).
+            line_of_a_vary(
+                ExpeditionFigure.objects.get(pk=self.wolf.pk),
+                self.game_master,
+                {**before, STOPS: before[STOPS] + 3},
+            ),
         ]
         if person_tables.person_tables_page() is not None:
             made.append(
@@ -1219,16 +1224,12 @@ class UndoEveryKindTest(FightTestCase):
         self.assert_changed_since()
 
     def test_a_figure_varied_and_one_refined_get_their_stat_block_back(self):
+        """A line the Vary control wrote, which is gone (#598), is still read
+        and undone."""
         before = dict(self.wolf.stats)
-        for seed in range(1, 50):
-            with pinned_dice(seed):
-                varied = encounters.vary_figure(
-                    self.expedition.pk, self.game_master, self.wolf.pk
-                )
-            self.wolf.refresh_from_db()
-            if self.wolf.stats != before:
-                break
-            ExpeditionEvent.objects.filter(pk=varied.pk).update(undoable=False)
+        varied = line_of_a_vary(
+            self.wolf, self.game_master, {**before, STOPS: before[STOPS] + 3}
+        )
         self.assert_undone(varied)
         self.wolf.refresh_from_db()
         self.assertEqual(self.wolf.stats, before)

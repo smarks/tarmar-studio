@@ -18,6 +18,7 @@ from django.utils.html import escape
 
 from battle.generation import generate_character
 from battle.models import Battle, BattleCombatant
+from bestiary.generation import varied_fields
 from characters import services as character_services
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.embedding import embedded_sheet_address
@@ -28,8 +29,12 @@ from common.rolling import Roller, pinned_dice, roll_payload
 from common.test_helpers import main_of, make_beast
 from encounters.generation import TERRAINS, generate_encounter
 from expeditions import encounters, groups, services
+from expeditions.cards import (
+    encounter_title_name,
+    figure_card_name,
+    member_card_name,
+)
 from expeditions.combat import note_sheet_changed
-from expeditions.encounter_views import figure_card_name
 from expeditions.encounters import (
     PAYLOAD_CHARACTER_RETIRED,
     PAYLOAD_CHARACTERS_RETIRED,
@@ -48,10 +53,10 @@ from expeditions.models import (
 )
 from expeditions.panels import drawn
 from expeditions.seating import figure_ref, member_ref
-from expeditions.services import TAKEN_AT, TAKEN_CHARACTER, ExpeditionRefusal
+from expeditions.services import TAKEN_AT, TAKEN_CHARACTER
 from expeditions.views import CARD_CHANGE_PANELS, PANEL_COMBAT
 from expeditions.wording import words
-from parties.models import PartyMembership
+from parties.models import PartyMembership, seat_character
 
 from .helpers import ExpeditionTestCase, pair
 from .test_encounter_views import found
@@ -248,11 +253,21 @@ class RolledBandTest(PeopleTestCase):
         self.assertEqual(len({figure.character_id for figure in people}), len(people))
 
     def test_a_head_that_fights_as_a_beast_is_a_monster_like_any_other(self):
-        _event, encounter, _rolled, _expected = self.roll()
+        drawn = []
+
+        def keep(base, draws):
+            drawn.append(varied_fields(base, draws))
+            return drawn[-1]
+
+        with mock.patch.object(encounters, "varied_fields", side_effect=keep):
+            _event, encounter, _rolled, _expected = self.roll()
         monsters = [figure for figure in encounter.figures.all() if figure.is_monster]
-        for figure in monsters:
+        # Each arrives varied, by a draw of its own (#598).
+        for figure, numbers in zip(
+            sorted(monsters, key=lambda figure: figure.pk), drawn, strict=True
+        ):
             self.assertEqual(figure.beast, self.wolf_beast)
-            self.assertEqual(figure.stats, stats_of(self.wolf_beast))
+            self.assertEqual(figure.stats, {**stats_of(self.wolf_beast), **numbers})
             self.assertIsNone(figure.character)
 
     def test_a_row_the_page_has_no_section_for_stands_nothing_as_before(self):
@@ -317,13 +332,11 @@ class PersonFigureTest(PeopleTestCase):
         assert card.person is not None and card.person.condition is not None
         self.assertTrue(card.person.shown)
         self.assertEqual(card.attributes, [])
-        self.assertFalse(card.can_vary)
         condition = self.character().condition
         assert condition is not None
         self.assertEqual(card.person.condition.fatigue, condition.fatigue)
         content = self.page()
         self.assertIn(f"{condition.fatigue}/{condition.fatigue_maximum}", content)
-        self.assertNotIn(self.url("figure_vary", self.person.pk), content)
         self.assertIn(self.encounter.strength, content)
 
     def test_their_name_opens_their_sheet_in_the_edit_panel(self):
@@ -371,7 +384,13 @@ class PersonFigureTest(PeopleTestCase):
         response = self.sheet_changed(self.person.pk)
         self.assertEqual(response.status_code, 200)
         answer = response.json()
-        self.assertEqual(list(answer["cards"]), [figure_card_name(self.person.pk)])
+        self.assertEqual(
+            list(answer["cards"]),
+            [
+                figure_card_name(self.person.pk),
+                encounter_title_name(self.encounter.pk),
+            ],
+        )
         self.assertIn(
             f"{condition.fatigue - 1}/{condition.fatigue_maximum}",
             answer["cards"][figure_card_name(self.person.pk)],
@@ -380,6 +399,27 @@ class PersonFigureTest(PeopleTestCase):
         # No log line is written, and none is said.
         self.assertNotIn("said", answer)
         self.assertEqual(self.kinds(), kinds)
+
+    def test_a_death_recorded_on_their_sheet_is_counted_in_the_heading(self):
+        """Only their card is drawn again for a sheet saved, and the heading
+        that counts the dead is not on it (#591)."""
+        Character.objects.filter(pk=self.person.character_id).update(is_alive=False)
+        answer = self.sheet_changed(self.person.pk).json()
+        heading = answer["cards"][encounter_title_name(self.encounter.pk)]
+        (group,) = encounter_groups(self.expedition)
+        self.assertEqual(group.dead, 1)
+        said = words().monsters_panel
+        self.assertIn(
+            escape(
+                said.encounter_title_dead.format(
+                    title=said.encounter_title.format(
+                        entry=self.encounter.entry_name, count=group.listed
+                    ),
+                    dead=1,
+                )
+            ),
+            heading,
+        )
 
     def test_a_save_of_their_sheet_marks_the_dice_held_with_them(self):
         with mock.patch("expeditions.views.note_sheet_changed") as noted:
@@ -438,14 +478,6 @@ class PersonFigureTest(PeopleTestCase):
             {"fatigue": condition.fatigue_maximum + 1},
         )
         self.assertEqual(over.status_code, 400)
-
-    def test_a_person_is_not_varied(self):
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            encounters.vary_figure(self.expedition.pk, self.game_master, self.person.pk)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.vary_person.format(name=self.person.display_name),
-        )
 
     def test_removed_their_generated_character_goes_with_them(self):
         event = encounters.remove_figure(
@@ -836,3 +868,149 @@ class PersonFigureTest(PeopleTestCase):
         self.assertIn(self.person.display_name, content)
         self.assertNotIn(self.url("figure_pools", self.person.pk), content)
         self.assertNotIn(self.url("figure_remove", self.person.pk), content)
+
+
+class PersonInThePartyTest(PeopleTestCase):
+    """A character can be a person met and a member of the party at once, so
+    every answer that draws one card of theirs draws the other and the heading
+    that counts the dead (#591)."""
+
+    def setUp(self):
+        super().setUp()
+        _event, self.encounter, _rolled, _expected = self.roll()
+        self.person = self.people(self.encounter)[0]
+        assert self.person.character_id is not None
+        self.character_id = self.person.character_id
+        seat_character(self.expedition.party, self.character_id, by=self.game_master)
+        self.login_as(self.game_master)
+
+    def assert_draws_both(self, response, dead: int = 0) -> dict[str, str]:
+        """The answer holds their row, their card among the monsters and the
+        heading, which counts ``dead`` of them."""
+        self.assertEqual(response.status_code, 200, response.content)
+        cards = response.json()["cards"]
+        title_name = encounter_title_name(self.encounter.pk)
+        self.assertEqual(
+            set(cards),
+            {
+                member_card_name(self.character_id),
+                figure_card_name(self.person.pk),
+                title_name,
+            },
+        )
+        (group,) = encounter_groups(self.expedition)
+        said = words().monsters_panel
+        title = said.encounter_title.format(
+            entry=self.encounter.entry_name, count=group.listed
+        )
+        if dead:
+            title = said.encounter_title_dead.format(title=title, dead=dead)
+        heading = cards[title_name].split("</h3>")[0].rsplit(">", 1)[1]
+        self.assertEqual(unescape(heading), title)
+        return cards
+
+    def member(self, name: str, data=None):
+        return self.post_json(self.url(name, self.character_id), data or {})
+
+    def figure(self, name: str, data=None):
+        return self.post_json(self.url(name, self.person.pk), data or {})
+
+    def maximum_fatigue(self) -> int:
+        condition = Character.objects.get(pk=self.character_id).condition
+        assert condition is not None
+        return condition.fatigue_maximum
+
+    def test_from_their_row_a_death_and_a_revive(self):
+        self.assert_draws_both(
+            self.member("member_mark_dead", {"cause": "A fall"}), dead=1
+        )
+        self.assert_draws_both(self.member("member_revive"))
+
+    def test_from_their_row_their_pools(self):
+        maximum = self.maximum_fatigue()
+        cards = self.assert_draws_both(
+            self.member("member_pools", {"fatigue": maximum - 1})
+        )
+        self.assertIn(
+            f"{maximum - 1}/{maximum}", cards[figure_card_name(self.person.pk)]
+        )
+
+    def test_from_their_row_their_sheet_saved(self):
+        Character.objects.filter(pk=self.character_id).update(is_alive=False)
+        self.assert_draws_both(self.member("member_sheet_changed"), dead=1)
+
+    def test_from_their_figure_their_sheet_saved(self):
+        Character.objects.filter(pk=self.character_id).update(is_alive=False)
+        self.assert_draws_both(self.figure("figure_sheet_changed"), dead=1)
+
+    def test_from_their_figure_their_pools(self):
+        maximum = self.maximum_fatigue()
+        cards = self.assert_draws_both(
+            self.figure("figure_pools", {"fatigue": maximum - 1})
+        )
+        self.assertIn(
+            f"{maximum - 1}/{maximum}", cards[member_card_name(self.character_id)]
+        )
+
+    def test_from_their_figure_a_new_name(self):
+        self.assert_draws_both(self.figure("figure_rename", {"name": "Black Tom"}))
+
+    def test_from_their_figure_the_tables_rolled(self):
+        with pinned_dice(5):
+            response = self.figure("figure_tables_roll")
+        self.assert_draws_both(response)
+
+
+class DeletedDeadTest(PeopleTestCase):
+    """A death outlasts the sheet: the list still names them, so the heading
+    still counts them (#591)."""
+
+    def setUp(self):
+        super().setUp()
+        _event, self.encounter, _rolled, _expected = self.roll()
+        self.person = self.people(self.encounter)[0]
+        self.login_as(self.game_master)
+
+    def card(self):
+        (group,) = encounter_groups(self.expedition)
+        return next(card for card in group.cards if card.figure.pk == self.person.pk)
+
+    def dead(self) -> int:
+        (group,) = encounter_groups(self.expedition)
+        return group.dead
+
+    def drawn(self) -> str:
+        response = self.post_json(self.url("figure_sheet_changed", self.person.pk), {})
+        return response.json()["cards"][figure_card_name(self.person.pk)]
+
+    def mark(self, **fields):
+        Character.objects.filter(pk=self.person.character_id).update(**fields)
+
+    def test_dead_and_deleted_is_still_counted_and_said(self):
+        self.mark(is_alive=False, is_deleted=True)
+        self.assertEqual(self.dead(), 1)
+        card = self.drawn()
+        self.assertIn(words().combat_panel.dead, card)
+        self.assertIn(escape(words().monsters_panel.person_gone), card)
+        # Nothing is offered that a deleted character would refuse.
+        self.assertNotIn("/combat/revive/", card)
+        self.assertNotIn("/combat/mark-dead/", card)
+
+    def test_deleted_alive_is_not_counted(self):
+        self.mark(is_deleted=True)
+        self.assertEqual(self.dead(), 0)
+        self.assertIsNone(self.card().fall)
+
+    def test_dead_and_unfinished_is_counted_and_said_and_can_be_revived(self):
+        self.mark(is_alive=False, strength=None)
+        character = Character.objects.get(pk=self.person.character_id)
+        self.assertFalse(character.is_complete)
+        self.assertEqual(self.dead(), 1)
+        card = self.drawn()
+        self.assertIn(words().combat_panel.dead, card)
+        self.assertIn("/combat/revive/", card)
+        response = self.post_json(
+            self.url("fighter_revive"), {"fighter": figure_ref(self.person.pk)}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.dead(), 0)

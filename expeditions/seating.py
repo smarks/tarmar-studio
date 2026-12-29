@@ -187,13 +187,16 @@ class Fall:
 
 def fall_of(figure: CombatantState) -> Fall:
     """How a seated figure has fallen, read off the figure the engine holds."""
-    said = words().combat_panel
     if figure.active:
         return Fall(state="", is_dead=False)
-    return Fall(
-        state=said.unconscious if figure.alive else said.dead,
-        is_dead=not figure.alive,
-    )
+    if not figure.alive:
+        return fall_of_the_dead()
+    return Fall(state=words().combat_panel.unconscious, is_dead=False)
+
+
+def fall_of_the_dead() -> Fall:
+    """How the dead are said to have fallen."""
+    return Fall(state=words().combat_panel.dead, is_dead=True)
 
 
 def save_due(figure: CombatantState) -> bool:

@@ -63,6 +63,7 @@ from parties.refusal_words import refusal_words as parties_refusal_words
 
 from . import days as day_count
 from . import initiative, person_tables, services
+from .cards import CardFinder, member_cards
 from .combat import arc_choices, combat_table, note_sheet_changed
 from .due import bench_drawn
 from .encounters import (
@@ -161,11 +162,6 @@ DAYS_STOOD_PANELS = drawn(PANEL_DAYS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
 #: A terrain set: the days panel says how days are now checked, and the
 #: encounters panel's terrain starts at it.
 TERRAIN_CHANGE_PANELS = drawn(PANEL_DAYS, PANEL_ENCOUNTERS, PANEL_LOG)
-#: A change to one member draws that member's card again and no other part
-#: of the party panel: what is being typed on another card, or in the search,
-#: stays as it is.
-MEMBER_CARD_TEMPLATE = "expeditions/_party_row.html"
-
 #: What the days endpoint reads off its body: one step, the count outright, or
 #: the terrain the party is in.
 DAYS_STEP = "step"
@@ -615,26 +611,15 @@ def panels_answer(
     return said_answer(request, pk, heading_of(event), names)
 
 
-def member_card_name(character_id: int) -> str:
-    """What the page calls a member's card (``data-expedition-card``)."""
-    return f"member-{character_id}"
-
-
-#: How a card is found to be drawn: given the dashboard's context as it now
-#: stands, the card's name on the page, its template and what the template
-#: needs beside that context; or ``None`` when the card is no longer there.
-CardFinder = Callable[[dict[str, Any]], tuple[str, str, dict[str, Any]] | None]
-
-
-def _drawn_card(
-    request: HttpRequest, context: dict[str, Any], card_context: CardFinder
+def _drawn_cards(
+    request: HttpRequest, context: dict[str, Any], find: CardFinder
 ) -> dict[str, str]:
-    """One card's markup by its name on the page; empty when it has gone."""
-    found = card_context(context)
-    if found is None:
-        return {}
-    name, template, its_own = found
-    return {name: render_to_string(template, {**context, **its_own}, request=request)}
+    """The cards' markup by their names on the page; empty when the one asked
+    for has gone."""
+    return {
+        name: render_to_string(template, {**context, **its_own}, request=request)
+        for name, template, its_own in find(context)
+    }
 
 
 def card_answer(
@@ -645,8 +630,9 @@ def card_answer(
     *,
     logged: bool = True,
 ) -> JsonResponse:
-    """The answer to a change to one card: that card drawn again, with the
-    log and the combat panel (:data:`CARD_CHANGE_PANELS`).
+    """The answer to a change to one card: that card drawn again, with any
+    other that reads the same record (:mod:`expeditions.cards`), the log and
+    the combat panel (:data:`CARD_CHANGE_PANELS`).
 
     The rest of the card's panel is not sent and so is not drawn again: a
     figure being typed on another card, or a name in a search, is left
@@ -656,13 +642,13 @@ def card_answer(
         request: The request, for who is looking.
         pk: The expedition's primary key.
         said: What the page says of the change: the log line it wrote.
-        card_context: Finds the card.
+        card_context: Finds the cards.
         logged: False when nothing changed and nothing was written to the
             log: no panel but the survival saves, which the card links to, is
             then drawn again.
     """
     context = _read_again(request, pk)
-    cards = _drawn_card(request, context, card_context)
+    cards = _drawn_cards(request, context, card_context)
     drawn_again = _rendered(
         request, context, CARD_CHANGE_PANELS if logged else (PANEL_SAVES,)
     )
@@ -676,7 +662,7 @@ def sheet_changed_answer(
     card_context: CardFinder,
 ) -> JsonResponse:
     """The answer to a character's sheet saved in the dashboard's edit panel
-    (#427, #576): their card and the combat panel, drawn again.
+    (#427, #576): their cards and the combat panel, drawn again.
 
     The sheet saves through its own endpoints, which know nothing of the
     expedition, so the dashboard says so here and is answered with what the
@@ -692,14 +678,14 @@ def sheet_changed_answer(
         expedition: The expedition, which the caller has found the character
             on.
         character_id: The character whose sheet it is.
-        card_context: Finds their card.
+        card_context: Finds their cards.
 
     Raises:
         NotAMember: They left the dashboard while the answer was drawn.
     """
     note_sheet_changed(expedition, character_id)
     context = _read_again(request, expedition.pk)
-    cards = _drawn_card(request, context, card_context)
+    cards = _drawn_cards(request, context, card_context)
     if not cards:
         raise services.NotAMember
     return JsonResponse(
@@ -726,27 +712,8 @@ def member_card_answer(
         request,
         pk,
         heading_of(event),
-        lambda context: _member_card(context, character_id),
+        lambda context: member_cards(context, character_id),
     )
-
-
-def _member_card(
-    context: dict[str, Any], character_id: int
-) -> tuple[str, str, dict[str, Any]] | None:
-    """A member's card to draw (:data:`CardFinder`), or ``None`` when the
-    party panel has no row for them.
-
-    Args:
-        context: The dashboard's context (:func:`dashboard_context`).
-        character_id: The member's character.
-    """
-    row = next(
-        (row for row in context["members"] if row.character.pk == character_id),
-        None,
-    )
-    if row is None:
-        return None
-    return member_card_name(character_id), MEMBER_CARD_TEMPLATE, {"row": row}
 
 
 def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, Any]:
@@ -1134,7 +1101,7 @@ def member_sheet_changed(
         request,
         expedition,
         character_id,
-        lambda context: _member_card(context, character_id),
+        lambda context: member_cards(context, character_id),
     )
 
 

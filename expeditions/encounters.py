@@ -3,8 +3,9 @@
 Nothing here is made up. An encounter is rolled on the site's own wilderness
 tables (:func:`encounters.generation.generate_encounter`) with the site's
 roller, a monster is a copy of a bestiary beast's numbers
-(:func:`expeditions.figures.stats_of`), and a variation and a random pick are
-the bestiary generator's own (:func:`bestiary.generation.varied_fields`,
+(:func:`expeditions.figures.stats_of`) varied as it arrives, and that
+variation and a random pick are the bestiary generator's own
+(:func:`bestiary.generation.varied_fields`,
 :func:`~bestiary.generation.pick_base`), drawn with the same roller
 (:class:`common.rolling.RollerDraws`). A person, whether a head of a band
 the canon's group tables split or one added by hand for a calling, is a
@@ -19,7 +20,7 @@ holds the expedition's row locked while it works.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,7 +73,6 @@ from .models import (
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REMOVED,
     KIND_FIGURE_RENAMED,
-    KIND_FIGURE_VARIED,
     KIND_PEOPLE_ADDED,
     Encounter,
     Expedition,
@@ -80,7 +80,7 @@ from .models import (
     ExpeditionFigure,
     Seat,
 )
-from .seating import Fall, NotSeated, fall_of, figure_ref, seated
+from .seating import Fall, NotSeated, fall_of, fall_of_the_dead, figure_ref, seated
 from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
@@ -186,13 +186,34 @@ def _free_names(species: str, count: int, taken: set[str]) -> list[str]:
     return names
 
 
+def _arrival_stats(beast: Beast, draws: RollerDraws) -> dict[str, Any]:
+    """The stat block one monster of ``beast`` arrives with (#598).
+
+    A copy of the beast's numbers with those the bestiary varies drawn again
+    by its own arithmetic (:func:`bestiary.generation.varied_fields`): one
+    die for each number that has more than one value it could come to.
+
+    Args:
+        beast: The catalog beast.
+        draws: The site's dice, which keep every die thrown.
+
+    Raises:
+        StatsInvalid: The block is not one a figure may be stored with.
+    """
+    stats = {**stats_of(beast), **varied_fields(beast, draws)}
+    validate_stats(stats)
+    return stats
+
+
 def _stand(
-    expedition: Expedition, encounter: Encounter, beast: Beast, count: int
+    expedition: Expedition,
+    encounter: Encounter,
+    beast: Beast,
+    count: int,
+    draws: RollerDraws,
 ) -> list[ExpeditionFigure]:
     """Stand ``count`` figures of ``beast`` in ``encounter``, each with its
-    own copy of the beast's numbers."""
-    stats = stats_of(beast)
-    validate_stats(stats)
+    own numbers, varied from the beast's (:func:`_arrival_stats`)."""
     names = _free_names(beast.name, count, _taken_names(expedition))
     return ExpeditionFigure.objects.bulk_create(
         ExpeditionFigure(
@@ -201,7 +222,7 @@ def _stand(
             beast=beast,
             species=beast.name,
             display_name=name,
-            stats=stats_of(beast),
+            stats=_arrival_stats(beast, draws),
         )
         for name in names
     )
@@ -294,6 +315,7 @@ def _stand_group(
     composition: GroupComposition,
     actor: Any,
     roller: Roller,
+    draws: RollerDraws,
 ) -> list[ExpeditionFigure]:
     """Stand each head of a band the group tables made.
 
@@ -318,7 +340,7 @@ def _stand_group(
                 beast=beast,
                 species=beast.name,
                 display_name=name,
-                stats=stats_of(beast),
+                stats=_arrival_stats(beast, draws),
             )
             figure.save()
         else:
@@ -428,11 +450,12 @@ def roll_encounter_on(
         created_by=actor,
     )
     figures: list[ExpeditionFigure] = []
+    draws = RollerDraws(roller, purpose=VARIATION_PURPOSE)
     if entry.beast_slug is not None:
         beast = _catalog_beast(entry.name, entry.beast_slug)
-        figures = _stand(expedition, encounter, beast, rolled.count or 1)
+        figures = _stand(expedition, encounter, beast, rolled.count or 1, draws)
     elif composition is not None:
-        figures = _stand_group(expedition, encounter, composition, actor, roller)
+        figures = _stand_group(expedition, encounter, composition, actor, roller, draws)
     return record_event(
         expedition,
         KIND_ENCOUNTER_ROLLED,
@@ -443,6 +466,7 @@ def roll_encounter_on(
             PAYLOAD_ROLLS: roll_payload(rolls),
         },
         lines=chain,
+        within=_varied_said(draws),
         terrain=terrain,
         entry=entry.name,
         count=rolled.count_label,
@@ -453,6 +477,13 @@ def roll_encounter_on(
 RANDOM_BEAST_PURPOSE = "random beast"
 PERSON_NAME_PURPOSE = "person's name"
 VARIATION_PURPOSE = "variation"
+
+
+def _varied_said(draws: RollerDraws) -> str:
+    """What an encounter's line is said within: that its monsters' numbers
+    were varied, said once for them all; ``""`` when no die was thrown to
+    vary any."""
+    return words().log.numbers_varied if draws.records else ""
 
 
 def _beast_by_name(name: str) -> Beast:
@@ -489,9 +520,13 @@ def _stand_by_hand(
     count: int,
     *,
     chain: list[str],
-    draws: RollerDraws | None = None,
+    picked: Sequence[RollRecord] = (),
 ) -> ExpeditionEvent:
-    """Stand ``count`` of ``beast`` as an encounter added by hand, and log it."""
+    """Stand ``count`` of ``beast`` as an encounter added by hand, and log it.
+
+    ``picked`` is the dice that chose the beast, kept in the event's payload
+    before those that varied each monster's numbers.
+    """
     encounter = Encounter.objects.create(
         expedition=expedition,
         entry_name=beast.name,
@@ -501,19 +536,19 @@ def _stand_by_hand(
         day=expedition.days_in_wilderness,
         created_by=actor,
     )
-    figures = _stand(expedition, encounter, beast, count)
-    payload: dict[str, Any] = {
-        PAYLOAD_ENCOUNTER: encounter.pk,
-        PAYLOAD_FIGURES: [figure.pk for figure in figures],
-    }
-    if draws is not None:
-        payload[PAYLOAD_ROLLS] = roll_payload(draws.records)
+    draws = RollerDraws(Roller(), purpose=VARIATION_PURPOSE)
+    figures = _stand(expedition, encounter, beast, count, draws)
     return record_event(
         expedition,
         KIND_BEASTS_ADDED,
         actor=actor,
-        payload=payload,
+        payload={
+            PAYLOAD_ENCOUNTER: encounter.pk,
+            PAYLOAD_FIGURES: [figure.pk for figure in figures],
+            PAYLOAD_ROLLS: roll_payload([*picked, *draws.records]),
+        },
         lines=chain,
+        within=_varied_said(draws),
         name=beast.name,
         count=count,
     )
@@ -594,7 +629,7 @@ def add_random_beasts(
             beast,
             count,
             chain=[_random_pick_line(category, difficulty)],
-            draws=draws,
+            picked=draws.records,
         )
 
 
@@ -1005,62 +1040,6 @@ def stat_labels() -> dict[str, str]:
     }
 
 
-def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEvent:
-    """Vary a figure's numbers within the bestiary's bounds.
-
-    Always from the catalog beast the figure was generated from, never from
-    the numbers it has now, so varying twice does not walk away from the
-    catalog. Its attacks, its special abilities and what it has lost stay as
-    they are. The arithmetic is the bestiary generator's own, drawn with the
-    site's roller: one die for each number that has more than one value it
-    could come to, each kept in the event's payload.
-
-    Returns:
-        The log line; under it, each number that changed.
-
-    Raises:
-        ExpeditionFigure.DoesNotExist: No such figure stands here.
-        ExpeditionRefusal: The figure's beast is no longer in the bestiary.
-    """
-    with locked(expedition_id, actor) as expedition:
-        figure = standing_figure(expedition, figure_id)
-        if not figure.is_monster:
-            raise ExpeditionRefusal(
-                words().refusals.vary_person.format(name=figure.display_name)
-            )
-        if figure.beast is None:
-            raise ExpeditionRefusal(
-                words().refusals.vary_no_base.format(name=figure.display_name)
-            )
-        before = dict(figure.stats)
-        draws = RollerDraws(Roller(), purpose=VARIATION_PURPOSE)
-        after = {**before, **varied_fields(figure.beast, draws)}
-        saved = save_on_record(figure)
-        figure.stats = after
-        figure.save(update_fields=["stats"])
-        change = words().log.stat_change
-        lines = [
-            change.format(stat=label, before=before[name], after=after[name])
-            for name, label in stat_labels().items()
-            if before[name] != after[name]
-        ]
-        return record_event(
-            expedition,
-            KIND_FIGURE_VARIED,
-            actor=actor,
-            payload={
-                PAYLOAD_FIGURE: figure.pk,
-                PAYLOAD_BEFORE: before,
-                PAYLOAD_AFTER: after,
-                PAYLOAD_ROLLS: roll_payload(draws.records),
-                **last_save_change(saved, figure),
-            },
-            lines=lines,
-            name=figure.display_name,
-            species=figure.species,
-        )
-
-
 def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEvent:
     """Take one figure off the dashboard for good.
 
@@ -1153,8 +1132,6 @@ class FigureCard:
         figure: The figure.
         attributes: A monster's six attributes, named as the sheet
             abbreviates them; none for a person.
-        can_vary: Whether it is a monster the catalog still has the beast
-            to vary from.
         person: For a person, their character's reading; ``None`` for a
             monster.
         numbers: A monster's whole numbers, as the Refine form's boxes; none
@@ -1165,7 +1142,8 @@ class FigureCard:
         ref: How the page names the figure as a fighter
             (:func:`expeditions.seating.figure_ref`).
         fall: How it has fallen, if it has: unconscious or dead
-            (:func:`expeditions.seating.fall_of`); ``None`` for a person who cannot be seated.
+            (:func:`expeditions.seating.fall_of`); ``None`` for a living person
+            who cannot be seated.
         battles: The live battles on the hex board that hold a person, the
             oldest first (:func:`expeditions.services.live_fights`); empty
             for none.
@@ -1173,7 +1151,6 @@ class FigureCard:
 
     figure: ExpeditionFigure
     attributes: list[AttributeReading]
-    can_vary: bool
     person: PersonReading | None = None
     numbers: tuple[NumberBox, ...] = ()
     block_mark: str = ""
@@ -1199,12 +1176,19 @@ def _person_reading(figure: ExpeditionFigure) -> PersonReading:
 
 
 def _fall(figure: ExpeditionFigure) -> Fall | None:
-    """How a figure has fallen, as the engine would seat it now; ``None``
-    for a person whose character is unfinished or gone."""
+    """How a figure has fallen, as the engine would seat it now.
+
+    A person whose character is unfinished or deleted cannot be seated, so the
+    engine says nothing of them; a death their record holds is still said, and
+    ``None`` is every other such person.
+    """
     try:
         return fall_of(seated(Seat(figure=figure), 1))
     except NotSeated:
-        return None
+        character = figure.character
+        if character is None or character.is_alive:
+            return None
+        return fall_of_the_dead()
 
 
 def _card(
@@ -1215,7 +1199,6 @@ def _card(
         return FigureCard(
             figure=figure,
             attributes=[],
-            can_vary=False,
             person=_person_reading(figure),
             ref=ref,
             fall=fall,
@@ -1230,7 +1213,6 @@ def _card(
         ref=ref,
         fall=fall,
         attributes=attribute_readings(figure.stats),
-        can_vary=figure.beast_id is not None,
         numbers=tuple(number_boxes(figure.stats)),
         block_mark=block_mark(figure.stats),
     )
@@ -1242,6 +1224,20 @@ class EncounterGroup:
 
     encounter: Encounter
     cards: list[FigureCard]
+
+    @property
+    def listed(self) -> int | None:
+        """How many its heading counts: who is on the list now, the dead
+        among them (#591). For a row that stands no figure, which has no
+        list, how many appeared, or ``None`` when its row has no dice."""
+        if self.encounter.stood_figures:
+            return len(self.cards)
+        return self.encounter.count
+
+    @property
+    def dead(self) -> int:
+        """How many of those on the list are dead, as their cards say."""
+        return sum(card.fall is not None and card.fall.is_dead for card in self.cards)
 
     @property
     def has_people(self) -> bool:

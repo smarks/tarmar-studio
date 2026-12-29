@@ -19,6 +19,7 @@ from common.signed_numbers import signed
 from common.test_helpers import create_character, main_of
 from expeditions import combat, encounters, services, views, workbench
 from expeditions import days as day_count
+from expeditions.cards import encounter_title_name
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.combat_views import (
     ACTION_PANELS,
@@ -714,7 +715,6 @@ class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
         self.kael_at_the_wolf()
         cases = (
             (self.url("figure_pools", self.wolf.pk), {"fatigue": "2"}),
-            (self.url("figure_vary", self.wolf.pk), {}),
             (self.url("beasts_add"), {"beast": self.wolf.species, "count": 1}),
             (self.url("party_remove", self.mira.pk), {}),
             (self.url("figure_remove", self.wolf.pk), {}),
@@ -1243,8 +1243,14 @@ class TheSavesInEveryAnswerTest(CombatPanelTestCase):
                 answer["saves_waiting"][place],
             )
         self.assertIn(f'#expedition-saves-rolls-{ref}"', answer["saves_waiting"][ref])
-        for card in answer.get("cards", {}).values():
-            self.assertIn(f'#expedition-saves-rolls-{ref}"', card)
+        # A person's heading is drawn with their card, and names no save.
+        headings = {
+            encounter_title_name(encounter.pk)
+            for encounter in self.expedition.encounters.all()
+        }
+        for name, card in answer.get("cards", {}).items():
+            if name not in headings:
+                self.assertIn(f'#expedition-saves-rolls-{ref}"', card)
         return answer
 
     def shown_on(self, markup: str) -> str:

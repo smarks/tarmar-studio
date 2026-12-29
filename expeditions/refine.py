@@ -8,8 +8,8 @@ to the shape a stat block has, an armour tier the rules name and a weapon
 class the combat matrix has a row for. An attack's damage is text, as the
 bestiary writes it, and may be prose.
 
-Only the figure changes. The bestiary's beast is untouched, and Vary still
-starts from it.
+Only the figure changes: the bestiary's beast is untouched, and the next
+monster of it is varied from the beast, not from this one.
 """
 
 from __future__ import annotations
