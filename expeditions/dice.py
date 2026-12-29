@@ -159,17 +159,12 @@ class Owed:
 
     Attributes:
         specification: The roll as the engine asked for it (``"2d6+2"``).
-        purpose: What it is for, in the engine's word (``"damage"``); for a
-            die of a quick archer's second shot in the same action, that
-            word in the configured words for the second shot
-            (:func:`expeditions.table.play`).
+        purpose: What it is for, in the engine's word (``"damage"``).
         dice: The dice alone, which is what is thrown (``"2d6"``).
         minimum: The least those dice can show.
         maximum: The most.
         modifier: What is added to the dice, by the roll itself and by the
             engine: stated dice are the dice alone.
-        note: The engine's own word on the roll, when it gave one (which of
-            a critical's damage rolls this is), else ``""``.
     """
 
     specification: str
@@ -178,7 +173,6 @@ class Owed:
     minimum: int
     maximum: int
     modifier: int
-    note: str
 
 
 class DieOwed(Exception):
@@ -451,7 +445,6 @@ class _Asked:
             minimum=thrown.minimum,
             maximum=thrown.maximum,
             modifier=own + self.modifier,
-            note=self.outcome or "",
         )
 
     def stated(self, total: int) -> RollRecord:

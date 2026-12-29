@@ -26,7 +26,7 @@ from expeditions.seating import DEFENDING, DODGING, seated
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
-from .helpers import action_shown, response_wanted
+from .helpers import action_shown, response_wanted, set_stance
 from .older_release import hold_the_old_way
 from .test_encounter_views import found
 from .test_resolve import Named
@@ -42,9 +42,7 @@ class AStanceAlreadyHeldTestCase(ResolveTestCase):
     a figure that holds one does not offer to take it again."""
 
     def takes(self, stance: str) -> None:
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, stance, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, stance, True)
 
     def wolf_stance(self) -> tuple[bool, bool]:
         # A seat an undo has handed back holds no stance.
@@ -53,9 +51,7 @@ class AStanceAlreadyHeldTestCase(ResolveTestCase):
         return figure.defending, figure.dodging
 
     def lets_go(self, stance: str) -> None:
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, stance, False
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, stance, False)
 
     def attack_chosen(self) -> workbench.WorkbenchReading:
         """Kael's attack on the wolf chosen, and no response touched."""
@@ -153,9 +149,7 @@ class TheStanceShownIsKeptTest(AStanceAlreadyHeldTestCase):
 class AStanceSwappedTest(ResolveTestCase):
     def test_defend_chosen_over_a_dodge_held_and_undo_hands_the_dodge_back(self):
         """Kael can do both: the one chosen replaces the one held."""
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, DODGING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, DODGING, True)
         self.assertEqual(self.kael_stance(), STANCES[DODGING])
         self.chosen(DEFENDING)
         event = self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
@@ -359,9 +353,8 @@ class EveryWayAStanceChangesTest(TheLastActIsShownTestCase):
         self.assertEqual(self.second_shows(), workbench.RESPONSE_NONE)
         self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         self.assertEqual(self.wolf_stance(), STANCES[DEFENDING])
-        self.assertEqual(self.second_shows(), DEFENDING)
-        with self.another_game_master():
-            self.answers(workbench.RESPONSE_NONE)
+        # Kael has acted, so there is no response to show until the undo.
+        self.assertEqual(self.second_shows(), "")
         self.undo_last()
         self.assertEqual(self.wolf_stance(), (False, False))
         self.assertEqual(self.second_shows(), "")
@@ -456,9 +449,8 @@ class AStanceChangedUnderAPageTest(TheLastActIsShownTestCase):
 class TheFormSendsWhatItShowsTest(WorkbenchPanelTestCase):
     def test_the_modifier_changed_on_the_page_chooses_no_response(self):
         """The page's own form, Defend checked in it because the wolf holds
-        it; let go of on the wolf's card, the page checks nothing."""
-        stance = {"fighter": self.wolf_ref, "stance": DEFENDING}
-        self.post("stance", {**stance, "taken": "1"})
+        it; once the wolf lets go of it, the page checks nothing."""
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         bench = self.bench()
         for given in (
             {"actor": self.kael_ref},
@@ -476,9 +468,10 @@ class TheFormSendsWhatItShowsTest(WorkbenchPanelTestCase):
             bench = self.bench(answer.json()["panels"]["combat"])
         self.assertEqual(self.form(bench)["response"], DEFENDING)
         self.assertEqual(self.form(bench)["modifier"], "2")
-        answer = self.post("stance", {**stance, "taken": "0"})
-        bench = self.bench(answer.json()["panels"]["combat"])
-        self.assertNotIn("response", self.form(bench))
+        set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, False
+        )
+        self.assertNotIn("response", self.form(self.bench()))
 
 
 class AResponseThatChangesNothingTest(AStanceAlreadyHeldTestCase):

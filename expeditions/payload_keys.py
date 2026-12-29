@@ -14,8 +14,9 @@ models, and a line's model reads from it whether a stance could be undone.
 SEATS = "seats"
 #: How a line keeps a seat's table state before and after what it did: an
 #: action, for each of its two figures; a turn begun, for each seat the turn
-#: changed (``expeditions.seating.TURN_TABLE_STATES``); and a stance that took
-#: a fighter's action, which keeps the first beside what every stance's line
-#: keeps. Undo reads both.
+#: changed (``expeditions.seating.TURN_TABLE_STATES``); and what a fighter did
+#: that took no action (``expeditions.free_options``). An older line, of a
+#: Defend or a Dodge taken on a fighter's card, keeps the first alone. Undo
+#: reads both.
 TABLE_STATE_BEFORE = "table_state_before"
 TABLE_STATE_AFTER = "table_state_after"

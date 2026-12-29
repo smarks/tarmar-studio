@@ -14,6 +14,7 @@ from encounters.generation import TERRAINS
 from expeditions import (
     combat,
     encounters,
+    free_options,
     new_character,
     person_tables,
     refine,
@@ -46,7 +47,7 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.refine import WAS
-from expeditions.seating import LAST_SHOT_SPENT, OFF_BALANCE
+from expeditions.seating import DODGING, LAST_SHOT_SPENT, OFF_BALANCE
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal, locked
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
@@ -54,12 +55,14 @@ from expeditions.wording import words
 from .helpers import (
     LiveBoard,
     begin_next_turn,
+    do_freely,
     line_of_a_vary,
     pair,
     roll_member_save,
+    set_stance,
     survival_save_showing,
 )
-from .older_release import set_damage_the_old_way
+from .older_release import set_damage_the_old_way, set_stance_on_the_card
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -394,7 +397,7 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         # Field by field: what the table put down since stays, and the
         # fumble's penalty, which the line being undone gave, goes.
         self.act(A_FUMBLE_OFF_BALANCE)
-        combat.set_stance(
+        set_stance_on_the_card(
             self.expedition.pk, self.game_master, self.wolf_ref, combat.PRONE, True
         )
         line = self.undo()
@@ -405,16 +408,16 @@ class UndoABlowTest(LiveBoard, FightTestCase):
 
     def test_a_field_changed_again_since_is_left_and_the_undo_says_so(self):
         """The wolf defends through the engine's own option, then lets the
-        stance go by its button: the undo of the option finds nothing of its
+        stance go: the undo of the option finds nothing of its
         own left to take back, and does not put the stance back on."""
         defended = self.act([], letter="k")
         self.assertEqual(
             Seat.objects.get(figure=self.wolf).table_state, {combat.DEFENDING: True}
         )
-        combat.set_stance(
+        set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, combat.DEFENDING, False
         )
-        combat.set_stance(
+        set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, combat.DODGING, True
         )
         # As one written before a stance could be undone, passed over.
@@ -640,6 +643,15 @@ class PutBackTest(SimpleTestCase):
                     undo._put_back(now, before, after, turns), (kept, left)
                 )
 
+    def test_a_stance_the_action_ended_does_not_come_back_once_its_turn_is_over(self):
+        before, after = {DODGING: True, "a": 1}, {"a": 2}
+        for stances_over, kept in ((False, before), (True, {"a": 1})):
+            with self.subTest(stances_over=stances_over):
+                self.assertEqual(
+                    undo._put_back(after, before, after, stances_over=stances_over),
+                    (kept, False),
+                )
+
 
 class TheLineThePageNamedTest(FightTestCase):
     """Undo takes back the line the page said it would, and no other."""
@@ -806,14 +818,11 @@ class UndoEveryKindTest(FightTestCase):
         seat = Seat.objects.get(expedition=self.expedition, member=self.kael)
         seat.table_state = {**seat.table_state, LAST_SHOT_SPENT: True}
         seat.save()
-        (card,) = (
-            card
-            for card in combat.combat_table(self.expedition).party
-            if card.ref == combat.member_ref(self.kael.pk)
-        )
-        assert card.ready is not None
-        return combat.make_ready(
-            self.expedition.pk, self.game_master, card.ref, card.ready.seen
+        return do_freely(
+            self.expedition.pk,
+            self.game_master,
+            combat.member_ref(self.kael.pk),
+            free_options.READY_AGAIN,
         )
 
     def damage_set_by_hand(self, missed: ExpeditionEvent) -> ExpeditionEvent:
@@ -843,7 +852,7 @@ class UndoEveryKindTest(FightTestCase):
             self.kael_made_ready(),
             self.roll_initiative_as_shown(),
             self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),
-            combat.set_stance(
+            set_stance(
                 self.expedition.pk,
                 self.game_master,
                 self.wolf_ref,

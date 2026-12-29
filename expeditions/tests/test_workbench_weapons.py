@@ -41,7 +41,7 @@ from expeditions.seating import (
 from expeditions.table import ENGINE_PAYLOAD, play
 from expeditions.wording import words
 
-from .helpers import pair, with_fixed_wording
+from .helpers import pair, set_stance, with_fixed_wording
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 from .test_workbench_resolve import ResolveTestCase
@@ -137,9 +137,7 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         from: the mace in hand, the broadsword dropped at his feet. It is his
         action for the turn, aimed at nobody: the workbench moves on (#520),
         and the wolf's Defend is left as it was."""
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         wolf_state = Seat.objects.get(figure=self.wolf).table_state
         self.facing_the_wolf()
         event = self.take(CHANGE)
@@ -184,9 +182,7 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         which the change made, goes with it."""
         self.chosen()
         self.resolve_now(Named((self.hit() - 1,)))
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         kael_before = self.kael_seat()
         wolf_state = Seat.objects.get(figure=self.wolf).table_state
         self.assertIs(wolf_state.get(DEFENDING), True)
@@ -381,7 +377,7 @@ class AStanceFacingATargetTest(WeaponsTestCase):
     def takes_stance(
         self, letter: str, stance: str, wolf_stance: str, **facts: str
     ) -> None:
-        combat.set_stance(
+        set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, wolf_stance, True
         )
         wolf_state = Seat.objects.get(figure=self.wolf).table_state

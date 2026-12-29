@@ -22,7 +22,7 @@ from expeditions.seating import DEFENDING, figure_ref, member_ref
 from expeditions.services import ExpeditionRefusal
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard, waits_for_initiative
+from .helpers import LiveBoard, set_stance, waits_for_initiative
 from .test_resolve import Named
 from .test_workbench_resolve import ResolveTestCase
 
@@ -102,9 +102,7 @@ class ByDefaultTest(FirstMoverTestCase):
 
     def test_one_who_has_acted_is_passed_over(self) -> None:
         self.in_order()
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True)
         self.assertEqual(self.actor(), self.mira_ref)
 
     def test_the_first_who_falls_gives_way_and_comes_back(self) -> None:
@@ -266,9 +264,7 @@ class HeldByABattleTest(FirstMoverTestCase):
         )
         self.assertIn("Mira", standing.question)
         for ref in (self.kael_ref, self.wolf_ref):
-            combat.set_stance(
-                self.expedition.pk, self.game_master, ref, DEFENDING, True
-            )
+            set_stance(self.expedition.pk, self.game_master, ref, DEFENDING, True)
         self.assertTrue(workbench.turn_standing(self.fresh()).is_over)
         self.freed()
         standing = workbench.turn_standing(self.fresh())

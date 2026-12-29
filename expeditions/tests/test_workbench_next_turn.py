@@ -24,7 +24,13 @@ from expeditions.services import ExpeditionRefusal, MovedOn, live_fights
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard, action_shown, begin_next_turn, waits_for_initiative
+from .helpers import (
+    LiveBoard,
+    action_shown,
+    begin_next_turn,
+    set_stance,
+    waits_for_initiative,
+)
 from .older_release import hold_the_old_way
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
@@ -255,9 +261,7 @@ class WaitingForInitiativeTest(NextTurnTestCase):
     def test_one_who_acts_unchosen_gives_way_to_the_next(self):
         """A stance taken on the first mover's own card is their action."""
         self.begin(*MIRA_FIRST)
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.mira_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.mira_ref, DEFENDING, True)
         self.assert_on(self.rolled_order()[1])
 
     def test_a_game_master_who_began_the_turn_before_follows_into_this_one(self):
@@ -335,9 +339,7 @@ class TheFirstOfTheNewTurnTest(NextTurnTestCase):
         turn, which moves on."""
         self.begin(*MIRA_FIRST)
         for ref in (self.kael_ref, self.mira_ref, self.wolf_ref):
-            combat.set_stance(
-                self.expedition.pk, self.game_master, ref, DEFENDING, True
-            )
+            set_stance(self.expedition.pk, self.game_master, ref, DEFENDING, True)
         self.choose(actor=self.wolf_ref)
         self.assertNotEqual(self.read().actor_acted, "")
         self.begin(*MIRA_FIRST)

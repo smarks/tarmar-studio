@@ -37,8 +37,8 @@ const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
     EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, REOPEN_EXPEDITION, startExpedition, openExpeditionMenu, shutExpeditionMenu, endExpedition, addMember, memberRow, saveBox,
     figureCards, addBeastNamed, addPeople, pinnedBand, deleteExpeditionsNamed, inTheDatabase,
-    armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
-    chooseOnTheWorkbench, chooseThePricedAttack, DAYS_PANEL, daysThatMeetNothing,
+    armWithASword, COMBAT, PAIRING, WORKBENCH, partyCards, othersCards, fighterRef,
+    chooseOnTheWorkbench, chooseThePricedAttack, doOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
     onTheRecord, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
     BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW, openOthersInitiative,
     SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE, saveRow, savesOf, acceptEverySave,
@@ -149,10 +149,8 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         // workbench a blow written, whose pairing is listed, and the next
         // one chosen, a natural 20 typed for it with every roll it brings.
         const combat = page.locator(COMBAT);
-        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
-            combat.locator(`${OTHERS_SIDE} .expedition-stances button`).first().click()
-        ));
         const [memberRef, otherRef] = [await fighterRef(partyCards(page).first()), await fighterRef(othersCards(page).first())];
+        await doOnTheWorkbench(page, dashboard, otherRef, 'dodge');
         await chooseOnTheWorkbench(page, { actor: memberRef, target: otherRef });
         await typeAHit(page);
         // By the second of them: the first's stance took its action.

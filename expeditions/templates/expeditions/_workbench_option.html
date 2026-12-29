@@ -1,0 +1,19 @@
+{% comment %}
+One of the actor's options on the combat workbench, as a radio button: its name,
+and under it in small text its details, the same whether or not it is chosen; the
+attack chosen has where its bonus comes from there too (issue #595).
+
+Takes option (an expeditions.workbench.OptionChoice), bench and combat_words.
+{% endcomment %}
+{% load wording %}
+<label class="expedition-workbench-option" data-option="{{ option.letter }}"{% if option.attack %} data-option-attack{% endif %}>
+    <input type="radio" name="letter" value="{{ option.letter }}" aria-labelledby="expedition-option-{{ option.letter }}-name" aria-describedby="expedition-option-{{ option.letter }}-details" data-focus-key="workbench-letter-{{ option.letter }}"{% if option.chosen %} checked{% endif %}>
+    <span class="expedition-choice-words">
+        <span id="expedition-option-{{ option.letter }}-name">{{ option.name }}</span>
+        <span class="party-member-detail" id="expedition-option-{{ option.letter }}-details">
+            {% if option.chosen and option.attack %}{% with exchange=bench.exchange %}<span id="expedition-workbench-line" data-face="{{ exchange.face }}" data-target-number="{{ exchange.target_number }}" data-bonus="{{ exchange.bonus }}">{{ option.details }}</span>{% endwith %}{% elif option.details %}<span>{{ option.details }}</span>{% endif %}
+            {% if option.cost %}<span>{% filled combat_words.option_cost cost=option.cost %}</span>{% endif %}
+            {% if option.chosen and option.attack %}{% with exchange=bench.exchange %}<span class="expedition-choice-breakdown" id="expedition-workbench-breakdown" data-position-bonus="{{ exchange.position_bonus }}" data-priced-arc="{{ exchange.priced_arc }}">{{ exchange.breakdown }}</span>{% endwith %}{% endif %}
+        </span>
+    </span>
+</label>

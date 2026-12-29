@@ -27,7 +27,7 @@ stated of each (:class:`expeditions.models.Pairing`), each figure's stance
 
 Arranging the table (pairing, parting, stating an arc, a range or a
 modifier) writes no line in the log: it is where things stand, and the panel
-shows it. A stance taken and a turn begun are things that happened, and each
+shows it. A turn begun and combat ended are things that happened, and each
 writes its line.
 """
 
@@ -38,7 +38,7 @@ import json
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from typing import Any, TypeGuard
 
 import tarmar_rules
@@ -70,8 +70,6 @@ from .models import (
     KIND_DICE_SET_ASIDE,
     KIND_INITIATIVE_ROLLED,
     KIND_INITIATIVE_SET,
-    KIND_READIED,
-    KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
     ONE_TURN_KINDS,
@@ -82,7 +80,7 @@ from .models import (
     Seat,
     Workbench,
 )
-from .panels import ARRANGED_PANELS, TURN_PANELS
+from .panels import TURN_PANELS
 from .payload_keys import SEATS
 from .seating import (
     ACTION_STANCES,
@@ -91,7 +89,6 @@ from .seating import (
     FIGURE_REF,
     MEMBER_REF,
     PRONE,
-    SEAT_ID,
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
     TABLE_STATE_FLAGS,
@@ -106,7 +103,6 @@ from .seating import (
     seat_name,
     seat_ref,
     seated,
-    stance_in,
     weapon_held,
 )
 
@@ -114,7 +110,6 @@ from .seating import (
 from .seating import figure_ref as figure_ref
 from .seating import member_ref as member_ref
 from .services import (
-    PAYLOAD_CHARACTER,
     PAYLOAD_CLOSED,
     ExpeditionRefusal,
     MovedOn,
@@ -205,13 +200,11 @@ ON_THE_DASHBOARD: frozenset[str] = frozenset(
         SHEATHE_WEAPON,
     }
 )
-#: The stances a seat's controls set, by the engine's field names.
-STANCES: tuple[str, ...] = (DEFENDING, DODGING, PRONE)
 #: A modifier as the form sends it: a sign and a few ASCII digits.
 _SIGNED_NUMBER = re.compile(r"[+-]?[0-9]{1,3}")
 
 #: What stands between the parts of a mark a form sends back to say what it
-#: was showing (:func:`asked_mark`, :func:`ready_mark`).
+#: was showing (:func:`asked_mark`).
 MARK_JOINER = ","
 
 
@@ -243,26 +236,6 @@ def fighter_named(
     except (NotAMember, ExpeditionFigure.DoesNotExist):
         raise nobody from None
     raise nobody
-
-
-def _seat_made_for(expedition: Expedition, ref: object) -> tuple[Seat, bool]:
-    """The seat of the fighter a reference names, made if they have none,
-    and whether it was made now.
-
-    Raises:
-        ExpeditionRefusal: The reference names nobody at this table.
-    """
-    member, figure = fighter_named(expedition, ref)
-    if figure is not None:
-        return Seat.objects.get_or_create(
-            figure=figure, defaults={"expedition": expedition}
-        )
-    return Seat.objects.get_or_create(expedition=expedition, member=member)
-
-
-def _seat_for(expedition: Expedition, ref: object) -> Seat:
-    """The seat of the fighter a reference names (:func:`_seat_made_for`)."""
-    return _seat_made_for(expedition, ref)[0]
 
 
 def members_at_the_table(expedition: Expedition) -> list[Any]:
@@ -568,7 +541,8 @@ def hand_back_seats(seat_ids: Iterable[int]) -> None:
     begun through it and no weapon on the ground. Their fighters stay at the
     table, as they were before they had a seat. Called with the expedition's
     row locked, by :func:`hand_back_setup`, by the undo of a fighter's own
-    action, and by a stance pressed that changed nothing.
+    action, and by that of an option that took none
+    (:mod:`expeditions.free_options`).
     """
     for seat in Seat.objects.filter(pk__in=list(seat_ids)):
         if (
@@ -699,209 +673,27 @@ LET_GO_TARGET = "target"
 LET_GO_ROLLED = "rolled"
 
 
-#: A stance line's payload: whose seat, and what it keeps after the change;
-#: and the change itself, the stance and whether it was taken (lines written
-#: before 2026-12-24 hold the first two alone). The line of one that took a
-#: fighter's action (:data:`expeditions.seating.ACTION_STANCES`) keeps for its
-#: undo, beside them: the character whose seat it is, if it is one's; what the
-#: seat kept before the change (``TABLE_STATE_BEFORE``), which no other stance
-#: line holds and by which the line is known for one that could be undone; the
-#: stance in it that its undo puts back, which in an older line leaves out one
-#: that dice then held on the workbench had given; and the seat's primary key
-#: under ``SETUP_SEATS`` when the press made it.
+#: A stance line's payload: whose seat, by how the page names it, and what it
+#: keeps after the change; and the change itself, the stance and whether it was
+#: taken (lines written before 2026-12-24 hold the first two alone). A line
+#: that Undo takes back holds beside them the character whose seat it is, if it
+#: is one's; what the seat kept before the change (``TABLE_STATE_BEFORE``); the
+#: stance in it, one of :data:`expeditions.seating.ACTION_STANCES`; and the
+#: seat's primary key under ``SETUP_SEATS`` when the line's own press made it.
+#:
+#: The lines written since stances are chosen on the workbench
+#: (:mod:`expeditions.free_options`) also hold the seat's primary key
+#: (``SEAT_ID``), the state after under the key every other line has it by
+#: (``TABLE_STATE_AFTER``), and whether the fighter's action was used. Before
+#: that a fighter's card had a button for each stance: a line of one that took
+#: Defend or Dodge took the fighter's action, and holds no ``TABLE_STATE_AFTER``;
+#: any other holds no state before, and was never one Undo took back.
 STANCE_SEAT = "seat"
 STANCE_TABLE_STATE = "table_state"
 STANCE_CHANGED = "stance"
 STANCE_OF_ITS_OWN = "stance_of_its_own"
 STANCE_TAKEN = "taken"
-
-
-def _stance_words(stance: str, taken: bool) -> str:
-    """What the log says a figure did, for a stance taken or let go."""
-    said = words().combat_panel
-    return {
-        (DEFENDING, True): said.log_defending,
-        (DEFENDING, False): said.log_not_defending,
-        (DODGING, True): said.log_dodging,
-        (DODGING, False): said.log_not_dodging,
-        (PRONE, True): said.log_down,
-        (PRONE, False): said.log_standing,
-    }[(stance, taken)]
-
-
-def set_stance(
-    expedition_id: int, actor: Any, fighter: object, stance: object, taken: object
-) -> ExpeditionEvent | None:
-    """Have a figure take a stance or let it go: Defend, Dodge, or down.
-
-    Defend and Dodge are each a figure's action for its turn, so taking one
-    lets go of the other; the engine clears both when the next turn begins.
-    Down stays until the figure stands.
-
-    The same button lets a stance go again, but the action a Defend or a
-    Dodge took is spent all the same. So the line of one of those, and of no
-    other stance, can be undone until the turn is over
-    (:mod:`expeditions.undo`).
-
-    Asked for what already is (letting go of a stance not held, taking one
-    held), nothing is changed and nothing is logged, as the day count and a
-    rename do: the log never says a figure stood up who was never down.
-
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        fighter: The figure's reference (:func:`seat_ref`).
-        stance: One of :data:`STANCES`.
-        taken: True to take it, False to let it go; nothing else.
-
-    Returns:
-        The log line, or ``None`` when nothing changed.
-
-    Raises:
-        ExpeditionRefusal: The reference names nobody at this table, the
-            stance is not one, ``taken`` is neither true nor false, or the
-            figure is dead or unconscious and takes none.
-    """
-    with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition, actor)
-        seat, seat_made = _seat_made_for(expedition, fighter)
-        refusals = words().refusals
-        if stance not in STANCES:
-            raise ExpeditionRefusal(refusals.unknown_stance)
-        if not isinstance(taken, bool):
-            # Read loosely, anything that is not "taken" would let a stance go.
-            raise ExpeditionRefusal(refusals.stance_taken_unknown)
-        name = seat_name(seat)
-        try:
-            figure = seated(seat, ATTACKER_ID)
-        except NotSeated:
-            raise ExpeditionRefusal(refusals.not_seated.format(name=name)) from None
-        if not figure.active:
-            raise ExpeditionRefusal(refusals.stance_while_down.format(name=name))
-        setattr(figure, str(stance), taken)
-        if taken and stance == DEFENDING:
-            figure.dodging = False
-        if taken and stance == DODGING:
-            figure.defending = False
-        kept = kept_after(figure, seated(seat, ATTACKER_ID, with_table_state=False))
-        if kept == seat.table_state:
-            if seat_made:
-                # Nothing changed, so not even a seat is left behind.
-                hand_back_seats([seat.pk])
-            return None
-        before = seat.table_state
-        keep_table_state(seat, kept)
-        payload: dict[str, Any] = {
-            STANCE_SEAT: seat_ref(seat),
-            STANCE_TABLE_STATE: seat.table_state,
-            STANCE_CHANGED: stance,
-            STANCE_TAKEN: taken,
-        }
-        takes_the_action = taken and stance in ACTION_STANCES
-        if takes_the_action:
-            character = character_of(seat)
-            payload |= {
-                PAYLOAD_CHARACTER: None if character is None else character.pk,
-                TABLE_STATE_BEFORE: before,
-                STANCE_OF_ITS_OWN: stance_in(before),
-                SETUP_SEATS: [seat.pk] if seat_made else [],
-            }
-        return record_event(
-            expedition,
-            KIND_STANCE,
-            actor=actor,
-            payload=payload,
-            final=not takes_the_action,
-            name=name,
-            stance=_stance_words(str(stance), taken),
-        )
-
-
-def ready_mark(figure: CombatantState) -> str:
-    """How ready a fighter is to shoot, as one mark its card's "ready to
-    shoot again" sends back to say what it was showing (:func:`make_ready`):
-    the turns its weapon in hand has left to reload, and whether its last
-    shot is spent."""
-    return (
-        f"{figure.weapon.reload_turns_left}{MARK_JOINER}{int(figure.last_shot_spent)}"
-    )
-
-
-def is_spent(figure: CombatantState) -> bool:
-    """Whether a fighter has anything to be made ready: a weapon in hand
-    still being reloaded, or its last shot spent."""
-    return figure.weapon.reload_turns_left > 0 or figure.last_shot_spent
-
-
-def make_ready(
-    expedition_id: int, actor: Any, fighter: object, seen: object
-) -> ExpeditionEvent:
-    """Make a fighter ready to shoot again, by the Game Master's word: the
-    weapon in hand loaded, and a spent last shot given back, as the engine
-    readies a figure (``reload_turns_left`` to nothing, ``last_shot_spent``
-    let go).
-
-    The rules hold a fighter to its reload and to one last shot an
-    engagement; this is the Game Master lifting them, as a Game Master may
-    lift any rule the dashboard keeps. It writes its line, which Undo takes
-    back until a turn begins after it (:func:`expeditions.undo`). A weapon
-    thrown and lying at another figure's feet stays where it
-    lies: going to it is played at the table, and End combat clears it.
-
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        fighter: The fighter's reference (:func:`seat_ref`).
-        seen: How ready the card that asked was showing them
-            (:func:`ready_mark`): a card drawn before a shot or an undo
-            changed that would otherwise make ready a fighter its reader
-            never saw.
-
-    Returns:
-        The log line.
-
-    Raises:
-        ExpeditionRefusal: The reference names nobody at this table, the
-            fighter cannot be seated or is out of the fight (dead or
-            unconscious), the card showed them as they no longer are, or
-            there is nothing to make ready.
-    """
-    with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition, actor)
-        seat = _seat_for(expedition, fighter)
-        refusals = words().refusals
-        name = seat_name(seat)
-        try:
-            fresh = seated(seat, ATTACKER_ID, with_table_state=False)
-            figure = seated(seat, ATTACKER_ID)
-        except NotSeated:
-            raise ExpeditionRefusal(refusals.not_seated.format(name=name)) from None
-        if not figure.active:
-            raise ExpeditionRefusal(refusals.ready_while_down.format(name=name))
-        refuse_unless_seen(
-            seen,
-            ready_mark(figure),
-            refusals.ready_moved_on.format(name=name),
-            ARRANGED_PANELS,
-        )
-        if not is_spent(figure):
-            # The seat a press made, if it made one, goes with the refusal.
-            raise ExpeditionRefusal(refusals.ready_nothing.format(name=name))
-        figure.weapon = replace(figure.weapon, reload_turns_left=0)
-        figure.last_shot_spent = False
-        before = seat.table_state
-        keep_table_state(seat, kept_after(figure, fresh))
-        return record_event(
-            expedition,
-            KIND_READIED,
-            actor=actor,
-            payload={
-                SEAT_ID: seat.pk,
-                TABLE_STATE_BEFORE: before,
-                TABLE_STATE_AFTER: seat.table_state,
-            },
-            name=name,
-        )
+STANCE_TAKES_ACTION = "takes_action"
 
 
 def _turn_begun(expedition: Expedition, seat: Seat) -> dict[str, Any]:
@@ -1079,15 +871,28 @@ def set_initiative(
         )
 
 
-def close_the_turn_s_lines(expedition: Expedition) -> None:
+def close_the_turn_s_lines(expedition: Expedition, *, table_cleared: bool) -> None:
     """The turn is over, by the next begun or by End combat: Undo passes over
     the lines that mattered only in it (:data:`expeditions.models
     .ONE_TURN_KINDS`) from here, rather than offering one it would refuse or
     one whose undo would change nothing. Its initiative was played on, and
-    the action a stance took in it is nobody's to have back."""
-    expedition.events.filter(
-        kind__in=ONE_TURN_KINDS, undoable=True, undone_at__isnull=True
-    ).update(undoable=False)
+    the action a stance took in it is nobody's to have back.
+
+    A fighter gone down is down still in the next turn, so that line stays one
+    Undo takes back, until the table is cleared.
+
+    Args:
+        expedition: The expedition, its row locked.
+        table_cleared: Whether combat ended, and every seat's state with it.
+    """
+    over = [
+        line.pk
+        for line in expedition.events.filter(
+            kind__in=ONE_TURN_KINDS, undoable=True, undone_at__isnull=True
+        )
+        if table_cleared or line.payload.get(STANCE_CHANGED) != PRONE
+    ]
+    expedition.events.filter(pk__in=over).update(undoable=False)
 
 
 def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
@@ -1221,7 +1026,7 @@ def _begin_the_next_turn(expedition: Expedition, actor: Any) -> ExpeditionEvent:
     # the turn's start: the workbench's drafts let go of theirs.
     Workbench.objects.filter(expedition=expedition).update(response="")
     expedition.actions_due.all().delete()
-    close_the_turn_s_lines(expedition)
+    close_the_turn_s_lines(expedition, table_cleared=False)
     begun = record_event(
         expedition,
         KIND_TURN,
@@ -1291,7 +1096,7 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
         expedition.turn = 0
         expedition.initiative = {}
         expedition.save(update_fields=["turn", "initiative", "updated_at"])
-        close_the_turn_s_lines(expedition)
+        close_the_turn_s_lines(expedition, table_cleared=True)
         return record_event(
             expedition,
             KIND_COMBAT_ENDED,
@@ -1299,36 +1104,6 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
             payload={PAYLOAD_CLOSED: closed, "turn": turn},
             turn=turn,
         )
-
-
-@dataclass(frozen=True)
-class StanceControl:
-    """One of a card's stance buttons.
-
-    Attributes:
-        stance: Which stance, by the engine's field name.
-        takes: Whether a press takes it (True) or lets it go.
-        label: What the button says.
-    """
-
-    stance: str
-    takes: bool
-    label: str
-
-
-@dataclass(frozen=True)
-class ReadyControl:
-    """A card's "ready to shoot again": the Game Master's own override of a
-    reload and a spent last shot (:func:`make_ready`).
-
-    Attributes:
-        label: What the button says.
-        seen: How ready the card shows the fighter (:func:`ready_mark`),
-            which the button sends back.
-    """
-
-    label: str
-    seen: str
 
 
 @dataclass(frozen=True)
@@ -1345,13 +1120,7 @@ class FighterCard:
             member or a person whose character is unfinished or gone.
         state: The words for how they are: dead, unconscious, or ``""``.
         chips: The stances they hold, in words.
-        controls: The stance buttons they are offered; none for a fighter
-            who is not seated, or is dead or unconscious.
         is_dead: Whether they are dead, and so are set against nobody.
-        ready: The Game Master's "ready to shoot again", for a fighter in
-            the fight whose weapon in hand is being reloaded or whose last
-            shot is spent; else ``None``. How many turns the reload has left
-            is on its chip.
         carries_no_weapon: Said in place of the weapon in hand: their
             character has no weapon at all (``Character.carries_no_weapon``)
             and the table has given them none since: nothing in hand, none
@@ -1366,9 +1135,7 @@ class FighterCard:
     figure: CombatantState | None
     state: str = ""
     chips: tuple[str, ...] = ()
-    controls: tuple[StanceControl, ...] = ()
     is_dead: bool = False
-    ready: ReadyControl | None = None
     carries_no_weapon: bool = False
     battles: tuple[Battle, ...] = ()
 
@@ -1421,32 +1188,13 @@ def card_of(seat: Seat, fights: Mapping[int, tuple[Battle, ...]]) -> FighterCard
         )
         if held
     )
-    controls = tuple(
-        StanceControl(stance=stance, takes=not held, label=let_go if held else take)
-        for stance, held, take, let_go in (
-            (
-                DEFENDING,
-                figure.defending,
-                said.defend_button,
-                said.stop_defending_button,
-            ),
-            (DODGING, figure.dodging, said.dodge_button, said.stop_dodging_button),
-            (PRONE, figure.prone, said.down_button, said.stand_button),
-        )
-    )
     return FighterCard(
         ref=ref,
         name=name,
         figure=figure,
         state=fall.state,
         chips=chips,
-        controls=controls if figure.active else (),
         is_dead=fall.is_dead,
-        ready=(
-            ReadyControl(label=said.ready_button, seen=ready_mark(figure))
-            if figure.active and is_spent(figure)
-            else None
-        ),
         carries_no_weapon=(
             character is not None
             and character.carries_no_weapon

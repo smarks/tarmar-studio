@@ -100,14 +100,18 @@ class ActionDueTestCase(ResolveTestCase):
         due.save()
         return self.throw(*faces)
 
-    def purposes(self, reading: action_due.ActionReading) -> list[str]:
-        return [row.purpose for row in reading.rows]
+    def kinds_of(self, reading: action_due.ActionReading) -> list[str]:
+        """What each roll the action asks for is for."""
+        return [row.kind for row in reading.rows]
+
+    def faces_of(self, row: action_due.DieRow) -> tuple[int, ...] | None:
+        """Each die's face as it is kept; ``None`` for a total typed in."""
+        return SlotDie.read(
+            ActionDue.objects.get(key=self.drawn().key).rolls[row.slot]
+        ).die.faces
 
     def totals(self, reading: action_due.ActionReading) -> list[int | None]:
         return [row.total for row in reading.rows]
-
-    def second_shot(self, purpose: str) -> str:
-        return words().combat_panel.second_shot_purpose.format(purpose=purpose)
 
     def two_shots(self) -> None:
         """Kael's quick longbow at the wolf, chosen."""
@@ -151,10 +155,10 @@ class WhichRollsTest(ActionDueTestCase):
         hit = self.hit()
         reading = self.throw(hit, DAMAGE_FACE)
         attack, damage = reading.rows
-        self.assertEqual((attack.purpose, attack.total), (ATTACK_PURPOSE, hit))
+        self.assertEqual((attack.kind, attack.total), (ATTACK_PURPOSE, hit))
         self.assertEqual((attack.dice, attack.minimum, attack.maximum), ("1d20", 1, 20))
         self.assertEqual(attack.outcome, "hit")
-        self.assertEqual((damage.purpose, damage.total), (DAMAGE_PURPOSE, DAMAGE_FACE))
+        self.assertEqual((damage.kind, damage.total), (DAMAGE_PURPOSE, DAMAGE_FACE))
         self.assertEqual(reading.loss, (DAMAGE_FACE + damage.modifier, 0))
         self.assertEqual(reading.unneeded, ())
         self.assertFalse(reading.waiting)
@@ -166,7 +170,7 @@ class WhichRollsTest(ActionDueTestCase):
         self.assertEqual([row.outcome for row in reading.rows], ["miss"])
         self.assertEqual(reading.loss, (0, 0))
         (damage,) = reading.unneeded
-        self.assertEqual((damage.purpose, damage.total), (DAMAGE_PURPOSE, None))
+        self.assertEqual((damage.kind, damage.total), (DAMAGE_PURPOSE, None))
 
     def test_a_hit_made_a_miss_keeps_the_damage_number_out_of_use(self):
         self.chosen()
@@ -181,7 +185,7 @@ class WhichRollsTest(ActionDueTestCase):
         self.chosen()
         reading = self.throw(20, self.hit() - 1, DAMAGE_FACE, DAMAGE_FACE)
         self.assertEqual(
-            self.purposes(reading),
+            self.kinds_of(reading),
             [ATTACK_PURPOSE, CONFIRM_PURPOSE, DAMAGE_PURPOSE, DAMAGE_PURPOSE],
         )
         self.assertEqual(reading.loss[1], 0)
@@ -189,7 +193,7 @@ class WhichRollsTest(ActionDueTestCase):
     def test_a_severe_critical_asks_for_a_third_and_hurts_body(self):
         self.chosen()
         reading = self.throw(20, self.hit(), DAMAGE_FACE, DAMAGE_FACE, DAMAGE_FACE)
-        self.assertEqual(self.purposes(reading)[2:], [DAMAGE_PURPOSE] * 3)
+        self.assertEqual(self.kinds_of(reading)[2:], [DAMAGE_PURPOSE] * 3)
         self.assertEqual(len({row.slot for row in reading.rows}), 5)
         self.assertGreater(reading.loss[1], 0)
 
@@ -209,7 +213,7 @@ class WhichRollsTest(ActionDueTestCase):
             with self.subTest(actor=actor):
                 self.attack(actor, target)
                 reading = self.throw(1, 6)
-                self.assertEqual(self.purposes(reading), [ATTACK_PURPOSE, FUMBLE])
+                self.assertEqual(self.kinds_of(reading), [ATTACK_PURPOSE, FUMBLE])
                 self.assertEqual(reading.rows[0].outcome, FUMBLE)
                 self.assertEqual(reading.loss, (0, 0))
                 self.assertTrue(reading.lines)
@@ -219,12 +223,12 @@ class WhichRollsTest(ActionDueTestCase):
         hit = self.hit()
         reading = self.throw(hit, 1, hit, 2)
         self.assertEqual(
-            self.purposes(reading),
+            [(row.attack, row.kind) for row in reading.rows],
             [
-                ATTACK_PURPOSE,
-                DAMAGE_PURPOSE,
-                self.second_shot(ATTACK_PURPOSE),
-                self.second_shot(DAMAGE_PURPOSE),
+                (1, ATTACK_PURPOSE),
+                (1, DAMAGE_PURPOSE),
+                (2, ATTACK_PURPOSE),
+                (2, DAMAGE_PURPOSE),
             ],
         )
         self.assertEqual(self.totals(reading), [hit, 1, hit, 2])
@@ -237,10 +241,10 @@ class WhichRollsTest(ActionDueTestCase):
         hit, miss = self.hit(), A_MISS[0][0]
         reading = self.throw(miss, miss)
         self.assertEqual(
-            [(row.slot, row.purpose, row.total) for row in reading.unneeded],
+            [(row.slot, row.kind, row.total) for row in reading.unneeded],
             [
                 ("1-damage-1", DAMAGE_PURPOSE, None),
-                ("2-damage-1", self.second_shot(DAMAGE_PURPOSE), None),
+                ("2-damage-1", DAMAGE_PURPOSE, None),
             ],
         )
         reading = self.show("2-attack-1", hit, 2)
@@ -259,7 +263,7 @@ class WhichRollsTest(ActionDueTestCase):
             fatigue_damage=self.wolf.fatigue_maximum - 1
         )
         reading = self.throw(self.hit(), 6)
-        self.assertEqual(self.purposes(reading), [ATTACK_PURPOSE, DAMAGE_PURPOSE])
+        self.assertEqual(self.kinds_of(reading), [ATTACK_PURPOSE, DAMAGE_PURPOSE])
         self.assertEqual(reading.unneeded, ())
         self.assertGreater(reading.loss[0], 0)
 
@@ -269,7 +273,7 @@ class WhichRollsTest(ActionDueTestCase):
         assert read.exchange is not None
         self.assertEqual(read.exchange.face, 20)
         (damage,) = self.throw(19).unneeded
-        self.assertEqual((damage.slot, damage.note), ("1-damage-1", ""))
+        self.assertEqual(damage.slot, "1-damage-1")
 
     def test_what_an_action_costs_its_actor_is_told_apart_from_the_target_s(self):
         """No attack here costs its attacker anything today: one stood in for
@@ -326,7 +330,7 @@ class WhichRollsTest(ActionDueTestCase):
             reading = self.throw(self.hit(), DAMAGE_FACE, 4)
         last = reading.rows[-1]
         self.assertEqual(
-            (last.purpose, last.dice, last.total), (STAND_IN_PURPOSE, "1d10", 4)
+            (last.kind, last.dice, last.total), (STAND_IN_PURPOSE, "1d10", 4)
         )
 
     def test_an_action_of_the_actor_s_own_that_rolls_is_thrown_for(self):
@@ -337,7 +341,7 @@ class WhichRollsTest(ActionDueTestCase):
         with mock.patch.object(TableRunner, "execute_action", TableRunner.draw_dagger):
             reading = self.throw(3)
         (row,) = reading.rows
-        self.assertEqual((row.purpose, row.dice, row.total), ("draw dagger", "3d6", 9))
+        self.assertEqual((row.kind, row.dice, row.total), ("draw dagger", "3d6", 9))
         self.assertFalse(reading.aimed)
 
     def test_an_action_with_no_dice_has_no_rows_and_keeps_nothing(self):
@@ -535,7 +539,7 @@ class KeptDiceTest(ActionDueTestCase):
         self.attack(self.kael_ref, self.wolf_ref)
         self.throw(self.hit(), 4)
         damage = self.drawn().rows[1]
-        self.assertEqual((damage.dice, damage.faces), ("2d6", (4, 4)))
+        self.assertEqual((damage.dice, self.faces_of(damage)), ("2d6", (4, 4)))
         self.assertEqual(damage.total, 8)
 
     def test_a_second_game_master_is_shown_the_same_dice(self):

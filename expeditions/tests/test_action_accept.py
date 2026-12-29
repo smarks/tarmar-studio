@@ -186,7 +186,7 @@ class RollTest(PressTestCase):
         self.roll_again(DAMAGE_SLOT, 5)
         damage = self.change({DAMAGE_SLOT: 2}).rows[1]
         self.assertEqual(
-            (damage.total, damage.faces, damage.rolled_again), (2, None, 1)
+            (damage.total, self.faces_of(damage), damage.rolled_again), (2, None, 1)
         )
         recorded = self.accept().payload[ROLLS][1]
         self.assertEqual((recorded[ROLL_STATED], recorded[ROLL_AGAIN]), (True, 1))
@@ -221,14 +221,14 @@ class RollTest(PressTestCase):
                 undo.undo(self.expedition.pk, self.game_master, event.sequence)
                 self.chosen()
 
-    def test_an_action_the_sheet_took_away_is_refused_in_words(self):
-        """The sword laid down on the sheet after the page was drawn."""
+    def test_an_action_the_sheet_took_away_is_refused_and_the_page_drawn_again(self):
+        """The sword laid down on the sheet after the page was drawn: it still
+        shows the blow, so the answer draws what there is to choose now."""
         self.attack(self.kael_ref, self.wolf_ref)
         self.throw(self.hit(), 1)
         behind = self.page()
         self.kael_equipped()
-        why_not = workbench.action_why_not(self.read())
-        self.assertTrue(why_not)
+        self.assertTrue(workbench.action_why_not(self.read()))
         kinds = self.kinds()
         for press, given in (
             (action_due.roll, (DAMAGE_SLOT,)),
@@ -237,10 +237,12 @@ class RollTest(PressTestCase):
         ):
             with (
                 self.subTest(press=press.__name__),
-                self.assertRaises(ExpeditionRefusal) as refused,
+                self.assertRaises(MovedOn) as refused,
             ):
                 self.press(press, behind, *given)
-            self.assertEqual(str(refused.exception), why_not)
+            self.assertEqual(
+                str(refused.exception), words().refusals.workbench_moved_on
+            )
         self.assert_nothing_recorded(kinds)
 
     def test_only_a_game_master_presses(self):
@@ -271,7 +273,7 @@ class NumbersTest(PressTestCase):
         self.bitten()
         reading = self.change({ATTACK_SLOT: 20}, faces=(self.face - 1, 5))
         self.assertEqual(self.totals(reading), [20, self.face - 1, DAMAGE_FACE, 5])
-        self.assertIsNone(reading.rows[0].faces)
+        self.assertIsNone(self.faces_of(reading.rows[0]))
 
     def test_numbers_sent_as_shown_change_nothing(self):
         shown = self.bitten()
@@ -611,7 +613,7 @@ class PointsMoveTheRollsTest(PressTestCase):
             hit = self.hit()
             self.throw(hit - 1)
             reading = self.change(points=(1, 0), faces=(4,))
-            self.assertEqual(reading.rows[-1].purpose, STAND_IN_PURPOSE)
+            self.assertEqual(reading.rows[-1].kind, STAND_IN_PURPOSE)
             self.assertEqual(len(self.change(points=(0, 0)).rows), 1)
 
     def test_what_the_dice_give_waits_for_a_roll_the_points_put_off(self):

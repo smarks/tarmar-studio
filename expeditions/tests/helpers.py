@@ -41,6 +41,7 @@ from expeditions import (
     encounter_checks,
     encounters,
     events,
+    free_options,
     initiative,
     resolve,
     services,
@@ -71,7 +72,8 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.refine import MAX_ATTACKS, WAS, attack_field
-from expeditions.seating import DEFENDING, DODGING
+from expeditions.seating import DEFENDING, DODGING, PRONE, seated
+from expeditions.tests.older_release import set_stance_on_the_card
 from expeditions.views import DAYS_SEEN, DAYS_SEEN_TERRAIN
 from expeditions.wording import ExpeditionsWording, words
 from parties.models import Party, PartyMembership
@@ -621,6 +623,45 @@ def begin_next_turn(
     if standing.to_act:
         return combat.end_turn(expedition_id, game_master, seen, standing.mark)
     return combat.next_turn(expedition_id, game_master, seen)
+
+
+def do_freely(
+    expedition_id: int, game_master: Any, fighter: str, code: str
+) -> ExpeditionEvent:
+    """Have a fighter do what takes no action (``expeditions.free_options``),
+    through the service the workbench's Accept ends in, apart from what any
+    workbench has chosen."""
+    with services.locked(expedition_id, game_master) as expedition:
+        combat.clear_departed(expedition, game_master)
+        (seat,) = (
+            one
+            for one in combat.seats_at_the_table(expedition)
+            if combat.seat_ref(one) == fighter
+        )
+        offered = free_options.offered(seated(seat, combat.ATTACKER_ID))
+        assert code in {option.code for option in offered}, "it would do nothing"
+        return free_options.take(expedition, game_master, seat, code)
+
+
+def set_stance(
+    expedition_id: int, game_master: Any, fighter: str, stance: str, taken: bool
+) -> ExpeditionEvent | None:
+    """Have a fighter hold a stance or let it go, for a test to stand on.
+
+    What takes no action is done as the workbench does it (:func:`do_freely`).
+    A Defend, a Dodge and standing up are done as a fighter's card did them,
+    since the engine's menu offers each only to a fighter so placed.
+    """
+    free = {
+        (DEFENDING, False): free_options.STOP_DEFENDING,
+        (DODGING, False): free_options.STOP_DODGING,
+        (PRONE, True): free_options.GOES_DOWN,
+    }.get((stance, taken))
+    if free is None:
+        return set_stance_on_the_card(
+            expedition_id, game_master, fighter, stance, taken
+        )
+    return do_freely(expedition_id, game_master, fighter, free)
 
 
 def pair(expedition_id: int, attacker: str, target: str) -> Pairing:

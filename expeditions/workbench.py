@@ -28,10 +28,16 @@ actor's own action, taken facing the target as the menu was read, issue
 range and modifier belong to the pair. A new actor lets go of everything
 after it, a new target of the option and the response. The response shown is
 the last thing done about it: the one chosen here, or, with none chosen
-since the target's stance last changed, by their card, an action, an undo or
-a turn, the stance they hold (issue #546). A pairing on the list of who is
+since the target's stance last changed, by an action, an undo or a turn, the
+stance they hold (issue #546). A pairing on the list of who is
 set against whom chooses both of its fighters at once. Each control that
 cannot be used yet says why beside it.
+
+**What takes no action** (:mod:`expeditions.free_options`, issue #597) is
+listed with the actor's options once a target or Nobody is chosen: letting go
+of a stance among their own, and the Game Master's two apart from them. An
+actor who has acted is offered these alone. Accepting one leaves the turn, the
+actor and the target as they are.
 """
 
 from __future__ import annotations
@@ -50,7 +56,7 @@ from battle.wording import listed
 from common.prose_list import listed_in_words
 from parties.models import PartyMembership
 
-from . import damage_set, initiative
+from . import damage_set, free_options, initiative
 from .combat import (
     MARK_JOINER,
     SETUP_FACTS,
@@ -63,6 +69,7 @@ from .combat import (
     STANCE_SEAT,
     STANCE_TABLE_STATE,
     STANCE_TAKEN,
+    STANCE_TAKES_ACTION,
     Exchange,
     FighterCard,
     OptionReading,
@@ -84,7 +91,7 @@ from .combat import (
     seats_at_the_table,
 )
 from .dice import Owed, SlotDice
-from .log_entries import LogEntry, entry_of
+from .log_entries import LogEntry, names_among, plain_entry_of
 from .models import (
     ARC_FRONT,
     ARCS,
@@ -118,6 +125,7 @@ from .seating import (
     member_ref,
     seat_ref,
     stance_held,
+    weapon_held,
 )
 from .services import (
     ExpeditionRefusal,
@@ -365,9 +373,10 @@ class OptionChoice:
     """One of the actor's options, as a choice.
 
     Attributes:
-        letter: The engine's letter, which a choice sends.
+        letter: What a choice of it sends: the engine's letter, or the code
+            of one that takes no action.
         identity: What it is, wherever the actor stands
-            (:func:`expeditions.combat.option_identity`).
+            (:func:`expeditions.combat.option_identity`, or that code).
         name: What the page calls it (``combat.OptionReading.name``).
         details: What is said of it under its name, chosen or not, or ``""``.
         cost: What it costs, in words, or ``""``.
@@ -378,6 +387,10 @@ class OptionChoice:
         chosen: Whether it is the one chosen.
         attack: Whether it is the attack the exchange prices
             (``Exchange.priced_letter``).
+        is_free: Whether it takes no action
+            (:mod:`expeditions.free_options`).
+        is_the_game_masters: Whether it is the Game Master's call, which the
+            page sets apart.
     """
 
     letter: str
@@ -389,6 +402,8 @@ class OptionChoice:
     why_not: str = ""
     chosen: bool = False
     attack: bool = False
+    is_free: bool = False
+    is_the_game_masters: bool = False
 
 
 @dataclass(frozen=True)
@@ -421,9 +436,9 @@ class Outcome:
 
     Attributes:
         heading: What it is, in words: the action last taken and whose it was.
-        entry: The engine's lines drawn as the log draws the action's line:
-            one summary, the rest under it (:mod:`expeditions.log_entries`,
-            #521).
+        entry: The engine's lines drawn as the log draws the action's line,
+            one summary and the rest under it, but without the engine's asides
+            (:func:`expeditions.log_entries.plain_entry_of`, #521).
         losses: For each figure the action hurt, what it took, in words;
             or one line saying nobody was hurt.
     """
@@ -489,8 +504,8 @@ class TurnStanding:
     Attributes:
         to_act: Those who can act and have not, or still owe a roll for the
             turn's initiative, in the turn's order. They hold the turn open.
-        owing: Those of them who have acted, by a stance taken by hand, and
-            owe only the roll: they are never said not to have acted.
+        owing: Those of them who have acted and owe only the roll: they are
+            never said not to have acted.
         idle: Those who have not acted and cannot: down, dead, not seated,
             or held by a live battle. They do not hold it open.
         somebody: Whether anybody is at the table at all.
@@ -584,7 +599,11 @@ class WorkbenchReading:
             (:func:`expeditions.initiative.turn_order`).
         actor_acted: Why the actor chosen can take no action now, in words:
             they have taken their action for the turn; ``""`` while they
-            have not.
+            have not. They may still be offered what takes none
+            (:attr:`acted_note`).
+        acted_note: What is left for an actor who has acted, in words: only
+            what takes no action, or nothing at all, in which case there is
+            no target to choose; else ``""``.
         next_actor: Who Next actor moves to (:func:`_next_in_order`), or
             ``""``.
         next_actor_why_not: Why Next actor cannot be pressed; ``""`` when
@@ -597,11 +616,14 @@ class WorkbenchReading:
             :attr:`shown_options`, :attr:`shown_responses`).
         in_battle: The cards of those a live battle on the hex board is all
             that keeps from acting or being struck, whose battle is linked
-            beside the two lists (issue #522).
+            beside the two lists (issue #522). Once the turn is over, less
+            those said over the lists to have kept from acting.
         target_why_not: Why Select target cannot be used yet.
         actor_box: The actor, once chosen.
         target_box: The target, once a fighter is chosen.
-        options: The actor's options, once actor and target are chosen.
+        options: The actor's options, once actor and target are chosen, those
+            that take no action after the rest; for an actor who has acted,
+            those alone.
         options_why_not: Why there are none to choose yet.
         exchange: The pair read with the option and response chosen, for
             the line, its breakdown and its notes; ``None`` without a
@@ -638,6 +660,7 @@ class WorkbenchReading:
     mark: str
     actors: tuple[Choice, ...] = ()
     actor_acted: str = ""
+    acted_note: str = ""
     next_actor: str = ""
     next_actor_why_not: str = ""
     targets: tuple[Choice, ...] = ()
@@ -669,7 +692,7 @@ class WorkbenchReading:
         (:attr:`expeditions.action_view.ActionPanel.waits`). Not so once the
         turn is over or the actor has acted, nor while there is nobody to
         attack or no option to choose."""
-        if self.actor_acted or self.standing.is_over:
+        if self.offers_no_action:
             return False
         if self.nobody_to_attack:
             return False
@@ -704,9 +727,19 @@ class WorkbenchReading:
 
     @property
     def shown_options(self) -> tuple[OptionChoice, ...]:
-        """The actor's options as the page lists them: those that can be
+        """The actor's own options as the page lists them: those that can be
         chosen."""
-        return tuple(option for option in self.options if not option.why_not)
+        return tuple(
+            option
+            for option in self.options
+            if not option.why_not and not option.is_the_game_masters
+        )
+
+    @property
+    def shown_calls(self) -> tuple[OptionChoice, ...]:
+        """The Game Master's calls on the actor, which the page sets apart
+        from their own options."""
+        return tuple(option for option in self.options if option.is_the_game_masters)
 
     @property
     def shown_responses(self) -> tuple[ResponseChoice, ...]:
@@ -721,7 +754,7 @@ class WorkbenchReading:
         take, that nothing here can be chosen and what to do instead: with
         Nobody the target, choose a target; else play it at the table or
         choose another target."""
-        if self.shown_options:
+        if self.shown_options or self.actor_acted:
             return ""
         if self.options_why_not:
             return self.options_why_not
@@ -762,8 +795,20 @@ class WorkbenchReading:
     @property
     def letter(self) -> str:
         """The option chosen, by the engine's letter for it where the actor
-        stands, or ``""``."""
+        stands, or the code of one that takes no action, or ``""``."""
         return next((option.letter for option in self.options if option.chosen), "")
+
+    @property
+    def offers_no_action(self) -> bool:
+        """Whether nothing that takes an action is to be chosen: the actor has
+        acted, or the turn is over, when whoever can be chosen has."""
+        return bool(self.actor_acted) or self.standing.is_over
+
+    @property
+    def takes_no_action(self) -> bool:
+        """Whether the option chosen takes no action
+        (:mod:`expeditions.free_options`)."""
+        return any(option.chosen and option.is_free for option in self.options)
 
     @property
     def option_identity(self) -> str:
@@ -857,6 +902,25 @@ def _draft_pairing(draft: Workbench, actor: Seat, target: Seat) -> Pairing:
     )
 
 
+def _free_choices(card: FighterCard) -> tuple[OptionChoice, ...]:
+    """What the actor may do now without taking an action, as choices, the
+    same whoever the target is (:func:`expeditions.free_options.offered`)."""
+    assert card.figure is not None, "who can act is seated"
+    return tuple(
+        OptionChoice(
+            letter=option.code,
+            identity=option.code,
+            name=option.name,
+            details=option.details,
+            cost="",
+            aimed=False,
+            is_free=True,
+            is_the_game_masters=option.is_the_game_masters,
+        )
+        for option in free_options.offered(card.figure)
+    )
+
+
 def _alone_options(actor: Seat, card: FighterCard) -> tuple[OptionChoice, ...]:
     """The actor's options aimed at nobody, read from the engine's menu for
     the actor on a table of its own (:func:`expeditions.combat.lay_own`),
@@ -896,13 +960,16 @@ def _stance_line_takes_an_action(payload: Mapping[str, Any]) -> bool:
     keeps the figure's whole table state after its change, so a Prone taken
     while a response's Defend is held records the Defend too).
 
-    A line says which stance it changed and whether it was taken
-    (:data:`expeditions.combat.STANCE_CHANGED`). One written before lines
-    carried that is read by what it holds: Defend or Dodge. That is the
-    limit of the older lines: in a turn under way across the deploy, an
-    older Prone line that recorded a response's Defend still counts as the
-    action. The next turn clears it.
+    A line says whether it took the action
+    (:data:`expeditions.combat.STANCE_TAKES_ACTION`). One written while the
+    fighters' cards had their stance buttons says which stance it changed and
+    whether it was taken, and one before that is read by what it holds: Defend
+    or Dodge. That is the limit of the older lines: in a turn under way across
+    the deploy, an older Prone line that recorded a response's Defend still
+    counts as the action. The next turn clears it.
     """
+    if STANCE_TAKES_ACTION in payload:
+        return payload[STANCE_TAKES_ACTION]
     if STANCE_CHANGED in payload:
         return (
             payload[STANCE_CHANGED] in ACTION_STANCES
@@ -1091,8 +1158,7 @@ def _standing(
         cards: Each one's card.
         acted: Those who have taken their action this turn.
         order: The turn's initiative: whoever can act and still owes a roll
-            for it holds the turn open, though a stance taken by hand has
-            been their action.
+            for it holds the turn open, though they have acted.
     """
     can_act = {ref for ref in acting if not _why_not_act(cards[ref])}
     owing: set[str] = set()
@@ -1221,11 +1287,12 @@ def reading(
         # Nobody chosen and nobody left to choose: Next turn is what is left,
         # or the rolls for initiative still owed.
         waits = False
-        unchosen = (
-            said.turn_over.format(next_turn=words().combat_panel.next_turn_button)
-            if standing.is_over
-            else said.initiative_still_owed
-        )
+        if not standing.is_over:
+            unchosen = said.initiative_still_owed
+        elif all(choice.why_not for choice in actors):
+            unchosen = said.turn_over.format(
+                next_turn=words().combat_panel.next_turn_button
+            )
     so_far = _turn_so_far(expedition, actor) if actor else None
     base = WorkbenchReading(
         mark=mark,
@@ -1247,8 +1314,13 @@ def reading(
             cards,
             {ref: _acted_words(cards[ref].name, next_actor, standing) for ref in acted},
         ),
-        last_blow=_last_blow(expedition, cards),
-        in_battle=tuple(cards[ref] for ref in acting if cards[ref].only_a_battle_holds),
+        last_blow=_last_blow(expedition, cards, seats),
+        in_battle=tuple(
+            cards[ref]
+            for ref in acting
+            if cards[ref].only_a_battle_holds
+            and not (standing.is_over and cards[ref] in standing.held_by_battles)
+        ),
         unchosen_why_not=unchosen,
         turn=expedition.turn,
         order=_order_rows(acting, order, cards, deeds, actor),
@@ -1262,6 +1334,18 @@ def reading(
         return replace(
             base, target_why_not=first, options_why_not=after, responses_why_not=after
         )
+    free = _free_choices(cards[actor])
+    if base.actor_acted:
+        base = replace(
+            base,
+            acted_note=(
+                said.acted_free_left
+                if free
+                else said.acted_nothing_left.format(name=cards[actor].name)
+            ),
+        )
+        if not free:
+            return base
     target = draft.target
     cannot = ""
     if target != NOBODY:
@@ -1300,8 +1384,14 @@ def reading(
     if not target:
         first = unchosen or instead or said.choose_target_first
         return replace(base, options_why_not=first, responses_why_not=first)
+    if base.actor_acted:
+        return replace(
+            base,
+            target_box=None if target == NOBODY else _box(cards[target], order),
+            options=_chosen(free, draft.letter),
+        )
     if target == NOBODY:
-        options = _alone_options(by_ref[actor], cards[actor])
+        options = (*_alone_options(by_ref[actor], cards[actor]), *free)
         base = replace(base, options=_chosen(options, draft.letter))
         return replace(
             base,
@@ -1309,7 +1399,7 @@ def reading(
                 said.responses_nobody if base.letter else base.option_first
             ),
         )
-    return _read_pair(expedition, draft, by_ref, cards, order, base, target)
+    return _read_pair(expedition, draft, by_ref, cards, order, base, target, free)
 
 
 def action_why_not(read: WorkbenchReading) -> str:
@@ -1317,7 +1407,10 @@ def action_why_not(read: WorkbenchReading) -> str:
     (:mod:`expeditions.action_due`), in words, the first missing choice
     first; ``""`` when it can: the actor, the target and an option are chosen,
     with a response for an option aimed at the target, and an attack is one
-    that is resolved here."""
+    that is resolved here. For an actor who has acted it can only be one that
+    takes no action."""
+    if read.takes_no_action:
+        return ""
     if read.actor_acted:
         return read.actor_acted
     if not read.actor or not read.target:
@@ -1353,8 +1446,8 @@ def _pairings(
 ) -> tuple[PairingChoice, ...]:
     """Who is set against whom, between fighters still at the table, each
     with why there is no Select now, if there is none: as :func:`choose`
-    refuses a pairing, or once its attacker has acted this turn and could do
-    nothing with it.
+    refuses a pairing, or once its attacker has acted this turn and has no
+    blow left to strike.
 
     Args:
         acted: Those who have acted this turn, each with the words that say
@@ -1433,39 +1526,39 @@ def _read_pair(
     order: initiative.InitiativeReading,
     base: WorkbenchReading,
     target: str,
+    free: tuple[OptionChoice, ...],
 ) -> WorkbenchReading:
-    """The rest of the reading once a fighter is the target: the options,
-    the responses and what each does to the attack chosen."""
+    """The rest of the reading once a fighter is the target: the options
+    (``free`` those that take no action), the responses and what each does to
+    the attack chosen."""
     said = words().workbench
     actor = base.actor
     pairing = _draft_pairing(draft, by_ref[actor], by_ref[target])
     as_is = read_exchange(pairing, letter=draft.letter)
     holding = stance_held(by_ref[target])
     response = _response_meant(draft, by_ref[target])
-    options = _chosen(
-        tuple(
-            OptionChoice(
-                letter=option.letter,
-                identity=option.identity,
-                name=option.name,
-                details=option.details,
-                attack=_is_attack(option, as_is),
-                cost=option.cost,
-                aimed=option.aimed,
-                # An option aimed at nobody is the actor's own action, taken
-                # facing the target as the menu was read (issue #524): a
-                # weapon changed or sheathed, a Defend.
-                why_not="" if option.on_dashboard else said.played_at_the_table,
-            )
-            for option in as_is.options
-        ),
-        draft.letter,
+    of_the_menu = tuple(
+        OptionChoice(
+            letter=option.letter,
+            identity=option.identity,
+            name=option.name,
+            details=option.details,
+            attack=_is_attack(option, as_is),
+            cost=option.cost,
+            aimed=option.aimed,
+            # An option aimed at nobody is the actor's own action, taken
+            # facing the target as the menu was read (issue #524): a
+            # weapon changed or sheathed, a Defend.
+            why_not="" if option.on_dashboard else said.played_at_the_table,
+        )
+        for option in as_is.options
     )
+    options = _chosen((*of_the_menu, *free), draft.letter)
     base = replace(
         base,
         target_box=_box(cards[target], order),
         options=options,
-        options_why_not="" if options else as_is.why_not,
+        options_why_not="" if of_the_menu else as_is.why_not,
         exchange=as_is,
         facts_shown=True,
     )
@@ -1573,7 +1666,7 @@ def _next_in_order(
 
 
 def _last_blow(
-    expedition: Expedition, cards: Mapping[str, FighterCard]
+    expedition: Expedition, cards: Mapping[str, FighterCard], seats: Iterable[Seat]
 ) -> Outcome | None:
     """The action last resolved this turn, read from its line, while it
     stands; else ``None``. Only the newest action line of the turn counts:
@@ -1596,18 +1689,22 @@ def _last_blow(
     if not refs or any(ref not in cards for ref in refs):
         return None
     said = words().workbench
+    names = names_among(
+        [card.figure for card in cards.values() if card.figure is not None],
+        [weapon_held(kept) for seat in seats for kept in seat.ground_weapons],
+    )
     if not damage_set.aimed(line):
         # The actor's own action, alone or facing a target (issue #524).
         return Outcome(
             heading=said.last_own_heading.format(actor=cards[refs[0]].name),
-            entry=entry_of(line),
+            entry=plain_entry_of(line, names),
             losses=(),
         )
     return Outcome(
         heading=said.last_blow_heading.format(
             actor=cards[refs[0]].name, target=cards[refs[1]].name
         ),
-        entry=entry_of(damage_set.standing_on(expedition, line)),
+        entry=plain_entry_of(damage_set.standing_on(expedition, line), names),
         losses=_losses(
             [
                 (cards[ref].name, fatigue, body)
@@ -1855,8 +1952,11 @@ def _keep_the_option(
     if (before.arc, before.range_hexes) == (draft.arc, draft.range_hexes):
         return
     identity = reading(expedition, actor, before, fights=fights).option_identity
-    offered = reading(expedition, actor, draft, fights=fights).shown_options
-    draft.letter = next((one.letter for one in offered if one.identity == identity), "")
+    options = reading(expedition, actor, draft, fights=fights).options
+    draft.letter = next(
+        (one.letter for one in options if one.identity == identity and not one.why_not),
+        "",
+    )
     if not draft.letter:
         draft.response = ""
     elif draft.response:
@@ -1938,7 +2038,6 @@ class Band:
         lowest: The least of them.
         highest: The most.
         words: What any of them does, in words.
-        wins: Whether that is what the roll was for: a save made.
         grave: Whether a fighter dies of it, which the page sets apart from
             every other verdict, over and above its words.
     """
@@ -1946,7 +2045,6 @@ class Band:
     lowest: int
     highest: int
     words: str
-    wins: bool = False
     grave: bool = False
 
 
@@ -1978,6 +2076,9 @@ def take_action(
     Called in the expedition's lock, with nothing in the way of it
     (:func:`action_why_not`).
 
+    One that takes no action (:mod:`expeditions.free_options`) sets nothing up
+    and moves nobody on: the actor and the target stay chosen, with no option.
+
     Args:
         expedition: The expedition, its row locked.
         game_master: Whose draft it is.
@@ -1993,6 +2094,14 @@ def take_action(
             actor's own that asks for a die not in ``dice``.
         DieOwed: An action of the pair's asks for a die not in ``dice``.
     """
+    if read.takes_no_action:
+        by_ref = {seat_ref(seat): seat for seat in seats_at_the_table(expedition)}
+        event = free_options.take(
+            expedition, game_master, by_ref[draft.actor], draft.letter
+        )
+        draft.letter = draft.response = ""
+        draft.save()
+        return event
     if read.target == NOBODY:
         event = _resolve_own(expedition, game_master, draft, dice)
     else:

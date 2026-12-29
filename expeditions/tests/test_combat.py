@@ -26,7 +26,6 @@ from common.test_helpers import create_character
 from expeditions import combat, encounters, seating, services, table, workbench
 from expeditions.combat import (
     ATTACKER_ID,
-    STANCES,
     TARGET_ID,
     combat_table,
     figure_ref,
@@ -41,6 +40,7 @@ from expeditions.models import (
     ARC_REAR,
     ARC_SIDE,
     ARCS,
+    KIND_STANCE,
     MAX_RANGE_HEXES,
     ExpeditionFigure,
     Pairing,
@@ -61,8 +61,10 @@ from .helpers import (
     ExpeditionTestCase,
     begin_next_turn,
     pair,
+    set_stance,
     with_fixed_wording,
 )
+from .older_release import STANCES_SAID
 
 A_SWORD = [{"item_id": "broadsword", "quantity": 1}]
 #: The engine's two names for a blow with the weapon in hand: from where the
@@ -1102,18 +1104,7 @@ class CombatTableTest(TableTestCase):
         kael = read.party[0]
         assert kael.figure is not None
         self.assertEqual(kael.figure.weapon.name, "Broadsword")
-        said = words().combat_panel
-        self.assertEqual(
-            [
-                (control.stance, control.takes, control.label)
-                for control in kael.controls
-            ],
-            [
-                (DEFENDING, True, said.defend_button),
-                (DODGING, True, said.dodge_button),
-                (PRONE, True, said.down_button),
-            ],
-        )
+        self.assertEqual(kael.chips, ())
 
     def test_a_member_whose_character_is_deleted_has_no_card_and_no_row(self):
         """Soft-deleted, a character stays on the party's roster until its
@@ -1251,7 +1242,7 @@ class ArrangingTheTableTest(TableTestCase):
             "unpair": lambda: combat.unpair(
                 self.expedition.pk, self.game_master, self.at_the_wolf.pk
             ),
-            "set_stance": lambda: combat.set_stance(
+            "set_stance": lambda: set_stance(
                 self.expedition.pk, self.game_master, kael, DEFENDING, True
             ),
             "next_turn": self.next_turn,
@@ -1297,7 +1288,7 @@ class ArrangingTheTableTest(TableTestCase):
         kael, _wolf = self.kael_and_the_wolf()
         for change in (
             lambda: combat.unpair(self.expedition.pk, self.game_master, pairing.pk),
-            lambda: combat.set_stance(
+            lambda: set_stance(
                 self.expedition.pk, self.game_master, kael, DEFENDING, True
             ),
             self.next_turn,
@@ -1308,51 +1299,11 @@ class ArrangingTheTableTest(TableTestCase):
 
 
 class StanceAndTurnTest(TableTestCase):
-    def asked(self, fighter: str, stance: object, taken: object = True):
-        return combat.set_stance(
-            self.expedition.pk, self.game_master, fighter, stance, taken
-        )
-
-    def stance(self, fighter: str, stance: object, taken: object = True):
+    def stance(self, fighter: str, stance: str, taken: bool = True):
         """A stance changed: the log line it wrote."""
-        event = self.asked(fighter, stance, taken)
+        event = set_stance(self.expedition.pk, self.game_master, fighter, stance, taken)
         assert event is not None, "nothing changed"
         return event
-
-    def test_asked_for_what_already_is_nothing_changes_and_nothing_is_logged(self):
-        """Letting go of a stance not held once wrote "stands up" for a
-        figure never down."""
-        kael = member_ref(self.kael.pk)
-        kinds_before = self.kinds()
-        for stance in STANCES:
-            with self.subTest(let_go_of=stance):
-                self.assertIsNone(self.asked(kael, stance, False))
-        # Not even a seat is left behind by a change that changed nothing.
-        self.assertFalse(Seat.objects.filter(member=self.kael).exists())
-        self.assertEqual(self.kinds(), kinds_before)
-        self.stance(kael, DEFENDING)
-        taken_once = self.kinds()
-        self.assertIsNone(self.asked(kael, DEFENDING, True))
-        self.assertEqual(self.kinds(), taken_once)
-        self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
-
-    def test_taken_is_true_or_false_and_nothing_else(self):
-        """Read loosely, a missing or mistyped "taken" would let a stance
-        go."""
-        kael = member_ref(self.kael.pk)
-        self.stance(kael, PRONE)
-        kinds_before = self.kinds()
-        for taken in (None, "", "1", "0", "yes", 0, 1, [], {}):
-            with (
-                self.subTest(taken=taken),
-                self.assertRaises(combat.ExpeditionRefusal) as refused,
-            ):
-                self.asked(kael, PRONE, taken)
-            self.assertEqual(
-                str(refused.exception), words().refusals.stance_taken_unknown
-            )
-        self.assertEqual(self.state_of(member=self.kael), {PRONE: True})
-        self.assertEqual(self.kinds(), kinds_before)
 
     def state_of(self, **whose) -> dict:
         return Seat.objects.get(**whose).table_state
@@ -1361,77 +1312,20 @@ class StanceAndTurnTest(TableTestCase):
         kael = member_ref(self.kael.pk)
         event = self.stance(kael, DEFENDING)
         self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
-        self.assertEqual(event.kind, combat.KIND_STANCE)
+        self.assertEqual(event.kind, KIND_STANCE)
         # It took their action, which Undo gives back.
         self.assertTrue(event.undoable)
         said = words()
         self.assertEqual(
             event.message,
-            said.log.stance.format(name="Kael", stance=said.combat_panel.log_defending),
+            said.log.stance.format(name="Kael", stance=STANCES_SAID[DEFENDING, True]),
         )
         card = combat_table(self.expedition).party[0]
         self.assertEqual(card.chips, (said.combat_panel.defending,))
-        # The button that took the stance now lets it go.
-        defend = card.controls[0]
-        self.assertEqual(
-            (defend.stance, defend.takes, defend.label),
-            (DEFENDING, False, said.combat_panel.stop_defending_button),
-        )
         let_go = self.stance(kael, DEFENDING, False)
         self.assertEqual(self.state_of(member=self.kael), {})
         self.assertIn(said.combat_panel.log_not_defending, let_go.message)
-        # The same button takes the stance again.
-        self.assertFalse(let_go.undoable)
-
-    def test_defending_and_dodging_are_one_action_and_down_is_beside_them(self):
-        wolf = figure_ref(self.wolf.pk)
-        self.stance(wolf, DEFENDING)
-        self.stance(wolf, DODGING)
-        self.assertEqual(self.state_of(figure=self.wolf), {DODGING: True})
-        self.stance(wolf, PRONE)
-        self.assertEqual(self.state_of(figure=self.wolf), {DODGING: True, PRONE: True})
-        self.stance(wolf, DEFENDING)
-        self.assertEqual(
-            self.state_of(figure=self.wolf), {DEFENDING: True, PRONE: True}
-        )
-        self.stance(wolf, PRONE, False)
-        self.assertEqual(self.state_of(figure=self.wolf), {DEFENDING: True})
-
-    def test_a_stance_that_is_none_and_a_figure_out_of_the_fight_are_refused(self):
-        kael = member_ref(self.kael.pk)
-        refusals = words().refusals
-        kinds_before = self.kinds()
-        for stance in ("flying", OFF_BALANCE, "", None, ["prone"]):
-            with (
-                self.subTest(stance=stance),
-                self.assertRaises(combat.ExpeditionRefusal) as refused,
-            ):
-                self.stance(kael, stance)
-            self.assertEqual(str(refused.exception), refusals.unknown_stance)
-        Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=self.fatigue)
-        with self.assertRaises(combat.ExpeditionRefusal) as refused:
-            self.stance(kael, DEFENDING)
-        self.assertEqual(
-            str(refused.exception), refusals.stance_while_down.format(name="Kael")
-        )
-        with self.assertRaises(combat.ExpeditionRefusal) as refused:
-            self.stance("member-0", DEFENDING)
-        self.assertEqual(str(refused.exception), refusals.unknown_fighter)
-        self.assertEqual(self.kinds(), kinds_before)
-
-    def test_one_who_cannot_be_seated_takes_no_stance(self):
-        unfinished = create_character(self.player, name="Half Made", fatigue_roll=None)
-        self.party.memberships.create(character=unfinished)
-        kinds_before = self.kinds()
-        with self.assertRaises(combat.ExpeditionRefusal) as refused:
-            self.stance(member_ref(unfinished.pk), DEFENDING)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.not_seated.format(name="Half Made"),
-        )
-        self.assertEqual(self.kinds(), kinds_before)
-        # Refused, the change leaves nothing behind: not even their seat.
-        self.assertFalse(Seat.objects.filter(member=unfinished).exists())
+        self.assertTrue(let_go.undoable)
 
     def test_next_is_the_turn_after_the_one_the_page_showed(self):
         """A page drawn before the turn moved on would begin yet another,

@@ -23,7 +23,7 @@ const {
     EXPEDITION_POSTS, startExpedition, throwOtherNumbers, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWith, armWithASword, inTheDatabase, onTheRecord, COMBAT, WORKBENCH_LINE, WORKBENCH_LAST_BLOW,
     SEED_OF_A_NATURAL_20, SEED_OF_A_NATURAL_1, partyCards, othersCards, fighterRef,
-    chooseThePricedAttack, chooseAndPaint, untilPainted, untilNothingPending, disabledControls,
+    chooseThePricedAttack, chooseOnTheWorkbench, doOnTheWorkbench, engageAndBeginTheNextTurn, chooseAndPaint, untilPainted, untilNothingPending, disabledControls,
     NEXT_ACTOR, DOUBLE_PRESS_DAY, acceptWithADoublePress, tabWhileAnAcceptIsAwaited,
     ACTION, ACTION_WAITING, ACTION_THROWN, ACTION_ACCEPT, ACTION_REROLL, ATTACK_ROLL, DAMAGE_ROLL,
     actionRow, actionBox, actionRoll, actionVerdict, typeOnTheAction, acceptAction, expectRolls,
@@ -158,6 +158,10 @@ test.describe('The Action Resolution panel', () => {
         await expectRolls(page, [ATTACK_ROLL, DAMAGE_ROLL]);
         await expect(damageRow).not.toHaveClass(/is-off/);
         const says = await damageRow.locator('.expedition-action-legend').innerText();
+        // Both rows whole in the window first: a box cut off by its foot is
+        // scrolled to when the keyboard is put back in it.
+        await damageRow.scrollIntoViewIfNeeded();
+        await expect(attack).toBeInViewport({ ratio: 1 });
         const place = await damageRow.boundingBox();
 
         // Typed and not sent, the number has no result yet; Enter sends it,
@@ -279,22 +283,29 @@ test.describe('The Action Resolution panel', () => {
         await other.close();
     });
 
-    test('an Accept is refused in words when a stance taken on a card changed the table meanwhile', async ({ page, context }) => {
+    test('an Accept is refused in words when the target took a stance on another page meanwhile', async ({ page, context }) => {
         test.setTimeout(120000);
-        const { dashboard, bench, beastRef } = await aBlowChosen(page, 'E2E Panel stance');
+        const { dashboard, bench, memberRef, beastRef } = await aBlowChosen(page, 'E2E Panel stance');
+        const blow = { actor: memberRef, target: beastRef };
+        await engageAndBeginTheNextTurn(page, dashboard, blow);
+        await chooseThePricedAttack(page, dashboard, blow);
+        const { actions } = onTheRecord(dashboard);
         const other = await context.newPage();
         await other.goto(dashboard);
-        const defend = `${COMBAT} li.expedition-fighter[data-fighter="${beastRef}"] form:has(input[name="stance"][value="defending"]) button`;
-        await untilPainted(other, EXPEDITION_POSTS.stance, () => other.click(defend));
+        await doOnTheWorkbench(other, dashboard, beastRef, 'defend');
 
         await untilPainted(page, EXPEDITION_POSTS.actionAccept, () => page.click(ACTION_ACCEPT), { expectStatus: 409 });
-        await expect(page.locator(ERROR)).toBeVisible();
-        await expect(page.locator(ERROR)).toHaveText(/\S/);
-        expect(onTheRecord(dashboard)).toMatchObject({ actions: 0 });
-        // The stance is the response now, and the action can be accepted.
+        const refused = page.locator(`${COMBAT} [data-expedition-error]:visible`);
+        await expect(refused).toHaveCount(1);
+        await expect(refused).toHaveText(/\S/);
+        // The Defend was written, and not the blow.
+        expect(onTheRecord(dashboard)).toMatchObject({ actions: actions + 1 });
+        // Chosen again, the stance is the response, and it can be accepted.
+        await chooseOnTheWorkbench(page, { ...blow, letter: null });
+        await chooseAndPaint(page, () => bench.locator('[data-option-attack] input[name="letter"]').check());
         await expect(bench.locator('#expedition-workbench-responses input[value="defending"]')).toBeChecked();
         await acceptAction(page);
-        expect(onTheRecord(dashboard)).toMatchObject({ actions: 1 });
+        expect(onTheRecord(dashboard)).toMatchObject({ actions: actions + 2 });
         await other.close();
     });
 

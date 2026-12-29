@@ -11,7 +11,9 @@ test_action_accept.py's.
 from unittest import mock
 
 from django.utils.html import escape
+from tarmar_engine.state import WeaponState
 
+from battle.models import BattleEvent
 from characters.models import Character
 from expeditions import (
     action_due,
@@ -24,7 +26,7 @@ from expeditions import (
 )
 from expeditions.dice import HeldDice
 from expeditions.events import record_event
-from expeditions.log_entries import entry_of
+from expeditions.log_entries import LogEntry, heading_of, plain_entry_of
 from expeditions.models import (
     KIND_ACTION,
     KIND_STANCE,
@@ -33,9 +35,24 @@ from expeditions.models import (
     Seat,
     Workbench,
 )
-from expeditions.resolve import PAYLOAD_SETUP, ROLL_STATED, ROLLS
-from expeditions.seating import DEFENDING, DODGING, PRONE, seated
+from expeditions.resolve import (
+    PAYLOAD_ENGINE,
+    PAYLOAD_SEATS,
+    PAYLOAD_SETUP,
+    ROLL_STATED,
+    ROLLS,
+)
+from expeditions.seating import (
+    DEFENDING,
+    DODGING,
+    PRONE,
+    TABLE_STATE_AFTER,
+    TABLE_STATE_BEFORE,
+    seated,
+    weapon_kept,
+)
 from expeditions.services import ExpeditionRefusal, MovedOn
+from expeditions.table import ENGINE_EVENT_TYPE, ENGINE_MESSAGE, ENGINE_PAYLOAD
 from expeditions.wording import words
 
 from .helpers import (
@@ -46,7 +63,9 @@ from .helpers import (
     pair,
     response_wanted,
     set_facts,
+    set_stance,
 )
+from .older_release import set_stance_on_the_card
 from .test_encounter_views import found
 from .test_held_dice import HeldDicePanelTestCase, HeldDiceTestCase
 from .test_refine import form_fields
@@ -277,19 +296,20 @@ class OneActionATurnTest(ResolveTestCase):
         letter = self.chosen()
         self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         # The workbench has moved on (issue #520); the wolf chosen again
-        # for the same blow has acted.
+        # for the same blow has acted, and is not offered it.
         self.assertNotEqual(self.read().actor, self.wolf_ref)
-        self.choose(actor=self.wolf_ref, target=self.kael_ref, letter=letter)
-        read = self.choose(
-            actor=self.wolf_ref,
-            target=self.kael_ref,
-            letter=letter,
-            response=workbench.RESPONSE_NONE,
+        self.choose(actor=self.wolf_ref)
+        read = self.choose(actor=self.wolf_ref, target=self.kael_ref)
+        self.assertTrue(all(option.is_free for option in read.options))
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.choose(actor=self.wolf_ref, target=self.kael_ref, letter=letter)
+        self.assertEqual(
+            str(refused.exception), words().refusals.workbench_option_not_offered
         )
         self.assertEqual(workbench.action_why_not(read), self.acted_words())
         self.assertEqual(read.next_actor_why_not, "")
         with self.assertRaises(ExpeditionRefusal) as refused:
-            self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
+            self.resolve_now()
         self.assertEqual(str(refused.exception), self.acted_words())
         self.assertEqual(self.kinds().count(KIND_ACTION), 1)
         # Undone, the blow was never taken: the actor may act again, the
@@ -391,7 +411,7 @@ class AResolveMovesOnTest(ResolveTestCase):
                 actor=self.wolf.display_name, target=self.kael.name
             ),
         )
-        self.assertEqual(last.entry, entry_of(event))
+        self.assertEqual(last.entry, plain_entry_of(event, ()))
         # A choice for the next actor leaves it shown.
         nxt = read.actor
         read = self.choose(actor=nxt, target=workbench.NOBODY)
@@ -407,7 +427,7 @@ class AResolveMovesOnTest(ResolveTestCase):
         self.assertEqual(
             last.heading, words().workbench.last_own_heading.format(actor=name)
         )
-        self.assertEqual(last.entry, entry_of(own))
+        self.assertEqual(last.entry, plain_entry_of(own, ()))
 
     def test_undo_takes_back_the_blow_and_returns_to_its_actor_and_target(self):
         """Undo of the blow: nothing is shown above the choices, not even an
@@ -568,9 +588,7 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
         only the stance line holds the action)."""
         self.the_wolf_acts_after_kael()
         self.kael_at_the_wolf()
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         read = self.read()
         self.assertEqual(read.next_actor, self.mira_ref)
         letter = self.the_attack(read).letter
@@ -589,11 +607,11 @@ class AResponseIsTheDefendersActionTest(ResolveTestCase):
         self.assertEqual(self.read().actor, self.mira_ref)
 
     def test_a_stance_taken_by_hand_over_a_response_s_defend_is_no_action(self):
-        """A Prone taken by hand while the response's Defend is held records
-        the Defend in its table state; it did not take it, so undoing the
-        blow gives the action back."""
+        """A Prone taken on the card, as it once was, while the response's
+        Defend is held records the Defend in its table state; it did not take
+        it, so undoing the blow gives the action back."""
         self.kael_strikes_the_wolf(DEFENDING)
-        combat.set_stance(
+        set_stance_on_the_card(
             self.expedition.pk, self.game_master, self.wolf_ref, PRONE, True
         )
         self.undo_last()
@@ -687,9 +705,7 @@ class UndoHandsBackTheSetupTest(ResolveTestCase):
     def test_a_stance_held_before_the_response_is_put_back(self):
         """Kael dodging already, Defend chosen as his response: undoing the
         blow gives him his Dodge back, not no stance at all."""
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, DODGING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, DODGING, True)
         self.chosen(DEFENDING)
         self.resolve_now(Named((self.hit(),), (DAMAGE_FACE,)))
         self.assertEqual(self.kael_stance(), (True, False))
@@ -750,11 +766,73 @@ class OwnActionTest(ResolveTestCase):
         """Press Accept as a page just drawn would, no die thrown."""
         return self.resolve_now(Named())
 
+    def test_one_that_ended_a_stance_gives_it_back_only_within_its_turn(self):
+        """The next turn lets go of every stance, so an undo after it brings
+        back none. No action the engine has today ends a stance of its own
+        accord, so the line is made to say that this one ended a Dodge."""
+        made = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        kael = Seat.objects.filter(pk=made.target_id)
+        for turn_later in (False, True):
+            with self.subTest(turn_later=turn_later):
+                self.own(self.kael_ref, "k")
+                event = self.resolve_own()
+                [side] = event.payload[PAYLOAD_SEATS]
+                side[TABLE_STATE_BEFORE], side[TABLE_STATE_AFTER] = {DODGING: True}, {}
+                event.save(update_fields=["payload"])
+                kael.update(table_state={})
+                if turn_later:
+                    self.next_turn()
+                undo.undo(self.expedition.pk, self.game_master, event.sequence)
+                self.assertEqual(
+                    kael.get().table_state, {} if turn_later else {DODGING: True}
+                )
+                kael.update(table_state={})
+
+    def test_what_it_did_is_said_without_the_engine_s_asides(self):
+        """The log keeps the engine's line whole."""
+        pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        self.own(self.kael_ref, "k")
+        event = self.resolve_own()
+        self.assertEqual(heading_of(event), "Kael defends (+4 TN vs melee this turn)")
+        outcome = self.read().last_blow
+        assert outcome is not None
+        self.assertEqual(outcome.entry, LogEntry("Kael defends"))
+
+    def test_a_weapon_out_of_every_hand_is_still_called_by_its_whole_name(self):
+        """One lying on the ground, and one that broke as it was used."""
+        made = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
+        self.own(self.kael_ref, "k")
+        event = self.resolve_own()
+        kept = weapon_kept(WeaponState(name="Sword (rusty)"))
+        Seat.objects.filter(pk=made.target_id).update(ground_weapons=[kept])
+        event.payload[PAYLOAD_ENGINE] = [
+            {
+                ENGINE_EVENT_TYPE: BattleEvent.STATUS,
+                ENGINE_MESSAGE: line,
+                ENGINE_PAYLOAD: told,
+            }
+            for line, told in (
+                ("Kael drops their Sword (rusty) (fumble)", {}),
+                (
+                    "Kael's Pike (bent) breaks (second fumble)",
+                    {"weapon": "Pike (bent)"},
+                ),
+            )
+        ]
+        event.lines = [one[ENGINE_MESSAGE] for one in event.payload[PAYLOAD_ENGINE]]
+        event.save(update_fields=["payload", "lines"])
+        outcome = self.read().last_blow
+        assert outcome is not None
+        self.assertEqual(
+            [detail.text for detail in outcome.entry.details],
+            ["Kael drops their Sword (rusty)", "Kael's Pike (bent) breaks"],
+        )
+
     def kael_seat(self) -> Seat | None:
         return Seat.objects.filter(member=self.kael).first()
 
     def test_each_own_option_is_taken_with_no_die_and_no_pairing(self):
-        """Every option the workbench offers Kael with Nobody the target is
+        """Every action the workbench offers Kael with Nobody the target is
         resolved on his own table and written as one part, his: those
         beside him (the wolf set in melee with him) are read, never
         written. Each undone, his seat is as it was."""
@@ -762,7 +840,11 @@ class OwnActionTest(ResolveTestCase):
         wolf_before = list(Seat.objects.filter(figure=self.wolf).values())
         self.choose(actor=self.kael_ref)
         read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
-        offered = [option.letter for option in read.options if not option.why_not]
+        offered = [
+            option.letter
+            for option in read.options
+            if not option.why_not and not option.is_free
+        ]
         self.assertIn("k", offered)
         for letter in offered:
             with self.subTest(letter=letter):
@@ -901,7 +983,7 @@ class OwnActionTest(ResolveTestCase):
         outcome = self.read().last_blow
         assert outcome is not None
         self.assertEqual(outcome.losses, ())
-        self.assertEqual(outcome.entry, entry_of(event))
+        self.assertEqual(outcome.entry, plain_entry_of(event, ()))
         self.assertEqual(
             outcome.heading,
             words().workbench.last_own_heading.format(actor=self.kael.name),

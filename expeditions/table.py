@@ -26,7 +26,7 @@ row (:attr:`Table.left_off`).
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from tarmar_engine import combat_math, hexes
@@ -36,9 +36,8 @@ from tarmar_engine.state import BattleState, CombatantState, GroundWeapon, Weapo
 from battle.mounted_only import OnFootRunner
 from battle.profiles import tarmar_engine_profile
 
-from .dice import DieOwed, HeldDice
+from .dice import HeldDice
 from .models import ARC_FRONT
-from .wording import words
 
 #: The two sides of a pairing's table. The engine offers an attack only at a
 #: figure of another team, and here any figure may be set against any other.
@@ -60,9 +59,6 @@ ENGINE_PAYLOAD = "payload"
 ENGINE_EVENT_TYPE = "event_type"
 ENGINE_ACTOR = "actor"
 ENGINE_MESSAGE = "message"
-#: The key of the engine's payload on the line it writes before a quick
-#: archer's second shot of one MISSILE ATTACK (``TurnRunner.missile_attack``).
-SECOND_SHOT = "second_shot"
 
 
 @dataclass(frozen=True)
@@ -400,10 +396,7 @@ def play(
 
     Raises:
         expeditions.dice.DieOwed: The engine asked for a die the dice do not
-            hold, and they roll none. A die of a quick archer's second
-            shot, which the engine looses in the same action as the first,
-            is named as the second shot's (``second_shot_purpose``), so the
-            box asks for it as a die of its own.
+            hold, and they roll none.
     """
     attacker.chosen_letter = option.letter
     attacker.chosen_target = option.target_id
@@ -413,22 +406,7 @@ def play(
     # names it in its line, and every option played here is the Game Master's
     # choice.
     turn.allow_as_chosen(attacker, option)
-    try:
-        turn.execute_action(attacker)
-    except DieOwed as asked:
-        if not any(
-            (event.get(ENGINE_PAYLOAD) or {}).get(SECOND_SHOT) for event in told
-        ):
-            raise
-        owed = asked.owed
-        raise DieOwed(
-            replace(
-                owed,
-                purpose=words().combat_panel.second_shot_purpose.format(
-                    purpose=owed.purpose
-                ),
-            )
-        ) from None
+    turn.execute_action(attacker)
     return told
 
 

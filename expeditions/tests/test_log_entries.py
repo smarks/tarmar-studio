@@ -22,6 +22,7 @@ from expeditions.log_entries import (
     LogEntry,
     entry_of,
     heading_of,
+    plain_entry_of,
 )
 from expeditions.models import (
     KIND_ACTION,
@@ -29,6 +30,7 @@ from expeditions.models import (
     KIND_MEMBER_ADDED,
     KIND_SURVIVAL_SAVE,
     ExpeditionEvent,
+    ExpeditionFigure,
     Seat,
 )
 from expeditions.resolve import (
@@ -466,7 +468,7 @@ class ASettingTest(DamageSetTestCase):
         event = self.accept()
         after = self.read().last_blow
         assert after is not None
-        self.assertEqual(after.entry, entry_of(event))
+        self.assertEqual(after.entry, plain_entry_of(event, ()))
         self.assertEqual(after.entry.heading, BITE_HIT)
         self.assertNotIn(
             summary_message(event), [detail.text for detail in after.entry.details]
@@ -483,6 +485,54 @@ class ASettingTest(DamageSetTestCase):
         under = found(r'<ul class="expedition-log-under">.*</ul>', bench)
         for detail in after.entry.details:
             self.assertIn(f"<li>{escape(detail.text)}", under)
+
+    def test_the_workbench_leaves_the_engine_s_asides_to_the_log(self):
+        """The number a roll was measured against with them, and nothing of
+        a name, nor how the die was made. No "TN" is on the combat panel."""
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
+            display_name="Fang (old)"
+        )
+        self.chosen()
+        self.throw(self.hit(), DAMAGE_FACE)
+        event = self.accept()
+        logged = [detail.text for detail in entry_of(event).details]
+        self.assertTrue(any(" vs TN " in line for line in logged), logged)
+        self.assertTrue(any("stopped by armour" in line for line in logged), logged)
+        last = self.read().last_blow
+        assert last is not None
+        self.assertEqual(
+            last.entry.heading, "Fang (old) attacks Kael with Bite at 1 hex: hit"
+        )
+        attack, damage, taken = (detail.text for detail in last.entry.details)
+        self.assertRegex(
+            attack, r"^Fang \(old\) attack 1d20: \[\d+\] \(rolled\) \+\d+ = \d+ — hit$"
+        )
+        self.assertRegex(damage, r"^Fang \(old\) damage .* \(rolled\) .*= \d+$")
+        self.assertRegex(taken, r"^Kael takes \d+ damage$")
+        self.login_as(self.game_master)
+        page = self.client.get(self.url("dashboard")).content.decode()
+        start = page.index('data-expedition-panel="combat"')
+        panel = page[start : page.index('id="expedition-log"')]
+        self.assertIn("expedition-workbench-last-blow", panel)
+        self.assertNotRegex(panel, r"\bTN\b")
+
+    def test_a_roll_that_must_not_pass_a_number_leaves_it_out_too(self):
+        roll = {
+            ENGINE_EVENT_TYPE: BattleEvent.ROLL,
+            ENGINE_PAYLOAD: {
+                "versus": "DEX",
+                "target_number": 12,
+                "roll_under": True,
+            },
+        }
+        line = "Kael draw dagger 3d6: 9 (typed in) = 9 vs DEX 12 (need 12 or less) — ok"
+        event = ExpeditionEvent(
+            kind=KIND_ACTION, message="", lines=[line], payload={PAYLOAD_ENGINE: [roll]}
+        )
+        self.assertEqual(
+            plain_entry_of(event, ()).details,
+            (Detail("Kael draw dagger 3d6: 9 (typed in) = 9 — ok"),),
+        )
 
 
 class TheEngineSOtherSummariesTest(ResolveTestCase):

@@ -163,16 +163,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, self.wolf.pk
             ),
             "unpair": lambda: combat.unpair(self.expedition.pk, self.player, 1),
-            "set_stance": lambda: combat.set_stance(
-                self.expedition.pk,
-                self.player,
-                combat.member_ref(self.kael.pk),
-                "defending",
-                True,
-            ),
-            "make_ready": lambda: combat.make_ready(
-                self.expedition.pk, self.player, combat.member_ref(self.kael.pk), ""
-            ),
             "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player, 0),
             "end_turn": lambda: combat.end_turn(
                 self.expedition.pk,

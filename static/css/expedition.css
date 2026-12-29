@@ -809,19 +809,6 @@
     font-size: 0.8rem;
 }
 
-.expedition-stances {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    flex-basis: 100%;
-}
-
-.expedition-stances .button {
-    padding: 0.2rem 0.55rem;
-    font-size: 0.8rem;
-}
-
 /* One pairing on the list of who is set against whom: the two, and its
    Select and Part. */
 .expedition-pairing {
@@ -1529,11 +1516,6 @@
 
     .expedition-dashboard .button,
     .expedition-control > summary {
-        min-height: 44px;
-        box-sizing: border-box;
-    }
-
-    .expedition-stances .button {
         min-height: 44px;
         box-sizing: border-box;
     }

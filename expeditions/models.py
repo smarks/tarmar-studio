@@ -74,8 +74,9 @@ KIND_INITIATIVE_ROLLED = "initiative_rolled"
 #: and everyone ordered again by the engine.
 KIND_INITIATIVE_SET = "initiative_set"
 #: The lines that matter only in the turn they were written in, its initiative
-#: and the stances that took a fighter's action for it: undoable only until
-#: that turn is over (expeditions.combat.close_the_turn_s_lines).
+#: and the stances taken or let go in it, but for a fighter gone down, who is
+#: down still in the next: undoable only until that turn is over
+#: (expeditions.combat.close_the_turn_s_lines).
 ONE_TURN_KINDS = (KIND_INITIATIVE_ROLLED, KIND_INITIATIVE_SET, KIND_STANCE)
 #: Dice held for a blow on the combat workbench, set aside unused: said, so
 #: that no roll is thrown away unseen. Written only for dice the release before
@@ -156,15 +157,13 @@ KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_characte
 #: encounter cleared have no way back at all: each asks before it is done.
 #: A turn begun stands: the count is a tally of what the table has played.
 #:
-#: A stance has its own way back, the same button on the fighter's card, and
-#: is not undone here but in one case: a Defend or a Dodge taken there is the
-#: fighter's action for the turn, which the button does not give back. So the
-#: line of one holds what the table knew of the fighter before it and after,
-#: until the turn is over. A stance let go, a fighter gone down and one stood
-#: up took no action, and their lines hold nothing to put back; nor do lines
-#: written before a stance could be undone. A Defend or Dodge given as the
-#: response to a blow is part of the blow, and has no line of its own: it goes
-#: back with the action's.
+#: A stance let go and a fighter gone down take no action, and their lines
+#: hold what the table knew of the fighter before and after. A Defend, a Dodge
+#: or a Stand up is an action's line; one given as the response to a blow is
+#: part of the blow, and goes back with it. While a fighter's card had a button
+#: for each stance (until issue #597), a Defend or a Dodge taken there had a
+#: stance's line, undone until its turn was over; the card's other lines hold
+#: nothing to put back, nor do lines written before a stance could be undone.
 #:
 #: An action resolved on the dashboard (a blow, a shot, a weapon picked up)
 #: holds, for each of its two figures, what it took from each pool and what
@@ -794,7 +793,9 @@ class Workbench(models.Model):
             while none is.
         target: The fighter they act on, ``"nobody"`` for an option aimed
             at nobody, or ``""``.
-        letter: The engine's letter for the actor's option chosen, or ``""``.
+        letter: The engine's letter for the actor's option chosen, or the code
+            of one that takes no action (:mod:`expeditions.free_options`), or
+            ``""``.
         response: The target's response chosen: ``"none"``, or a stance by
             the engine's field name; ``""`` while none is, and again once
             the target's stance changes by any later act

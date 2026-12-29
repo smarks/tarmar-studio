@@ -10,7 +10,6 @@ time, so the tests hold under any canon.
 """
 
 import itertools
-import re
 from collections.abc import Callable
 
 from django.test import SimpleTestCase
@@ -21,7 +20,15 @@ from tarmar_engine.state import BattleState, CombatantState
 from battle.persistence import TARMAR_PROFILE
 from battle.turn_menu import player_menu
 from characters.models import Character
-from expeditions import action_due, combat, encounters, table, undo, workbench
+from expeditions import (
+    action_due,
+    combat,
+    encounters,
+    free_options,
+    table,
+    undo,
+    workbench,
+)
 from expeditions.combat import (
     ATTACKER_ID,
     TARGET_ID,
@@ -42,7 +49,6 @@ from expeditions.models import (
     Pairing,
     Seat,
 )
-from expeditions.panels import HAPPENED_PANELS, PANEL_COMBAT, PANEL_LOG
 from expeditions.resolve import PAYLOAD_ENGINE, PAYLOAD_OPTION, ROLL_STATED, ROLLS
 from expeditions.seating import (
     DEFENDING,
@@ -52,13 +58,15 @@ from expeditions.seating import (
     seated,
     weapon_kept,
 )
-from expeditions.services import ExpeditionRefusal, MovedOn
+from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
 from .helpers import (
     begin_next_turn,
+    do_freely,
     pair,
     set_facts,
+    set_stance,
 )
 from .test_resolve import A_HIT, A_MISS, DAMAGE, ResolveTestCase
 from .test_stated import StatedTestCase
@@ -231,15 +239,12 @@ class AQuickArcherStatedTest(StatedTestCase):
             modifier=0,
         )
 
-    def second_shot(self, purpose: str) -> str:
-        return words().combat_panel.second_shot_purpose.format(purpose=purpose)
-
     def test_the_action_asks_for_the_second_shot_s_d20_as_a_die_of_its_own(self):
         self.assertTrue(resolvable(read_exchange(self.fresh(self.mine))))
         rows = self.typed(2, 2).rows
         self.assertEqual(
-            [(row.dice, row.purpose) for row in rows],
-            [("1d20", ATTACK_PURPOSE), ("1d20", self.second_shot(ATTACK_PURPOSE))],
+            [(row.dice, row.kind, row.attack) for row in rows],
+            [("1d20", ATTACK_PURPOSE, 1), ("1d20", ATTACK_PURPOSE, 2)],
         )
 
         event = self.state()
@@ -250,9 +255,9 @@ class AQuickArcherStatedTest(StatedTestCase):
         )
         self.assertTrue(all(roll[ROLL_STATED] for roll in event.payload[ROLLS]))
 
-    def test_a_second_shot_that_hits_asks_for_its_own_damage_by_name(self):
+    def test_a_second_shot_that_hits_asks_for_its_own_damage(self):
         rows = self.typed(2, self.a_hit()).rows
-        self.assertEqual(rows[-1].purpose, self.second_shot("damage"))
+        self.assertEqual((rows[-1].kind, rows[-1].attack), ("damage", 2))
 
 
 class AThrownWeaponTest(ShotsTestCase):
@@ -409,9 +414,16 @@ class ACrossbowStatedTest(StatedTestCase):
         self.act(A_MISS, self.mine)
 
     def test_the_shot_is_no_longer_there_to_take(self):
-        """With no shot loaded, what the engine offers Kael at the wolf is a
-        charge into close, which is moved at the table: the workbench offers
-        it as played there."""
+        """With no shot loaded, what the engine offers Kael at the wolf in the
+        next turn is a charge into close, which is moved at the table: the
+        workbench offers it as played there."""
+        self.next_turn()
+        self.assertGreater(
+            seated(
+                self.fresh(self.mine).attacker, ATTACKER_ID
+            ).weapon.reload_turns_left,
+            0,
+        )
         row = read_exchange(self.fresh(self.mine))
         self.assertEqual(row.table_note, words().combat_panel.charge_note)
         self.assert_played_at_the_table(self.mine)
@@ -432,39 +444,48 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         )
         return card
 
-    def make_ready(self, seen: object) -> ExpeditionEvent:
-        return combat.make_ready(
-            self.expedition.pk, self.game_master, self.kael_ref, seen
+    def make_ready(self) -> ExpeditionEvent:
+        return do_freely(
+            self.expedition.pk,
+            self.game_master,
+            self.kael_ref,
+            free_options.READY_AGAIN,
         )
 
-    def test_the_card_says_how_long_the_reload_has_left_and_offers_the_word(self):
-        self.assertIsNone(self.kael_card().ready)
+    def ready_offered(self) -> str:
+        """What the workbench says the word does for Kael; ``""`` where it is
+        not offered."""
+        return next(
+            (
+                option.details
+                for option in free_options.offered(self.kael_seated())
+                if option.code == free_options.READY_AGAIN
+            ),
+            "",
+        )
+
+    def test_the_card_says_how_long_the_reload_has_left_and_the_word_is_offered(self):
+        self.assertEqual(self.ready_offered(), "")
         self.act(A_MISS, self.shooting)
         card = self.kael_card()
         self.assertIn(
             words().combat_panel.reloading.format(turns=self.cycle), card.chips
         )
-        assert card.ready is not None
-        self.assertEqual(card.ready.label, words().combat_panel.ready_button)
-        self.assertEqual(card.ready.seen, combat.ready_mark(self.kael_seated()))
+        self.assertEqual(self.ready_offered(), words().free_options.ready_loads)
 
     def test_the_word_loads_the_crossbow_and_writes_its_line(self):
         self.act(A_MISS, self.shooting)
-        ready = self.kael_card().ready
-        assert ready is not None
-        line = self.make_ready(ready.seen)
+        line = self.make_ready()
         self.assertEqual(line.kind, KIND_READIED)
         self.assertEqual(line.message, words().log.readied.format(name="Kael"))
         self.assertEqual(self.kael_seat().table_state, {})
-        self.assertIsNone(self.kael_card().ready)
+        self.assertEqual(self.ready_offered(), "")
         self.assertEqual(self.kael_card().chips, ())
         self.assertTrue(resolvable(read_exchange(self.fresh(self.shooting))))
 
     def test_undo_puts_the_reload_back(self):
         self.act(A_MISS, self.shooting)
-        ready = self.kael_card().ready
-        assert ready is not None
-        line = self.make_ready(ready.seen)
+        line = self.make_ready()
         self.assertEqual(self.shown_undo_now(), line.sequence)
         undone = undo.undo(self.expedition.pk, self.game_master, line.sequence)
         self.assertEqual(undone.lines, [])
@@ -475,9 +496,7 @@ class ReadyToShootAgainTest(CrossbowTestCase):
         """The turn would have brought the reload on by one had the word not
         loaded it: Undo cannot say by how much, so it takes nothing back."""
         self.act(A_MISS, self.shooting)
-        ready = self.kael_card().ready
-        assert ready is not None
-        line = self.make_ready(ready.seen)
+        line = self.make_ready()
         self.next_turn()
         with self.assertRaises(undo.SetAside) as refused:
             undo.undo(self.expedition.pk, self.game_master, line.sequence)
@@ -500,9 +519,7 @@ class ReadyToShootAgainTest(CrossbowTestCase):
 
     def test_undo_after_the_reload_changed_since_leaves_it_and_says_so(self):
         self.act(A_MISS, self.shooting)
-        ready = self.kael_card().ready
-        assert ready is not None
-        line = self.make_ready(ready.seen)
+        line = self.make_ready()
         self.act(A_MISS, self.shooting)
         # The newer shot is set aside, so Undo reaches the word.
         type(line).objects.filter(expedition=self.expedition).exclude(
@@ -516,64 +533,10 @@ class ReadyToShootAgainTest(CrossbowTestCase):
 
     def test_undo_once_the_table_is_cleared_sets_the_line_aside(self):
         self.act(A_MISS, self.shooting)
-        ready = self.kael_card().ready
-        assert ready is not None
-        line = self.make_ready(ready.seen)
+        line = self.make_ready()
         self.kael_seat().delete()
         with self.assertRaises(undo.SetAside):
             undo.undo(self.expedition.pk, self.game_master, line.sequence)
-
-    def test_with_nothing_to_make_ready_it_is_refused_and_writes_nothing(self):
-        kinds = self.kinds()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            self.make_ready(combat.ready_mark(self.kael_seated()))
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.ready_nothing.format(name="Kael"),
-        )
-        self.assertEqual(self.kinds(), kinds)
-        # Nor is a seat left behind for a fighter who had none.
-        (loose,) = self.stand()
-        loose_ref = figure_ref(loose.pk)
-        with self.assertRaises(ExpeditionRefusal):
-            combat.make_ready(self.expedition.pk, self.game_master, loose_ref, "0,0")
-        self.assertFalse(Seat.objects.filter(figure=loose).exists())
-
-    def test_a_card_drawn_before_the_reload_moved_on_is_refused(self):
-        self.act(A_MISS, self.shooting)
-        ready = self.kael_card().ready
-        assert ready is not None
-        self.next_turn()
-        kinds = self.kinds()
-        with self.assertRaises(MovedOn) as refused:
-            self.make_ready(ready.seen)
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.ready_moved_on.format(name="Kael"),
-        )
-        self.assertEqual(self.reload_left(), self.cycle - 1)
-        self.assertEqual(self.kinds(), kinds)
-
-    def test_the_card_s_button_sends_what_it_shows_and_answers_with_the_line(self):
-        self.act(A_MISS, self.shooting)
-        self.login_as(self.game_master)
-        page = self.client.get(self.url("dashboard")).content.decode()
-        form = re.search(
-            rf'<form method="post" action="{self.url("make_ready")}"[^>]*>.*?</form>',
-            page,
-            re.S,
-        )
-        assert form is not None, "Kael's card offers the word"
-        fields = dict(re.findall(r'name="([^"]*)" value="([^"]*)"', form.group(0)))
-        self.assertEqual(fields["fighter"], self.kael_ref)
-        response = self.post_json(self.url("make_ready"), fields)
-        self.assertEqual(response.status_code, 200)
-        answer = response.json()
-        line = self.expedition.events.get(kind=KIND_READIED)
-        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
-        self.assertIn(escape(line.message), answer["panels"][PANEL_LOG])
-        self.assertNotIn(self.url("make_ready"), answer["panels"][PANEL_COMBAT])
-        self.assertEqual(self.kael_seat().table_state, {})
 
 
 class OneLastShotTest(ShotsTestCase):
@@ -592,6 +555,14 @@ class OneLastShotTest(ShotsTestCase):
 
     def archer_seat(self) -> Seat:
         return Seat.objects.get(figure=self.archer)
+
+    def make_ready(self) -> ExpeditionEvent:
+        return do_freely(
+            self.expedition.pk,
+            self.game_master,
+            self.archer_ref,
+            free_options.READY_AGAIN,
+        )
 
     def last_shot(self):
         return self.act(A_MISS, self.at_kael, letter="l")
@@ -685,10 +656,13 @@ class OneLastShotTest(ShotsTestCase):
             if card.ref == self.archer_ref
         )
         self.assertIn(words().combat_panel.last_shot_spent, card.chips)
-        assert card.ready is not None
-        combat.make_ready(
-            self.expedition.pk, self.game_master, self.archer_ref, card.ready.seen
+        (ready,) = (
+            option
+            for option in free_options.offered(seated(self.archer_seat(), ATTACKER_ID))
+            if option.code == free_options.READY_AGAIN
         )
+        self.assertEqual(ready.details, words().free_options.ready_last_shot)
+        self.make_ready()
         self.assertNotIn(LAST_SHOT_SPENT, self.archer_seat().table_state)
         self.assertIn(ONE_LAST_SHOT, self.offered(self.at_kael))
 
@@ -697,12 +671,7 @@ class OneLastShotTest(ShotsTestCase):
         last shot back by the rules. Undo would spend it again, so the line
         is set aside and the archer keeps it."""
         self.last_shot()
-        line = combat.make_ready(
-            self.expedition.pk,
-            self.game_master,
-            self.archer_ref,
-            combat.ready_mark(seated(self.archer_seat(), ATTACKER_ID)),
-        )
+        line = self.make_ready()
         self.at_range(self.at_kael, 3)
         self.next_turn()
         with self.assertRaises(undo.SetAside):
@@ -711,42 +680,14 @@ class OneLastShotTest(ShotsTestCase):
         self.at_range(self.at_kael, None)
         self.assertIn(ONE_LAST_SHOT, self.offered(self.at_kael))
 
-    def test_the_word_is_refused_for_one_out_of_the_fight(self):
+    def test_the_word_is_not_offered_for_one_out_of_the_fight(self):
         self.last_shot()
-        mark = combat.ready_mark(seated(self.archer_seat(), ATTACKER_ID))
         assert self.archer.character_id is not None
         Character.objects.filter(pk=self.archer.character_id).update(
             is_alive=False, death_cause="an arrow"
         )
-        (card,) = (
-            card
-            for card in combat.combat_table(self.expedition).others
-            if card.ref == self.archer_ref
-        )
-        self.assertIsNone(card.ready)
-        kinds = self.kinds()
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            combat.make_ready(
-                self.expedition.pk, self.game_master, self.archer_ref, mark
-            )
         self.assertEqual(
-            str(refused.exception),
-            words().refusals.ready_while_down.format(name=self.archer.display_name),
-        )
-        self.assertEqual(self.kinds(), kinds)
-        self.assertTrue(self.archer_seat().table_state[LAST_SHOT_SPENT])
-
-    def test_the_word_is_refused_for_one_who_cannot_be_seated(self):
-        self.last_shot()
-        assert self.archer.character_id is not None
-        Character.objects.filter(pk=self.archer.character_id).update(is_deleted=True)
-        with self.assertRaises(ExpeditionRefusal) as refused:
-            combat.make_ready(
-                self.expedition.pk, self.game_master, self.archer_ref, "0,1"
-            )
-        self.assertEqual(
-            str(refused.exception),
-            words().refusals.not_seated.format(name=self.archer.display_name),
+            free_options.offered(seated(self.archer_seat(), ATTACKER_ID)), ()
         )
 
     def test_undo_gives_the_last_shot_back(self):
@@ -1296,7 +1237,7 @@ class DiceAndTheirTableTest(StatedTestCase):
         set_facts(pairing.pk, **stated)
 
     def stance(self, ref: str, stance: str, taken: bool) -> None:
-        combat.set_stance(self.expedition.pk, self.game_master, ref, stance, taken)
+        set_stance(self.expedition.pk, self.game_master, ref, stance, taken)
 
     def assert_not_written(self, shown: action_due.Shown) -> None:
         """Accept from a page that showed this is refused."""

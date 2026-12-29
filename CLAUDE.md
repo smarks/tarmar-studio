@@ -201,7 +201,7 @@ The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anythin
 - `/tarmar/gm/expeditions/<id>/combat/action/roll/` - Roll and Reroll: throw one of the action's dice again, or all of them (POST; writes no line)
 - `/tarmar/gm/expeditions/<id>/combat/action/throw/` - Throw the dice the action still owes, those of a choice completed by something other than a press on the workbench (POST; writes no line)
 - `/tarmar/gm/expeditions/<id>/combat/action/accept/` - Accept and resolve action: write the action with the numbers its panel shows, then move on to the next actor in the turn's order, the action kept shown above the choices; refused where the result is no longer the one shown (POST)
-- `/tarmar/gm/expeditions/<id>/combat/workbench/state/`, `/roll/`, `/resolve/`, `/damage/` and `/combat/pairings/<pairing_id>/start-over/` - Where a page left open since before the Action Resolution panel posts its old dice box: answered in words, that the page is to be reloaded (POST; changes nothing)
+- `/tarmar/gm/expeditions/<id>/combat/workbench/state/`, `/roll/`, `/resolve/`, `/damage/`, `/combat/pairings/<pairing_id>/start-over/`, `/combat/stance/` and `/combat/ready/` - Where a page left open since before the Action Resolution panel posts its old dice box, and the stance buttons and "Ready to shoot again" of its fighters' cards: answered in words, that the page is to be reloaded (POST; changes nothing)
 - `/tarmar/gm/` - GM chatbot (requires login)
 - `/tarmar/gm/stream/` - GM SSE streaming endpoint
 - `/tarmar/gm/save/` - Save/rename GM session

@@ -20,7 +20,14 @@ from django.db import transaction
 from django.test import SimpleTestCase
 
 from characters.models import Character
-from expeditions import combat, encounters, seating, services, workbench
+from expeditions import (
+    combat,
+    encounters,
+    free_options,
+    seating,
+    services,
+    workbench,
+)
 from expeditions.dice import HeldDie
 from expeditions.models import (
     KIND_FIGHT_CLOSED,
@@ -35,7 +42,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import Party, PartyMembership, seat_character
 
-from .helpers import pair, response_wanted
+from .helpers import pair, response_wanted, set_stance
 from .older_release import hold_the_old_way
 from .test_create_character import CreateCharacterTestCase
 from .test_resolve import Named
@@ -53,7 +60,7 @@ class MiraIsTheTargetTestCase(TheLastActIsShownTestCase):
         """Set the wolf's attack against Mira, who holds a stance or none,
         with a response chosen for her or none touched."""
         if stance:
-            combat.set_stance(
+            set_stance(
                 self.expedition.pk, self.game_master, self.mira_ref, stance, True
             )
         self.choose(actor=self.wolf_ref)
@@ -200,19 +207,16 @@ class EveryOtherPressAfterAFighterHasLeftTest(MiraIsTheTargetTestCase):
         self.assert_it_cleared_her()
         self.comes_back()
         self.mira_leaves_with_everything()
-        # Kael's last shot spent, which his card offers to put right.
+        # Kael's last shot spent, which the workbench offers to put right.
         self.seat(member=self.kael, last_shot_spent=True)
-        card = next(
-            card
-            for card in combat.combat_table(
-                Expedition.objects.get(pk=self.expedition.pk)
-            ).party
-            if card.ref == self.kael_ref
+        self.choose(actor=self.kael_ref)
+        self.choose(actor=self.kael_ref, target=workbench.NOBODY)
+        self.choose(
+            actor=self.kael_ref,
+            target=workbench.NOBODY,
+            letter=free_options.READY_AGAIN,
         )
-        assert card.ready is not None
-        combat.make_ready(
-            self.expedition.pk, self.game_master, self.kael_ref, card.ready.seen
-        )
+        self.resolve_now()
         self.assert_it_cleared_her()
 
     def test_initiative_rolled_and_set_and_the_next_turn(self):

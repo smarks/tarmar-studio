@@ -10,13 +10,11 @@ from .combat_views import (
     fighter_mark_dead,
     fighter_revive,
     fighter_save,
-    make_ready,
     next_turn,
     page_from_before,
     reroll,
     roll_initiative,
     set_initiative,
-    stance,
     undo,
     unpair,
     workbench_choose,
@@ -153,7 +151,7 @@ urlpatterns = [
         figure_remove,
         name="figure_remove",
     ),
-    # The combat panel: parting a pairing, a stance, the turn and the
+    # The combat panel: parting a pairing, the turn and the
     # workbench. A 404 for a pairing that is not this expedition's.
     path(
         "<int:pk>/combat/pairings/<int:pairing_id>/unpair/",
@@ -162,8 +160,6 @@ urlpatterns = [
     ),
     path("<int:pk>/combat/end/", end_combat, name="end_combat"),
     path("<int:pk>/undo/", undo, name="undo"),
-    path("<int:pk>/combat/stance/", stance, name="stance"),
-    path("<int:pk>/combat/ready/", make_ready, name="make_ready"),
     path("<int:pk>/combat/save/", fighter_save, name="fighter_save"),
     path("<int:pk>/combat/mark-dead/", fighter_mark_dead, name="fighter_mark_dead"),
     path("<int:pk>/combat/revive/", fighter_revive, name="fighter_revive"),
@@ -185,10 +181,10 @@ urlpatterns = [
     path("<int:pk>/combat/action/accept/", action_accept, name="action_accept"),
     # A roll for initiative or a survival save, thrown again.
     path("<int:pk>/rolls/reroll/", reroll, name="reroll"),
-    # The dice box the Action Resolution panel replaced (#594). A page left open
-    # since before that deploy still posts here, and is told to reload. These
-    # may go with the release after it, when the old held dice do
-    # (expeditions.models.Pairing.stated).
+    # The dice box the Action Resolution panel replaced (#594), and the buttons a
+    # fighter's card had (#597). A page left open since before that deploy still
+    # posts here, and is told to reload. These may go with the release after it,
+    # when the old held dice do (expeditions.models.Pairing.stated).
     path(
         "<int:pk>/combat/workbench/state/",
         page_from_before,
@@ -214,6 +210,8 @@ urlpatterns = [
         page_from_before,
         name="before_start_over",
     ),
+    path("<int:pk>/combat/stance/", page_from_before, name="before_stance"),
+    path("<int:pk>/combat/ready/", page_from_before, name="before_ready"),
     path(
         "<int:pk>/sheet/<int:character_id>/changed/",
         member_sheet_changed,

@@ -99,21 +99,8 @@ range_out_of_range = "A range is a whole number of hexes from 1 to {maximum}; le
 # {lowest}, {highest}: the band the Game Master's modifier is held to, each
 # end written with its sign by the site's signed-number writer.
 modifier_out_of_range = "Your modifier is a whole number from {lowest} to {highest}"
-unknown_stance = "A figure defends, dodges or goes down"
 # {name}: a member or a person whose character is unfinished or deleted.
 not_seated = "{name} cannot be seated: their character is unfinished or gone"
-# {name}: a figure that is dead or unconscious, and takes no stance.
-stance_while_down = "{name} is out of the fight and takes no stance"
-# The Game Master's "ready to shoot again" asked of a fighter whose weapon in
-# hand is loaded and whose last shot is not spent. {name}: the fighter.
-ready_nothing = "{name} is ready to shoot already: nothing was changed"
-# The same asked of a fighter who is dead or unconscious. {name}: the fighter.
-ready_while_down = "{name} is out of the fight and is made ready for nothing"
-# The same pressed on a card drawn before the fighter's weapon or last shot
-# changed. {name}: the fighter.
-ready_moved_on = "{name}'s weapon or last shot has changed since the page was drawn. Nothing was changed. The card now shows them as they are."
-# A stance asked for with neither "take it" nor "let it go".
-stance_taken_unknown = "Say whether the stance is taken or let go"
 # An action asked of a figure that is dead, unconscious or down for good.
 acts_while_down = "{name} is out of the fight and does nothing"
 # A stated total that is no whole number.
@@ -127,8 +114,9 @@ held_faces_do_not_fit = "The dice rolled no longer fit the roll that is asked fo
 # the record has left behind, is refused in one of the sentences below, and
 # the panels it would have touched are drawn again with it.
 nothing_seen = "The page did not say what it was showing when this was pressed, so nothing was changed. Reload the page and try again."
-# A press on the dice box that the Action Resolution panel replaced, from a page
-# left open since before that.
+# A press on a control that is no longer on the dashboard, from a page left open
+# since before it went: the dice box that the Action Resolution panel replaced,
+# or a stance or "Ready to shoot again" on a fighter's card.
 page_from_before = "The dashboard has been updated since this page was opened, so nothing was changed. Reload the page and try again."
 # Next turn pressed on a page drawn before the turn moved on. {turn}: the
 # turn it is now.
@@ -540,20 +528,11 @@ defending = "Defending"
 dodging = "Dodging"
 down = "Down"
 off_balance = "Off balance"
-defend_button = "Defend"
-stop_defending_button = "Stop defending"
-dodge_button = "Dodge"
-stop_dodging_button = "Stop dodging"
-down_button = "Goes down"
-stand_button = "Stands up"
 # A chip on a card whose weapon in hand is being reloaded. {turns}: the turns
 # the engine says are left before it is loaded.
 reloading = "Reloading: {turns} to go"
 # A chip on a card whose last shot of this engagement is spent.
 last_shot_spent = "Last shot spent"
-# The Game Master's own override, on a card with either chip: the weapon in
-# hand loaded and the last shot given back. Undo takes it back.
-ready_button = "Ready to shoot again"
 exchanges_heading = "Who is set against whom"
 none = "Nobody is set against anybody yet."
 # {attacker}, {target}: the two paired.
@@ -670,24 +649,15 @@ end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in th
 # seated, no turn is counted and no initiative is rolled. The page has no End
 # combat then.
 no_combat_to_end = "There is no fight to end"
-# Said when a stance asked for is the stance already held, or let go of one
-# not held: nothing changed.
-stance_unchanged = "Nothing to change: that is how they stand already"
 # Why a fight closed by itself, after "is closed:".
 closed_left = "they are no longer at the table"
-# What a die of a quick archer's second shot in one action is for, in the
-# roll's label. {purpose}: the rules' word for the roll
-# (attack, damage, confirm, fumble).
-second_shot_purpose = "{purpose} of the second shot"
 # On the workbench, for a range chosen at which the actor has no shot and charges.
 charge_note = "The charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
-# What the log says a figure did, after its name.
-log_defending = "defends"
+# What the log says a figure did, after its name, for a stance let go and for
+# going down. Defend, Dodge and Stand up are actions, in the rules' own words.
 log_not_defending = "stops defending"
-log_dodging = "dodges"
 log_not_dodging = "stops dodging"
 log_down = "goes down"
-log_standing = "stands up"
 # In the panel once the expedition has ended.
 ended = "The expedition has ended: the table is as it was left."
 
@@ -725,6 +695,23 @@ more_at_most = "The count holds no more than {maximum} days"
 set_same = "The count is {days} already: type another to set it"
 # "Set" while the box holds no count the panel takes. {maximum}: the most.
 set_invalid = "The count is a whole number from 0 to {maximum}"
+
+# What a fighter may do on the workbench without taking an action. The first two
+# stand with their own options, the other two apart from them, as the
+# {game_master}'s call. Each is listed only while it would do something.
+[free_options]
+stop_defending_name = "Stop defending"
+stop_defending_details = "Uses no action. The action Defend took stays spent."
+stop_dodging_name = "Stop dodging"
+stop_dodging_details = "Uses no action. The action Dodge took stays spent."
+# Over the two that are the {game_master}'s call.
+calls_legend = "The {game_master}'s call (uses no action)"
+goes_down_name = "Goes down"
+goes_down_details = "Standing up again takes an action."
+ready_name = "Ready to shoot again"
+# Its details: one of these, or both.
+ready_loads = "Loads the weapon in hand."
+ready_last_shot = "Gives back the last shot."
 
 # The dice of an action, all thrown before it is accepted.
 [action_panel]
@@ -1221,7 +1208,7 @@ pairing_chosen = "These two are chosen on the workbench."
 # next fighter who can act and has not yet acted this turn, round to the top
 # of the order; this when there is nobody else.
 next_actor_none = "Everyone else in the turn's order has acted this turn or cannot act."
-# In place of the choices once the actor has taken their action for the
+# Over what is left to choose once the actor has taken their action for the
 # turn (one a turn). {next_actor}: next_actor_button. The second when
 # everyone else has acted or cannot act; {next_turn}: the combat panel's
 # next_turn_button.
@@ -1231,6 +1218,10 @@ actor_has_acted_last = "{name} has taken their action this turn, and everyone el
 # initiative_still_owed.
 actor_has_acted_owed = "{name} has taken their action this turn. {owed}"
 initiative_still_owed = "Rolls for initiative are still waiting to be accepted."
+# After either of those, what is left for an actor who has acted: the first over
+# the list to choose a target from, the second when there is nothing at all.
+acted_free_left = "Only what uses no action is left for them."
+acted_nothing_left = "There is nothing to change for {name}."
 # In place of the choices when nobody is chosen and nobody is left to choose,
 # as late in a turn as at its start: everyone has acted or cannot act (fallen,
 # or held by a battle on the hex board). {next_turn}: the combat panel's
@@ -1239,6 +1230,8 @@ turn_over = "Everyone in the turn's order has acted this turn or cannot act: {ne
 # In place of the workbench's choices once the turn is over. {turn}: it.
 turn_over_heading = "Turn {turn} is over"
 turn_over_note = "Nobody is left to act this turn."
+# The line that the choices are folded under then, for what uses no action.
+turn_over_change = "Change a fighter who has acted"
 # Over the reasons of those who had not acted and could not.
 turn_over_idle = "Could not act:"
 # Ends the turn though somebody can still act, once the question is answered.
@@ -1250,7 +1243,7 @@ end_turn_confirm_owing = "{still_open} End the turn all the same?"
 # Who keeps the turn open, in End turn's question and Next turn's refusal
 # (turn_not_over). {names}: everybody who has not acted, whoever a battle on
 # the hex board holds among them in the question. The second pair is said
-# first, of those who have acted (a stance taken by hand) and whose roll for
+# first, of those who have acted and whose roll for
 # initiative is not accepted yet. The _one of each for one name alone.
 not_acted = "{names} have not acted."
 not_acted_one = "{names} has not acted."

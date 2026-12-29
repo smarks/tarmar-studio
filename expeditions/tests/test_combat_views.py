@@ -24,7 +24,6 @@ from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.combat_views import (
     ACTION_PANELS,
     ARRANGED_PANELS,
-    HAPPENED_PANELS,
     UNDO_PANELS,
 )
 from expeditions.log_entries import entry_of
@@ -32,7 +31,6 @@ from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
     ARCS,
-    KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
     ActionDue,
@@ -44,7 +42,7 @@ from expeditions.models import (
 )
 from expeditions.panels import PANEL_PARTY, PANEL_SAVES, TURN_PANELS
 from expeditions.saves_waiting import WAITING_PLACES
-from expeditions.seating import DEFENDING, DODGING, PRONE
+from expeditions.seating import DEFENDING, PRONE
 from expeditions.undo import offer
 from expeditions.views import (
     CARD_CHANGE_PANELS,
@@ -63,9 +61,11 @@ from .helpers import (
     as_sent,
     boxes_in_use,
     pair,
+    set_stance,
     survival_save_showing,
     without_colour,
 )
+from .older_release import set_stance_on_the_card
 from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -199,12 +199,8 @@ class ThePanelTest(CombatPanelTestCase):
             card,
         )
         self.assertIn(escape(party.in_hand.format(weapon="Broadsword")), card)
-        # A button for each stance, each saying which and that a press takes it.
-        for stance in (DEFENDING, DODGING, PRONE):
-            with self.subTest(stance=stance):
-                self.assertIn(f'name="stance" value="{stance}"', card)
-        self.assertEqual(card.count('name="taken" value="1"'), 3)
-        self.assertEqual(card.count(f'action="{self.url("stance")}"'), 3)
+        # What anybody does is chosen on the workbench (issue #597).
+        self.assertNotRegex(card, "<(form|button|input|select)")
 
     def test_a_fighter_who_cannot_be_seated_is_said_to_be_and_has_no_control(self):
         unfinished = create_character(self.player, name="Half Made", fatigue_roll=None)
@@ -215,11 +211,11 @@ class ThePanelTest(CombatPanelTestCase):
             escape(words().refusals.not_seated.format(name="Half Made")), card
         )
 
-    def test_one_out_of_the_fight_is_said_to_be_and_takes_no_stance(self):
+    def test_one_out_of_the_fight_is_said_to_be(self):
         Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=self.fatigue)
         card = self.card(self.kael_ref)
         self.assertIn(escape(words().combat_panel.unconscious), card)
-        self.assertNotIn(self.url("stance"), card)
+        self.assertNotRegex(card, "<(form|button|input|select)")
 
     def test_each_pairing_is_listed_with_select_and_part(self):
         pairing = self.kael_at_the_wolf()
@@ -276,8 +272,9 @@ class ThePanelTest(CombatPanelTestCase):
         # Every option the workbench can take, and none it cannot (#518).
         self.expedition.refresh_from_db()
         read = workbench.reading(self.expedition, self.game_master)
-        self.assertEqual(bench.count("data-option="), len(read.shown_options))
-        self.assertLess(len(read.shown_options), len(read.options))
+        listed = [*read.shown_options, *read.shown_calls]
+        self.assertEqual(bench.count("data-option="), len(listed))
+        self.assertLess(len(listed), len(read.options))
         # The pair chosen, that is said in place of its Select.
         entry = self.entry(pairing, self.panel())
         self.assertIn(escape(words().workbench.pairing_chosen), entry)
@@ -552,8 +549,7 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         pairing = self.kael_at_the_wolf()
         for url in (
             self.url("workbench_choose"),
-            self.url("stance"),
-            self.url("make_ready"),
+            self.url("action_accept"),
         ):
             with self.subTest(url=url):
                 response = self.client.post(
@@ -570,10 +566,6 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         for url, body in (
             (self.url("workbench_choose"), {"seen": seen, "pairing": str(pairing.pk)}),
             (self.url("unpair", pairing.pk), {}),
-            (
-                self.url("stance"),
-                {"fighter": self.kael_ref, "stance": DEFENDING, "taken": "1"},
-            ),
             (self.url("next_turn"), {"turn": "0"}),
         ):
             with self.subTest(url=url):
@@ -584,99 +576,9 @@ class SelectAndPartEndpointsTest(CombatPanelTestCase):
         self.assertEqual(Seat.objects.exclude(table_state={}).count(), 0)
 
 
-class StanceAndTurnEndpointsTest(CombatPanelTestCase):
-    def stance(self, stance: str, taken: object = "1", fighter: str | None = None):
-        return self.post_json(
-            self.url("stance"),
-            {"fighter": fighter or self.wolf_ref, "stance": stance, "taken": taken},
-        )
-
-    def test_a_stance_answers_with_the_panel_and_the_line_it_wrote(self):
-        response = self.stance(DEFENDING)
-        self.assertEqual(response.status_code, 200)
-        answer = response.json()
-        line = self.expedition.events.get(kind=KIND_STANCE)
-        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
-        self.assertEqual(answer["said"], line.message)
-        self.assertIn(escape(line.message), answer["panels"][PANEL_LOG])
-        card = found(
-            rf'<li class="expedition-fighter" data-fighter="{self.wolf_ref}">.*?</li>',
-            answer["panels"][PANEL_COMBAT],
-        )
-        said = words().combat_panel
-        self.assertIn(
-            f'<span class="expedition-chip">{escape(said.defending)}</span>', card
-        )
-        # The form as now drawn lets the stance go: the same button, pressed
-        # again, sends that.
-        self.assertIn(escape(said.stop_defending_button), card)
-        form = found(
-            rf'<form[^>]*>\s*<input type="hidden" name="fighter"[^>]*><input type="hidden" name="stance" value="{DEFENDING}">.*?</form>',
-            card,
-        )
-        self.assertEqual(form_fields(form)["taken"], "0")
-        self.post_json(self.url("stance"), form_fields(form))
-        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
-
-    def test_taken_is_the_form_s_yes_or_no_or_a_plain_true_or_false(self):
-        for takes, lets_go in (("1", "0"), (True, False)):
-            with self.subTest(takes=takes):
-                self.assertEqual(self.stance(PRONE, takes).status_code, 200)
-                self.assertEqual(
-                    Seat.objects.get(figure=self.wolf).table_state, {PRONE: True}
-                )
-                self.assertEqual(self.stance(PRONE, lets_go).status_code, 200)
-                self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
-
-    def test_anything_else_is_refused_and_lets_no_stance_go(self):
-        """Once read as "not taken": a missing field stood a figure up."""
-        self.stance(PRONE)
-        lines_before = self.expedition.events.count()
-        for body in (
-            {"fighter": self.wolf_ref, "stance": PRONE},
-            *(
-                {"fighter": self.wolf_ref, "stance": PRONE, "taken": taken}
-                for taken in ("", None, 1, 0, "yes", "true", ["1"], {"1": 1})
-            ),
-        ):
-            with self.subTest(body=body):
-                response = self.post_json(self.url("stance"), body)
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(
-                    response.json()["error"], words().refusals.stance_taken_unknown
-                )
-        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {PRONE: True})
-        self.assertEqual(self.expedition.events.count(), lines_before)
-
-    def test_a_stance_asked_for_that_already_holds_is_said_so_and_logs_nothing(self):
-        lines_before = self.expedition.events.count()
-        response = self.stance(PRONE, "0")
-        self.assertEqual(response.status_code, 200)
-        answer = response.json()
-        self.assertEqual(answer["said"], words().combat_panel.stance_unchanged)
-        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
-        self.assertEqual(self.expedition.events.count(), lines_before)
-
-    def test_a_stance_refused_is_said_in_words(self):
-        refusals = words().refusals
-        for body, refusal in (
-            (
-                {"fighter": self.wolf_ref, "stance": "flying", "taken": "1"},
-                refusals.unknown_stance,
-            ),
-            (
-                {"fighter": "nobody", "stance": DEFENDING, "taken": "1"},
-                refusals.unknown_fighter,
-            ),
-            ({}, refusals.unknown_fighter),
-        ):
-            with self.subTest(body=body):
-                response = self.post_json(self.url("stance"), body)
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"], refusal)
-
+class NextTurnEndpointTest(CombatPanelTestCase):
     def test_the_next_turn_answers_with_the_panel_and_the_line(self):
-        self.stance(DEFENDING)
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         response = self.post_next_turn("0")
         self.assertEqual(response.status_code, 200)
         answer = response.json()
@@ -858,14 +760,17 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.expedition.events.filter(kind="action").count(), 0)
 
-    def test_a_press_on_the_old_dice_box_is_told_to_reload(self):
+    def test_a_press_on_a_control_that_is_gone_is_told_to_reload(self):
         """A page left open since before the Action Resolution panel replaced
-        that box: answered in words at each address it posts to, with no panel
-        its script could not run, and nothing is changed."""
+        the dice box, or the workbench the buttons on a fighter's card:
+        answered in words at each address it posts to, with no panel its
+        script could not run, and nothing is changed."""
         addresses = {
             name: self.url(name)
             for name in (
                 "before_state",
+                "before_stance",
+                "before_ready",
                 "before_roll",
                 "before_resolve",
                 "before_damage",
@@ -934,11 +839,8 @@ class UndoEndpointTest(CombatPanelTestCase):
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
         # The answer to a change draws the log again, the question with it:
-        # here a fighter gone down, a line Undo does not take back.
-        answer = self.post_json(
-            self.url("stance"),
-            {"fighter": member_ref(self.kael.pk), "stance": PRONE, "taken": "1"},
-        ).json()
+        # here a turn begun, a line Undo does not take back.
+        answer = self.post_next_turn("0").json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
             answer["panels"][PANEL_LOG],
@@ -966,13 +868,13 @@ class UndoEndpointTest(CombatPanelTestCase):
 
     def test_the_undo_form_names_the_line_offered_and_not_the_newest(self):
         """The newest line is often one Undo does not take back (a member
-        added, a turn begun, a fighter gone down). The form's hidden number is
+        added, a turn begun, one of the release before). The form's hidden number is
         the offered line's: sent the newest line's instead, nothing is
         undone."""
         offered = day_count.step_days(
             self.expedition.pk, self.game_master, 1, **self.shown()
         )
-        newest = combat.set_stance(
+        newest = set_stance_on_the_card(
             self.expedition.pk,
             self.game_master,
             member_ref(self.kael.pk),
@@ -1233,13 +1135,10 @@ class ActionDiceEndpointTest(CombatPanelTestCase):
                 self.assertEqual(response.json()["error"], words().refusals.ended)
 
     def take_a_stance(self, stance: str) -> str:
-        """The wolf's stance pressed on its card; the bench then drawn."""
-        return self.answered(
-            self.post_json(
-                self.url("stance"),
-                {"fighter": self.wolf_ref, "stance": stance, "taken": "1"},
-            )
-        )
+        """The wolf's stance taken meanwhile; the bench then drawn, its dice
+        asked for as the page's script asks."""
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, stance, True)
+        return self.answered(self.post_json(self.url("action_throw"), {}))
 
     def test_a_stance_that_is_the_choice_wanting_throws_the_dice(self):
         bench = self.priced(self.mine)

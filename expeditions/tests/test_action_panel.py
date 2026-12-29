@@ -9,7 +9,7 @@ import tarmar_rules
 
 from battle.roll_lines import DAMAGE_PURPOSE
 from battle.roll_outcomes import ATTACK_PURPOSE
-from expeditions import action_due, action_view, workbench
+from expeditions import action_due, action_view, combat, log_entries, workbench
 from expeditions.action_due import DieRow
 from expeditions.action_view import BAD, GOOD, PLAIN, ActionPanel
 from expeditions.combat import CONFIRM_PURPOSE
@@ -21,9 +21,10 @@ from expeditions.models import (
     ActionDue,
     ExpeditionFigure,
 )
-from expeditions.seating import DEFENDING
+from expeditions.seating import DEFENDING, DODGING, WEAPON, seated, weapon_kept
 from expeditions.wording import words
 
+from .helpers import pair
 from .test_action_due import SHOT_RANGE, ActionDueTestCase
 from .test_damage_set import STAND_IN_PURPOSE, a_craft_standing
 from .test_workbench_resolve import DAMAGE_FACE
@@ -126,6 +127,23 @@ class EachStateTest(ActionPanelTestCase):
         self.show("1-confirm-1", hit - 1)
         self.assertEqual(self.verdicts(self.panel())[1], (said.not_severe, PLAIN))
 
+    def test_a_weapon_s_name_keeps_its_brackets_when_it_is_dropped(self):
+        self.attack(self.kael_ref, self.wolf_ref)
+        pairing = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
+        weapon = seated(pairing.attacker, combat.ATTACKER_ID).weapon
+        named = replace(weapon, name="Broadsword (notched)")
+        pairing.attacker.table_state = {WEAPON: weapon_kept(named)}
+        pairing.attacker.save()
+        for face in range(1, 7):
+            self.throw(1, face)
+            effects = self.panel().effects
+            if any("notched" in line for line in effects):
+                break
+            ActionDue.objects.all().delete()
+        self.assertTrue(
+            any("Broadsword (notched)" in line for line in effects), effects
+        )
+
     def test_a_severe_critical_and_a_second_shot_are_said_without_the_asides(self):
         """The engine's asides: who settles the bleeding, and the DEX a second
         shot needs. A name of the table's own keeps its brackets."""
@@ -171,13 +189,11 @@ class EachStateTest(ActionPanelTestCase):
             attack=1,
             kind=DAMAGE_PURPOSE,
             place=1,
-            purpose=DAMAGE_PURPOSE,
             dice="2d6",
             minimum=2,
             maximum=12,
             modifier=0,
             target_number=None,
-            note="",
         )
         for modifier, dice in (
             (0, "2d6"),
@@ -194,6 +210,70 @@ class EachStateTest(ActionPanelTestCase):
                     said.damage_less_armour.format(dice=dice, stops=3),
                 )
 
+    def test_a_roll_of_no_kind_of_its_own_says_which_way_it_must_go(self):
+        """No action here rolls one yet: the words are held to all the same."""
+        said = words().action_panel
+        row = DieRow(
+            slot="1-aim-1",
+            attack=1,
+            kind="aim",
+            place=1,
+            dice="3d6",
+            minimum=3,
+            maximum=18,
+            modifier=0,
+            target_number=11,
+        )
+        for roll_under, needs in (
+            (False, said.other_needs),
+            (True, said.other_needs_or_less),
+        ):
+            with self.subTest(roll_under=roll_under):
+                self.assertEqual(
+                    action_view._needs(replace(row, roll_under=roll_under), 0),
+                    needs.format(dice="3d6", target=11),
+                )
+        self.assertNotEqual(said.other_needs, said.other_needs_or_less)
+
+    def test_what_the_action_costs_its_own_actor_is_a_line_of_its_own(self):
+        """No attack here costs its attacker anything today."""
+        self.chosen()
+        reading = self.throw(self.hit(), DAMAGE_FACE)
+        read = self.read()
+        self.assertEqual(self.panel().effects, ())
+        with mock.patch.object(
+            action_due, "reading", return_value=replace(reading, attacker_loss=(2, 1))
+        ):
+            effects = self.panel().effects
+        assert read.actor_box is not None
+        self.assertEqual(
+            effects,
+            (
+                words().workbench.outcome_would_take.format(
+                    name=read.actor_box.card.name, fatigue=2, body=1
+                ),
+            ),
+        )
+
+    def test_only_the_engine_s_asides_are_cut_and_never_a_part_of_a_name(self):
+        names = {"Fang (the old one)", "Sword (rusty)", "Kael", "Pike (long) (bent)"}
+        for line, said in (
+            ("Kael is hit (stops 2)", "Kael is hit"),
+            ("Fang (the old one) is bleeding (GM)", "Fang (the old one) is bleeding"),
+            (
+                "Kael drops the Sword (rusty) (fumble 3)",
+                "Kael drops the Sword (rusty)",
+            ),
+            ("Kael drops the Pike (long) (bent)", "Kael drops the Pike (long) (bent)"),
+            (
+                "Kael falls (struck by Fang (the old one) twice) hard",
+                "Kael falls hard",
+            ),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(log_entries.plainly(line, names), said)
+        self.assertEqual(log_entries.plainly("One (two) three", ()), "One three")
+
     def test_a_roll_with_no_number_to_beat_is_named_all_the_same(self):
         """Whatever the engine calls it, and whatever it says came of it."""
         for kind in (ATTACK_PURPOSE, CONFIRM_PURPOSE):
@@ -203,13 +283,11 @@ class EachStateTest(ActionPanelTestCase):
                     attack=1,
                     kind=kind,
                     place=1,
-                    purpose=kind,
                     dice="1d20",
                     minimum=1,
                     maximum=20,
                     modifier=0,
                     target_number=None,
-                    note="",
                     total=7,
                     outcome="hit",
                 )
@@ -438,6 +516,17 @@ class TheOptionStaysChosenTest(ActionPanelTestCase):
         self.assertTrue(all(before))
         self.change(range=str(SHOT_RANGE + 2))
         self.assertEqual(self.chosen_now(), before)
+
+    def test_a_shot_stays_and_a_response_no_longer_offered_is_let_go(self):
+        """The wolf may dodge a shot from afar, and not one from beside it."""
+        self.two_shots()
+        self.change(response=DODGING)
+        shot, response = self.chosen_now()
+        self.assertEqual(response, DODGING)
+        read = self.change(range="")
+        self.assertNotIn(DODGING, [one.value for one in read.shown_responses])
+        self.assertEqual(self.chosen_now(), (shot, ""))
+        self.assertEqual(self.draft().response, "")
 
     def test_a_blow_is_let_go_with_its_response_once_out_of_reach(self):
         self.attack(self.kael_ref, self.wolf_ref)

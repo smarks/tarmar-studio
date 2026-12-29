@@ -75,13 +75,7 @@ class RefusalWords:
     modifier_out_of_range: str = sentence(
         "lowest", "highest", required=("lowest", "highest")
     )
-    unknown_stance: str = sentence()
     not_seated: str = sentence("name")
-    stance_while_down: str = sentence("name")
-    ready_nothing: str = sentence("name")
-    ready_while_down: str = sentence("name")
-    ready_moved_on: str = sentence("name")
-    stance_taken_unknown: str = sentence()
     acts_while_down: str = sentence("name")
     stated_not_a_number: str = sentence()
     held_faces_do_not_fit: str = sentence()
@@ -359,15 +353,8 @@ class CombatPanelWords:
     dodging: str = sentence()
     down: str = sentence()
     off_balance: str = sentence()
-    defend_button: str = sentence()
-    stop_defending_button: str = sentence()
-    dodge_button: str = sentence()
-    stop_dodging_button: str = sentence()
-    down_button: str = sentence()
-    stand_button: str = sentence()
     reloading: str = sentence("turns")
     last_shot_spent: str = sentence()
-    ready_button: str = sentence()
     exchanges_heading: str = sentence()
     none: str = sentence()
     pair_title: str = sentence("attacker", "target")
@@ -417,9 +404,7 @@ class CombatPanelWords:
     end_combat_button: str = sentence()
     end_combat_confirm: str = sentence()
     no_combat_to_end: str = sentence()
-    stance_unchanged: str = sentence()
     closed_left: str = sentence()
-    second_shot_purpose: str = sentence("purpose")
     charge_note: str = sentence()
     attack_where: str = sentence("where")
     arc_option: str = sentence("arc", "bonus")
@@ -429,12 +414,9 @@ class CombatPanelWords:
     from_rear: str = sentence()
     from_down: str = sentence()
     breakdown: str = sentence("bonus", "position", "where", "modifier", "rest")
-    log_defending: str = sentence()
     log_not_defending: str = sentence()
-    log_dodging: str = sentence()
     log_not_dodging: str = sentence()
     log_down: str = sentence()
-    log_standing: str = sentence()
     ended: str = sentence()
 
 
@@ -456,6 +438,23 @@ class DaysPanelWords:
     more_at_most: str = sentence("maximum")
     set_same: str = sentence("days")
     set_invalid: str = sentence("maximum")
+
+
+@dataclass(frozen=True)
+class FreeOptionWords:
+    """What a fighter may do without taking an action
+    (:mod:`expeditions.free_options`)."""
+
+    stop_defending_name: str = sentence()
+    stop_defending_details: str = sentence()
+    stop_dodging_name: str = sentence()
+    stop_dodging_details: str = sentence()
+    calls_legend: str = sentence()
+    goes_down_name: str = sentence()
+    goes_down_details: str = sentence()
+    ready_name: str = sentence()
+    ready_loads: str = sentence()
+    ready_last_shot: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -734,9 +733,12 @@ class WorkbenchWords:
     actor_has_acted_last: str = sentence("name", "next_turn", required=("name",))
     actor_has_acted_owed: str = sentence("name", "owed", required=("name", "owed"))
     initiative_still_owed: str = sentence()
+    acted_free_left: str = sentence()
+    acted_nothing_left: str = sentence("name")
     turn_over: str = sentence("next_turn")
     turn_over_heading: str = sentence("turn")
     turn_over_note: str = sentence()
+    turn_over_change: str = sentence()
     turn_over_idle: str = sentence()
     end_turn_button: str = sentence()
     not_acted: str = sentence("names", required=("names",))
@@ -820,6 +822,7 @@ class ExpeditionsWording:
     encounters_panel: EncountersPanelWords
     monsters_panel: MonstersPanelWords
     combat_panel: CombatPanelWords
+    free_options: FreeOptionWords
     action_panel: ActionPanelWords
     days_panel: DaysPanelWords
     dice: DiceWords

@@ -19,7 +19,7 @@ const {
     partyCards, othersCards, fighterRef, inTheDatabase, COMBAT, WORKBENCH, WORKBENCH_LINE,
     WORKBENCH_LAST_BLOW, NEXT_ACTOR, END_TURN, NEXT_TURN,
     INITIATIVE_ROW, initiativeWaiting, WORKBENCH_WAITS, LOG_ENTRY, onALiveBoard, deleteBattlesNamed,
-    TURN_OVER, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, acceptEveryInitiative, chooseAndPaint,
+    TURN_OVER, TURN_OVER_CHANGE, doOnTheWorkbench, CONFIRM_PANEL, CONFIRM_YES, CONFIRM_NO, acceptEveryInitiative, chooseAndPaint,
     chooseThePricedAttack, untilPainted, untilNothingPending, DOUBLE_PRESS_DAY, standAt,
     ACTION, ACTION_WAITING, ACTION_THROWN, ACTION_WHY_NOT, ACTION_ACCEPT, ATTACK_ROLL, actionBox, typeOnTheAction, acceptAction,
 } = require('./expedition');
@@ -101,11 +101,13 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await untilPainted(page, EXPEDITION_POSTS.workbenchNextActor, () => bench.locator(NEXT_ACTOR).click());
         await expect(bench.locator(ACTOR)).toHaveValue(beastRef);
 
-        // The last to act: the turn is over, and nothing is left to choose.
+        // The last to act: the turn is over, and what can still be chosen, for
+        // one who has acted, is in a shut fold (issue #597).
         await strikeAndMiss(page, table, beastRef, memberRef);
         const over = bench.locator(TURN_OVER);
         await expect(over).toBeVisible();
-        await expect(bench.locator('select, input[type="radio"], [data-roll]')).toHaveCount(0);
+        await expect(bench.locator('select:visible, input[type="radio"]:visible, [data-roll]')).toHaveCount(0);
+        await expect(bench.locator(TURN_OVER_CHANGE)).not.toHaveAttribute('open');
         for (const gone of [NEXT_ACTOR, END_TURN, ACTION]) await expect(page.locator(gone)).toHaveCount(0);
         await expect(over.locator(WORKBENCH_LAST_BLOW)).toBeVisible();
         await expect(page.locator(NEXT_TURN)).toBeEnabled();
@@ -183,20 +185,20 @@ test.describe('The end of a turn on the adventure dashboard', () => {
     test('Defend pressed by mistake on the last to act: Undo gives the action back, and the workbench', async ({ page }) => {
         test.setTimeout(150000);
         const table = await aTable(page, 'E2E Turn misclick');
-        const { bench, memberRef, beastRef } = table;
+        const { dashboard, bench, memberRef, beastRef } = table;
         await strikeAndMiss(page, table, beastRef, memberRef);
         await expect(bench.locator(ACTOR)).toHaveValue(memberRef);
         const lines = await page.locator(LOG_ENTRY).count();
-        const defend = partyCards(page).first().locator(`[data-focus-key="defending-${memberRef}"]`);
-        const label = await defend.innerText();
+        const chips = partyCards(page).first().locator('.expedition-chip');
+        await expect(chips).toHaveCount(0);
 
-        await untilPainted(page, EXPEDITION_POSTS.stance, () => defend.click());
+        await doOnTheWorkbench(page, dashboard, memberRef, 'defend');
         const over = bench.locator(TURN_OVER);
         await expect(over).toBeVisible();
         await expect(page.locator(NEXT_TURN)).toBeEnabled();
-        await expect(defend).not.toHaveText(label);
+        await expect(chips).toHaveCount(1);
         await expect(page.locator(LOG_ENTRY)).toHaveCount(lines + 1);
-        const pressed = await page.locator(`${LOG_ENTRY}[data-event-kind="stance"] .expedition-log-line`).innerText();
+        const pressed = await page.locator(LOG_ENTRY).first().locator('.expedition-log-line').innerText();
         await expect(page.locator('#expedition-undo-would')).toContainText(pressed);
 
         await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
@@ -204,7 +206,7 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(page.locator(NEXT_TURN)).toHaveCount(0);
         await expect(bench.locator(ACTOR)).toHaveValue(memberRef);
         await expect(markOf(page, memberRef)).toHaveAttribute('data-turn-mark', 'acting');
-        await expect(defend).toHaveText(label);
+        await expect(chips).toHaveCount(0);
         // The blow before it stands.
         await expect(markOf(page, beastRef)).toHaveAttribute('data-turn-mark', 'acted');
 
@@ -215,7 +217,7 @@ test.describe('The end of a turn on the adventure dashboard', () => {
     test('End turn names whoever has not acted, No leaves the turn as it is, and Yes begins the next', async ({ page }) => {
         test.setTimeout(150000);
         const table = await aTable(page, 'E2E Turn ended');
-        const { member, memberRef, beastRef } = table;
+        const { dashboard, member, memberRef, beastRef } = table;
         await strikeAndMiss(page, table, beastRef, memberRef);
         const posts = [];
         page.on('request', (request) => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
@@ -238,13 +240,13 @@ test.describe('The end of a turn on the adventure dashboard', () => {
         await expect(page.locator(TURN)).toHaveAttribute('data-turn', '1');
         await expect(page.locator(TURN)).toBeFocused();
 
-        // No roll is in: both are listed all the same, and one who dodges
-        // from the card is marked, and is not said not to have acted.
+        // No roll is in: both are listed all the same, and one who
+        // defends is marked, and is not said not to have acted.
         const list = page.locator(`${COMBAT} .expedition-initiative-order li`);
         await expect(list).toHaveCount(2);
         await expect(page.locator(`${COMBAT} [data-initiative-total]`)).toHaveCount(0);
         const before = await page.locator('#expedition-end-turn-form').getAttribute('data-expedition-confirm');
-        await untilPainted(page, EXPEDITION_POSTS.stance, () => partyCards(page).first().locator(`[data-focus-key="dodging-${memberRef}"]`).click());
+        await doOnTheWorkbench(page, dashboard, memberRef, 'defend');
         await expect(markOf(page, memberRef)).toHaveAttribute('data-turn-mark', 'acted');
         await page.locator(END_TURN).click();
         await expect(question).toContainText(member);

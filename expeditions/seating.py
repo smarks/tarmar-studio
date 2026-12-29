@@ -370,7 +370,7 @@ def keep_table_state(
     """Write what a seat keeps of the table: the one way it is written.
 
     A response chosen on a combat workbench stands until the target's stance
-    changes, by whatever path (their card, an action, an undo, a turn): the
+    changes, by whatever path (an option of their own, a blow, an undo, a turn): the
     later act wins, and the workbench shows the stance held (issue #546).
     So every draft aimed at a fighter whose stance this changes lets go of
     its response. Called with the expedition's row locked.

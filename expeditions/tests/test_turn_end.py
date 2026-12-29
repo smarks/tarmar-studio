@@ -22,7 +22,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard
+from .helpers import LiveBoard, set_stance
 from .older_release import hold_the_old_way
 from .test_encounter_views import found
 from .test_refine import form_fields
@@ -80,7 +80,7 @@ class TurnEndTestCase(LiveBoard, ResolveTestCase):
 
     def takes(self, ref: str, stance: str, on: bool = True) -> None:
         """Take a stance by hand, or let it go."""
-        combat.set_stance(self.expedition.pk, self.game_master, ref, stance, on)
+        set_stance(self.expedition.pk, self.game_master, ref, stance, on)
 
     def dies(self, *characters: Character) -> None:
         Character.objects.filter(pk__in=[one.pk for one in characters]).update(
@@ -241,7 +241,7 @@ class BesideEachFighterTest(TurnEndTestCase):
         self.choose(actor=self.kael_ref)
         read = self.choose(actor=self.kael_ref, target=workbench.NOBODY)
         for option in read.options:
-            if option.why_not:
+            if option.why_not or option.is_free:
                 continue
             with self.subTest(option=option.name):
                 self.choose(actor=self.kael_ref)
@@ -656,12 +656,20 @@ class TheFootOfTheWorkbenchTest(TurnEndTestCase):
 
 
 class TheTurnIsOverTest(TurnEndTestCase):
-    def test_that_it_is_over_stands_in_place_of_every_choice(self) -> None:
+    def test_that_it_is_over_stands_before_every_choice(self) -> None:
+        """What is left to choose, for what uses no action, is folded away
+        under it."""
         self.strike(self.wolf_ref, self.kael_ref)
         self.strike(self.kael_ref, self.wolf_ref)
         self.on_a_live_board(self.mira)
         said = words().workbench
         bench = self.bench_in(self.page())
+        folded = found(
+            r'<details[^>]*id="expedition-turn-over-change"[^>]*>.*?</details>', bench
+        )
+        self.assertNotRegex(folded.split(">")[0], r"\bopen\b")
+        self.assertIn('id="expedition-workbench-actor"', folded)
+        bench = bench.replace(folded, "")
         self.assertIn(escape(said.turn_over_heading.format(turn=0)), bench)
         self.assertIn(escape(said.turn_over_note), bench)
         idle = found(
@@ -682,6 +690,13 @@ class TheTurnIsOverTest(TurnEndTestCase):
         ):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, bench)
+        for gone in (
+            'id="expedition-workbench-options"',
+            'id="expedition-workbench-responses"',
+            'id="expedition-action"',
+        ):
+            with self.subTest(gone_from_the_fold=gone):
+                self.assertNotIn(gone, folded)
         # The last result still.
         self.assertIn('id="expedition-workbench-last-blow"', bench)
 
@@ -712,7 +727,7 @@ class TheTurnIsOverTest(TurnEndTestCase):
 
 
 class OneWhoHasActedChosenAgainTest(TurnEndTestCase):
-    def test_the_page_says_so_and_offers_next_actor_alone(self) -> None:
+    def test_the_page_says_so_and_offers_next_actor_and_a_target_alone(self) -> None:
         self.strike(self.kael_ref, self.wolf_ref)
         self.choose(actor=self.kael_ref)
         bench = self.bench_in(self.page())
@@ -723,9 +738,11 @@ class OneWhoHasActedChosenAgainTest(TurnEndTestCase):
         self.assertIn('id="expedition-workbench-actor"', bench)
         button = found(r'<button[^>]*id="expedition-workbench-next-actor"[^>]*>', bench)
         self.assertIn('class="button"', button)
+        self.assertIn(escape(words().workbench.acted_free_left), bench)
+        self.assertIn('id="expedition-workbench-target"', bench)
         for gone in (
-            'id="expedition-workbench-target"',
             'id="expedition-workbench-options"',
+            'id="expedition-workbench-calls"',
             'id="expedition-workbench-responses"',
             'id="expedition-action-form"',
         ):

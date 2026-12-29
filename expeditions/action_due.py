@@ -50,7 +50,7 @@ from battle.roll_outcomes import ATTACK_PURPOSE
 from characters.rules import DiceRollRules
 from common.rolling import Roller
 
-from . import workbench
+from . import free_options, workbench
 from .combat import (
     ATTACKER_ID,
     TARGET_ID,
@@ -79,6 +79,7 @@ from .dice import (
     refuse_unless_shown,
     whole_total,
 )
+from .log_entries import names_among
 from .models import ActionDue, Expedition, ExpeditionEvent, Seat, Workbench
 from .panels import ACTION_PANELS
 from .resolve import (
@@ -109,18 +110,13 @@ class DieRow:
             roll before any.
         kind: What it is for, in the engine's word alone.
         place: Which of its kind it is in that attack, from 1.
-        purpose: What it is for: the engine's word, in the configured words
-            for a second shot's.
         dice: The dice alone (``"1d20"``).
         minimum: The least they can show.
         maximum: The most.
         modifier: What the action adds to them.
         target_number: What the roll is made against, or ``None``.
-        note: The engine's own word on the roll (which of a critical's
-            damage rolls it is), or ``""``.
         outcome: What the engine makes of it (``"hit"``), or ``""``.
         total: What the dice show; ``None`` while they are to be thrown.
-        faces: Each die's face; ``None`` for a total typed in.
         rolled_again: How many times Roll was pressed for it.
         replaced: That it was thrown again because the action came to ask
             for other dice, in words; or ``""``.
@@ -131,16 +127,13 @@ class DieRow:
     attack: int
     kind: str
     place: int
-    purpose: str
     dice: str
     minimum: int
     maximum: int
     modifier: int
     target_number: int | None
-    note: str
     outcome: str = ""
     total: int | None = None
-    faces: tuple[int, ...] | None = None
     rolled_again: int = 0
     replaced: str = ""
     roll_under: bool = False
@@ -173,6 +166,7 @@ class ActionReading:
         told: The engine's events for the action, in order.
         lines: Its lines, as the engine tells them. Where points are set the
             log has one more, saying what the dice gave.
+        names: What the fighters and the weapons on its table are called.
     """
 
     key: str
@@ -188,6 +182,7 @@ class ActionReading:
     attacker_loss: Loss = NO_LOSS
     told: Sequence[dict[str, Any]] = ()
     lines: Sequence[str] = ()
+    names: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -214,7 +209,9 @@ class _Action:
 
     Attributes:
         laid: The table, the actor its first figure and a target its second.
-        option: The engine's option.
+        option: The engine's option; ``None`` for one that takes no action.
+        free: The code of one that does not (:mod:`expeditions.free_options`),
+            which the engine's menu does not have; else ``""``.
         modifier: The Game Master's modifier to its attacks.
         target: The seat of whom it strikes; ``None`` for an action aimed
             at nobody.
@@ -224,6 +221,7 @@ class _Action:
     option: Any
     modifier: int
     target: Seat | None
+    free: str = ""
 
 
 @dataclass(frozen=True)
@@ -287,16 +285,17 @@ def _set_loss_of(due: ActionDue, action: _Action) -> Loss | None:
 
 def _lay(expedition: Expedition, read: workbench.WorkbenchReading) -> _Action:
     """Seat the fighters and lay the action chosen, once for a whole draw."""
-    if read.target == workbench.NOBODY:
+    if read.target == workbench.NOBODY or read.takes_no_action:
         (seat,) = (
             seat
             for seat in seats_at_the_table(expedition)
             if seat_ref(seat) == read.actor
         )
         figure = seated(seat, ATTACKER_ID)
-        state = lay_own(seat, figure)
-        option = own_option(state, figure, read.letter)
-        return _Action(Table(state=state, arc_placed=True), option, 0, None)
+        laid = Table(state=lay_own(seat, figure), arc_placed=True)
+        if read.takes_no_action:
+            return _Action(laid, None, 0, None, free=read.letter)
+        return _Action(laid, own_option(laid.state, figure, read.letter), 0, None)
     assert read.exchange is not None, "a fighter chosen as the target is read"
     pairing = read.exchange.pairing
     laid, option = laid_attack(
@@ -323,6 +322,10 @@ def _play(action: _Action, dice: SlotDice, loss: Loss | None = None) -> _Played:
     state = deepcopy(action.laid.state)
     figures = state.combatants[:2] if action.target else state.combatants[:1]
     before = [(figure.fatigue, figure.body) for figure in figures]
+    if action.free:
+        free_options.play(figures[0], action.free)
+        after = replace(action.laid, state=state)
+        return _Played(dice=dice, after=after, told=[], losses=(NO_LOSS,))
     told = play(
         state,
         figures[0],
@@ -350,17 +353,11 @@ def _row(asked: SlotRoll) -> DieRow:
         attack=asked.attack,
         kind=owed.purpose,
         place=asked.place,
-        purpose=(
-            words().combat_panel.second_shot_purpose.format(purpose=owed.purpose)
-            if asked.attack > 1
-            else owed.purpose
-        ),
         dice=owed.dice,
         minimum=owed.minimum,
         maximum=owed.maximum,
         modifier=owed.modifier,
         target_number=asked.target_number,
-        note=owed.note,
     )
 
 
@@ -369,7 +366,6 @@ def _with_die(row: DieRow, held: SlotDie) -> DieRow:
     return replace(
         row,
         total=held.die.total,
-        faces=held.die.faces,
         rolled_again=held.die.rolled_again,
         replaced=(
             words().action_panel.die_replaced.format(was=held.replaced, dice=held.dice)
@@ -440,9 +436,7 @@ def _damage_of_a_hit(
     )
     if damage is None:
         return None
-    # Where only a 20 hits, the engine notes a critical's first damage roll
-    # of several. This is the roll of any hit.
-    row = replace(_row(damage), note="")
+    row = _row(damage)
     held = played.dice.kept.get(damage.slot)
     return _with_die(row, held) if held and held.dice == row.dice else row
 
@@ -491,6 +485,10 @@ def _read(due: ActionDue, action: _Action) -> ActionReading:
         attacker_loss=played.losses[0],
         told=played.told,
         lines=engine_lines(played.told, played.dice),
+        names=names_among(
+            action.laid.state.combatants,
+            [lying.weapon for lying in action.laid.state.ground_weapons],
+        ),
     )
 
 
@@ -581,13 +579,17 @@ def _as_shown(expedition: Expedition, game_master: Any, shown: Shown) -> _Bench:
         ExpeditionRefusal: There is no action to throw for now, in the words
             the page shows.
         MovedOn: The page showed other choices, other dice, or another
-            result of the same dice.
+            result of the same dice; or an action whose option is no longer
+            offered, a fighter having since gone down, stood up, been made
+            ready or changed weapons.
     """
     said = words().action_panel
     draft, fights = workbench.draft_as_shown(
         expedition, game_master, shown.seen, ACTION_PANELS
     )
     read = workbench.reading(expedition, game_master, draft, fights=fights)
+    if shown.key and draft.letter and read.target and not read.letter:
+        raise MovedOn(words().refusals.workbench_moved_on, ACTION_PANELS)
     if why_not := workbench.action_why_not(read):
         raise ExpeditionRefusal(why_not)
     due = _due_for(expedition, read)
@@ -789,7 +791,9 @@ def accept(
 
 def _record(bench: _Bench) -> ExpeditionEvent:
     """Write the action, and hold what was written to what was shown: it is
-    played again on the records the commit leaves, not on scratch ones.
+    played again on the records the commit leaves, not on scratch ones. One
+    that takes no action rolls nothing, takes nothing from anybody and commits
+    no choice, so what was shown is what is written.
 
     Raises:
         MovedOn: It asked for other dice or did something else, and is
@@ -809,6 +813,8 @@ def _record(bench: _Bench) -> ExpeditionEvent:
         )
     except DieOwed:
         raise changed from None
+    if action.free:
+        return event
     did = [
         (part[FATIGUE_LOST], part[BODY_LOST]) for part in event.payload[PAYLOAD_SEATS]
     ]

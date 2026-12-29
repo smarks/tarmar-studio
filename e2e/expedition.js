@@ -38,7 +38,6 @@ const EXPEDITION_POSTS = {
     figureTables: /\/figures\/\d+\/tables\/$/,
     // The combat panel.
     unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
-    stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
     endTurn: '/combat/end-turn/',
     rollInitiative: '/combat/roll-initiative/',
@@ -51,7 +50,6 @@ const EXPEDITION_POSTS = {
     actionChange: '/combat/action/change/',
     actionRoll: '/combat/action/roll/',
     actionAccept: '/combat/action/accept/',
-    ready: '/combat/ready/',
     endCombat: '/combat/end/',
     // Who has fallen: the saves accepted, a death and a return.
     fighterSave: '/combat/save/',
@@ -117,6 +115,8 @@ const END_TURN = '#expedition-end-turn';
 const NEXT_TURN = '#expedition-next-turn';
 /** What stands in place of the choices once the turn is over. */
 const TURN_OVER = '#expedition-turn-over';
+/** The fold in it, with the choices for a fighter who has acted. */
+const TURN_OVER_CHANGE = '#expedition-turn-over-change';
 /** Every request to an expedition, its page and a reload of it included: a die
  *  may be thrown at any of them, since a roll is made as what asks for it is
  *  drawn. startExpedition pins them all, for every tab, to a seed whose numbers
@@ -297,8 +297,9 @@ async function chooseOnTheWorkbench(page, {
         await setOnTheWorkbench(page, 'range', range);
     }
     if (letter === null) return bench;
-    const options = '#expedition-workbench-options input[name="letter"]';
-    const option = bench.locator(letter ? `${options}[value="${letter}"]` : options).first();
+    // The first is the actor's own; one named may be the Game Master's call.
+    const option = letter ? optionOf(page, letter)
+        : bench.locator('#expedition-workbench-options input[name="letter"]').first();
     await expect(option).toBeEnabled();
     if (!await option.isChecked()) await chooseAndPaint(page, () => option.check());
     const responses = bench.locator('#expedition-workbench-responses');
@@ -307,6 +308,51 @@ async function chooseOnTheWorkbench(page, {
         await chooseAndPaint(page, () => chosen.check());
     }
     return bench;
+}
+
+/**
+ * One of the actor's options on the combat workbench, theirs or the Game
+ * Master's call: its radio button.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} letter - what it sends
+ */
+const optionOf = (page, letter) => page.locator(`${COMBAT} ${WORKBENCH} input[name="letter"][value="${letter}"]`);
+
+/**
+ * Have a fighter do one of the things that change how they stand or what they
+ * hold, on the workbench, the one place it is chosen (issue #597): chosen with
+ * Nobody the target, and accepted. Once the turn is over the choices are in a
+ * fold, which is opened.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} dashboard - the dashboard's path
+ * @param {string} actor - the fighter's ref
+ * @param {'defend'|'dodge'|'standUp'|'stopDefending'|'stopDodging'|'goDown'|'readyAgain'} does
+ *   - the first three are offered as the rules offer them, Defend to one who
+ *     is engaged and Dodge to one who is not, and take the fighter's action
+ */
+async function doOnTheWorkbench(page, dashboard, actor, does) {
+    await untilNothingPending(page);
+    const { nobody, sends } = onTheRecord(dashboard);
+    const change = page.locator(TURN_OVER_CHANGE);
+    if (await change.count()) await openFold(change);
+    await chooseOnTheWorkbench(page, { actor, target: nobody, letter: sends[does] });
+    await untilPainted(page, EXPEDITION_POSTS.actionAccept, () => page.click(`${COMBAT} ${ACTION_ACCEPT}`));
+}
+
+/**
+ * Two fighters engaged, and a turn begun in which neither has acted: one
+ * strikes the other and misses, the next turn begins and its rolls for
+ * initiative are accepted.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} dashboard - the dashboard's path
+ * @param {{actor: string, target: string}} fighters
+ */
+async function engageAndBeginTheNextTurn(page, dashboard, { actor, target }) {
+    const bench = await chooseThePricedAttack(page, dashboard, { actor, target });
+    const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
+    expect(face, 'a number that misses without a natural 1').toBeGreaterThan(2);
+    await resolveWithAttack(page, face - 1);
+    await nextTurnAndItsInitiative(page);
 }
 
 /**
@@ -1208,9 +1254,9 @@ function onTheRecord(dashboard) {
     return readDjangoJson(`
 import json
 from tarmar_engine import hexes
-from tarmar_engine.actions import ENGAGED_OPTIONS
+from tarmar_engine.actions import DISENGAGED_OPTIONS, ENGAGED_OPTIONS
 from expeditions.combat import combat_table, members_at_the_table, read_exchange
-from expeditions import workbench
+from expeditions import free_options, workbench
 from expeditions.models import KIND_ACTION, Expedition, Seat
 from expeditions.resolve import PAYLOAD_PAIRING, PAYLOAD_SEATS, ROLLS
 from expeditions.seating import DEFENDING
@@ -1279,7 +1325,8 @@ print("COMBAT_RECORD " + json.dumps({
     "cards": {
         card.ref: {
             "chips": list(card.chips),
-            "ready": card.ready is not None,
+            # What the workbench offers them that uses no action (issue #597).
+            "free": [option.code for option in free_options.offered(card.figure)] if card.figure else [],
             "reload": card.figure.weapon.reload_turns_left if card.figure else None,
             "last_shot_spent": card.figure.last_shot_spent if card.figure else None,
         }
@@ -1303,7 +1350,17 @@ print("COMBAT_RECORD " + json.dumps({
     # Why the actor or target the draft names reads as not chosen: felled
     # since, or dead.
     "unchosenWhyNot": bench.unchosen_why_not if bench else "",
-    "defendLetter": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
+    # What the workbench's form sends for each thing a fighter does about how
+    # they stand and what they hold, by doOnTheWorkbench's names for them.
+    "sends": {
+        "defend": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "DEFEND"),
+        "dodge": next(letter for letter, name in DISENGAGED_OPTIONS.items() if name == "DODGE"),
+        "standUp": next(letter for letter, name in ENGAGED_OPTIONS.items() if name == "STAND UP"),
+        "stopDefending": free_options.STOP_DEFENDING,
+        "stopDodging": free_options.STOP_DODGING,
+        "goDown": free_options.GOES_DOWN,
+        "readyAgain": free_options.READY_AGAIN,
+    },
     "defendingWord": words().combat_panel.defending,
     "seats": expedition.seats.count(),
     "actions": expedition.events.filter(kind=KIND_ACTION, undone_at__isnull=True).count(),
@@ -1510,6 +1567,7 @@ module.exports = {
     END_TURN,
     NEXT_TURN,
     TURN_OVER,
+    TURN_OVER_CHANGE,
     beginNextTurn,
     SEED_OF_A_NATURAL_20,
     SEED_OF_A_NATURAL_1,
@@ -1520,6 +1578,10 @@ module.exports = {
     fighterRef,
     chooseOnTheWorkbench,
     chooseThePricedAttack,
+    optionOf,
+    doOnTheWorkbench,
+    engageAndBeginTheNextTurn,
+    openFold,
     setOnTheWorkbench,
     INITIATIVE_ROLLS,
     INITIATIVE_ROW,

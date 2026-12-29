@@ -35,7 +35,7 @@ const {
     MONSTERS_PANEL, PARTY_PANEL, OTHERS_CARD, LOG_UNDER,
     daysThatMeetNothing, untilPainted, chooseAndPaint,
     acceptEveryInitiative,
-    beginNextTurn,
+    beginNextTurn, doOnTheWorkbench, engageAndBeginTheNextTurn,
     ACTION_THROWN, ACTION_WHY_NOT, ACTION_ACCEPT, ATTACK_ROLL, DAMAGE_ROLL, actionBox, typeOnTheAction, acceptAction, expectRolls, typeAHit,
 } = require('./expedition');
 
@@ -181,34 +181,32 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         test.setTimeout(150000);
         const { dashboard, memberRef, beastRef } = await aTable(page, 'E2E Stance');
         const combat = page.locator(COMBAT);
+        await engageAndBeginTheNextTurn(page, dashboard, { actor: memberRef, target: beastRef });
         await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
         const plain = onTheRecord(dashboard).bench;
         const beast = combat.locator(OTHERS_CARD).first();
 
-        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
-            beast.locator('[data-focus-key^="defending-"]').click()
-        ));
+        await doOnTheWorkbench(page, dashboard, beastRef, 'defend');
         await expect(beast.locator('.expedition-chip')).toHaveCount(1);
         let record = onTheRecord(dashboard);
         expect(Object.values(record.stances)).toContainEqual({ defending: true });
-        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'stance');
-        // The button pressed still has the focus, and now lets the stance go.
-        await expect(beast.locator('[data-focus-key^="defending-"]')).toBeFocused();
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
         // Against a target who stands defending, the workbench prices the
-        // blow with the engine's defend bonus: the stance taken on the card
-        // since None was chosen is the response shown (issue #546).
+        // blow with the engine's defend bonus: the stance they hold is the
+        // response shown (issue #546).
+        await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef, response: 'defending' });
         await expect(combat.locator('#expedition-workbench-responses input[value="defending"]')).toBeChecked();
         record = onTheRecord(dashboard);
         expect(record.bench.target_number - plain.target_number).toBe(record.defend_bonus);
         expect(await shown(page)).toEqual(read(record.bench));
 
         // The next turn lets go of it, the engine's way, and counts the turn.
-        await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '0');
-        await beginNextTurn(page);
         await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '1');
+        await beginNextTurn(page);
+        await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '2');
         await expect(beast.locator('.expedition-chip')).toHaveCount(0);
         record = onTheRecord(dashboard);
-        expect(record.turn).toBe(1);
+        expect(record.turn).toBe(2);
         expect(Object.values(record.stances)).not.toContainEqual({ defending: true });
         // The turn's line, and, its rolls accepted, the initiative's after it.
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'turn');
@@ -217,9 +215,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await expect(page.locator(LOG_ENTRY).nth(1)).toHaveAttribute('data-event-kind', 'turn');
 
         // Down stays down across a turn.
-        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
-            beast.locator('[data-focus-key^="prone-"]').click()
-        ));
+        await doOnTheWorkbench(page, dashboard, beastRef, 'goDown');
         await beginNextTurn(page);
         await expect(beast.locator('.expedition-chip')).toHaveCount(1);
         expect(Object.values(onTheRecord(dashboard).stances)).toContainEqual({ prone: true });
@@ -302,7 +298,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
     });
 
     test('End combat is not there until there is a fight to end, and is gone once it is ended, moving nothing', async ({ page }) => {
-        await aTable(page, 'E2E Nothing To End');
+        const { dashboard, memberRef } = await aTable(page, 'E2E Nothing To End');
         const end = page.locator('#expedition-end-combat');
         const row = page.locator('.expedition-combat-turn');
         // Figures stand and nobody is seated yet: nothing to end.
@@ -311,7 +307,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const { height } = await row.boundingBox();
 
         // A stance taken seats its fighter, and the same answer brings it.
-        await untilPainted(page, EXPEDITION_POSTS.stance, () => partyCards(page).first().locator('.expedition-stances button').first().click());
+        await doOnTheWorkbench(page, dashboard, memberRef, 'dodge');
         await expect(end).toBeEnabled();
         expect((await row.boundingBox()).height).toBeCloseTo(height, 0);
 

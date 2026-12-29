@@ -18,7 +18,14 @@ from tarmar_engine.combat_math import action_order_key
 
 from characters.models import Character
 from common.rolling import Roller
-from expeditions import action_due, combat, initiative, workbench
+from expeditions import (
+    action_due,
+    combat,
+    free_options,
+    initiative,
+    undo,
+    workbench,
+)
 from expeditions.combat import figure_ref, member_ref, read_exchange
 from expeditions.models import Pairing, Seat, Workbench
 from expeditions.seating import DEFENDING, DODGING, PRONE, seat_ref, seated
@@ -29,6 +36,7 @@ from .helpers import (
     action_form,
     pair,
     resolve_pairing,
+    set_stance,
     waits_for_initiative,
     with_fixed_wording,
 )
@@ -618,15 +626,15 @@ class ResponsesTest(WorkbenchTestCase):
         said = words().workbench
         Character.objects.filter(pk=self.kael.pk).update(dexterity=18)
         self.chose_the_attack()
-        defended = combat.set_stance(
+        defended = set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
         self.assertEqual(
             self.read().order_note,
             said.target_has_acted.format(name=self.wolf.display_name),
         )
-        # Let go of by hand, it was taken all the same: the action stands.
-        combat.set_stance(
+        # Let go of, it was taken all the same: the action stands.
+        let_go = set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, False
         )
         self.assertEqual(
@@ -634,7 +642,9 @@ class ResponsesTest(WorkbenchTestCase):
             said.target_has_acted.format(name=self.wolf.display_name),
         )
         # The line that took it is the one Undo gives it back by.
-        assert defended is not None
+        assert defended is not None and let_go is not None
+        self.assertEqual(self.shown_undo(), let_go.sequence)
+        undo.undo(self.expedition.pk, self.game_master, let_go.sequence)
         self.assertEqual(self.shown_undo(), defended.sequence)
         self.next_turn()
         # The new turn's initiative orders the workbench (issue #517): pin
@@ -724,7 +734,7 @@ class OnlyWhatCanBeChosenTest(WorkbenchTestCase):
         self.assertTrue(read.shown_options)
         self.assertFalse(any(option.aimed for option in read.shown_options))
         self.assertEqual(
-            read.shown_options,
+            (*read.shown_options, *read.shown_calls),
             tuple(option for option in read.options if not option.why_not),
         )
 
@@ -1027,7 +1037,10 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.expedition.refresh_from_db()
         read = workbench.reading(self.expedition, self.game_master)
         listed = re.findall(r'name="letter" value="([^"]+)"', bench)
-        self.assertEqual(listed, [option.letter for option in read.shown_options])
+        self.assertEqual(
+            listed,
+            [option.letter for option in (*read.shown_options, *read.shown_calls)],
+        )
         self.assertTrue(listed)
         withheld = {option.letter: option.why_not for option in read.options}
         self.assertEqual(withheld["k"], "")
@@ -1095,13 +1108,16 @@ class WorkbenchPanelTest(WorkbenchPanelTestCase):
         self.assertNotRegex(bench, r'name="(letter|response)"[^>]* disabled')
         # From three hexes the blow is a charge, moved at the table, and
         # nothing else is one the dashboard resolves (forced: a Dodge from a
-        # range always is).
+        # range always is). The Game Master's call is apart from them.
         with mock.patch.object(combat, "ON_THE_DASHBOARD", frozenset()):
             answer = self.post(
                 "workbench_choose", {**self.form(bench), "letter": "", "range": "3"}
             )
         bench = self.bench(answer.json()["panels"]["combat"])
-        self.assertNotIn('name="letter"', bench)
+        self.assertEqual(
+            re.findall(r'name="letter" value="([^"]+)"', bench),
+            [free_options.GOES_DOWN],
+        )
         self.assertIn(
             f'id="expedition-workbench-options-why-not">{escape(said.options_none)}<',
             bench,

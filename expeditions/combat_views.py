@@ -4,8 +4,8 @@ Each is a POST for a Game Master or an admin (:func:`fight_endpoint`) that
 calls one function of a service module (:mod:`expeditions.combat`,
 :mod:`expeditions.action_due`, :mod:`expeditions.due` and the rest) and
 answers with the combat panel drawn again from the records, and the log where
-the change wrote a line: a stance taken, a fighter made ready to shoot again
-and a turn begun do, and arranging the table does not.
+the change wrote a line: an action accepted and a turn begun do, and arranging
+the table does not.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from .models import Expedition, ExpeditionEvent
 from .panels import (
     ACTION_PANELS,
     ARRANGED_PANELS,
-    HAPPENED_PANELS,
     TURN_PANELS,
     UNDO_PANELS,
 )
@@ -45,8 +44,6 @@ from .wording import words
 
 #: What the endpoints read off a request's body.
 FIGHTER = "fighter"
-STANCE = "stance"
-TAKEN = "taken"
 CAUSE = "cause"
 TURN = "turn"
 #: Whom End turn's question named, as the page sends it back.
@@ -67,10 +64,6 @@ RESULT = "result"
 TOTAL_OF = "total:"
 #: Which roll is thrown again: a slot, or nothing for every die.
 SLOT = "slot"
-
-#: How a stance's form says a press takes it; anything else lets it go.
-TAKES = "1"
-LETS_GO = "0"
 
 
 def fight_endpoint(view: Callable[..., HttpResponseBase]) -> Callable[..., Any]:
@@ -95,52 +88,6 @@ def unpair(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
     """Take a pairing off the table."""
     combat.unpair(pk, request.user, pairing_id)
     return said_answer(request, pk, "", ARRANGED_PANELS)
-
-
-def _yes_or_no(given: object) -> object:
-    """The form's own yes or no as true or false; a caller may send either
-    plainly. Anything else as it came, for the service to refuse."""
-    if isinstance(given, str):
-        return {TAKES: True, LETS_GO: False}.get(given, given)
-    return given
-
-
-@fight_endpoint
-def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Have a fighter (``fighter``) take a stance (``stance``) or let it go."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    # The form sends one of two words; a caller may send true or false.
-    # Anything else is passed on as it came, for the service to refuse: read
-    # as "not taken", it would let a stance go.
-    with transaction.atomic():
-        event = combat.set_stance(
-            pk,
-            request.user,
-            data.get(FIGHTER),
-            data.get(STANCE),
-            _yes_or_no(data.get(TAKEN)),
-        )
-        # A stance the target takes is their response, and may be the choice
-        # the action's dice were waiting for.
-        action_due.throw(pk, request.user)
-    if event is None:
-        return said_answer(
-            request, pk, words().combat_panel.stance_unchanged, ARRANGED_PANELS
-        )
-    return panels_answer(request, pk, event, HAPPENED_PANELS)
-
-
-@fight_endpoint
-def make_ready(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Make a fighter (``fighter``) ready to shoot again, by the Game
-    Master's word, from a card showing them as ready as ``seen`` says."""
-    data, error = _parse_json_body(request)
-    if error:
-        return error
-    event = combat.make_ready(pk, request.user, data.get(FIGHTER), data.get(SEEN))
-    return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 
 @fight_endpoint
@@ -410,11 +357,13 @@ def reroll(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def page_from_before(request: HttpRequest, pk: int, **kwargs: Any) -> HttpResponseBase:
-    """Answer a press on the dice box a page still shows from before the
-    Action Resolution panel replaced it (#594): in words, that the page is to
-    be reloaded. Nothing is changed.
+    """Answer a press on a control that a page left open since before a deploy
+    still shows and this release has not: the dice box the Action Resolution
+    panel replaced (#594), and the buttons on a fighter's card for a stance and
+    for "ready to shoot again" (#597). In words, that the page is to be
+    reloaded. Nothing is changed.
 
-    The words alone: that page's script could not run the new panel.
+    The words alone: that page's script may not run the panels drawn now.
     """
     raise ExpeditionRefusal(words().refusals.page_from_before)
 

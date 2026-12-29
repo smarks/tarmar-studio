@@ -9,8 +9,6 @@ writes nothing.
 
 from __future__ import annotations
 
-import re
-from collections.abc import Collection
 from dataclasses import dataclass, replace
 from itertools import groupby
 
@@ -26,6 +24,7 @@ from . import action_due, workbench
 from .action_due import ActionReading, DieRow, Loss
 from .combat import CONFIRM_PURPOSE, FUMBLE, lowest_winning_face
 from .dice import dice_in_words
+from .log_entries import plainly
 from .models import Expedition
 from .table import ENGINE_EVENT_TYPE
 from .wording import words
@@ -40,10 +39,6 @@ PLAIN = "plain"
 _SAID_IN_THE_ROWS = frozenset(
     {BattleEvent.ROLL, BattleEvent.ACTION, BattleEvent.DAMAGE}
 )
-
-#: What the engine adds to a line in brackets: numbers, the rule applied, or
-#: who is to settle it. The log keeps it; the panel says the effect alone.
-_ASIDE = re.compile(r" \([^()]*\)")
 
 
 @dataclass(frozen=True)
@@ -319,10 +314,9 @@ def _effects(
 ) -> tuple[str, ...]:
     """What else the action does: a weapon dropped, a fighter felled, a
     second shot not taken; and what it takes from its own actor. The engine's
-    asides are left out (:data:`_ASIDE`)."""
-    names = [box.card.name for box in (read.actor_box, read.target_box) if box]
+    asides are left out (:func:`expeditions.log_entries.plainly`)."""
     lines = [
-        _plainly(line, names)
+        plainly(line, reading.names)
         for told, line in zip(reading.told, reading.lines, strict=True)
         if told[ENGINE_EVENT_TYPE] not in _SAID_IN_THE_ROWS
     ]
@@ -334,15 +328,6 @@ def _effects(
             )
         )
     return tuple(lines)
-
-
-def _plainly(line: str, names: Collection[str]) -> str:
-    """One of the engine's lines without its asides, a fighter whose own name
-    holds brackets still named in full."""
-    return _ASIDE.sub(
-        lambda aside: aside[0] if any(aside[0] in name for name in names) else "",
-        line,
-    )
 
 
 def outcome_said(reading: ActionReading | None) -> str:

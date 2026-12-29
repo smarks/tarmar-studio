@@ -27,7 +27,7 @@ from characters.models import MAX_INT_FIELD_VALUE, Character
 from expeditions import action_due, combat, damage_set, encounters, undo, workbench
 from expeditions.combat import ATTACKER_ID, TARGET_ID
 from expeditions.dice import HeldDice
-from expeditions.log_entries import entry_of
+from expeditions.log_entries import plain_entry_of
 from expeditions.models import (
     ARC_FRONT,
     KIND_DAMAGE_SET,
@@ -184,7 +184,7 @@ class SetTheLossTest(DamageSetTestCase):
                 ),
             ),
         )
-        self.assertEqual(outcome.entry, entry_of(event))
+        self.assertEqual(outcome.entry, plain_entry_of(event, ()))
 
     def test_a_drop_the_dice_made_is_taken_away(self):
         """Kael left two Fatigue: the bite the dice give drops him; set to
@@ -251,7 +251,7 @@ class TheOutcomeStaysTest(DamageSetTestCase):
         event = self.bitten()
         read = self.read()
         assert read.last_blow is not None
-        self.assertEqual(read.last_blow.entry, entry_of(event))
+        self.assertEqual(read.last_blow.entry, plain_entry_of(event, ()))
         # The workbench has moved on past Kael, who cannot act: down, his
         # entry in Select actor says so.
         self.assertNotIn(read.actor, ("", self.wolf_ref, self.kael_ref))
@@ -275,7 +275,7 @@ class TheOutcomeStaysTest(DamageSetTestCase):
                     self.undo_last()
                 read = self.read()
                 assert read.last_blow is not None
-                self.assertEqual(read.last_blow.entry, entry_of(event))
+                self.assertEqual(read.last_blow.entry, plain_entry_of(event, ()))
         self.assertEqual(self.read().actor, moved_to)
 
 
@@ -613,7 +613,7 @@ class AnOlderSettingTest(DamageSetTestCase):
         """The last blow is drawn as the newest setting left it."""
         outcome = self.read().last_blow
         assert outcome is not None
-        self.assertEqual(outcome.entry, entry_of(line))
+        self.assertEqual(outcome.entry, plain_entry_of(line, ()))
         self.assertEqual(outcome.losses, self.took(fatigue, body))
 
     def test_the_blow_reads_as_its_newest_setting_and_each_undo_steps_back(self):

@@ -37,6 +37,7 @@ from .helpers import (
     boxes_in_use,
     pair,
     set_facts,
+    set_stance,
 )
 from .older_release import hold_the_old_way
 from .test_encounter_views import found
@@ -98,9 +99,7 @@ class LettingGoTest(HeldDiceTestCase):
         return words().log.undo_left_table.format(name="Kael")
 
     def dodge(self) -> None:
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, DODGING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, DODGING, True)
 
     def test_the_pairing_the_seats_and_the_stance_go_and_the_choices_stay(self):
         self.chosen(DEFENDING)
@@ -174,9 +173,7 @@ class LettingGoTest(HeldDiceTestCase):
         Defend goes with them, and Kael has not acted."""
         self.chosen(DEFENDING)
         self.hold()
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, PRONE, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, PRONE, True)
         self.let_go()
         self.assertEqual(self.kael_stance(), (False, False))
         self.choose(actor=self.kael_ref)
@@ -453,10 +450,8 @@ class ActionDicePanelTest(HeldDicePanelTestCase):
     def test_undo_lets_them_go_first_and_then_undoes(self):
         """The Defend they had set up goes back with them, and the stance the
         line took is let go after it."""
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
         self.held_the_old_way()
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         offered = self.shown_undo()
         self.assertEqual(self.post("undo", {"sequence": offered}).status_code, 200)
         self.assertEqual(len(self.set_aside()), 1)

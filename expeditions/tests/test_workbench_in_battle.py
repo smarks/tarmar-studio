@@ -22,14 +22,14 @@ from common.wording import fill_with_markup
 from expeditions import combat, services, workbench
 from expeditions.combat import member_ref
 from expeditions.dice import HeldDie
-from expeditions.models import Pairing
-from expeditions.seating import DEFENDING
+from expeditions.models import ExpeditionFigure, Pairing
+from expeditions.seating import DEFENDING, DODGING
 from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 from gm.models import GMSession
 from parties.models import PartyMembership
 
-from .helpers import LiveBoard, pair
+from .helpers import LiveBoard, pair, set_stance
 from .older_release import hold_the_old_way
 from .test_combat import TableTestCase
 from .test_encounter_views import found
@@ -224,8 +224,9 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
 
     def test_with_the_draft_on_them_and_everyone_else_done_the_turn_is_over(self):
         """The workbench had moved on to Mira when the battle took her: with
-        nobody left to choose, the page points to Next turn, not to another
-        actor."""
+        nobody left to act, the page points to Next turn. Those who have acted
+        can still be chosen, for what uses no action, so where nobody is chosen
+        yet it says why Mira is not."""
         Battle.objects.update(is_deleted=True)
         self.strike(self.wolf_ref, self.kael_ref)
         self.strike(self.kael_ref, self.wolf_ref)
@@ -233,12 +234,44 @@ class TheTurnPassesOverThemTest(InABattleTestCase):
         self.roll_initiative_as_shown()
         Battle.objects.update(is_deleted=False)
         read = self.read()
-        over = words().workbench.turn_over.format(
-            next_turn=words().combat_panel.next_turn_button
+        self.assertTrue(read.standing.is_over)
+        # Named over the choices as one who could not act, and not again by them.
+        self.assertEqual(
+            [card.ref for card in read.standing.held_by_battles], [self.mira_ref]
         )
+        self.assertEqual(read.in_battle, ())
         self.assertEqual((read.actor, read.next_actor), ("", ""))
-        self.assertEqual(workbench.action_why_not(read), over)
-        self.assertEqual(read.target_why_not, over)
+        self.assertCountEqual(
+            [choice.ref for choice in read.shown_actors],
+            [self.kael_ref, self.wolf_ref],
+        )
+        held = words().workbench.actor_unchosen.format(reason=self.refusal_of("Mira"))
+        self.assertEqual(workbench.action_why_not(read), held)
+        self.assertEqual(read.target_why_not, held)
+
+
+class NobodyLeftOutOfABattleTest(LiveBoard, WorkbenchPanelTestCase):
+    def test_all_who_have_acted_held_since_are_said_with_no_fold(self):
+        """Nobody is left to choose, so the page has no choices: it says which
+        battle holds each of them, and how to free them."""
+        ExpeditionFigure.objects.all().delete()
+        for member in (self.kael, self.mira):
+            set_stance(
+                self.expedition.pk,
+                self.game_master,
+                member_ref(member.pk),
+                DODGING,
+                True,
+            )
+        bench = self.bench()
+        self.assertIn('id="expedition-turn-over-change"', bench)
+        for held in (self.kael, self.mira):
+            self.on_a_live_board(held)
+        bench = self.bench()
+        self.assertNotIn('id="expedition-turn-over-change"', bench)
+        for name in ("Kael", "Mira"):
+            self.assertIn(f"{name} is in <a href=", bench)
+        self.assertEqual(bench.count("expedition-in-battle"), 2)
 
 
 class NobodyCanBeChosenTest(LiveBoard, ResolveTestCase):

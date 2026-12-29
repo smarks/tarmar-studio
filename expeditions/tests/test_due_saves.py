@@ -168,16 +168,15 @@ class TheSetTest(SavesDueTestCase):
         self.assertEqual(roll.needs, said.needs_or_less.format(highest=owed.target))
         self.assertEqual(
             [
-                (band.lowest, band.highest, band.words, band.wins, band.grave)
+                (band.lowest, band.highest, band.words, band.grave)
                 for band in roll.bands
             ],
             [
-                (3, owed.target, said.save_made.format(name="Kael"), True, False),
+                (3, owed.target, said.save_made.format(name="Kael"), False),
                 (
                     owed.target + 1,
                     18,
                     said.save_failed.format(name="Kael"),
-                    False,
                     True,
                 ),
             ],
@@ -203,12 +202,13 @@ class TheSetTest(SavesDueTestCase):
         roll = self.drawn()[self.kael_ref]
         self.assertEqual(roll.needs, said.save_past_making)
         self.assertEqual(
-            [(band.lowest, band.highest, band.wins) for band in roll.bands],
-            [(3, 18, False)],
+            [(band.lowest, band.highest, band.words) for band in roll.bands],
+            [(3, 18, said.save_failed.format(name="Kael"))],
         )
 
     def test_a_monster_s_verdicts_are_the_engine_s_at_every_number(self):
         """The engine adds the penalty to the dice; the row takes it off CON."""
+        said = words().roll
         for deeper in (0, 2):
             self.bring_the_wolf_to(body=-self.wolf.body_maximum - deeper)
             roll = self.drawn()[self.wolf_ref]
@@ -224,7 +224,10 @@ class TheSetTest(SavesDueTestCase):
                     band for band in roll.bands if band.lowest <= total <= band.highest
                 ]
                 with self.subTest(deeper=deeper, total=total):
-                    self.assertEqual(band.wins, wolf.alive)
+                    verdict = said.save_made if wolf.alive else said.save_failed
+                    self.assertEqual(
+                        band.words, verdict.format(name=self.wolf.display_name)
+                    )
 
 
 class AcceptTest(SavesDueTestCase):

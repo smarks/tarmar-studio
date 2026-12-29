@@ -392,6 +392,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
             functools.partial(bench_drawn, expedition, request.user, fights=fights)
         ),
         "action_words": words().action_panel,
+        "free_words": words().free_options,
         "roll_words": words().roll,
         "workbench_words": words().workbench,
         # The band a total of initiative set by hand is held to.

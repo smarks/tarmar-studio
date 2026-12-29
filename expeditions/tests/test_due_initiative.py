@@ -39,7 +39,7 @@ from expeditions.services import ExpeditionRefusal, MovedOn
 from expeditions.views import DAYS_COUNT, DAYS_TERRAIN
 from expeditions.wording import words
 
-from .helpers import as_sent
+from .helpers import as_sent, set_stance
 from .test_resolve import Named
 from .test_workbench_resolve import ResolveTestCase
 
@@ -506,9 +506,7 @@ class WhileRollsAreOwedTest(InitiativeDueTestCase):
         """A stance, a choice and a blow are taken as before: blows are
         struck in order of adjusted DEX, which no roll changes."""
         self.throw(2, 5, 3)
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True)
         self.chosen()
         self.resolve_now(Named((2,)))
         self.assertEqual(len(self.shown()), 3)

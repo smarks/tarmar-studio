@@ -20,7 +20,7 @@ const { untilTheNextPressCounts } = require('./answered');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed, memberRow, fatigueOf, daysCount,
     daysThatMeetNothing, onTheRecord, deleteExpeditionsNamed, untilPainted, untilNothingPending,
-    nextTurnAndItsInitiative, openByHand, BY_HAND, figureCards, fighterRef, partyCards, saveRow, setFatigue, acceptEveryInitiative, COMBAT,
+    nextTurnAndItsInitiative, openByHand, BY_HAND, figureCards, fighterRef, partyCards, saveRow, setFatigue, acceptEveryInitiative, COMBAT, FIGHTER_CARD, doOnTheWorkbench,
 } = require('./expedition');
 
 const MORE = '#expedition-days-more';
@@ -58,8 +58,9 @@ test.describe('The adventure dashboard: a press an answer comes in the middle of
     /** Everybody dodges, which is their action for the turn: Next turn is there
      *  once nobody is left to act. */
     async function everybodyActs(page) {
-        for (const dodge of await page.locator(`${COMBAT} [data-focus-key^="dodging-"]`).all()) {
-            await untilPainted(page, EXPEDITION_POSTS.stance, () => dodge.click());
+        const dashboard = new URL(page.url()).pathname;
+        for (const card of await page.locator(`${COMBAT} ${FIGHTER_CARD}`).all()) {
+            await doOnTheWorkbench(page, dashboard, await fighterRef(card), 'dodge');
         }
         await expect(page.locator(NEXT_TURN)).toBeVisible();
     }

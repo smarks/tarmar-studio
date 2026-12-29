@@ -21,7 +21,8 @@ its summary, with its dice under that.
 
 Wherever else a line is named (what Undo would take back, the line an undo
 writes, what the page's live status says) it is named by its heading, and
-the combat workbench draws what the last action did the same way.
+the combat workbench draws what the last action did the same way, less the
+engine's asides (:func:`plain_entry_of`).
 
 **Colour.** In the log, and only there, the words that say how a line came
 out are coloured by what they mean for the party (Spencer, 2026-12-26, #551):
@@ -48,10 +49,12 @@ came to pass.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
+
+from tarmar_engine.state import CombatantState, WeaponState
 
 from battle.battle_result import CHAIN_KEY, UNCONSCIOUS_KEY
 from battle.models import BattleEvent
@@ -94,6 +97,17 @@ from .wording import words
 ENGINE_DICE_CLAUSE = " (d20 {bonus:+d} vs TN {target_number})"
 ENGINE_BONUS = "to_hit_bonus"
 ENGINE_TARGET_NUMBER = "target_number"
+
+#: What a roll's line says it was measured against, for one that must reach a
+#: number and one that must not pass it (``TurnRunner.emit_roll``), and where
+#: the roll's payload keeps the parts.
+ENGINE_NEED = " vs {versus} {target_number} (need {target_number}+)"
+ENGINE_NEED_UNDER = " vs {versus} {target_number} (need {target_number} or less)"
+ENGINE_VERSUS = "versus"
+ENGINE_ROLL_UNDER = "roll_under"
+
+#: Where the engine names the weapon an action was made with.
+ENGINE_WEAPON = "weapon"
 
 #: The rolls an action's own figure makes, whose outcomes are coloured. The
 #: engine names no figure on a roll but by its name, which two figures may
@@ -696,6 +710,81 @@ def entry_of(event: ExpeditionEvent) -> LogEntry:
     the dice under it, a setting of a blow's damage with the blow so drawn
     under it, any other as it was written."""
     return _in_words(_drawn(event))
+
+
+def names_among(
+    figures: Collection[CombatantState], lying: Iterable[WeaponState]
+) -> frozenset[str]:
+    """What some fighters are called, and the weapons in their hands, carried
+    by them and on the ground: the names :func:`plainly` keeps whole.
+
+    Args:
+        figures: The fighters, seated.
+        lying: The weapons on the ground.
+    """
+    weapons = [
+        *(weapon for one in figures for weapon in (one.weapon, *one.spare_weapons)),
+        *lying,
+    ]
+    return frozenset(one.name for one in (*figures, *weapons) if one.name)
+
+
+def plainly(line: str, names: Collection[str]) -> str:
+    """One of the engine's lines without its asides: what it adds in brackets,
+    which are numbers, the rule applied, or who is to settle it. The log keeps
+    them; the combat workbench says what happened without them.
+
+    Args:
+        line: The line.
+        names: What the fighters and the weapons it may name are called. A
+            name is kept whole, whatever brackets it holds; only one inside an
+            aside goes with it.
+    """
+    named = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    kept = f"({named})" if named else "((?!))"
+    aside = rf" \((?:{kept}|[^()])*\)"
+    return re.sub(rf"{kept}|{aside}", lambda found: found[1] or "", line)
+
+
+def plain_entry_of(event: ExpeditionEvent, names: Collection[str]) -> LogEntry:
+    """:func:`entry_of` as the combat workbench says it: each of the engine's
+    lines without its asides (:func:`plainly`), and each roll's without the
+    number it was measured against, which is an aside too. How a roll was
+    made (rolled here, or typed in) is the site's own word and stays.
+
+    Args:
+        event: An action's line, or a setting of a blow's damage.
+        names: As :func:`plainly` takes them. The weapon the action was made
+            with is added, which may have broken and be nobody's now.
+    """
+    told = event.payload.get(PAYLOAD_ENGINE)
+    events = [
+        (one, line)
+        for one, line in zip(
+            told if isinstance(told, list) else (), event.lines, strict=False
+        )
+        if isinstance(one, Mapping) and isinstance(one.get(ENGINE_PAYLOAD), Mapping)
+    ]
+    rolls = {
+        line: _without_what_it_needed(one[ENGINE_PAYLOAD], line)
+        for one, line in events
+        if one.get(ENGINE_EVENT_TYPE) == BattleEvent.ROLL
+    }
+    used = {one[ENGINE_PAYLOAD].get(ENGINE_WEAPON) for one, _line in events}
+    named = {*names, *(name for name in used if name and isinstance(name, str))}
+    return _each(
+        entry_of(event),
+        lambda line: rolls[line] if line in rolls else plainly(line, named),
+    )
+
+
+def _without_what_it_needed(roll: Mapping[str, Any], line: str) -> str:
+    """A roll's line without the clause that says what it was measured
+    against, as the engine writes it (``TurnRunner.emit_roll``)."""
+    number = roll.get(ENGINE_TARGET_NUMBER)
+    need = ENGINE_NEED_UNDER if roll.get(ENGINE_ROLL_UNDER) else ENGINE_NEED
+    clause = need.format(versus=roll.get(ENGINE_VERSUS), target_number=number)
+    return line.replace(clause, "", 1)
 
 
 def heading_of(event: ExpeditionEvent) -> str:

@@ -1,4 +1,6 @@
-"""Undo of a Defend or a Dodge taken by hand (tarmar-studio #583).
+"""Undo of a Defend or a Dodge taken by a button on a fighter's card
+(tarmar-studio #583), as the release before #597 had them: its lines are still
+in the log. What took their place is test_free_options's.
 
 The press takes the fighter's action, and letting the stance go does not give it
 back. Undo does: the stance goes back as it was and the action is theirs again,
@@ -26,11 +28,15 @@ from expeditions.services import ExpeditionRefusal
 from expeditions.wording import words
 
 from .helpers import roll_member_save, survival_save_showing
-from .older_release import hold_the_old_way
+from .older_release import hold_the_old_way, set_stance_on_the_card
 from .test_turn_end import TurnEndTestCase
 
 
 class UndoStanceTestCase(TurnEndTestCase):
+    def takes(self, ref: str, stance: str, on: bool = True) -> None:
+        """Press a stance's button on a fighter's card, as it then was."""
+        set_stance_on_the_card(self.expedition.pk, self.game_master, ref, stance, on)
+
     def acted(self) -> list[str]:
         """Who has a deed beside their name."""
         return [ref for ref, (_acting, deed, _cannot) in self.marks().items() if deed]
@@ -111,6 +117,13 @@ class TheActionGoesBackTest(UndoStanceTestCase):
         line = self.undo_last()
         self.assertEqual((self.state_of(self.kael_ref), self.acted()), ({}, []))
         self.assertEqual(line.lines, [])
+
+    def test_another_stance_held_since_is_left_and_the_undo_says_so(self) -> None:
+        self.takes(self.kael_ref, DEFENDING)
+        Seat.objects.filter(member=self.kael).update(table_state={DODGING: True})
+        line = self.undo_last()
+        self.assertEqual(self.state_of(self.kael_ref), {DODGING: True})
+        self.assertEqual(line.lines, [words().log.undo_left_table.format(name="Kael")])
 
     def test_what_else_the_table_knows_of_them_is_left(self) -> None:
         self.takes(self.kael_ref, DEFENDING)

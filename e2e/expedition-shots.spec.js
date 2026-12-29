@@ -17,7 +17,7 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, createNamedCharacter,
+    test, expect, loginAs, TEST_ADMIN, createNamedCharacter,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const {
@@ -25,7 +25,7 @@ const {
     armWith, armPeopleWith, onTheRecord, LOG_ENTRY, COMBAT, WORKBENCH_LINE,
     WORKBENCH_LAST_BLOW, partyCards, othersCards, fighterRef, chooseThePricedAttack,
     LOG_UNDER, untilPainted,
-    beginNextTurn,
+    beginNextTurn, chooseOnTheWorkbench, optionOf, doOnTheWorkbench,
     ATTACK_ROLL, DAMAGE_ROLL, actionBox, typeOnTheAction, acceptAction, resolveWithAttack, expectRolls,
 } = require('./expedition');
 
@@ -152,7 +152,8 @@ test.describe('The adventure dashboard: shots and throws', () => {
         const target = await fighterRef(othersCards(page).first());
         const card = combat.locator(`[data-fighter="${ref}"]`);
         const chips = card.locator('.expedition-chip');
-        const ready = card.locator('form[action$="/combat/ready/"] button');
+        const { nobody, sends } = onTheRecord(dashboard);
+        const ready = optionOf(page, sends.readyAgain);
         await chooseThePricedAttack(page, dashboard, { actor: ref, target, range: '4' });
         await expect(ready).toHaveCount(0);
 
@@ -165,12 +166,14 @@ test.describe('The adventure dashboard: shots and throws', () => {
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', record.kindAction);
 
         // The bolt is spent: the card says how long the reload has to go,
-        // in the server's words, and offers "ready to shoot again".
+        // in the server's words, and the workbench offers to make it
+        // ready again, though its holder has acted.
         record = onTheRecord(dashboard);
         const loading = record.cards[ref];
         expect(loading.reload).toBeGreaterThan(1);
-        expect(loading.ready).toBe(true);
+        expect(loading.free).toContain(sends.readyAgain);
         await expect(chips).toHaveText(loading.chips);
+        await chooseOnTheWorkbench(page, { actor: ref, target: nobody, letter: null });
         await expect(ready).toHaveCount(1);
 
         // A turn counts it down by one.
@@ -183,11 +186,11 @@ test.describe('The adventure dashboard: shots and throws', () => {
         // The Game Master's word makes it ready at once: one line in the
         // log, the reload gone from the card, and the workbench, the next
         // turn under way, asks for a shot.
-        await untilAnswered(page, EXPEDITION_POSTS.ready, () => ready.click());
+        await doOnTheWorkbench(page, dashboard, ref, 'readyAgain');
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'readied');
         record = onTheRecord(dashboard);
         expect(record.cards[ref].reload).toBe(0);
-        expect(record.cards[ref].ready).toBe(false);
+        expect(record.cards[ref].free).not.toContain(sends.readyAgain);
         await expect(chips).toHaveText(record.cards[ref].chips);
         await expect(ready).toHaveCount(0);
         await chooseThePricedAttack(page, dashboard, { actor: ref, target, range: '4' });

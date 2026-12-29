@@ -215,7 +215,6 @@ class TheRollerOfStatedDiceTest(StatedTestCase):
                 minimum=2,
                 maximum=12,
                 modifier=3,
-                note="critical roll 2 of 2",
             ),
         )
         self.assertEqual(len(dice.records), 1)
@@ -294,7 +293,7 @@ class ABlowStatedTest(StatedTestCase):
 
         _attack, damage = self.typed(face).rows
 
-        self.assertEqual(damage.purpose, "damage")
+        self.assertEqual(damage.kind, "damage")
         self.assertEqual((damage.minimum, damage.maximum), (2, 12))
         self.assertEqual(damage.dice, "2d6")
         self.typed(face, 8)
@@ -369,15 +368,13 @@ class ABlowStatedTest(StatedTestCase):
             self.assertEqual(self.wolf_s_damage(), (0, 0))
             outcome = self.state()
             with self.subTest(label):
-                self.assertEqual(rows[1].purpose, "confirm")
+                self.assertEqual(rows[1].kind, "confirm")
                 self.assertEqual((rows[1].dice, rows[1].maximum), ("1d20", 20))
-                # Two damage rolls for a critical, three for a severe one,
-                # and the rules' own word on each.
+                # Two damage rolls for a critical, three for a severe one.
                 self.assertEqual(
-                    [row.purpose for row in rows[2:]],
+                    [row.kind for row in rows[2:]],
                     ["damage"] * (2 if confirm == 2 else 3),
                 )
-                self.assertTrue(all(row.note for row in rows[2:]))
                 self.assertTrue(
                     all(roll[ROLL_STATED] for roll in outcome.payload[ROLLS])
                 )
@@ -392,7 +389,7 @@ class ABlowStatedTest(StatedTestCase):
     def test_a_natural_1_asks_for_the_fumble_s_die(self):
         fumble = self.typed(1).rows[1]
         self.assertEqual(
-            (fumble.purpose, fumble.dice, fumble.minimum, fumble.maximum),
+            (fumble.kind, fumble.dice, fumble.minimum, fumble.maximum),
             ("fumble", "1d6", 1, 6),
         )
         self.assertEqual(Seat.objects.get(member=self.kael).table_state, {})
@@ -416,7 +413,7 @@ class ABlowStatedTest(StatedTestCase):
         """What is added to the d20 is the whole bonus the workbench shows."""
         attack = self.typed().rows[0]
         self.assertEqual(
-            (attack.purpose, attack.dice, attack.minimum, attack.maximum),
+            (attack.kind, attack.dice, attack.minimum, attack.maximum),
             ("attack", "1d20", 1, 20),
         )
         self.assertEqual(attack.modifier, read_exchange(self.mine).bonus)

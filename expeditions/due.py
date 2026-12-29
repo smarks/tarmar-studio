@@ -585,7 +585,6 @@ def _save_terms(die: DieDue) -> _Terms:
             lowest,
             highest,
             verdict.format(name=die.name),
-            wins=lives,
             grave=not lives,
         )
         for lowest, highest, verdict, lives in (

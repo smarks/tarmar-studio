@@ -1,19 +1,24 @@
 """What the release before the Action Resolution panel (tarmar-studio #594)
-leaves behind: dice held on a pairing, and a line that set a blow's damage
-after the blow. This release writes neither, and still meets both: one may run
-beside the other while a deploy goes out, and the log keeps its lines.
+leaves behind: dice held on a pairing, a line that set a blow's damage after the
+blow, and the lines of the stance buttons on a fighter's card (#597). This
+release writes none of them, and still meets them all: one may run beside the
+other while a deploy goes out, and the log keeps its lines.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
 from expeditions import combat, damage_set, resolve, services, workbench
 from expeditions.dice import HeldDice, HeldDie
-from expeditions.events import last_sequence
+from expeditions.events import last_sequence, record_event
 from expeditions.models import (
     KIND_DAMAGE_SET,
+    KIND_READIED,
+    KIND_STANCE,
+    Expedition,
     ExpeditionEvent,
     Pairing,
     Seat,
@@ -33,8 +38,20 @@ from expeditions.resolve import (
     TABLE_STATE_AFTER,
     TABLE_STATE_BEFORE,
 )
-from expeditions.seating import character_of, kept_after, seated
-from expeditions.services import PAYLOAD_LAST_SAVE_BEFORE
+from expeditions.seating import (
+    ACTION_STANCES,
+    DEFENDING,
+    DODGING,
+    PRONE,
+    SEAT_ID,
+    character_of,
+    keep_table_state,
+    kept_after,
+    seat_name,
+    seated,
+    stance_in,
+)
+from expeditions.services import PAYLOAD_CHARACTER, PAYLOAD_LAST_SAVE_BEFORE
 from expeditions.table import play
 
 
@@ -165,4 +182,99 @@ def set_damage_the_old_way(
             },
             undoable=True,
             created_by=game_master,
+        )
+
+
+#: What the log said a fighter did, for a stance taken on their card or let go.
+STANCES_SAID = {
+    (DEFENDING, True): "defends",
+    (DEFENDING, False): "stops defending",
+    (DODGING, True): "dodges",
+    (DODGING, False): "stops dodging",
+    (PRONE, True): "goes down",
+    (PRONE, False): "stands up",
+}
+
+
+def _seat_pressed(expedition: Expedition, fighter: str) -> tuple[Seat, bool]:
+    """The seat of the fighter whose card was pressed, saved if it never was,
+    and whether it was saved now."""
+    member, figure = combat.fighter_named(expedition, fighter)
+    if figure is not None:
+        return Seat.objects.get_or_create(
+            figure=figure, defaults={"expedition": expedition}
+        )
+    return Seat.objects.get_or_create(expedition=expedition, member=member)
+
+
+def set_stance_on_the_card(
+    expedition_id: int, game_master: Any, fighter: str, stance: str, taken: bool
+) -> ExpeditionEvent | None:
+    """Press a stance's button on a fighter's card, as it was before #597: to
+    take the stance (a Defend or a Dodge was the fighter's action for the turn,
+    whether or not the engine's menu offered it) or to let it go."""
+    with services.locked(expedition_id, game_master) as expedition:
+        combat.clear_departed(expedition, game_master)
+        seat, seat_made = _seat_pressed(expedition, fighter)
+        figure = seated(seat, combat.ATTACKER_ID)
+        setattr(figure, stance, taken)
+        if taken and stance in ACTION_STANCES:
+            other = DODGING if stance == DEFENDING else DEFENDING
+            setattr(figure, other, False)
+        fresh = seated(seat, combat.ATTACKER_ID, with_table_state=False)
+        kept, before = kept_after(figure, fresh), seat.table_state
+        if kept == before:
+            if seat_made:
+                combat.hand_back_seats([seat.pk])
+            return None
+        keep_table_state(seat, kept)
+        payload: dict[str, Any] = {
+            combat.STANCE_SEAT: combat.seat_ref(seat),
+            combat.STANCE_TABLE_STATE: seat.table_state,
+            combat.STANCE_CHANGED: stance,
+            combat.STANCE_TAKEN: taken,
+        }
+        takes_the_action = taken and stance in ACTION_STANCES
+        if takes_the_action:
+            character = character_of(seat)
+            payload |= {
+                PAYLOAD_CHARACTER: None if character is None else character.pk,
+                TABLE_STATE_BEFORE: before,
+                combat.STANCE_OF_ITS_OWN: stance_in(before),
+                combat.SETUP_SEATS: [seat.pk] if seat_made else [],
+            }
+        return record_event(
+            expedition,
+            KIND_STANCE,
+            actor=game_master,
+            payload=payload,
+            final=not takes_the_action,
+            name=seat_name(seat),
+            stance=STANCES_SAID[stance, taken],
+        )
+
+
+def make_ready_on_the_card(
+    expedition_id: int, game_master: Any, fighter: str
+) -> ExpeditionEvent:
+    """Press "Ready to shoot again" on a fighter's card, as it was before
+    #597."""
+    with services.locked(expedition_id, game_master) as expedition:
+        seat, _made = _seat_pressed(expedition, fighter)
+        fresh = seated(seat, combat.ATTACKER_ID, with_table_state=False)
+        figure = seated(seat, combat.ATTACKER_ID)
+        figure.weapon = replace(figure.weapon, reload_turns_left=0)
+        figure.last_shot_spent = False
+        before = seat.table_state
+        keep_table_state(seat, kept_after(figure, fresh))
+        return record_event(
+            expedition,
+            KIND_READIED,
+            actor=game_master,
+            payload={
+                SEAT_ID: seat.pk,
+                TABLE_STATE_BEFORE: before,
+                TABLE_STATE_AFTER: seat.table_state,
+            },
+            name=seat_name(seat),
         )
