@@ -232,10 +232,34 @@ class UndirectedFlexFormsTest(SimpleTestCase):
     def flagged(self, css_text: str) -> list[str]:
         return undirected_flex_forms(css_text, self.CLASSES, self.IDENTIFIERS)
 
-    def test_a_flex_form_with_no_direction_is_flagged(self):
-        css = ".row-form { display: flex; flex-wrap: wrap; gap: 1rem; }"
-
-        self.assertEqual(self.flagged(css), [".row-form"])
+    def test_a_flex_form_with_no_direction_where_it_is_flex_is_flagged(self):
+        cases = {
+            "no direction at all": (
+                ".row-form { display: flex; flex-wrap: wrap; gap: 1rem; }",
+                ".row-form",
+            ),
+            "flex-flow with only a wrap states no direction": (
+                ".row-form { display: flex; flex-flow: wrap; }",
+                ".row-form",
+            ),
+            "a flex in a media block needs a direction that applies there": (
+                "@media (min-width: 900px) { .row-form { display: flex; } }",
+                ".row-form (@media (min-width: 900px))",
+            ),
+            "a direction in a longer media name does not cover a shorter one": (
+                "@media (min-width: 9000px) { .row-form { flex-direction: row; } }"
+                "@media (min-width: 900px) { .row-form { display: flex; } }",
+                ".row-form (@media (min-width: 900px))",
+            ),
+            "a statement at-rule is not part of the next selector": (
+                '@charset "utf-8"; @layer base, forms; @import url("x.css");'
+                ".row-form { display: flex; }",
+                ".row-form",
+            ),
+        }
+        for label, (css, selector) in cases.items():
+            with self.subTest(label):
+                self.assertEqual(self.flagged(css), [selector])
 
     def test_a_flex_form_that_states_a_direction_passes(self):
         for statement in (
@@ -251,15 +275,30 @@ class UndirectedFlexFormsTest(SimpleTestCase):
                 css = f".row-form {{ display: flex; {statement} }}"
                 self.assertEqual(self.flagged(css), [])
 
-    def test_flex_flow_with_only_a_wrap_states_no_direction(self):
-        css = ".row-form { display: flex; flex-flow: wrap; }"
-
-        self.assertEqual(self.flagged(css), [".row-form"])
-
-    def test_a_direction_in_another_rule_of_the_same_context_passes(self):
-        css = ".row-form { display: flex; } .row-form { flex-direction: row; }"
-
-        self.assertEqual(self.flagged(css), [])
+    def test_what_is_not_flagged(self):
+        cases = {
+            "a direction in another rule of the same context": (
+                ".row-form { display: flex; } .row-form { flex-direction: row; }"
+            ),
+            "a top-level direction covers a flex set in a media block": (
+                ".row-form { flex-direction: row; }"
+                "@media (min-width: 900px) { .row-form { display: flex; } }"
+            ),
+            "a direction in an enclosing at-rule covers a nested flex": (
+                "@media (min-width: 900px) { .row-form { flex-direction: row; } }"
+                "@media (min-width: 900px) { @supports (display: flex) "
+                "{ .row-form { display: flex; } } }"
+            ),
+            "comments and other selectors are not read as forms": (
+                "/* .row-form { display: flex; } */"
+                ".not-a-form { display: flex; }"
+                ".plain-form { display: grid; }"
+                ".row-form .inner { display: flex; }"
+            ),
+        }
+        for label, css in cases.items():
+            with self.subTest(label):
+                self.assertEqual(self.flagged(css), [])
 
     def test_a_direction_set_only_in_a_media_block_does_not_pass(self):
         for condition in ("(max-width: 600px)", "print"):
@@ -269,54 +308,6 @@ class UndirectedFlexFormsTest(SimpleTestCase):
                     f"@media {condition} {{ .row-form {{ flex-direction: row; }} }}"
                 )
                 self.assertEqual(self.flagged(css), [".row-form"])
-
-    def test_a_top_level_direction_covers_a_flex_set_in_a_media_block(self):
-        css = (
-            ".row-form { flex-direction: row; }"
-            "@media (min-width: 900px) { .row-form { display: flex; } }"
-        )
-
-        self.assertEqual(self.flagged(css), [])
-
-    def test_a_flex_in_a_media_block_needs_a_direction_that_applies_there(self):
-        css = "@media (min-width: 900px) { .row-form { display: flex; } }"
-
-        self.assertEqual(self.flagged(css), [".row-form (@media (min-width: 900px))"])
-
-    def test_a_direction_in_an_enclosing_at_rule_covers_a_nested_flex(self):
-        css = (
-            "@media (min-width: 900px) { .row-form { flex-direction: row; } }"
-            "@media (min-width: 900px) { @supports (display: flex) "
-            "{ .row-form { display: flex; } } }"
-        )
-
-        self.assertEqual(self.flagged(css), [])
-
-    def test_a_direction_in_a_longer_media_name_does_not_cover_a_shorter_one(self):
-        css = (
-            "@media (min-width: 9000px) { .row-form { flex-direction: row; } }"
-            "@media (min-width: 900px) { .row-form { display: flex; } }"
-        )
-
-        self.assertEqual(self.flagged(css), [".row-form (@media (min-width: 900px))"])
-
-    def test_a_statement_at_rule_is_not_part_of_the_next_selector(self):
-        css = (
-            '@charset "utf-8"; @layer base, forms; @import url("x.css");'
-            ".row-form { display: flex; }"
-        )
-
-        self.assertEqual(self.flagged(css), [".row-form"])
-
-    def test_comments_and_other_selectors_are_not_read_as_forms(self):
-        css = (
-            "/* .row-form { display: flex; } */"
-            ".not-a-form { display: flex; }"
-            ".plain-form { display: grid; }"
-            ".row-form .inner { display: flex; }"
-        )
-
-        self.assertEqual(self.flagged(css), [])
 
     def test_a_form_is_found_by_element_class_or_id(self):
         for selector in ("form", ".page form", ".row-form", "#id-form", "form.x"):

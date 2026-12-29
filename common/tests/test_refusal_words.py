@@ -32,17 +32,13 @@ class ShippedRefusalWordsTest(SimpleTestCase):
             settings.COMMON_REFUSAL_WORDS,
         )
 
-    def test_the_decorator_writes_no_sentence_of_its_own(self):
-        self.assertEqual(
-            literal_refusals(ROOT / "common" / "decorators.py", {"_json_error"}), []
-        )
-
-    def test_the_json_body_parser_writes_no_sentence_of_its_own(self):
-        """The 400 for a body that is not a JSON object is configuration, read
-        once in ``_parse_json_body`` (issue #212)."""
-        self.assertEqual(
-            literal_refusals(ROOT / "common" / "helpers.py", {"_json_error"}), []
-        )
+    def test_the_decorator_and_the_body_parser_write_no_sentence_of_their_own(self):
+        # helpers.py: the 400 for a body that is not a JSON object is
+        # configuration, read once in ``_parse_json_body`` (issue #212).
+        for module in ("decorators.py", "helpers.py"):
+            with self.subTest(module=module):
+                path = ROOT / "common" / module
+                self.assertEqual(literal_refusals(path, {"_json_error"}), [])
 
     def test_the_shared_refusals_write_no_sentence_of_their_own(self):
         """The length refusal and the seed's are configuration (#136)."""

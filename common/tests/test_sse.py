@@ -123,42 +123,27 @@ class StripThinkingTest(TestCase):
     (issue #169).
     """
 
-    def test_terminated_blocks_are_removed(self):
-        """Baseline: complete blocks, including multiple ones, are dropped."""
-        self.assertEqual(strip_thinking("a<think>x</think>b"), "ab")
-        self.assertEqual(
-            strip_thinking("one<think>a</think>two<think>b</think>three"),
-            "onetwothree",
-        )
-
-    def test_text_without_tags_is_unchanged(self):
-        self.assertEqual(strip_thinking("no think here"), "no think here")
-
-    def test_unterminated_block_at_end_is_dropped(self):
-        """A closing tag that never arrives must not leak into history."""
-        self.assertEqual(strip_thinking("visible <think>never closes"), "visible")
-
-    def test_unterminated_block_after_a_terminated_one(self):
-        """A completed block earlier in the text is still removed even
-        though a later block never closes."""
-        self.assertEqual(strip_thinking("a<think>one</think>b<think>two"), "ab")
-
-    def test_literal_angle_think_mid_word_is_not_a_tag(self):
-        """ "<thinking>" is not the "<think>" tag (no '>' right after "think"),
-        so it must pass through untouched -- matching ThinkingFilter, which
-        only recognizes the exact literal tag."""
-        text = "I am <thinking> about this out loud"
-        self.assertEqual(strip_thinking(text), text)
-
-    def test_second_open_tag_inside_an_unterminated_block_is_also_dropped(self):
-        """Once inside a block with no closing tag anywhere after it, a
-        further literal "<think>" is just more thinking content -- not the
-        start of an independent block -- exactly like ThinkingFilter, which
-        never exits an open block except on a real "</think>"."""
-        self.assertEqual(strip_thinking("a<think>one<think>two"), "a")
-
     def test_blocks_are_removed_whatever_surrounds_them(self):
         cases = {
+            # Baseline: complete blocks, including multiple ones, are dropped.
+            "a<think>x</think>b": "ab",
+            "one<think>a</think>two<think>b</think>three": "onetwothree",
+            # Text without tags is unchanged.
+            "no think here": "no think here",
+            # A closing tag that never arrives must not leak into history.
+            "visible <think>never closes": "visible",
+            # A completed block earlier in the text is still removed even
+            # though a later block never closes.
+            "a<think>one</think>b<think>two": "ab",
+            # "<thinking>" is not the "<think>" tag (no '>' right after
+            # "think"), so it must pass through untouched -- matching
+            # ThinkingFilter, which only recognizes the exact literal tag.
+            "I am <thinking> about this out loud": "I am <thinking> about this out loud",
+            # Once inside a block with no closing tag anywhere after it, a
+            # further literal "<think>" is just more thinking content -- not the
+            # start of an independent block -- exactly like ThinkingFilter,
+            # which never exits an open block except on a real "</think>".
+            "a<think>one<think>two": "a",
             "<think></think>": "",
             "<think>a</think><think>b</think>": "",
             "a<think>x\ny</think>\nb": "a\nb",

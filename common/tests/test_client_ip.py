@@ -74,18 +74,28 @@ class ClientIPTest(TestCase):
         self.assertEqual(client_ip(request), REAL_CLIENT)
 
     @override_settings(TRUST_PROXY_IP_HEADER=True)
-    def test_trusted_ignores_blank_header_values(self):
-        request = self._request(
-            REMOTE_ADDR=PROXY_ADDRESS,
-            HTTP_X_REAL_IP="   ",
-            HTTP_X_FORWARDED_FOR=" , ",
-        )
-        self.assertEqual(client_ip(request), PROXY_ADDRESS)
-
-    @override_settings(TRUST_PROXY_IP_HEADER=True)
-    def test_trusted_falls_back_to_remote_addr_without_headers(self):
-        request = self._request(REMOTE_ADDR=PROXY_ADDRESS)
-        self.assertEqual(client_ip(request), PROXY_ADDRESS)
+    def test_trusted_falls_back_to_remote_addr_without_a_usable_header(self):
+        cases = {
+            "no headers": {},
+            "blank header values": {
+                "HTTP_X_REAL_IP": "   ",
+                "HTTP_X_FORWARDED_FOR": " , ",
+            },
+            # A header that is not an address must never become the identity.
+            # It would go straight into a cache key — DatabaseCache's
+            # ``cache_key`` is varchar(255), so an over-long one raises instead
+            # of throttling — and into the access log, where crafted text is
+            # log injection.
+            "unparsable header value": {
+                "HTTP_X_REAL_IP": "not-an-ip-address",
+                "HTTP_X_FORWARDED_FOR": "also nonsense",
+            },
+            "overlong header value": {"HTTP_X_REAL_IP": "9" * 4000},
+        }
+        for label, headers in cases.items():
+            with self.subTest(label):
+                request = self._request(REMOTE_ADDR=PROXY_ADDRESS, **headers)
+                self.assertEqual(client_ip(request), PROXY_ADDRESS)
 
     @override_settings(TRUST_PROXY_IP_HEADER=False)
     def test_missing_remote_addr_is_named_not_empty(self):
@@ -142,64 +152,37 @@ class ClientIPTest(TestCase):
         self.assertEqual(client_ip(request), REAL_CLIENT)
 
     @override_settings(TRUST_PROXY_IP_HEADER=True, PROXY_SHARED_SECRET="s3cret")
-    def test_missing_shared_secret_falls_back_to_remote_addr(self):
-        """Issue #161 part 3: a trusted-peer connection that did not come
-        through nginx (nginx is the only thing that can read the file the
-        secret lives in) must not get to name itself."""
-        request = self._request(
-            REMOTE_ADDR=PROXY_ADDRESS, HTTP_X_REAL_IP=SPOOFED_CLIENT
-        )
-        self.assertEqual(client_ip(request), PROXY_ADDRESS)
-
-    @override_settings(TRUST_PROXY_IP_HEADER=True, PROXY_SHARED_SECRET="s3cret")
-    def test_wrong_shared_secret_falls_back_to_remote_addr(self):
-        request = self._request(
-            REMOTE_ADDR=PROXY_ADDRESS,
-            HTTP_X_REAL_IP=SPOOFED_CLIENT,
-            HTTP_X_PROXY_SHARED_SECRET="wrong-guess",
-        )
-        self.assertEqual(client_ip(request), PROXY_ADDRESS)
-
-    @override_settings(TRUST_PROXY_IP_HEADER=True, PROXY_SHARED_SECRET="s3cret")
-    def test_non_ascii_header_value_is_refused_not_a_crash(self):
-        """WSGI decodes header bytes as latin-1, so a header value can carry
-        code points outside ASCII -- exactly what the co-hosted adversary
-        this check exists to stop is free to send.
-        ``hmac.compare_digest`` raises ``TypeError`` on a non-ASCII ``str``,
-        so an un-encoded comparison would crash this request instead of
-        just failing the check."""
-        request = self._request(
-            REMOTE_ADDR=PROXY_ADDRESS,
-            HTTP_X_REAL_IP=SPOOFED_CLIENT,
-            HTTP_X_PROXY_SHARED_SECRET="wrong-\xe9-guess",
-        )
-        self.assertEqual(client_ip(request), PROXY_ADDRESS)
+    def test_without_the_shared_secret_falls_back_to_remote_addr(self):
+        cases = {
+            # Issue #161 part 3: a trusted-peer connection that did not come
+            # through nginx (nginx is the only thing that can read the file the
+            # secret lives in) must not get to name itself.
+            "missing secret": {},
+            "wrong secret": {"HTTP_X_PROXY_SHARED_SECRET": "wrong-guess"},
+            # WSGI decodes header bytes as latin-1, so a header value can carry
+            # code points outside ASCII -- exactly what the co-hosted adversary
+            # this check exists to stop is free to send.
+            # ``hmac.compare_digest`` raises ``TypeError`` on a non-ASCII
+            # ``str``, so an un-encoded comparison would crash this request
+            # instead of just failing the check.
+            "non-ASCII secret is refused, not a crash": {
+                "HTTP_X_PROXY_SHARED_SECRET": "wrong-\xe9-guess"
+            },
+        }
+        for label, secret_header in cases.items():
+            with self.subTest(label):
+                request = self._request(
+                    REMOTE_ADDR=PROXY_ADDRESS,
+                    HTTP_X_REAL_IP=SPOOFED_CLIENT,
+                    **secret_header,
+                )
+                self.assertEqual(client_ip(request), PROXY_ADDRESS)
 
     @override_settings(TRUST_PROXY_IP_HEADER=True, PROXY_SHARED_SECRET="")
     def test_unconfigured_shared_secret_does_not_block_forwarded_headers(self):
         """Default (empty) behaves exactly like before #161 part 3 existed."""
         request = self._request(REMOTE_ADDR=PROXY_ADDRESS, HTTP_X_REAL_IP=REAL_CLIENT)
         self.assertEqual(client_ip(request), REAL_CLIENT)
-
-    @override_settings(TRUST_PROXY_IP_HEADER=True)
-    def test_unparsable_header_value_is_refused(self):
-        """A header that is not an address must never become the identity.
-
-        It would go straight into a cache key — DatabaseCache's ``cache_key`` is
-        varchar(255), so an over-long one raises instead of throttling — and
-        into the access log, where crafted text is log injection.
-        """
-        request = self._request(
-            REMOTE_ADDR=PROXY_ADDRESS,
-            HTTP_X_REAL_IP="not-an-ip-address",
-            HTTP_X_FORWARDED_FOR="also nonsense",
-        )
-        self.assertEqual(client_ip(request), PROXY_ADDRESS)
-
-    @override_settings(TRUST_PROXY_IP_HEADER=True)
-    def test_overlong_header_value_is_refused(self):
-        request = self._request(REMOTE_ADDR=PROXY_ADDRESS, HTTP_X_REAL_IP="9" * 4000)
-        self.assertEqual(client_ip(request), PROXY_ADDRESS)
 
     @override_settings(TRUST_PROXY_IP_HEADER=True)
     def test_unparsable_x_real_ip_falls_through_to_forwarded_for(self):

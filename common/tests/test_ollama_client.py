@@ -196,13 +196,24 @@ class StreamChatTest(TestCase):
         )
 
     @patch("common.services.ollama_client.open_stream")
-    def test_omits_options_key_when_not_provided(self, mock_stream):
+    def test_omits_the_keys_nobody_asked_for(self, mock_stream):
         _wire_stream(mock_stream, _fake_stream_response([]))
 
         list(ollama_client.stream_chat("llama3", []))
 
         _, kwargs = mock_stream.call_args
-        self.assertNotIn("options", kwargs["json"])
+        for key in (
+            "options",
+            # The streamed chat never asks for structured output: a schema-
+            # constrained reply is wanted whole, so the GM's foe list (issue
+            # #345) and the character extraction (#344) both go through
+            # ``chat()`` with ``response_format``. Nothing may put a ``format``
+            # on this payload.
+            "format",
+            "think",
+        ):
+            with self.subTest(key=key):
+                self.assertNotIn(key, kwargs["json"])
 
     @override_settings(OLLAMA_BASE_URL="http://example.com:11434/")
     @patch("common.services.ollama_client.open_stream")
@@ -225,27 +236,6 @@ class StreamChatTest(TestCase):
 
         _, kwargs = mock_stream.call_args
         self.assertIs(kwargs["json"]["think"], False)
-
-    @patch("common.services.ollama_client.open_stream")
-    def test_omits_format_when_not_given(self, mock_stream):
-        """The streamed chat never asks for structured output: a schema-
-        constrained reply is wanted whole, so the GM's foe list (issue #345)
-        and the character extraction (#344) both go through ``chat()`` with
-        ``response_format``. Nothing may put a ``format`` on this payload.
-        """
-        _wire_stream(mock_stream, _fake_stream_response([]))
-        list(ollama_client.stream_chat("llama3", []))
-        _args, kwargs = mock_stream.call_args
-        self.assertNotIn("format", kwargs["json"])
-
-    @patch("common.services.ollama_client.open_stream")
-    def test_omits_think_when_not_given(self, mock_stream):
-        _wire_stream(mock_stream, _fake_stream_response([]))
-
-        list(ollama_client.stream_chat("llama3", []))
-
-        _, kwargs = mock_stream.call_args
-        self.assertNotIn("think", kwargs["json"])
 
 
 def _fake_chat_response(reply: dict, *, http_error: bool = False) -> MagicMock:
