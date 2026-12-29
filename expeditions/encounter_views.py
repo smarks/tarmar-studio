@@ -276,6 +276,5 @@ def figure_sheet_changed(
     return sheet_changed_answer(
         request,
         expedition,
-        figure.character_id,
         lambda context: figure_cards(context, figure_id),
     )

@@ -43,13 +43,15 @@ from types import MappingProxyType
 from typing import Any
 
 from django.core import serializers
-from django.db.models import CASCADE, ForeignKey, Model, Q
+from django.db.models import CASCADE, ForeignKey, Model, Q, QuerySet
 
 from characters import services as character_services
 from characters.models import Character
 from parties.models import PartyMembership
 
 from .models import (
+    EVENT_SEQUENCE,
+    ActionDue,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
@@ -58,6 +60,7 @@ from .models import (
     Workbench,
 )
 from .payload_keys import KEPT
+from .seating import NOBODY
 from .services import (
     PAYLOAD_REOPENED,
     TAKEN_CHARACTER,
@@ -75,6 +78,9 @@ KEPT_FIGURES = "figures"
 KEPT_TABLE = "table"
 KEPT_FIGHTS = "fights"
 KEPT_CHARACTERS = "characters"
+#: On the line of a turn begun or combat ended that Undo has taken back: the dice
+#: thrown after it for actions nobody had taken (:func:`put_back_dice`).
+KEPT_DICE = "dice_thrown_since"
 #: One fight closed (:class:`expeditions.services.ClosedFight`).
 FIGHT_CHARACTER = "character"
 FIGHT_SEAT = "seat"
@@ -94,7 +100,9 @@ PLACE_PARTY = "party"
 
 
 def _rows(
-    rows: Iterable[PartyMembership | ExpeditionFigure | Seat | Pairing | Workbench],
+    rows: Iterable[
+        PartyMembership | ExpeditionFigure | Seat | Pairing | Workbench | ActionDue
+    ],
 ) -> list[dict[str, Any]]:
     """Rows of the expedition's own, or a place in its party, as a payload
     holds them: every column, in plain JSON. No other kind of row is written
@@ -133,13 +141,47 @@ def attack_rows(attacks: Iterable[Pairing]) -> list[dict[str, Any]]:
     return _rows(attacks)
 
 
+def dice_rows(expedition: Expedition) -> list[dict[str, Any]]:
+    """The dice thrown for every action chosen and not yet taken
+    (:mod:`expeditions.action_due`), about to go. They are kept so that taking
+    a change back and making it again throws no other dice for the same action.
+    """
+    return _rows(expedition.actions_due.all())
+
+
+def put_back_dice(undone: QuerySet[ExpeditionEvent], here: Collection[str]) -> None:
+    """Give the actions of a turn begun, or of a table at the end of combat, the
+    dice they had been thrown when Undo last took the same change back
+    (:data:`KEPT_DICE`), but those of a fighter who has left the table since.
+
+    Args:
+        undone: The lines of that change made before, and undone.
+        here: The fighters at the table, as the page names them.
+    """
+    last = undone.order_by(f"-{EVENT_SEQUENCE}").first()
+    if last is None:
+        return
+    fighters = {*here, NOBODY}
+    _put_rows_back(
+        [
+            row
+            for row in last.payload.get(KEPT_DICE, [])
+            if {row[ROW_FIELDS]["actor"], row[ROW_FIELDS]["target"]} <= fighters
+        ]
+    )
+
+
 def table_rows(
-    expedition: Expedition, seats: Iterable[Seat], *, but_with: Collection[int] = ()
+    expedition: Expedition,
+    seats: Iterable[Seat],
+    fighters: Collection[str],
+    *,
+    but_with: Collection[int] = (),
 ) -> list[dict[str, Any]]:
-    """Some seats at the combat table, and every attack set up from or against
-    them, read before their fighters leave it
-    (:func:`expeditions.services.leave_table`). The seats come first, since
-    an attack is set up between two.
+    """Some seats at the combat table, every attack set up from or against them,
+    and the dice thrown for an action of their fighters', or at them, read before
+    they leave it (:func:`expeditions.services.leave_table`). The seats come
+    first, since an attack is set up between two.
 
     A fight open on a seat is left out: it closes as the fighter leaves, and
     is kept as a fight closed.
@@ -147,6 +189,8 @@ def table_rows(
     Args:
         expedition: The expedition.
         seats: The seats.
+        fighters: Who leaves, as the page names them; one may have dice thrown
+            and no seat.
         but_with: Seats, by primary key, whose attacks with these another line
             keeps.
     """
@@ -158,7 +202,10 @@ def table_rows(
     for row in rows:
         if STARTED_POOLS in row[ROW_FIELDS]:
             row[ROW_FIELDS][STARTED_POOLS] = None
-    return rows
+    thrown = expedition.actions_due.filter(
+        Q(actor__in=fighters) | Q(target__in=fighters)
+    )
+    return [*rows, *_rows(thrown)]
 
 
 def keep(
@@ -274,6 +321,9 @@ def _put_rows_back(rows: Sequence[dict[str, Any]]) -> list[Model]:
             continue
         for link in gone:
             setattr(row, link.attname, None)
+        if isinstance(row, ActionDue):
+            # One choice has one set of dice: those first thrown for it.
+            ActionDue.objects.filter(expedition=row.expedition_id, key=row.key).delete()
         # As it was, moments and all: no save() of the model's own runs.
         restored.save()
     return lost

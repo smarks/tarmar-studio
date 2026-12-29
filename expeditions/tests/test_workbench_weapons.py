@@ -13,11 +13,16 @@ is another, as on the hex board (``battle.mounted_only``, issue #535): what
 the option's line names is what resolving it puts in hand.
 """
 
+from types import SimpleNamespace
+
+from tarmar_engine import actions, combat_math, hexes
 from tarmar_engine.policy import best_weapon
 
 from battle.services import _catalog_weapon
 from characters.equipment import get_item_name
 from characters.models import Character
+from characters.skills import points_for_level
+from characters.weapon_skill import WEAPON_PARRY_SKILL
 from expeditions import combat, damage_set, encounters, undo, workbench
 from expeditions.dice import HeldDice
 from expeditions.models import KIND_ACTION, Pairing, Seat
@@ -25,6 +30,8 @@ from expeditions.resolve import PAYLOAD_AIMED, PAYLOAD_LETTER, PAYLOAD_PAIRING
 from expeditions.seating import (
     DEFENDING,
     DODGING,
+    NOBODY,
+    PRONE,
     SPARE_WEAPONS,
     WEAPON,
     seat_ref,
@@ -32,10 +39,10 @@ from expeditions.seating import (
     weapon_held,
     weapon_kept,
 )
-from expeditions.table import ENGINE_PAYLOAD
+from expeditions.table import ENGINE_PAYLOAD, play
 from expeditions.wording import words
 
-from .helpers import pair
+from .helpers import pair, set_stance, with_fixed_wording
 from .test_resolve import Named
 from .test_workbench import WorkbenchPanelTestCase
 from .test_workbench_resolve import ResolveTestCase
@@ -46,6 +53,8 @@ from .test_workbench_resolve import ResolveTestCase
 READY, CHANGE, SHEATHE, DEFEND, DODGE, PICK_UP = "e", "m", "w", "k", "c", "q"
 #: Kael's two weapons, the broadsword first and so in hand by default.
 SWORD, MACE = "broadsword", "mace"
+#: A weapon too long to strike or parry with hand to hand.
+HALBERD = "halberd"
 TWO_WEAPONS = [
     {"item_id": SWORD, "quantity": 1},
     {"item_id": MACE, "quantity": 1},
@@ -73,15 +82,13 @@ class WeaponsTestCase(ResolveTestCase):
         return read
 
     def offered(self, read: workbench.WorkbenchReading) -> dict[str, str]:
-        """The options the page lists, by letter, each its line."""
-        return {option.letter: option.line for option in read.shown_options}
+        """The options the page lists, by letter, each its name."""
+        return {option.letter: option.name for option in read.shown_options}
 
     def take(self, letter: str, **facts: str):
-        """Choose Kael's option facing the wolf and press Resolve."""
+        """Choose Kael's option facing the wolf and accept it."""
         self.choose(actor=self.kael_ref, target=self.wolf_ref, letter=letter, **facts)
-        return workbench.resolve_chosen(
-            self.expedition.pk, self.game_master, self.read().mark, 0, ""
-        )
+        return self.resolve_now()
 
     def kael_seat(self) -> Seat:
         return Seat.objects.get(member=self.kael)
@@ -109,11 +116,10 @@ class TheDefaultInHandTest(WeaponsTestCase):
 
 
 class SwitchingFacingATargetTest(WeaponsTestCase):
-    def test_hand_to_hand_he_may_drop_and_draw_or_sheathe_not_sling_and_draw(self):
+    def test_in_melee_he_may_drop_and_draw_or_sheathe_not_sling_and_draw(self):
         """Engaged with the target, the rules give CHANGE WEAPON ("drop
         current, ready new") and SHEATHE WEAPON; READY WEAPON is for a
-        figure disengaged. Each line names the weapon, in the hex board's
-        own words."""
+        figure disengaged. Each name has the weapon in it."""
         offered = self.offered(self.facing_the_wolf())
         self.assertIn(CHANGE, offered)
         self.assertIn(SHEATHE, offered)
@@ -131,10 +137,8 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         """The change is resolved on the pair's table, the menu it was read
         from: the mace in hand, the broadsword dropped at his feet. It is his
         action for the turn, aimed at nobody: the workbench moves on (#520),
-        the wolf's Defend is left as it was, and there is no damage to set."""
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
+        and the wolf's Defend is left as it was."""
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         wolf_state = Seat.objects.get(figure=self.wolf).table_state
         self.facing_the_wolf()
         event = self.take(CHANGE)
@@ -150,13 +154,13 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         read = self.read()
         self.assertNotEqual(read.actor, self.kael_ref)
         self.assertTrue(workbench._has_acted(self.expedition, self.kael_ref))
-        # Shown as his own action: no blow's heading, no losses, no setting.
+        # Shown as his own action: no blow's heading, no losses.
         last = read.last_blow
         assert last is not None
         self.assertEqual(
             last.heading, words().workbench.last_own_heading.format(actor="Kael")
         )
-        self.assertEqual((last.losses, last.setting), ((), None))
+        self.assertEqual(last.losses, ())
 
     def test_undo_takes_the_change_back(self):
         self.facing_the_wolf()
@@ -179,9 +183,7 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         which the change made, goes with it."""
         self.chosen()
         self.resolve_now(Named((self.hit() - 1,)))
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         kael_before = self.kael_seat()
         wolf_state = Seat.objects.get(figure=self.wolf).table_state
         self.assertIs(wolf_state.get(DEFENDING), True)
@@ -231,7 +233,7 @@ class SwitchingFacingATargetTest(WeaponsTestCase):
         exchange = read.exchange
         assert exchange is not None
         self.assertEqual(self.kael_in_hand(), MACE)
-        self.assertIn(get_item_name(MACE), exchange.attack_option)
+        self.assertIn(get_item_name(MACE), exchange.line)
         # The broadsword is slung, still carried, and may be drawn again.
         self.assertIn(get_item_name(SWORD), self.offered(read)[CHANGE])
 
@@ -336,13 +338,11 @@ class MountedOnlyWeaponTest(WeaponsTestCase):
                 with self.subTest(letter=letter, within_reach=within_reach):
                     self.arm(in_hand, within_reach, lying=lying)
                     self.choose(actor=self.kael_ref)
-                    alone = {"actor": self.kael_ref, "target": workbench.NOBODY}
+                    alone = {"actor": self.kael_ref, "target": NOBODY}
                     line = self.offered(self.choose(**alone))[letter]
                     self.assertIn(get_item_name(taken), line)
                     self.choose(**alone, letter=letter)
-                    event = workbench.resolve_chosen(
-                        self.expedition.pk, self.game_master, self.read().mark, 0, ""
-                    )
+                    event = self.resolve_now()
                     seat = self.kael_seat()
                     undo.undo(self.expedition.pk, self.game_master, event.sequence)
                     self.assertEqual(seated(seat, 1).weapon.item_id, taken)
@@ -354,8 +354,15 @@ class MountedOnlyWeaponTest(WeaponsTestCase):
                 with self.subTest(letter=letter, within_reach=within_reach):
                     pairing.attacker = self.arm(in_hand, within_reach, lying=lying)
                     pairing.range_hexes = int(facts["range"] or 0) or None
-                    played = combat.play_held(pairing, letter, HeldDice([]))
-                    told = [event[ENGINE_PAYLOAD] for event in played.told]
+                    laid, option = combat.laid_attack(pairing, letter)
+                    events = play(
+                        laid.state,
+                        laid.state.combatants[0],
+                        option,
+                        HeldDice([]),
+                        modifier=0,
+                    )
+                    told = [event[ENGINE_PAYLOAD] for event in events]
                     self.assertIn(
                         get_item_name(taken),
                         [payload.get("weapon") for payload in told if payload],
@@ -364,14 +371,14 @@ class MountedOnlyWeaponTest(WeaponsTestCase):
 
 class AStanceFacingATargetTest(WeaponsTestCase):
     """Defend and Dodge taken as his own action facing the wolf: the stance
-    is his, written on his seat when Resolve is pressed, and the wolf's own
-    stance is left as it was. The rules offer Defend hand to hand and Dodge
+    is his, written on his seat when Accept is pressed, and the wolf's own
+    stance is left as it was. The rules offer Defend in melee and Dodge
     from a range."""
 
     def takes_stance(
         self, letter: str, stance: str, wolf_stance: str, **facts: str
     ) -> None:
-        combat.set_stance(
+        set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, wolf_stance, True
         )
         wolf_state = Seat.objects.get(figure=self.wolf).table_state
@@ -475,3 +482,157 @@ class CarriesNoWeaponPanelTest(WorkbenchPanelTestCase):
         box = page.split('id="expedition-workbench-actor-box"', 1)[1]
         self.assertIn(said, box.split("</div>", 1)[0])
         self.assertIn(f'<p class="expedition-member-weapon">{said}</p>', page)
+
+
+class ShortNamesTest(WeaponsTestCase):
+    """Issue #595: each of a fighter's own options has a short name, and its
+    details under it, never the hex board's sentence."""
+
+    def listed(
+        self, read: workbench.WorkbenchReading
+    ) -> dict[str, tuple[str, str, str]]:
+        """What the page says of each option listed, by letter: its name, its
+        details and its cost."""
+        return {
+            option.letter: (option.name, option.details, option.cost)
+            for option in read.shown_options
+            if not option.aimed
+        }
+
+    @with_fixed_wording
+    def test_in_melee(self):
+        said = words().combat_panel
+        kael = seated(Seat(expedition=self.expedition, member=self.kael), 1)
+        listed = self.listed(self.facing_the_wolf())
+        name, details, cost = listed.pop(CHANGE)
+        self.assertEqual(name, said.change_name.format(weapon=get_item_name(MACE)))
+        self.assertEqual(details, said.takes_the_action)
+        # That the broadsword is dropped is the change's cost, still said.
+        self.assertIn(get_item_name(SWORD), cost)
+        self.assertEqual(
+            listed,
+            {
+                DEFEND: (
+                    said.defend_name,
+                    self.and_the_action(
+                        said.defend_details.format(bonus=combat_math.defend_bonus(kael))
+                    ),
+                    "",
+                ),
+                SHEATHE: (
+                    said.sheathe_name.format(weapon=get_item_name(SWORD)),
+                    said.takes_the_action,
+                    "",
+                ),
+            },
+        )
+
+    def and_the_action(self, *effects: str) -> str:
+        """An option's details: what it does, then that it is the action."""
+        return " ".join([*effects, words().combat_panel.takes_the_action])
+
+    @with_fixed_wording
+    def test_defend_says_what_weapon_parry_adds_and_when_that_is_lost(self):
+        """A weapon too long to parry with hand to hand leaves the plain
+        Defend there; a shorter one parries there too, and a long one without
+        the skill has nothing to lose."""
+        said = words().combat_panel
+        plain = hexes.DEFEND_DODGE_TN_BONUS
+        for weapon, level, falls in (
+            (HALBERD, 1, True),
+            (HALBERD, 2, True),
+            (HALBERD, 0, False),
+            (SWORD, 1, False),
+            (SWORD, 2, False),
+        ):
+            Character.objects.filter(pk=self.kael.pk).update(
+                equipment=[{"item_id": weapon, "quantity": 1}],
+                skills={WEAPON_PARRY_SKILL: points_for_level(level)} if level else {},
+            )
+            self.kael.refresh_from_db()
+            kael = seated(Seat(expedition=self.expedition, member=self.kael), 1)
+            self.assertEqual(kael.weapon_parry_level, level)
+            bonus = plain + combat_math.WEAPON_PARRY_TN_PER_LEVEL * level
+            effects = [said.defend_details.format(bonus=bonus)]
+            if falls:
+                effects.append(said.defend_hand_to_hand.format(bonus=plain))
+            with self.subTest(weapon=weapon, level=level):
+                self.assertEqual(
+                    self.listed(self.facing_the_wolf())[DEFEND],
+                    (said.defend_name, self.and_the_action(*effects), ""),
+                )
+
+    @with_fixed_wording
+    def test_from_a_range(self):
+        said = words().combat_panel
+        listed = self.listed(self.facing_the_wolf(range="3"))
+        bonus = hexes.DEFEND_DODGE_TN_BONUS
+        self.assertEqual(
+            (listed[DODGE], listed[READY]),
+            (
+                (
+                    said.dodge_name,
+                    self.and_the_action(said.dodge_details.format(bonus=bonus)),
+                    "",
+                ),
+                (
+                    said.ready_name.format(weapon=get_item_name(MACE)),
+                    said.takes_the_action,
+                    "",
+                ),
+            ),
+        )
+
+    @with_fixed_wording
+    def test_down_and_with_a_weapon_at_the_feet(self):
+        said = words().combat_panel
+        seat = Seat.objects.create(
+            expedition=self.expedition,
+            member=self.kael,
+            ground_weapons=[weapon_kept(_catalog_weapon(MACE))],
+        )
+        name, details, _cost = self.listed(self.facing_the_wolf())[PICK_UP]
+        self.assertEqual(name, said.pick_up_name.format(weapon=get_item_name(MACE)))
+        self.assertEqual(details, said.takes_the_action)
+        seat.table_state = {PRONE: True}
+        seat.save()
+        self.assertIn(
+            (said.stand_up_name, said.takes_the_action, ""),
+            self.listed(self.read()).values(),
+        )
+
+    @with_fixed_wording
+    def test_with_nobody_the_target_they_read_the_same(self):
+        facing = self.listed(self.facing_the_wolf(range="3"))
+        self.choose(actor=self.kael_ref)
+        alone = self.listed(self.choose(actor=self.kael_ref, target=NOBODY))
+        self.assertIn(DODGE, alone)
+        for letter, said in alone.items():
+            with self.subTest(letter=letter):
+                self.assertEqual(said, facing[letter])
+
+    @with_fixed_wording
+    def test_every_option_the_dashboard_resolves_has_words_of_its_own(self):
+        """None falls back on the engine's sentence, draw dagger among them,
+        which the dashboard's tables never offer."""
+        mace = _catalog_weapon(MACE)
+        seat = Seat(
+            expedition=self.expedition,
+            member=self.kael,
+            ground_weapons=[weapon_kept(mace)],
+        )
+        kael = seated(seat, 1)
+        state = combat.lay_own(seat, kael)
+        own = combat.ON_THE_DASHBOARD - {combat.ATTACK, *combat.SHOTS}
+        self.assertLessEqual(own, set(actions.ALL_OPTIONS.values()))
+        for letter, rules_name in actions.ALL_OPTIONS.items():
+            if rules_name not in own:
+                continue
+            with self.subTest(letter=letter):
+                option = SimpleNamespace(
+                    name=rules_name, letter=letter, plain="the hex board's sentence"
+                )
+                name, details = combat.option_words(state, kael, option)
+                self.assertNotEqual(name, option.plain)
+                # Each of them is the turn's action, and says so.
+                self.assertTrue(details.endswith(words().combat_panel.takes_the_action))

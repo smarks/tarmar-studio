@@ -14,7 +14,7 @@ some large figures have no hex at a given distance; the pair is then placed
 front-on at that distance and the placement says so, and the Game Master's
 modifier is the way to price what the table could not lay out.
 
-A figure set hand to hand with someone in another pairing stands beside
+A figure set in melee with someone in another pairing stands beside
 them on this table too (:class:`Beside`), so the engine reads the acting
 figure engaged where the dashboard has it engaged: an archer with a wolf at
 its throat is offered no free shot at a figure across the room. Each is
@@ -26,7 +26,7 @@ row (:attr:`Table.left_off`).
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from tarmar_engine import combat_math, hexes
@@ -36,9 +36,8 @@ from tarmar_engine.state import BattleState, CombatantState, GroundWeapon, Weapo
 from battle.mounted_only import OnFootRunner
 from battle.profiles import tarmar_engine_profile
 
-from .dice import DieOwed, StatedDice
+from .dice import HeldDice
 from .models import ARC_FRONT
-from .wording import words
 
 #: The two sides of a pairing's table. The engine offers an attack only at a
 #: figure of another team, and here any figure may be set against any other.
@@ -47,8 +46,8 @@ TARGET_SIDE = "target"
 #: How much farther than the pair the table reaches, so the engine's menu has
 #: room to offer a step away, and how far out a place is looked for.
 TABLE_MARGIN = 4
-#: The distance of a blow hand to hand.
-HAND_TO_HAND = 1
+#: The distance of a blow in melee.
+MELEE_DISTANCE = 1
 #: The id the first figure beside the acting one has on its table; the
 #: others follow it.
 FIRST_BESIDE_ID = 3
@@ -60,9 +59,6 @@ ENGINE_PAYLOAD = "payload"
 ENGINE_EVENT_TYPE = "event_type"
 ENGINE_ACTOR = "actor"
 ENGINE_MESSAGE = "message"
-#: The key of the engine's payload on the line it writes before a quick
-#: archer's second shot of one MISSILE ATTACK (``TurnRunner.missile_attack``).
-SECOND_SHOT = "second_shot"
 
 
 @dataclass(frozen=True)
@@ -73,7 +69,7 @@ class Table:
         state: The engine's state holding the two, the attacker first.
         arc_placed: Whether the attacker stands in the arc asked for; False
             when no hex gave it at that distance and the pair is front-on.
-        left_off: The names of those set hand to hand with the attacker in
+        left_off: The names of those set in melee with the attacker in
             pairings of their own for whom no room was left beside it, so
             the table does not hold them (:class:`Beside`).
     """
@@ -85,7 +81,7 @@ class Table:
 
 @dataclass(frozen=True)
 class Beside:
-    """A figure set hand to hand with another in a pairing of its own, to
+    """A figure set in melee with another in a pairing of its own, to
     stand beside that other on a table laid for something else.
 
     Attributes:
@@ -128,7 +124,7 @@ def _nearest_first(centre: tuple[int, int], reach: int) -> list[tuple[int, int]]
 def _set_beside(
     beside: Beside, other: CombatantState, taken: set[tuple[int, int]]
 ) -> bool:
-    """Put a figure hand to hand with another, as its pairing says, on hexes
+    """Put a figure in melee with another, as its pairing says, on hexes
     nobody covers; say whether there was room.
 
     The nearest place where the figure sees the other in the arc it should
@@ -142,7 +138,7 @@ def _set_beside(
     """
     figure = beside.figure
     figure.facing = 0
-    reach = _footprint_reach(other) + _footprint_reach(figure) + HAND_TO_HAND
+    reach = _footprint_reach(other) + _footprint_reach(figure) + MELEE_DISTANCE
     cells = _nearest_first(other.position, reach)
     engages_it = beside.sees_it_in == ARC_FRONT
     body = set(other.footprint)
@@ -153,7 +149,7 @@ def _set_beside(
                 figure.position = cell
                 figure.facing = (facing_it + turn) % 6
                 if (
-                    combat_math.figure_distance(figure, other) == HAND_TO_HAND
+                    combat_math.figure_distance(figure, other) == MELEE_DISTANCE
                     and hexes.arc_of(figure.position, figure.facing, other.position)
                     == beside.sees_it_in
                     and bool(figure.front_hexes & body) == engages_it
@@ -205,7 +201,7 @@ def lay_alone(
     beside: Sequence[Beside],
     at_feet: Sequence[WeaponState] = (),
 ) -> BattleState:
-    """A figure on a table of its own, with whoever it is set hand to hand
+    """A figure on a table of its own, with whoever it is set in melee
     with in its pairings beside it: what the engine reads its engagement
     from when its turn begins, and what an action of its own aimed at
     nobody is taken on.
@@ -216,7 +212,7 @@ def lay_alone(
 
     Args:
         figure: The figure, seated.
-        beside: Whoever it is set hand to hand with (:class:`Beside`).
+        beside: Whoever it is set in melee with (:class:`Beside`).
         at_feet: The weapons lying where it stands, which the engine's PICK
             UP WEAPON finds there.
     """
@@ -252,7 +248,7 @@ def _place(
     facing the target; say whether there was one.
 
     Facing the target is enough for the target to be before it: in a hex it
-    strikes into when they are hand to hand, whatever the size of either
+    strikes into when they are in melee, whatever the size of either
     (the tests hold this for each footprint the engine has).
     """
     for radius in range(1, distance + TABLE_MARGIN + 1):
@@ -282,12 +278,12 @@ def lay_out(
         attacker: The attacker, seated.
         target: The target, seated.
         arc: The arc of the target the attacker is in.
-        distance: How many hexes lie between their footprints: 1 hand to
-            hand, more for a shot or a throw.
+        distance: How many hexes lie between their footprints: 1 in
+            melee, more for a shot or a throw.
         at_attacker_s_feet: The weapons lying where the attacker stands,
             which the engine's PICK UP WEAPON finds there.
         at_target_s_feet: And where the target does.
-        beside_attacker: Whoever the attacker is set hand to hand with in
+        beside_attacker: Whoever the attacker is set in melee with in
             pairings of its own, to stand beside it (:class:`Beside`).
 
     Returns:
@@ -399,11 +395,8 @@ def play(
         The engine's events, in order.
 
     Raises:
-        expeditions.dice.DieOwed: The dice are stated ones, and the engine
-            asked for one not stated yet. A die of a quick archer's second
-            shot, which the engine looses in the same action as the first,
-            is named as the second shot's (``second_shot_purpose``), so the
-            box asks for it as a die of its own.
+        expeditions.dice.DieOwed: The engine asked for a die the dice do not
+            hold, and they roll none.
     """
     attacker.chosen_letter = option.letter
     attacker.chosen_target = option.target_id
@@ -413,22 +406,7 @@ def play(
     # names it in its line, and every option played here is the Game Master's
     # choice.
     turn.allow_as_chosen(attacker, option)
-    try:
-        turn.execute_action(attacker)
-    except DieOwed as asked:
-        if not any(
-            (event.get(ENGINE_PAYLOAD) or {}).get(SECOND_SHOT) for event in told
-        ):
-            raise
-        owed = asked.owed
-        raise DieOwed(
-            replace(
-                owed,
-                purpose=words().combat_panel.second_shot_purpose.format(
-                    purpose=owed.purpose
-                ),
-            )
-        ) from None
+    turn.execute_action(attacker)
     return told
 
 
@@ -446,5 +424,5 @@ def begin_turn(state: BattleState) -> None:
     for figure in state.combatants:
         figure.reset_for_turn()
     TurnRunner(
-        state, StatedDice(), lambda event: None, tarmar_engine_profile()
+        state, HeldDice([]), lambda event: None, tarmar_engine_profile()
     ).start_of_turn_missile_state()

@@ -15,7 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from characters.models import Character
-from expeditions import combat, workbench
+from expeditions import combat, free_options, workbench
 from expeditions.combat import figure_ref, member_ref
 from expeditions.models import (
     Encounter,
@@ -27,10 +27,17 @@ from expeditions.models import (
     Workbench,
 )
 from expeditions.panels import PANEL_COMBAT
-from expeditions.seating import DODGING
+from expeditions.seating import DODGING, NOBODY
 from parties.models import PartyMembership
 
-from .helpers import ControlsReading, pair, with_fixed_wording
+from .helpers import (
+    ControlsReading,
+    action_form,
+    pair,
+    set_stance,
+    with_fixed_wording,
+)
+from .test_refine import form_fields
 
 END_COMBAT = "expedition-end-combat"
 
@@ -46,9 +53,7 @@ class EndCombatControlTestCase(ControlsReading):
         self.assert_left_out(panel, END_COMBAT)
 
     def take_a_stance(self, ref: str) -> Any:
-        return combat.set_stance(
-            self.expedition.pk, self.game_master, ref, DODGING, True
-        )
+        return set_stance(self.expedition.pk, self.game_master, ref, DODGING, True)
 
 
 @with_fixed_wording
@@ -185,7 +190,22 @@ class EndCombatDrawnAgainTest(EndCombatControlTestCase):
         return self.panel_after("undo", sequence=self.shown_undo())
 
     def stance_panel(self, ref: str) -> str:
-        return self.panel_after("stance", fighter=ref, stance=DODGING, taken="1")
+        """The panel after a fighter who had no seat goes down, chosen and
+        accepted on the workbench."""
+        for control, value in (
+            (workbench.ACTOR, ref),
+            (workbench.TARGET, NOBODY),
+            (workbench.LETTER, free_options.GOES_DOWN),
+        ):
+            panel = self.panel_after(
+                "workbench_choose", seen=self.seen(), **{control: value}
+            )
+        return self.panel_after("action_accept", **form_fields(action_form(panel)))
+
+    def seen(self) -> str:
+        return workbench.reading(
+            Expedition.objects.get(pk=self.expedition.pk), self.game_master
+        ).mark
 
     def initiative_panel(self) -> str:
         return self.panel_after("roll_initiative", **self.initiative_sent())

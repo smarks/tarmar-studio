@@ -583,7 +583,7 @@ class TwoShotsTest(ShotsTestCase):
 
 class ASettingTest(DamageSetTestCase):
     def test_the_blow_under_a_setting_is_coloured_and_the_setting_is_not(self):
-        setting = self.set(self.bitten(), 1, 0)
+        setting = self.set_after(self.bitten(), 1, 0)
         self.assertEqual(setting.kind, KIND_DAMAGE_SET)
         entry = coloured_entry_of(setting)
         self.assertEqual(marks(entry.heading), [])
@@ -594,7 +594,7 @@ class ASettingTest(DamageSetTestCase):
         self.hurt_kael(self.kael.pools()[0] - 10, 0)
         for miss in (False, True):
             with self.subTest(miss=miss):
-                setting = self.set(self.bitten(miss=miss), 45, 0)
+                setting = self.set_after(self.bitten(miss=miss), 45, 0)
                 (played, *_after) = coloured_entry_of(setting).details
                 self.assertEqual(
                     marks(played.under[-1]), [("collapses unconscious", BAD)]

@@ -5,17 +5,13 @@ them now (expeditions.combat.FighterCard): what they have left, the weapon in
 hand, how they are and the stances they hold. One whose character is
 unfinished or gone is a name and a line saying so, and is not paired.
 
-Its stance buttons are the card's own controls (StanceControl): each says
-which stance it is and whether a press takes it or lets it go. A card whose
-weapon in hand is being reloaded or whose last shot is spent has the Game
-Master's "ready to shoot again" (ReadyControl), which sends back how ready
-the card showed them. Who acts and against whom is chosen on the workbench.
+It has no control of its own: who acts, against whom, and every stance taken or
+let go is chosen on the workbench (issue #597).
 
 One a live battle on the hex board holds says so, the battle linked
 (_in_battle.html, issue #522).
 
-Takes card, expedition, can_change, refusal_words, combat_words, party_words
-and words.
+Takes card, expedition, refusal_words, party_words and words.
 {% endcomment %}
 {% load wording %}
 <li class="expedition-fighter{% if not card.figure %} expedition-member-gone{% endif %}" data-fighter="{{ card.ref }}">
@@ -26,24 +22,6 @@ and words.
     {% if card.state %}<span class="expedition-fighter-state">{{ card.state }}</span>{% endif %}
     {% for chip in card.chips %}<span class="expedition-chip">{{ chip }}</span>{% endfor %}
     {% if card.battles %}{% include "expeditions/_in_battle.html" with name=card.name battles=card.battles %}{% endif %}
-    {% if can_change and card.controls %}
-    <div class="expedition-stances">
-        {% for control in card.controls %}
-        <form method="post" action="{% url 'expeditions:stance' expedition.pk %}" data-expedition-action>
-            <input type="hidden" name="fighter" value="{{ card.ref }}"><input type="hidden" name="stance" value="{{ control.stance }}"><input type="hidden" name="taken" value="{{ control.takes|yesno:'1,0' }}">
-            <button type="submit" class="button secondary" data-focus-key="{{ control.stance }}-{{ card.ref }}">{{ control.label }}</button>
-        </form>
-        {% endfor %}
-    </div>
-    {% endif %}
-    {% if can_change and card.ready %}
-    <div class="expedition-stances">
-        <form method="post" action="{% url 'expeditions:make_ready' expedition.pk %}" data-expedition-action>
-            <input type="hidden" name="fighter" value="{{ card.ref }}"><input type="hidden" name="seen" value="{{ card.ready.seen }}">
-            <button type="submit" class="button secondary" data-focus-key="ready-{{ card.ref }}">{{ card.ready.label }}</button>
-        </form>
-    </div>
-    {% endif %}
     {% else %}
     <span class="expedition-member-state">{% filled refusal_words.not_seated name=card.name %}</span>
     {% endif %}

@@ -1,0 +1,20 @@
+{% comment %}
+The points the target loses, in the Action Resolution panel
+(_action_panel.html): the Fatigue and the Body, after armour, each typed over
+if the Game Master rules otherwise. What the dice give is said beside them once
+other points are set. Gray, and nothing, when no damage is done; gray and empty
+while a choice is wanting.
+
+Takes points (expeditions.action_view.PointsView) and action_words.
+{% endcomment %}
+{% load wording %}
+<span class="expedition-action-points" data-expedition-typed-for="{{ points.typed_for }}">
+    <label>{{ action_words.fatigue_label }}
+        <input type="number" name="fatigue" value="{{ points.fatigue|default_if_none:'' }}" min="0" step="1" inputmode="numeric" autocomplete="off" aria-describedby="expedition-action-points-wrong" data-action-box data-focus-key="action-fatigue"{% if points.is_off %} disabled{% endif %}>
+    </label>
+    <label>{{ action_words.body_label }}
+        <input type="number" name="body" value="{{ points.body|default_if_none:'' }}" min="0" step="1" inputmode="numeric" autocomplete="off" aria-describedby="expedition-action-points-wrong" data-action-box data-focus-key="action-body"{% if points.is_off %} disabled{% endif %}>
+    </label>
+    <span class="expedition-action-wrong" id="expedition-action-points-wrong" data-action-wrong="{{ action_words.points_wrong }}" hidden></span>
+    {% if points.by_dice %}<span class="expedition-saves-note" id="expedition-action-by-dice">{{ points.by_dice }}</span>{% endif %}
+</span>

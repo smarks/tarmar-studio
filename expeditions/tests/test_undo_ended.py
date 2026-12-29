@@ -23,7 +23,7 @@ from expeditions.services import PAYLOAD_REOPENED, ExpeditionRefusal
 from expeditions.wording import words
 from parties.models import seat_character
 
-from .helpers import begin_next_turn, keeping_nothing, pair
+from .helpers import begin_next_turn, keeping_nothing, pair, set_stance
 from .test_close_and_undo import A_BLOW
 from .test_kept import as_they_stand
 from .test_undo_roster import RosterUndoTestCase
@@ -52,8 +52,8 @@ class EndedTestCase(RosterUndoTestCase):
         self.party.memberships.filter(character=character).delete()
 
     def goes_down(self, ref: str) -> ExpeditionEvent:
-        """A change to the table that Undo never takes back."""
-        line = combat.set_stance(self.expedition.pk, self.game_master, ref, PRONE, True)
+        """A change to the table."""
+        line = set_stance(self.expedition.pk, self.game_master, ref, PRONE, True)
         assert line is not None
         return line
 
@@ -77,28 +77,13 @@ class EndedTestCase(RosterUndoTestCase):
         self.assertEqual(undo.offer(self.expedition).event, line)
         self.assertEqual(as_they_stand(self.the_table()), before)
 
-    def assert_waits_for_dice(self, line: ExpeditionEvent, pairing: Pairing) -> None:
-        """Said before the press, and refused by it, with the line still the
-        one Undo would take back; and taken back once the dice are let go."""
-        self.assert_waits_for(
-            line,
-            words().refusals.undo_table_dice_held.format(
-                attacker=combat.seat_name(pairing.attacker),
-                target=combat.seat_name(pairing.target),
-            ),
-        )
-        Pairing.objects.filter(pk=pairing.pk).update(stated=[], held_faces=[])
-        self.assert_undoes(line)
-
 
 class CombatEndedTest(EndedTestCase):
     def test_the_whole_table_comes_back_and_the_blow_before_it_goes(self):
         begin_next_turn(self.expedition.pk, self.game_master, 0)
         rolled = self.roll_initiative_as_shown()
         blow = self.act(A_BLOW)
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True)
         stance = self.expedition.events.last()
         by_kael = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         self.dice_held(by_kael)
@@ -218,20 +203,13 @@ class CombatEndedTest(EndedTestCase):
         pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
         rolled = self.roll_initiative_as_shown()
         blow = self.act(A_BLOW, pair(self.expedition.pk, self.wolf_ref, self.kael_ref))
-        stance = combat.set_stance(
+        stance = set_stance(
             self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True
         )
         for since in (stance, blow, rolled, line):
             assert since is not None
             self.assert_undoes(since)
         self.assertEqual(as_they_stand(self.the_table()), table)
-
-    def test_it_waits_for_dice_held_at_a_table_set_since(self):
-        self.act(A_BLOW)
-        line = self.end_combat()
-        since = pair(self.expedition.pk, self.kael_ref, self.wolf_ref)
-        self.dice_held(since)
-        self.assert_waits_for_dice(line, since)
 
     def test_it_is_reached_again_once_the_turn_begun_since_is_taken_back(self):
         blow = self.act(A_BLOW)
@@ -298,7 +276,7 @@ class AFightClosedTest(EndedTestCase):
     def closed_by_the_next_change(self) -> ExpeditionEvent:
         """The close, by a stance that is then taken back, so that the close is
         the log's last entry."""
-        stance = combat.set_stance(
+        stance = set_stance(
             self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
         )
         assert stance is not None
@@ -327,9 +305,7 @@ class AFightClosedTest(EndedTestCase):
         self.act(A_BLOW)
         self.leaves(self.kael)
         self.assert_undoes(self.closed_by_the_next_change())
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         self.assertFalse(Seat.objects.filter(member=self.kael).exists())
         self.assertEqual(
             self.expedition.events.filter(kind=KIND_FIGHT_CLOSED).count(), 2
@@ -394,14 +370,6 @@ class AFightClosedTest(EndedTestCase):
         Seat.objects.filter(member=self.mira).update(table_state={PRONE: True})
         self.assert_undoes(line)
         self.assertEqual(Seat.objects.get(member=self.mira).table_state, {PRONE: True})
-
-    def test_it_waits_for_dice_held_for_them_since(self):
-        self.act(A_BLOW)
-        self.leaves(self.kael)
-        line = self.closed_by_the_next_change()
-        since = self.back_with_a_seat()
-        self.dice_held(since)
-        self.assert_waits_for_dice(line, since)
 
     def test_that_of_one_dead_since_stays_closed_until_they_are_revived(self):
         self.act(A_BLOW)

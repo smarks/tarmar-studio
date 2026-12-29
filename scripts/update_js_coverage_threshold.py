@@ -6,7 +6,8 @@ Three ways to run it:
 * plain, or ``--check``: run the whole browser suite, then judge its coverage
   (``--check`` never rewrites the threshold; the gate passes it);
 * ``--shard I/N``: run one of N shares of the suite, as each of CI's browser
-  jobs does, and check only that the share wrote coverage (issue #492);
+  jobs does, and check only that the share ran and wrote coverage (issue #492).
+  The tests are dealt to the shares in turn (``browser_shards``, issue #603);
 * ``--merged``: run nothing, and judge the coverage the shards wrote, gathered
   into one folder, as CI's coverage job does. It never rewrites the threshold.
 """
@@ -21,13 +22,15 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from browser_shards import write_shard_list
 from coverage_ratchet import apply_ratchet, running_in_ci
 from exit_status import shell_status
-from playwright_report import failure_lines
+from playwright_report import PLAYWRIGHT_REPORT_ENV, failure_lines
 
 IS_CI = running_in_ci()
-# Where Playwright's json reporter writes; with it unset the report is printed.
-PLAYWRIGHT_REPORT_ENV = "PLAYWRIGHT_JSON_OUTPUT_FILE"
+# Tells e2e/coverage.js which shard is running: a run given a test list has no
+# shard in Playwright's own config.
+SHARD_ENV = "E2E_SHARD"
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,8 @@ class PlaywrightRun:
     output: str
     # Each failed test, its assertion and where its trace is (issue #376).
     failures: tuple[str, ...] = ()
+    # How many tests a shard was given to run; None for the whole suite.
+    dealt: int | None = None
 
     @property
     def test_count(self) -> int | None:
@@ -52,15 +57,15 @@ def get_current_threshold(package_path: Path) -> int:
     return content.get("jsCoverageThreshold", 0)
 
 
-def playwright_command(shard: str | None) -> list[str]:
+def playwright_command(test_list: Path | None) -> list[str]:
     """The ``npx playwright test`` command line, for one shard or the suite.
 
     Args:
-        shard: ``"I/N"`` for the I-th of N shares, or None for every test.
+        test_list: The file naming a shard's tests, or None for every test.
     """
     command = ["npx", "playwright", "test", "--reporter=list,json"]
-    if shard is not None:
-        command.append(f"--shard={shard}")
+    if test_list is not None:
+        command.append(f"--test-list={test_list}")
     return command
 
 
@@ -75,17 +80,27 @@ def run_e2e_tests(shard: str | None = None) -> PlaywrightRun:
 
     with tempfile.TemporaryDirectory() as report_directory:
         report_path = Path(report_directory) / "report.json"
+        environment = {**os.environ, PLAYWRIGHT_REPORT_ENV: str(report_path)}
+        # One left in the caller's environment would name a whole run's files
+        # after a shard.
+        environment.pop(SHARD_ENV, None)
+        test_list = dealt = None
+        if shard is not None:
+            environment[SHARD_ENV] = shard
+            test_list = Path(report_directory) / "shard.txt"
+            dealt = write_shard_list(shard, test_list)
         result = subprocess.run(
-            playwright_command(shard),
+            playwright_command(test_list),
             capture_output=True,
             text=True,
-            env={**os.environ, PLAYWRIGHT_REPORT_ENV: str(report_path)},
+            env=environment,
         )
         failures = failure_lines(report_path) if result.returncode != 0 else []
     return PlaywrightRun(
         returncode=result.returncode,
         output=result.stdout + result.stderr,
         failures=tuple(failures),
+        dealt=dealt,
     )
 
 
@@ -198,9 +213,13 @@ def main(
             return 1
 
         # A shard is one of N that together must cover the suite, so one that
-        # ran nothing has lost its share (issue #492).
-        if shard is not None and not run.test_count:
-            print(f"Shard {shard} ran no tests, so its share of the suite never ran")
+        # ran nothing, or other than what it was dealt, has lost some of its
+        # share (issues #492, #603).
+        if shard is not None and (not run.test_count or run.test_count != run.dealt):
+            print(
+                f"Shard {shard} ran {run.test_count or 'no'} tests of the "
+                f"{run.dealt} it was dealt, so its share of the suite did not all run"
+            )
             return 1
 
         # A run that never started a test tells us nothing about coverage.
@@ -277,7 +296,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
 
 
 def shard_argument(value: str) -> str:
-    """``value`` when it names a shard as Playwright's ``--shard`` takes it.
+    """``value`` when it names a shard: the I-th of N, written ``I/N``.
 
     Raises:
         argparse.ArgumentTypeError: It is not ``I/N`` with 1 <= I <= N.

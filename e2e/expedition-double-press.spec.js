@@ -19,10 +19,11 @@ const { uniqueName } = require('./unique-name');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, deleteExpeditionsNamed, armWithASword,
     partyCards, othersCards, fighterRef, fatigueOf, memberRow, setFatigue, savesOf, saveRow, SAVE_ROLLS,
-    INITIATIVE_ROLLS, INITIATIVE_ROW, openOthersInitiative, COMBAT, WORKBENCH_ROLL, WORKBENCH_LINE, chooseThePricedAttack, daysThatMeetNothing,
+    INITIATIVE_ROLLS, INITIATIVE_ROW, openOthersInitiative, WORKBENCH_LINE, chooseThePricedAttack, daysThatMeetNothing,
     initiativeRow, savesLink, untilPainted, untilNothingPending, DOUBLE_PRESS_DAY, choosePartyNamed, inTheDatabase, CONFIRM_PANEL,
     CONFIRM_YES, CONFIRM_NO, END_EXPEDITION, REOPEN_EXPEDITION, EXPEDITION_MENU_BUTTON, NEAR_THE_FOOT, NEAR_THE_TOP, standAt, STAGE_TITLE, addPeople, figureCards, openExpeditionMenu, EXPEDITIONS_PATH,
-    beginNextTurn, NEXT_TURN, WORKBENCH_ROLL_THROWN, setMonsterBody,
+    beginNextTurn, NEXT_TURN, setMonsterBody,
+    ACTION_ACCEPT, ACTION_THROWN, typeOnTheAction,
 } = require('./expedition');
 
 const DAYS_MORE = '#expedition-days-more';
@@ -651,24 +652,20 @@ Party.objects.filter(name=${JSON.stringify(expeditionNames.at(-1))}).delete()
             });
         });
 
-        test(`the last die of a blow, at ${size}`, async ({ page }) => {
+        test(`the action accepted, at ${size}`, async ({ page }) => {
             test.setTimeout(240000);
             const {
                 dashboard, memberRef, beastRef,
             } = await aTable(page, viewport, 'E2E Double blow');
             let written = false;
-            await sweep(page, async (button) => {
+            await sweep(page, async () => {
                 if (written) await untilPainted(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
                 written = true;
                 const bench = await chooseThePricedAttack(page, dashboard, { actor: memberRef, target: beastRef });
-                // One short of the number that hits: the d20 is all it rolls.
+                // One short of the number that hits: it fells nobody.
                 const face = Number(await bench.locator(WORKBENCH_LINE).getAttribute('data-face'));
-                await page.locator(`${COMBAT} ${WORKBENCH_ROLL}-total`).fill(String(face - 1));
-                return {
-                    control: `${WORKBENCH_ROLL}-${button}`,
-                    gone: WORKBENCH_ROLL_THROWN,
-                    post: button === 'accept' ? EXPEDITION_POSTS.workbenchState : EXPEDITION_POSTS.workbenchResolve,
-                };
+                await typeOnTheAction(page, face - 1);
+                return { control: ACTION_ACCEPT, gone: ACTION_THROWN, post: EXPEDITION_POSTS.actionAccept };
             });
         });
     }

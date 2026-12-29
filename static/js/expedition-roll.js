@@ -2,19 +2,15 @@
  * thrown and waiting to be accepted: expeditions/templates/expeditions/_roll.html.
  *
  * As the number in its box changes, the line beneath says what that number
- * comes to, and Accept and Accept all are there only for a number the dice can
- * show; the room they take is kept (tarmar-studio #582, expedition.css). No
- * rule of the game is here: the server sends what every number comes to
+ * comes to, and Accept is there only for a number the dice can show; the room
+ * it takes is kept (tarmar-studio #582, expedition.css). No rule of the game is
+ * here: the server sends what every number comes to
  * (`data-bands`, each a lowest, a highest, words and whether a fighter dies of
  * it) and what to say of any other (`data-cannot-show`), and this file looks
- * the number up. Roll, Accept and Accept all are ordinary dashboard forms, which
+ * the number up. Roll and Accept are ordinary dashboard forms, which
  * expedition.js posts.
  *
- * A roll that is not thrown yet, since something is still to be chosen for its
- * attack, is marked `data-roll-waiting`: its controls are off as the server
- * drew them, and nothing here switches them on.
- *
- * Several rolls may wait together as one set
+ * The rolls wait together as one set
  * (expeditions/templates/expeditions/_roll_set.html), with one Accept all for
  * them: it is hidden, the server's reason (`data-why-not`) written under it,
  * while the number in any of their boxes is none its dice can show. Some of
@@ -31,8 +27,8 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 
 (function (root) {
-  /** A roll thrown; one that waits for a choice is off until it is drawn again. */
-  const ROLL = '[data-roll]:not([data-roll-waiting])';
+  /** A roll thrown and not yet accepted. */
+  const ROLL = '[data-roll]';
   const TOTAL = 'input[name="total"]';
   const VERDICT = '[data-roll-verdict]';
   const ACCEPTS = 'button[data-roll-accept]';

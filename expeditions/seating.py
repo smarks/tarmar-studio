@@ -89,7 +89,7 @@ SEAT_ID = "seat_id"
 @dataclass(frozen=True)
 class Answer:
     """A target's response as a combat workbench has it chosen, for the
-    stance it becomes when the workbench's first die is held.
+    stance it becomes when the action is accepted.
 
     Attributes:
         attacker: The fighter it answers, as the page names them.
@@ -152,6 +152,9 @@ def _seat_monster(figure: ExpeditionFigure, combatant_id: int) -> CombatantState
 #: How the page names a fighter: a kind and a primary key.
 MEMBER_REF = "member"
 FIGURE_REF = "figure"
+#: The target chosen for a fighter's own action facing no one: Defend, readying
+#: a weapon, picking one up.
+NOBODY = "nobody"
 
 
 def member_ref(character_id: int) -> str:
@@ -286,7 +289,6 @@ def seated(
     combatant_id: int,
     *,
     with_table_state: bool = True,
-    pools_back: tuple[int, int] = (0, 0),
 ) -> CombatantState:
     """A seat's fighter as the engine holds one, read from the records now.
 
@@ -296,10 +298,6 @@ def seated(
         with_table_state: False seats the figure fresh from its record, as
             if the table knew nothing of it: what :func:`kept_after` holds
             a figure against.
-        pools_back: Fatigue and Body taken from the record since, given back
-            to the figure before anything is read off its pools: the fighter
-            as they stood before a blow, which the damage set by hand plays
-            again (:mod:`expeditions.damage_set`).
 
     Raises:
         NotSeated: The fighter's character is gone or incomplete.
@@ -309,13 +307,6 @@ def seated(
         figure = _seat_monster(seat.figure, combatant_id)
     else:
         figure = _seat_character(character_of(seat), combatant_id, name)
-    fatigue_back, body_back = pools_back
-    if fatigue_back or body_back:
-        figure.fatigue += fatigue_back
-        figure.body += body_back
-        # Read afresh off the pools given back, below, as the record's own
-        # seating reads it off theirs.
-        figure.conscious = figure.alive
     # A figure the engine's own reactions call emptied is unconscious, and an
     # unconscious figure is down, as the engine leaves one it fells.
     if figure.alive and tarmar_engine_profile().reactions.emptied_pools(figure):
@@ -382,7 +373,7 @@ def keep_table_state(
     """Write what a seat keeps of the table: the one way it is written.
 
     A response chosen on a combat workbench stands until the target's stance
-    changes, by whatever path (their card, an action, an undo, a turn): the
+    changes, by whatever path (an option of their own, a blow, an undo, a turn): the
     later act wins, and the workbench shows the stance held (issue #546).
     So every draft aimed at a fighter whose stance this changes lets go of
     its response. Called with the expedition's row locked.

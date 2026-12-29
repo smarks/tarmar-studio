@@ -14,8 +14,8 @@ from common.test_helpers import create_character
 from encounters.generation import TERRAINS
 from expeditions import (
     combat,
-    damage_set,
     encounters,
+    free_options,
     new_character,
     person_tables,
     refine,
@@ -53,7 +53,7 @@ from expeditions.models import (
 )
 from expeditions.payload_keys import KEPT
 from expeditions.refine import WAS
-from expeditions.seating import LAST_SHOT_SPENT, OFF_BALANCE
+from expeditions.seating import LAST_SHOT_SPENT, OFF_BALANCE, PRONE
 from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, next_undo
 from expeditions.wording import words
@@ -61,13 +61,16 @@ from parties.models import Party, seat_character
 
 from .helpers import (
     LiveBoard,
+    do_freely,
     keeping_nothing,
     line_of_a_vary,
     pair,
     press_undo,
     roll_member_save,
+    set_stance,
     survival_save_showing,
 )
+from .older_release import set_damage_the_old_way
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -410,12 +413,10 @@ class UndoABlowTest(LiveBoard, FightTestCase):
         # fumble's penalty, which the line being undone gave, goes.
         self.act(A_FUMBLE_OFF_BALANCE)
         Seat.objects.filter(figure=self.wolf).update(
-            table_state={OFF_BALANCE: True, combat.PRONE: True}
+            table_state={OFF_BALANCE: True, PRONE: True}
         )
         line = self.undo()
-        self.assertEqual(
-            Seat.objects.get(figure=self.wolf).table_state, {combat.PRONE: True}
-        )
+        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {PRONE: True})
         self.assertEqual(line.lines, [])
 
     def test_a_field_changed_again_since_is_left_and_the_undo_says_so(self):
@@ -744,28 +745,18 @@ class UndoEveryKindTest(FightTestCase):
         seat = Seat.objects.get(expedition=self.expedition, member=self.kael)
         seat.table_state = {**seat.table_state, LAST_SHOT_SPENT: True}
         seat.save()
-        (card,) = (
-            card
-            for card in combat.combat_table(self.expedition).party
-            if card.ref == combat.member_ref(self.kael.pk)
-        )
-        assert card.ready is not None
-        return combat.make_ready(
-            self.expedition.pk, self.game_master, card.ref, card.ready.seen
+        return do_freely(
+            self.expedition.pk,
+            self.game_master,
+            combat.member_ref(self.kael.pk),
+            free_options.READY_AGAIN,
         )
 
     def damage_set_by_hand(self, missed: ExpeditionEvent) -> ExpeditionEvent:
-        """A blow that missed, set to take 1 Fatigue."""
-        line = damage_set.set_damage(
-            self.expedition.pk,
-            self.game_master,
-            missed.sequence,
-            missed.sequence,
-            1,
-            0,
+        """A blow that missed, set to take 1 Fatigue by the release before."""
+        return set_damage_the_old_way(
+            self.expedition.pk, self.game_master, missed, (1, 0)
         )
-        assert isinstance(line, ExpeditionEvent)
-        return line
 
     def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
         """One line of every kind Undo takes back in one press, by kind,
@@ -805,7 +796,7 @@ class UndoEveryKindTest(FightTestCase):
             self.kael_made_ready(),
             self.roll_initiative_as_shown(),
             self.set_initiative_as_shown(combat.member_ref(self.kael.pk), 99),
-            combat.set_stance(
+            set_stance(
                 self.expedition.pk,
                 self.game_master,
                 self.wolf_ref,

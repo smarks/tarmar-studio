@@ -14,10 +14,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+# Where Playwright's json reporter writes; with it unset the report is printed.
+PLAYWRIGHT_REPORT_ENV = "PLAYWRIGHT_JSON_OUTPUT_FILE"
 # The status Playwright gives a test that failed and was not meant to. One that
 # failed and then passed on a retry is "flaky", and does not fail the run.
 UNEXPECTED_STATUS = "unexpected"
 TRACE_ATTACHMENT = "trace"
+# What Playwright puts between a file, its describes and a test's title.
+TITLE_SEPARATOR = "\u203a"
 # The assertion's message goes on into the log of what was tried, which the
 # trace shows better.
 CALL_LOG_HEADING = "Call log:"
@@ -50,7 +54,7 @@ def message_lines(message: str) -> tuple[str, ...]:
     return tuple(line for line in lines if line)[:MESSAGE_LINES]
 
 
-def _specs(
+def specs(
     suites: list[dict[str, Any]], parents: tuple[str, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], dict[str, Any]]]:
     """Every spec under ``suites``, with the titles of the suites it is in."""
@@ -58,7 +62,7 @@ def _specs(
         titles = (*parents, suite["title"])
         for spec in suite.get("specs", []):
             yield titles, spec
-        yield from _specs(suite.get("suites", []), titles)
+        yield from specs(suite.get("suites", []), titles)
 
 
 def _relative(path: str, root: Path) -> str:
@@ -78,7 +82,7 @@ def failed_tests(report: dict[str, Any]) -> list[FailedTest]:
     """
     root = Path(report["config"]["rootDir"])
     failures = []
-    for titles, spec in _specs(report["suites"]):
+    for titles, spec in specs(report["suites"]):
         for test in spec["tests"]:
             if test["status"] != UNEXPECTED_STATUS:
                 continue
@@ -100,7 +104,7 @@ def failed_tests(report: dict[str, Any]) -> list[FailedTest]:
             # The outermost suite is the file, which ``where`` gives.
             failures.append(
                 FailedTest(
-                    title=" › ".join((*titles[1:], spec["title"])),
+                    title=f" {TITLE_SEPARATOR} ".join((*titles[1:], spec["title"])),
                     where=where,
                     message=message_lines(error.get("message", "it gave no error")),
                     traces=traces,

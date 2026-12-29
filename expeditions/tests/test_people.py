@@ -34,7 +34,6 @@ from expeditions.cards import (
     figure_card_name,
     member_card_name,
 )
-from expeditions.combat import note_sheet_changed
 from expeditions.encounters import (
     PAYLOAD_CHARACTER_RETIRED,
     PAYLOAD_CHARACTERS_RETIRED,
@@ -49,16 +48,15 @@ from expeditions.models import (
     KIND_FIGURE_REMOVED,
     Encounter,
     ExpeditionFigure,
-    Pairing,
 )
 from expeditions.panels import HAPPENED_PANELS
-from expeditions.seating import figure_ref, member_ref
+from expeditions.seating import figure_ref
 from expeditions.services import TAKEN_AT, TAKEN_CHARACTER
 from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 from parties.models import PartyMembership, seat_character
 
-from .helpers import ExpeditionTestCase, pair
+from .helpers import ExpeditionTestCase
 from .test_encounter_views import found
 from .test_encounters import seed_for
 
@@ -420,27 +418,6 @@ class PersonFigureTest(PeopleTestCase):
             ),
             heading,
         )
-
-    def test_a_save_of_their_sheet_marks_the_dice_held_with_them(self):
-        with mock.patch("expeditions.views.note_sheet_changed") as noted:
-            self.sheet_changed(self.person.pk)
-        noted.assert_called_once_with(self.expedition, self.person.character_id)
-        (wolf,) = self.stand()
-        ours, theirs = figure_ref(self.person.pk), figure_ref(wolf.pk)
-        held = [
-            pair(self.expedition.pk, ours, theirs),
-            pair(self.expedition.pk, theirs, ours),
-        ]
-        no_dice = pair(self.expedition.pk, member_ref(self.kael.pk), theirs)
-        Pairing.objects.filter(pk__in=[one.pk for one in held]).update(stated=[1])
-        assert self.person.character_id is not None
-        self.assertEqual(
-            note_sheet_changed(self.expedition, self.person.character_id), len(held)
-        )
-        for pairing in (*held, no_dice):
-            pairing.refresh_from_db()
-            with self.subTest(pairing=pairing.pk):
-                self.assertEqual(pairing.sheet_changed_while_held, pairing in held)
 
     def test_a_player_may_not_say_their_sheet_was_saved(self):
         self.switch_to(self.player)

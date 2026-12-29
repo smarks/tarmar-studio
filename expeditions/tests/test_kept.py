@@ -35,7 +35,7 @@ from expeditions.undo import PAYLOAD_UNDONE
 from expeditions.wording import words
 from parties.models import PartyMembership
 
-from .helpers import begin_next_turn, keeping_nothing, pair
+from .helpers import begin_next_turn, keeping_nothing, pair, set_stance
 from .test_close_and_undo import A_BLOW, FightTestCase
 
 #: What nobody but the character's own sheet may show.
@@ -102,10 +102,10 @@ class AFigureRemovedTest(KeptTestCase):
 
     def test_its_place_at_the_table_comes_back_whole(self):
         """Its stance, what lies at its feet, and the attacks from it and
-        against it, one with dice held."""
+        against it, one with dice the release before held."""
         (mate,) = self.stand()
         ref = figure_ref(mate.pk)
-        combat.set_stance(self.expedition.pk, self.game_master, ref, DEFENDING, True)
+        set_stance(self.expedition.pk, self.game_master, ref, DEFENDING, True)
         against = pair(self.expedition.pk, self.wolf_ref, ref)
         by_it = pair(self.expedition.pk, ref, self.kael_ref)
         by_it.stated = [7]
@@ -142,9 +142,7 @@ class AFigureRemovedTest(KeptTestCase):
         by_it = pair(self.expedition.pk, figure_ref(mate.pk), self.kael_ref)
         line = self.remove(mate)
         PartyMembership.objects.filter(character=self.kael).delete()
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True)
         stance = self.expedition.events.last()
         self.assertFalse(Seat.objects.filter(member=self.kael).exists())
         self.assert_undoes(stance)

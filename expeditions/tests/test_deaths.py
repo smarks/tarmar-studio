@@ -5,7 +5,7 @@ from django.db import transaction
 
 from characters import services as character_services
 from characters.models import Character
-from expeditions import combat, damage_set, days, falls, services
+from expeditions import combat, days, falls, services
 from expeditions.models import (
     KIND_DEATH,
     ExpeditionEvent,
@@ -19,6 +19,7 @@ from expeditions.wording import words
 from parties.models import seat_character
 
 from .helpers import begin_next_turn, pair, roll_fighter_save, survival_save_showing
+from .older_release import set_damage_the_old_way
 from .test_close_and_undo import A_BLOW
 from .test_kept import KeptTestCase
 
@@ -218,19 +219,13 @@ class AFailedSaveTest(DeathTestCase):
         self.assertEqual(self.started(), started)
 
     def the_wolf_struck(self) -> tuple[ExpeditionEvent, ExpeditionEvent]:
-        """A blow at the wolf, and its damage set by hand to leave it dying."""
+        """A blow at the wolf, and its damage set by hand, as the release before
+        did, to leave it dying."""
         blow = self.act(A_BLOW, pair(self.expedition.pk, self.kael_ref, self.wolf_ref))
         self.expedition.refresh_from_db()
-        shown = damage_set.setting(self.expedition, blow)
-        line = damage_set.set_damage(
-            self.expedition.pk,
-            self.game_master,
-            blow.sequence,
-            shown.seen,
-            0,
-            self.wolf.body_maximum * 2,
+        line = set_damage_the_old_way(
+            self.expedition.pk, self.game_master, blow, (0, self.wolf.body_maximum * 2)
         )
-        assert isinstance(line, ExpeditionEvent)
         return blow, line
 
     def test_a_wolf_dead_of_damage_set_by_hand_is_whole_again(self) -> None:

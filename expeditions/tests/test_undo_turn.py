@@ -254,20 +254,6 @@ class WaitsTest(UndoTurnTestCase):
         self.assertEqual(self.the_table(), table)
         self.assertEqual(self.offer().event, line)
 
-    def test_for_dice_held_at_the_table(self) -> None:
-        begun = self.end_turn()
-        held = pair(self.expedition.pk, self.wolf_ref, self.kael_ref)
-        held.stated, held.held_faces = [7], [[7]]
-        held.save()
-        self.assert_waits(
-            begun,
-            words().refusals.undo_table_dice_held.format(
-                attacker=self.wolf_name, target="Kael"
-            ),
-        )
-        Pairing.objects.update(stated=[], held_faces=[])
-        self.assert_undoes(begun)
-
     def test_a_blow_since_goes_back_before_it(self) -> None:
         begun = self.end_turn()
         blow = self.strike(self.kael_ref, self.wolf_ref)

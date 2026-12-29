@@ -1,25 +1,24 @@
 from django.urls import path
 
 from .combat_views import (
+    action_accept,
+    action_change,
+    action_roll,
+    action_throw,
     end_combat,
     end_turn,
     fighter_mark_dead,
     fighter_revive,
     fighter_save,
-    make_ready,
     next_turn,
+    page_from_before,
     reroll,
     roll_initiative,
     set_initiative,
-    stance,
-    start_over,
     undo,
     unpair,
     workbench_choose,
     workbench_next_actor,
-    workbench_resolve,
-    workbench_set_damage,
-    workbench_state,
 )
 from .encounter_views import (
     beasts_add,
@@ -152,23 +151,15 @@ urlpatterns = [
         figure_remove,
         name="figure_remove",
     ),
-    # The combat panel: parting a pairing, letting go of its dice, a stance,
-    # the turn and the workbench. A 404 for a pairing that is not this
-    # expedition's.
+    # The combat panel: parting a pairing, the turn and the
+    # workbench. A 404 for a pairing that is not this expedition's.
     path(
         "<int:pk>/combat/pairings/<int:pairing_id>/unpair/",
         unpair,
         name="unpair",
     ),
-    path(
-        "<int:pk>/combat/pairings/<int:pairing_id>/start-over/",
-        start_over,
-        name="start_over",
-    ),
     path("<int:pk>/combat/end/", end_combat, name="end_combat"),
     path("<int:pk>/undo/", undo, name="undo"),
-    path("<int:pk>/combat/stance/", stance, name="stance"),
-    path("<int:pk>/combat/ready/", make_ready, name="make_ready"),
     path("<int:pk>/combat/save/", fighter_save, name="fighter_save"),
     path("<int:pk>/combat/mark-dead/", fighter_mark_dead, name="fighter_mark_dead"),
     path("<int:pk>/combat/revive/", fighter_revive, name="fighter_revive"),
@@ -182,20 +173,45 @@ urlpatterns = [
         workbench_next_actor,
         name="workbench_next_actor",
     ),
-    path("<int:pk>/combat/workbench/state/", workbench_state, name="workbench_state"),
-    path("<int:pk>/combat/workbench/roll/", reroll, name="workbench_roll"),
-    # The same, for the rolls that are not the workbench's.
+    # The Action Resolution panel: a number typed, a die or all of them thrown
+    # again, the dice still owed thrown, and the action accepted.
+    path("<int:pk>/combat/action/change/", action_change, name="action_change"),
+    path("<int:pk>/combat/action/roll/", action_roll, name="action_roll"),
+    path("<int:pk>/combat/action/throw/", action_throw, name="action_throw"),
+    path("<int:pk>/combat/action/accept/", action_accept, name="action_accept"),
+    # A roll for initiative or a survival save, thrown again.
     path("<int:pk>/rolls/reroll/", reroll, name="reroll"),
+    # The dice box the Action Resolution panel replaced (#594), and the buttons a
+    # fighter's card had (#597). A page left open since before that deploy still
+    # posts here, and is told to reload. These may go with the release after it,
+    # when the old held dice do (expeditions.models.Pairing.stated).
+    path(
+        "<int:pk>/combat/workbench/state/",
+        page_from_before,
+        name="before_state",
+    ),
+    path(
+        "<int:pk>/combat/workbench/roll/",
+        page_from_before,
+        name="before_roll",
+    ),
     path(
         "<int:pk>/combat/workbench/resolve/",
-        workbench_resolve,
-        name="workbench_resolve",
+        page_from_before,
+        name="before_resolve",
     ),
     path(
         "<int:pk>/combat/workbench/damage/",
-        workbench_set_damage,
-        name="workbench_set_damage",
+        page_from_before,
+        name="before_damage",
     ),
+    path(
+        "<int:pk>/combat/pairings/<int:pairing_id>/start-over/",
+        page_from_before,
+        name="before_start_over",
+    ),
+    path("<int:pk>/combat/stance/", page_from_before, name="before_stance"),
+    path("<int:pk>/combat/ready/", page_from_before, name="before_ready"),
     path(
         "<int:pk>/sheet/<int:character_id>/changed/",
         member_sheet_changed,

@@ -26,7 +26,7 @@ from expeditions.services import PAYLOAD_REOPENED
 from expeditions.wording import words
 from parties.models import Party, PartyMembership, seat_character
 
-from .helpers import LiveBoard, begin_next_turn, keeping_nothing, pair
+from .helpers import LiveBoard, begin_next_turn, keeping_nothing, pair, set_stance
 from .test_close_and_undo import A_BLOW
 from .test_kept import A_SECRET, KeptTestCase, as_they_stand
 
@@ -58,9 +58,7 @@ class AMemberRemovedTest(RosterUndoTestCase):
         blow = self.act(A_BLOW)
         hurt = self.damage()
         self.assertGreater(sum(hurt), 0)
-        combat.set_stance(
-            self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True
-        )
+        set_stance(self.expedition.pk, self.game_master, self.kael_ref, DEFENDING, True)
         stance = self.expedition.events.last()
         seat = Seat.objects.get(member=self.kael)
         rows = (self.kael_s_place(), seat, *Pairing.objects.all())

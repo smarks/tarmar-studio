@@ -227,7 +227,10 @@ def test_a_coverage_file_names_the_shard_that_wrote_it() -> None:
     assert "`coverage-${shardPrefix()}${safeName}-${uniqueStamp()}.json`" in (
         coverage_source
     )
-    assert "shard-${shard.current}-of-${shard.total}-" in coverage_source
+    assert "shard-${current}-of-${total}-" in coverage_source
+    # Set by the script: a run given a test list has no config.shard (#603).
+    shard_env = update_js_coverage_threshold.SHARD_ENV
+    assert f"process.env.{shard_env};" in coverage_source
 
 
 def test_the_script_clears_the_folder_the_tests_write_to(monkeypatch) -> None:

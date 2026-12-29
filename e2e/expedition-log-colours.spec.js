@@ -18,8 +18,9 @@ const { pinDice } = require('./dice');
 const {
     EXPEDITION_POSTS, startExpedition, addMember, addBeastNamed, armWithASword, deleteExpeditionsNamed,
     LOG_ENTRY, COMBAT, WORKBENCH_LAST_BLOW, OUTCOME, expectOutcome, partyCards, othersCards, fighterRef,
-    chooseThePricedAttack, stateOnTheWorkbench, typeAHit, setFatigue, daysThatMeetNothing,
+    chooseThePricedAttack, typeAHit, setFatigue, daysThatMeetNothing,
     beginNextTurn,
+    resolveWithAttack,
 } = require('./expedition');
 
 /** A d20 that hits nothing and fumbles nothing. */
@@ -51,7 +52,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         const heading = newest.locator('.expedition-log-line');
         const dice = newest.locator('.expedition-log-under > li').first();
 
-        /** The blow's line is the newest, its last die accepted. */
+        /** The blow's line is the newest, the action accepted. */
         async function written() {
             await expect(newest).toHaveAttribute('data-event-kind', 'action');
         }
@@ -64,7 +65,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         const enemysHit = await expectOutcome(heading, 'bad');
         expect(await expectOutcome(dice, 'bad')).toBe(enemysHit);
         const outcome = page.locator(`${COMBAT} ${WORKBENCH_LAST_BLOW}`);
-        await expect(outcome).toHaveAttribute('data-written', 'true');
+        await expect(outcome).toBeVisible();
         await expect(outcome).toContainText(await heading.textContent());
         await expect(outcome.locator(OUTCOME)).toHaveCount(0);
         // Only the outcome's words: the line itself is in the text's ink.
@@ -81,7 +82,7 @@ test.describe('The adventure dashboard: how a line came out, in its colour', () 
         // A turn on, the beast misses: neither.
         await beginNextTurn(page);
         await chooseThePricedAttack(page, dashboard, { actor: beastRef, target: memberRef });
-        await stateOnTheWorkbench(page, A_MISS);
+        await resolveWithAttack(page, A_MISS);
         await written();
         const miss = await expectOutcome(heading, 'neutral');
         expect(await expectOutcome(dice, 'neutral')).toBe(miss);
