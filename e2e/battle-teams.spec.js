@@ -60,6 +60,9 @@ test.describe('Battle teams', () => {
         await adminPage.click('.battle-list-masthead button[type="submit"]');
         await adminPage.waitForURL(/\/tarmar\/battles\/setup\/\d+\/$/);
         const setupUrl = adminPage.url();
+        // Searched for: the select's first page holds the parties made last,
+        // by any worker.
+        await searchPicker(adminPage, '#setup-party-picker-search', partyName);
         const partyForm = adminPage.locator('.setup-party-form');
         const partyOption = partyForm.locator('option', { hasText: partyName });
         await expect(partyOption).toContainText('2 members');

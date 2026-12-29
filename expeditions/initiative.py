@@ -16,7 +16,9 @@ scratch table, which is what the engine breaks that tie on.
 
 A roll owed (:func:`owing`) is thrown and shown before it counts, and is
 kept once it is accepted (:mod:`expeditions.due`, #561), one fighter's at a
-time or all of them together (:func:`accepted`). Until every one is in, those
+time or several together (:func:`accepted`). The rolls of those outside the
+party go with the last of the party's, and by themselves where nobody of the
+party owes one (#596). Until every one is in, those
 who have rolled are ordered among themselves by the engine, and the rest
 follow them.
 
@@ -465,11 +467,14 @@ class Owing:
         ref: How the page names them.
         name: Their name now.
         owed: The die, and what the engine adds to it for them now.
+        in_party: Whether they are one of the party, and not of those set
+            against it.
     """
 
     ref: str
     name: str
     owed: Owed
+    in_party: bool
 
 
 def owing(
@@ -506,7 +511,12 @@ def owing(
     # are thrown away.
     _ordered(waiting, by_id, 0, asked, {})
     return tuple(
-        Owing(ref=seat_ref(seat), name=seat_name(seat), owed=owed)
+        Owing(
+            ref=seat_ref(seat),
+            name=seat_name(seat),
+            owed=owed,
+            in_party=seat.member is not None,
+        )
         for seat, owed in zip(
             (by_id[figure.combatant_id] for figure in waiting), asked.owed, strict=True
         )

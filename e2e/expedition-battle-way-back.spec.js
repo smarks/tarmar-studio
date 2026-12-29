@@ -11,7 +11,9 @@
  * The words are configuration, so nothing is found by what it says.
  */
 
-const { test, expect, loginAs, TEST_ADMIN, createNamedCharacter, advanceTurn } = require('./fixtures');
+const {
+    test, expect, loginAs, TEST_ADMIN, createNamedCharacter, advanceTurn, searchPicker,
+} = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { expectOver } = require('./battle-turn');
 const {
@@ -67,6 +69,9 @@ test.describe('The adventure dashboard and the battles that hold a member', () =
         playedByAPerson(held, mill);
 
         const dashboard = await startExpedition(page, name);
+        // Searched for: the list's first page holds whoever was made last,
+        // by this worker or any other.
+        await searchPicker(page, '#expedition-character-filter', held);
         const addRow = page.locator('.party-addable-row', { hasText: held });
         await expect(addRow.locator(`${HELD_BY} a`)).toHaveText([ford, mill]);
         await addMember(page, held);

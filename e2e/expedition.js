@@ -34,7 +34,6 @@ const EXPEDITION_POSTS = {
     /** A person's sheet saved in the edit panel. */
     figureSheetChanged: /\/figures\/\d+\/sheet\/changed\/$/,
     figureRename: /\/figures\/\d+\/rename\/$/,
-    figureVary: /\/figures\/\d+\/vary\/$/,
     figureRefine: /\/figures\/\d+\/refine\/$/,
     figureTables: /\/figures\/\d+\/tables\/$/,
     // The combat panel.
@@ -130,6 +129,8 @@ const WORKBENCH_LAST_BLOW = '#expedition-workbench-last-blow';
  *  one fighter's row of it, whose parts' ids begin with the row's. */
 const INITIATIVE_ROLLS = '#expedition-initiative-rolls';
 const INITIATIVE_ROW = `${INITIATIVE_ROLLS} [data-roll]`;
+/** The fold that holds the rows of everybody outside the party (#596). */
+const INITIATIVE_OTHERS = `${INITIATIVE_ROLLS}-others`;
 /** The survival saves waiting to be accepted, over the rest of the page, the
  *  same way; their panel, which is always there; and the lines that name who
  *  is dying and lead to it, each at its own place (SAVES_PLACES) or on a
@@ -697,6 +698,16 @@ async function openFold(fold) {
     }
     await expect(fold).toHaveAttribute('open', '');
     return fold;
+}
+
+/**
+ * Open the fold that holds the rolls for initiative of everybody outside the
+ * party, whose rows cannot be seen or pressed until it is.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Locator>} the fold
+ */
+function openOthersInitiative(page) {
+    return openFold(page.locator(INITIATIVE_OTHERS));
 }
 
 /** The dashboard's other values set by hand, each by its form's id: every
@@ -1548,6 +1559,8 @@ module.exports = {
     acceptEverySave,
     rollSaveWithSeed,
     WORKBENCH_WAITS,
+    INITIATIVE_OTHERS,
+    openOthersInitiative,
     initiativeRow,
     initiativeWaiting,
     acceptEveryInitiative,

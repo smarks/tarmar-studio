@@ -32,7 +32,6 @@ from .encounter_views import (
     figure_rename,
     figure_sheet_changed,
     figure_tables_roll,
-    figure_vary,
     people_add,
     person_check,
 )
@@ -137,11 +136,6 @@ urlpatterns = [
         "<int:pk>/figures/<int:figure_id>/pools/",
         figure_pools,
         name="figure_pools",
-    ),
-    path(
-        "<int:pk>/figures/<int:figure_id>/vary/",
-        figure_vary,
-        name="figure_vary",
     ),
     path(
         "<int:pk>/figures/<int:figure_id>/refine/",

@@ -20,7 +20,13 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from common.rolling import MAX_DIE_SIDES, MIN_DIE_SIDES, Roller, pinned_dice
+from common.rolling import (
+    MAX_DIE_SIDES,
+    MIN_DIE_SIDES,
+    Roller,
+    RollerDraws,
+    pinned_dice,
+)
 from common.test_helpers import CANON_EXPECTATIONS, CANON_EXPECTATIONS_FILE
 from encounters.generation import (
     PLAINS,
@@ -46,6 +52,7 @@ from expeditions.encounter_checks import (
     load_checks,
     parse_checks,
 )
+from expeditions.figures import stats_of
 from expeditions.models import (
     KIND_DAYS,
     KIND_ENCOUNTER_ROLLED,
@@ -64,7 +71,7 @@ from reference.leak_rules import find_leaks, load_forbidden_terms
 from reference.paths import DEFAULT_CANON_DIR, GM_TOOLS_DIR
 from ruins.tables import parse_tables
 
-from .helpers import ExpeditionTestCase, with_fixed_wording
+from .helpers import ExpeditionTestCase, bestiary_numbers, with_fixed_wording
 
 #: The terrain the tests' expedition is out in, and one the page has no
 #: section for.
@@ -166,7 +173,9 @@ def days_rolled(seed: int, days: int) -> list[Shown]:
 
 def a_pack(met: GeneratedEncounter | None) -> bool:
     """An encounter the bestiary stands, two or more of: it rolls no die
-    after the tables, so :func:`days_rolled` draws all the service draws."""
+    after the tables but those that vary its monsters, which
+    :func:`bestiary_numbers` keeps out of the pinned sequence, so
+    :func:`days_rolled` draws all the service draws."""
     return (
         met is not None and met.entry.beast_slug is not None and (met.count or 0) >= 2
     )
@@ -569,10 +578,14 @@ class NoTerrainTest(ChecksPage, ExpeditionTestCase):
 
 
 class CheckedDays(ChecksPage, ExpeditionTestCase):
-    """An expedition out in the tests' terrain, under the tests' page."""
+    """An expedition out in the tests' terrain, under the tests' page, whose
+    monsters arrive with the bestiary's numbers (:func:`bestiary_numbers`):
+    the dice that would vary them are not then among those a seed gives the
+    checks, which :func:`days_rolled` reads."""
 
     def setUp(self):
         super().setUp()
+        self.enterContext(bestiary_numbers())
         Expedition.objects.filter(pk=self.expedition.pk).update(terrain=TERRAIN)
 
     def check_line(self, day: int, shown: Shown) -> str:
@@ -708,6 +721,40 @@ class DayCheckTest(CheckedDays):
         self.assertEqual(encounter.day, 4)
         self.assertEqual(encounter.figures.count(), met.count)
         self.assertEqual(self.days(), 4)
+
+    def test_the_monsters_a_day_meets_arrive_varied_and_go_with_its_undo(self):
+        """By the path "Generate encounter" takes (#598), with the site's own
+        dice for each one's numbers."""
+        with (
+            patch.object(encounters, "RollerDraws", new=RollerDraws),
+            pinned_dice(seed_showing(1, met_by_day_only)),
+        ):
+            event = day_count.step_days(
+                self.expedition.pk, self.game_master, 1, **self.shown()
+            )
+        [encounter, *_later] = self.stood_encounters(event)
+        line = self.expedition.events.filter(kind=KIND_ENCOUNTER_ROLLED).first()
+        assert line is not None
+        self.assertEqual(
+            line.message,
+            words().log.numbers_varied.format(
+                line=words().log.encounter_rolled.format(
+                    terrain=TERRAIN,
+                    entry=encounter.entry_name,
+                    count=encounter.count,
+                )
+            ),
+        )
+        self.assertIn(
+            encounters.VARIATION_PURPOSE,
+            [die["purpose"] for die in line.payload[encounters.PAYLOAD_ROLLS]],
+        )
+        figures = list(encounter.figures.all())
+        self.assertTrue(
+            any(figure.stats != stats_of(figure.beast) for figure in figures)
+        )
+        undo.undo(self.expedition.pk, self.game_master, event.sequence)
+        self.assertFalse(self.expedition.figures.exists())
 
     def test_a_follow_up_that_meets_something_stands_a_second_and_goes_no_further(
         self,

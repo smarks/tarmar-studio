@@ -31,20 +31,25 @@ empty and every control is gray (the one exception to the rule that a control
 which cannot be used is not on the dashboard, #582), and the line beneath says what to choose,
 which describes each of them. It takes no place of the keyboard's.
 
+One of the party's for initiative sends the set's folded rolls beside its own
+(data-expedition-sends-folded names them), and the last of the party's takes
+them with it (data-roll-takes-folded), so its Accept is away while a number
+among them is none its dice can show, and the set says whose.
+
 What holds it names itself with an id and data-expedition-focus-after: a set
 (_roll_set.html), or the workbench's dice (_workbench_dice.html).
 
 Takes roll (expeditions.due.RollView), roll_id (the element's id, which the
 ids and focus keys of its parts begin with) and roll_words.
 {% endcomment %}
-<div class="expedition-roll" id="{{ roll_id }}" data-roll{% if roll.waits %} data-roll-waiting{% endif %}{% if roll.is_grave %} data-roll-grave{% endif %} role="group" aria-labelledby="{{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict"{% if not roll.waits %} tabindex="-1" data-focus-key="{{ roll_id }}" data-expedition-row="{{ roll_id }}" data-expedition-row-of="{{ roll.key }}"{% endif %} data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
+<div class="expedition-roll" id="{{ roll_id }}" data-roll{% if roll.waits %} data-roll-waiting{% endif %}{% if roll.is_grave %} data-roll-grave{% endif %}{% if roll.takes_folded %} data-roll-takes-folded{% endif %}{% if roll.name %} data-roll-name="{{ roll.name }}"{% endif %} role="group" aria-labelledby="{{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict"{% if not roll.waits %} tabindex="-1" data-focus-key="{{ roll_id }}" data-expedition-row="{{ roll_id }}" data-expedition-row-of="{{ roll.key }}"{% endif %} data-bands="{{ roll.bands_json }}" data-cannot-show="{{ roll.why_not }}">
     <label class="expedition-roll-label" id="{{ roll_id }}-label" for="{{ roll_id }}-total">{% if roll.name %}<span aria-hidden="true">{{ roll.row_label }}</span><span class="sr-only">{{ roll.label }}</span>{% else %}{{ roll.label }}{% endif %}</label>
     <form method="post" action="{{ roll.urls.roll }}" class="expedition-control-form" data-expedition-action data-expedition-repeatable>
         <input type="hidden" name="key" value="{{ roll.key }}">
         <input type="hidden" name="shown" value="{{ roll.mark }}">
         <button type="submit" class="button secondary" id="{{ roll_id }}-again" data-expedition-press-again data-focus-key="{{ roll_id }}-again" aria-labelledby="{{ roll_id }}-again {{ roll_id }}-label" aria-describedby="{{ roll_id }}-verdict{% if roll.terms %} {{ roll_id }}-needs{% endif %}"{% if roll.waits %} disabled{% endif %}>{{ roll_words.roll_button }}</button>
     </form>
-    <form method="post" action="{{ roll.urls.accept }}" class="expedition-control-form" id="{{ roll_id }}-accept-form" data-expedition-action data-expedition-gathered data-expedition-typed-for="{{ roll.key }},{{ roll.mark }}">
+    <form method="post" action="{{ roll.urls.accept }}" class="expedition-control-form" id="{{ roll_id }}-accept-form" data-expedition-action data-expedition-gathered{% if roll.sends_folded_as %} data-expedition-sends-folded="{{ roll.sends_folded_as }}"{% endif %} data-expedition-typed-for="{{ roll.key }},{{ roll.mark }}">
         {% for name, value in roll.sends.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
         <input type="hidden" name="key" value="{{ roll.key }}">
         <input type="hidden" name="shown" value="{{ roll.mark }}">

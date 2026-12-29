@@ -40,7 +40,7 @@ const {
     armWithASword, COMBAT, PAIRING, WORKBENCH, OTHERS_SIDE, partyCards, othersCards, fighterRef,
     chooseOnTheWorkbench, chooseThePricedAttack, stateOnTheWorkbench, DAYS_PANEL, daysThatMeetNothing,
     onTheRecord, WORKBENCH_ROLL, untilPainted, chooseAndPaint, typeAHit, LOG_ENTRY, OUTCOME,
-    DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW,
+    DAMAGE_SET, openDamageSet, BY_HAND, foldOf, openByHand, INITIATIVE_ROLLS, INITIATIVE_ROW, openOthersInitiative,
     SAVE_ROW, SAVES_WAITING, SAVES_PLACES, GRAVE, saveRow, savesOf, acceptEverySave,
     beginNextTurn, WORKBENCH_ROLL_THROWN, TURN_OVER, acceptEveryInitiative, setMonsterBody,
     openEditorOf,
@@ -211,8 +211,10 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await addBeastNamed(page, beast, 3);
         await beginNextTurn(page);
         const rows = page.locator(INITIATIVE_ROW);
+        // One of the beasts', in the fold: the member's would take them all.
+        await openOthersInitiative(page);
         await untilPainted(page, EXPEDITION_POSTS.rollInitiative, () => (
-            rows.first().locator('button[data-roll-accept]').click()
+            rows.nth(1).locator('button[data-roll-accept]').click()
         ));
         await expect(rows).toHaveCount(3);
         for (const viewport of VIEWPORTS) {
@@ -220,10 +222,15 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await page.goto(dashboard);
             const waiting = await violations(page);
             expect(waiting, `${viewport.name}, waiting:\n${describe(waiting)}`).toEqual([]);
+            const fold = await openOthersInitiative(page);
             await rows.nth(1).locator('input[name="total"]').fill('9');
             await expect(page.locator(`${INITIATIVE_ROLLS}-accept-all`)).toBeHidden();
             const off = await violations(page);
             expect(off, `${viewport.name}, one that cannot be:\n${describe(off)}`).toEqual([]);
+            await fold.locator('summary').click();
+            await expect(rows.nth(1)).toBeHidden();
+            const shut = await violations(page);
+            expect(shut, `${viewport.name}, one in the shut fold that cannot be:\n${describe(shut)}`).toEqual([]);
         }
     });
 

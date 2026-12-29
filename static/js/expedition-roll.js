@@ -17,8 +17,19 @@
  * Several rolls may wait together as one set
  * (expeditions/templates/expeditions/_roll_set.html), with one Accept all for
  * them: it is hidden, the server's reason (`data-why-not`) written under it,
- * while the number in any of their boxes is none its dice can show.
+ * while the number in any of their boxes is none its dice can show. Some of
+ * them may stand in a fold (`data-roll-set-folded`, the rolls for initiative
+ * of everybody outside the party): while it is shut, the reason says whose
+ * number it is. The one roll whose Accept takes the folded ones with it
+ * (`data-roll-takes-folded`) has none while a number among them is wrong.
+ *
+ * filledWords comes from api.js, which base.html loads in <head>; under Jest
+ * it is required here so the global exists.
  */
+if (typeof module !== 'undefined' && module.exports) {
+  require('./api.js');
+}
+
 (function (root) {
   /** A roll thrown; one that waits for a choice is off until it is drawn again. */
   const ROLL = '[data-roll]:not([data-roll-waiting])';
@@ -33,6 +44,10 @@
   const SET = '[data-roll-set]';
   const SET_ACCEPT = 'button[data-roll-set-accept]';
   const SET_WHY_NOT = '[data-roll-set-why-not]';
+  /** The rolls of a set that are folded under one line, and the roll whose
+   *  Accept takes them with it. */
+  const FOLDED = 'details[data-roll-set-folded]';
+  const TAKES_FOLDED = '[data-roll-takes-folded]';
   /** A whole number as typed: no point, no exponent, no sign but a minus. */
   const WHOLE = /^-?\d+$/;
 
@@ -82,17 +97,44 @@
   }
 
   /**
-   * Switch a set's one Accept all, and write or put away why it is off, by
-   * the rolls in it as they were last worked out. The words are there only
-   * while it is off: they describe the button, and a description is read out
-   * even from a line that is hidden.
+   * Why a set's Accept all is off, in the server's words: the rows in view say
+   * so themselves, and those in the shut fold are named.
+   * @param {HTMLElement} set
+   * @param {HTMLElement[]} impossible - Its rolls whose numbers cannot be.
+   * @returns {string} '' when there are none.
+   */
+  function whySetIsOff(set, impossible) {
+    const unseen = impossible.filter((roll) => roll.closest(`${FOLDED}:not([open])`));
+    const said = [];
+    if (unseen.length < impossible.length) said.push(set.dataset.whyNot);
+    if (unseen.length) {
+      said.push(filledWords(
+        unseen.length === 1 ? set.dataset.foldWhyNotOne : set.dataset.foldWhyNot,
+        { names: unseen.map((roll) => roll.dataset.rollName).join(set.dataset.joiner) },
+      ));
+    }
+    return said.join(' ');
+  }
+
+  /**
+   * Switch a set's one Accept all, and the Accept that takes the folded rolls
+   * with its own, and write or put away why they are off, by the rolls in it
+   * as they were last worked out. The words are there only while it is off:
+   * they describe the button, and a description is read out even from a line
+   * that is hidden.
    * @param {HTMLElement} set
    */
   function refreshSet(set) {
-    const off = Boolean(set.querySelector(`[${IMPOSSIBLE}]`));
+    const impossible = Array.from(set.querySelectorAll(`[${IMPOSSIBLE}]`));
+    const off = impossible.length > 0;
     takeAway(set.querySelector(SET_ACCEPT), off);
+    const takesFolded = set.querySelector(TAKES_FOLDED);
+    if (takesFolded) {
+      const offWithThem = impossible.some((roll) => roll === takesFolded || roll.closest(FOLDED));
+      takesFolded.querySelectorAll(ACCEPTS).forEach((button) => takeAway(button, offWithThem));
+    }
     const line = set.querySelector(SET_WHY_NOT);
-    const said = off ? set.dataset.whyNot : '';
+    const said = whySetIsOff(set, impossible);
     if (line.textContent !== said) line.textContent = said;
     line.hidden = !off;
   }
@@ -121,9 +163,20 @@
     if (set) refreshSet(set);
   }
 
+  /**
+   * A set's fold opened or shut: why its Accept all is off is said otherwise.
+   * @param {Event} event
+   */
+  function onToggle(event) {
+    const fold = event.target instanceof root.Element && event.target.matches(FOLDED) ? event.target : null;
+    if (fold) refreshSet(fold.closest(SET));
+  }
+
   function init() {
     refresh(root.document);
     root.document.addEventListener('input', onInput);
+    // It does not bubble, so it is heard on its way down.
+    root.document.addEventListener('toggle', onToggle, true);
   }
 
   const api = { init, refresh };

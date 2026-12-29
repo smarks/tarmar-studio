@@ -719,3 +719,9 @@ def heading_of(event: ExpeditionEvent) -> str:
     draws it with, so no kind of line is named one way there and another in
     the log."""
     return entry_of(event).heading
+
+
+def said_together(*headings: str) -> str:
+    """The headings of the lines one press wrote, as the page's live status
+    says them; ``""`` among them, for a change that says nothing, is left out."""
+    return words().log.headings_joiner.join(filter(None, headings))

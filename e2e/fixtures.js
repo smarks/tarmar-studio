@@ -411,6 +411,8 @@ async function createBattleViaSetup(page, options) {
         await page.waitForURL(/\/setup\/\d+\/$/);
     }
     for (const characterName of characterNames) {
+        // Searched for: a manager's shelf offers every worker's characters.
+        await searchPicker(page, '#character-filter', characterName);
         await page.click(
             `.setup-character:has-text(${JSON.stringify(characterName)}) button:has-text(${JSON.stringify(battleWord('battle_setup', 'add_character'))})`
         );

@@ -20,7 +20,8 @@
  *   is opened so it is read, and gives the keyboard focus back: to the
  *   same control (`data-focus-key`) if it is still there; if not, to the row
  *   beside its own (`data-expedition-row`), the row itself and no control in
- *   it, or, the last of the rows gone, to what they name
+ *   it (where all that are left are in a shut fold, that fold's own line),
+ *   or, the last of the rows gone, to what they name
  *   (`data-expedition-focus-after`); to
  *   the card it was on (`data-expedition-card`: a member's, a monster's), to the next
  *   card when that one is gone, or to its panel's search box a result was
@@ -136,6 +137,11 @@ if (typeof module !== 'undefined' && module.exports) {
    *  name it carries, and each of those, which stand beside it. */
   const GATHERS = 'data-expedition-gathers';
   const GATHERED = 'form[data-expedition-gathered]';
+  /** One of those that sends the fields of the folded ones of its set with
+   *  its own, likewise, and where they are (_roll_set.html). */
+  const SENDS_FOLDED = 'data-expedition-sends-folded';
+  const ROLL_SET = '[data-roll-set]';
+  const FOLDED = '[data-roll-set-folded]';
   /** The form each of whose controls sends it as it changes
    *  (expedition-combat.js), so that it has no button to send it by. */
   const SENDS_ITSELF = 'form[data-workbench-form]';
@@ -722,20 +728,31 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * A form's own fields, by name.
+   * @param {HTMLFormElement} form
+   * @returns {object}
+   */
+  function fieldsOf(form) {
+    return Object.fromEntries(new FormData(form));
+  }
+
+  /**
    * A form's fields as the JSON body its endpoint reads, with the fields of
-   * each form it gathers as they stand now. The forms carry no token field:
-   * postJson sends the page's token in the request's header.
+   * each form it gathers, or of each folded roll it sends beside its own, as
+   * they stand now. The forms carry no token field: postJson sends the
+   * page's token in the request's header.
    * @param {HTMLFormElement} form
    * @returns {object}
    */
   function bodyOf(form) {
-    const body = {};
-    new FormData(form).forEach((value, name) => {
-      body[name] = value;
-    });
+    const body = fieldsOf(form);
     const gathered = form.getAttribute(GATHERS);
     if (gathered) {
-      body[gathered] = Array.from(form.parentElement.querySelectorAll(GATHERED)).map(bodyOf);
+      body[gathered] = Array.from(form.parentElement.querySelectorAll(GATHERED)).map(fieldsOf);
+    }
+    const folded = form.getAttribute(SENDS_FOLDED);
+    if (folded) {
+      body[folded] = Array.from(form.closest(ROLL_SET).querySelectorAll(`${FOLDED} ${GATHERED}`)).map(fieldsOf);
     }
     return body;
   }
@@ -1129,8 +1146,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * stands in the place of the one it was in, that roll itself, since the
    * same control there would accept it; or the same control; or,
    * its row gone, the row beside it, and no control in it, which a second
-   * press of the same key would work; or, the last row gone, what its
-   * rows name; or the card it was on (a member's, a monster's); or, that card gone, the one
+   * press of the same key would work, or, where every row left is in a shut
+   * fold, which can hold no focus, the line that opens it; or, the last row
+   * gone, what its rows name; or the card it was on (a member's, a monster's); or, that card gone, the one
    * that was beside it; or its own panel's search box, where a result was
    * added from; or, with none of those left, that panel itself. A control that
    * is gone, or came back hidden, cannot hold the focus, so the first control
@@ -1154,11 +1172,17 @@ if (typeof module !== 'undefined' && module.exports) {
       const row = keyed(before.row);
       return row && row.getAttribute(ROW_OF) !== before.rowOf ? row : null;
     };
+    const rowBeside = () => {
+      const rows = before.rowKeys.map(keyed).filter(Boolean);
+      const shutOver = (row) => row.closest('details:not([open])');
+      const inView = rows.find((row) => !shutOver(row));
+      return inView || (rows.length ? shutOver(rows[0]).querySelector('summary') : null);
+    };
     const candidates = [
       anotherRoll,
       () => usable(keyed(before.key)),
       () => usable(keyed(before.formStart)),
-      () => before.rowKeys.map(keyed).find(Boolean) || null,
+      rowBeside,
       () => usable(keyed(before.focusAfter)),
       () => (before.card && card(before.card) ? firstFocusable(card(before.card)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,

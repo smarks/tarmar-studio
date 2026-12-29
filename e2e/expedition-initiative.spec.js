@@ -25,7 +25,7 @@ const { readDjangoJson } = require('./django');
 const {
     EXPEDITION_POSTS, startExpedition, throwOtherNumbers, addMember, addBeastNamed, deleteExpeditionsNamed,
     armWithASword, expeditionIdOf, untilPainted, chooseOnTheWorkbench, LOG_ENTRY, COMBAT, CONFIRM_YES,
-    BY_HAND, openByHand, INITIATIVE_ROW, WORKBENCH_WAITS, initiativeRow, initiativeWaiting,
+    BY_HAND, openByHand, INITIATIVE_ROW, openOthersInitiative, WORKBENCH_WAITS, initiativeRow, initiativeWaiting,
     acceptEveryInitiative, nextTurnAndItsInitiative,
     beginNextTurn,
 } = require('./expedition');
@@ -160,7 +160,8 @@ test.describe('The adventure dashboard: initiative', () => {
         expect(before).toHaveLength(2);
 
         // A second beast stands in the middle of the turn: its roll alone
-        // waits, under the order; the others keep their totals.
+        // waits, under the order, since a roll was undone in this turn
+        // (issue #596); the others keep their totals.
         await throwOtherNumbers(page);
         await addBeastNamed(page, beast, 1);
         await expect(combat.locator(INITIATIVE_ROW)).toHaveCount(1);
@@ -246,6 +247,7 @@ test.describe('The adventure dashboard: initiative', () => {
         await expect(combat.locator(STRIP)).toHaveAttribute('data-initiative-rolled', '0');
         await expect(actor).toHaveValue('');
         await expect(combat.locator(WORKBENCH_WAITS)).toBeVisible();
+        await openOthersInitiative(page);
         await page.fill(`${initiativeRow(was)}-total`, '1');
         await page.fill(`${initiativeRow(now)}-total`, '6');
         await acceptEveryInitiative(page);

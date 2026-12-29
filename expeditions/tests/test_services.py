@@ -153,9 +153,6 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "set_figure_pools": lambda: encounters.set_figure_pools(
                 self.expedition.pk, self.player, self.wolf.pk, fatigue=1
             ),
-            "vary_figure": lambda: encounters.vary_figure(
-                self.expedition.pk, self.player, self.wolf.pk
-            ),
             "remove_figure": lambda: encounters.remove_figure(
                 self.expedition.pk, self.player, self.wolf.pk
             ),
@@ -191,6 +188,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             ),
             "accept_all_initiative": lambda: due.accept_all_initiative(
                 self.expedition.pk, self.player, [roll_shown]
+            ),
+            "take_the_others_initiative": lambda: due.take_the_others_initiative(
+                self.expedition.pk, self.player
             ),
             "accept_save": lambda: due.accept_save(
                 self.expedition.pk, self.player, roll_shown

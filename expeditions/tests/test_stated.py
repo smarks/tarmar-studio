@@ -5,6 +5,8 @@ test here it is set to fail if it is. What the stated dice come to is held
 to what the engine makes of the same dice thrown by a roller.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from unittest import mock
 
@@ -53,14 +55,32 @@ class StatedTestCase(ResolveTestCase):
         self.addCleanup(mock.patch.stopall)
         self.never = never
 
-    def a_person_rolled_here(self, calling: str):
-        """A generated person, whose own numbers the site's roller rolls:
-        stood with the roller let through, which no stated die is."""
-        self.never.stop()
+    @contextmanager
+    def rolling_here(self) -> Iterator[None]:
+        """The site's roller let through, for figures stood mid-test: their
+        numbers are its dice, which no stated die is. Before the roller is
+        barred (the figures ``setUp`` stands first) there is nothing to
+        lift."""
+        never = getattr(self, "never", None)
+        if never is None:
+            yield
+            return
+        never.stop()
         try:
-            return self.a_person(calling)
+            yield
         finally:
-            self.never.start()
+            never.start()
+
+    def stand(self, *args, **kwargs) -> list[ExpeditionFigure]:
+        """Monsters stood with the roller let through: the dice that vary
+        their numbers are its own."""
+        with self.rolling_here():
+            return super().stand(*args, **kwargs)
+
+    def a_person_rolled_here(self, calling: str):
+        """A generated person, stood with the roller let through."""
+        with self.rolling_here():
+            return self.a_person(calling)
 
     def state(
         self,
